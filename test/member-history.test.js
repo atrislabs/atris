@@ -19,7 +19,8 @@ function buildSeed() {
   fs.mkdirSync(memberDir, { recursive: true });
 
   // initialize git repo
-  execSync('git init -q && git config user.email t@t && git config user.name t', { cwd, stdio: 'pipe' });
+  // Background tidying is off: it can move files under .git/objects while a test copies the folder.
+  execSync('git init -q && git config user.email t@t && git config user.name t && git config gc.auto 0 && git config maintenance.auto false', { cwd, stdio: 'pipe' });
 
   // create initial MEMBER.md
   const memberMdPath = path.join(memberDir, 'MEMBER.md');
@@ -159,7 +160,8 @@ test('member history on unborn member (no git history) returns empty', () => {
   const origCwd = process.cwd();
   try {
     process.chdir(cwd);
-    execSync('git init -q && git config user.email t@t && git config user.name t', { cwd, stdio: 'pipe' });
+    // Background tidying is off: it can move files under .git/objects while a test copies the folder.
+  execSync('git init -q && git config user.email t@t && git config user.name t && git config gc.auto 0 && git config maintenance.auto false', { cwd, stdio: 'pipe' });
 
     const atrisDir = path.join(cwd, 'atris');
     const teamDir = path.join(atrisDir, 'team');
@@ -179,7 +181,8 @@ test('member history on unborn member (no git history) returns empty', () => {
     // clear the git history
     const gitDir = path.join(cwd, '.git');
     fs.rmSync(gitDir, { recursive: true, force: true });
-    execSync('git init -q && git config user.email t@t && git config user.name t', { cwd, stdio: 'pipe' });
+    // Background tidying is off: it can move files under .git/objects while a test copies the folder.
+  execSync('git init -q && git config user.email t@t && git config user.name t && git config gc.auto 0 && git config maintenance.auto false', { cwd, stdio: 'pipe' });
     fs.mkdirSync(path.join(memberDir, 'logs'), { recursive: true });
 
     memberCommand('history', 'unborn-member', '--json');
