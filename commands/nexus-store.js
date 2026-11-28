@@ -110,6 +110,13 @@ function prepareFilters(sub, flags) {
 
 /** What a sub-command needs from its words, checked before any call. { error } or { args }. */
 function prepare(sub, words, flags, now) {
+  if (sub === 'set-email') {
+    if (!String(words[1] || '').trim() || !String(words[2] || '').trim()) return { error: 'atris nexus set-email needs a name and an email address' };
+    const email = words[2].trim();
+    if (email.length > 320 || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email)) return { error: `"${email}" does not look like an email address.` };
+    const source = typeof flags.source === 'string' ? flags.source.trim() : '';
+    return { args: { email, source } };
+  }
   if (sub === 'list' || sub === 'find' || sub === 'search') return prepareFilters(sub, flags);
   if (sub === 'add') {
     // Only what the person says: a new card is Found, with no closeness and no list, unless told.
@@ -408,6 +415,25 @@ async function runStore(ctx) {
       log(`Added ${card.name || name}${facts ? ` (${facts})` : ''}${said ? `: ${said}` : ''}.`);
     }
     if (done.conflict) err('Another card already holds one of these keys. Not merged.');
+    return 0;
+  }
+
+  if (sub === 'set-email') {
+    const found = await pick(words[1]);
+    if (found.stop !== undefined) return found.stop;
+    const { email, source } = ctx.prep.args;
+    const done = await client.patch(mineId(found.card), { email });
+    let sourceSaved = false;
+    if (source) {
+      try {
+        await client.post('/nexus/touches', { person_id: found.card.id, kind: 'note', body: `Email ${email} (source: ${source})` });
+        sourceSaved = true;
+      } catch {
+        err('The email was saved, but the source note could not be saved.');
+      }
+    }
+    if (json) out(source ? { ...done, source_saved: sourceSaved } : done);
+    else log(`Email for ${found.card.name} set to ${email}.${source ? ` Source: ${source}` : ''}`);
     return 0;
   }
 

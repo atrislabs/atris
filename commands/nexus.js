@@ -33,6 +33,7 @@ const USAGE = [
   '  atris nexus count                   how many people, by stage, and your biggest lists',
   '    list and search take --stage <stage>, --closeness <direct|intro>, --group "<list>", --limit <1-200>, --offset <n>',
   '  atris nexus note "<name>" "<text>"  add a note',
+  '  atris nexus set-email "<name>" <email> [--source <link>]   fill in an email on an existing card (keeps the source)',
   '  atris nexus stage "<name>" <found|reached|replied|met|paying|partner>',
   '  atris nexus add "<name>" [--title --company --city --email --linkedin --x --website --note]',
   '    a new card is Found with no closeness or list; say more with --stage met, --closeness direct, --group "<list>"',
@@ -68,9 +69,9 @@ const USAGE = [
 ].join('\n');
 
 // Commands the saved list cannot answer: the store or nothing.
-const STORE_ONLY = new Set(['wall', 'goal', 'due', 'paid', 'city', 'bring-over']);
+const STORE_ONLY = new Set(['wall', 'goal', 'due', 'paid', 'city', 'bring-over', 'set-email']);
 // Commands that need a word after them.
-const TAKES_WORD = new Set(['find', 'search', 'note', 'stage', 'add', 'due', 'paid', 'city', 'mail', 'reply']);
+const TAKES_WORD = new Set(['find', 'search', 'note', 'stage', 'add', 'due', 'paid', 'city', 'mail', 'reply', 'set-email']);
 const SUBS = new Set(['list', 'find', 'search', 'count', 'note', 'stage', 'add', ...STORE_ONLY, ...columns.SUBS, ...mail.SUBS]);
 const FALLBACK_LINE = 'Using your saved list. The people store did not answer.';
 const STORE_NEEDED = 'The people store did not answer, and this command needs it. Try again in a moment.';
