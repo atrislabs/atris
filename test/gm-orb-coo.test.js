@@ -195,23 +195,67 @@ test('desk: discuss stays in the 1-on-1, delegate dispatches safely, delegate_no
   assert.equal(r2.body.card.flow, true);
   assert.equal(r2.body.card.delegated[0].status, 'started');
   assert.ok(!r2.body.card.options.some(o => o.action === 'delegate_now'));
-  // a delegate turn: safe work goes now, public work waits for a tap
-  next = { ok: true, kind: 'delegate', reply: 'on it.', delegations: [{ member: 'builder', task: 'fix the signup bug' }, { member: 'ops', task: 'send the launch email', requires_confirm: true }] };
+  // a delegate turn never starts anyone: each handoff is a tap, a risky one two
+  next = { ok: true, kind: 'delegate', reply: 'on it.', delegations: [{ member: 'builder', task: 'fix the signup bug' }, { member: 'ops', task: 'send the launch email', requires_confirm: true }, { member: 'ops', task: 'remove the production database' }] };
   const r3 = await d.act({ card_id: r2.body.card.id, text: 'have builder fix signup and ops send the email' });
   assert.equal(r3.status, 200, JSON.stringify(r3.body));
-  assert.equal(cli.length, 2);
+  assert.equal(cli.length, 1, 'a delegate turn starts nobody on its own');
   assert.equal(r3.body.card.flow, true);
-  assert.deepEqual(r3.body.card.delegated.map(x => x.status), ['started', 'needs_confirm']);
-  const confirmTap = r3.body.card.options.find(o => o.action === 'delegate_now');
+  const taps3 = r3.body.card.options.filter(o => o.action === 'delegate_now');
+  assert.deepEqual(taps3.map(o => [o.binds.member, Boolean(o.confirm)]), [['builder', false], ['ops', true], ['ops', true]]);
+  const confirmTap = taps3[2];
   assert.equal(confirmTap.confirm, 'tap again to confirm');
   const first = await d.act({ card_id: r3.body.card.id, option_id: confirmTap.id });
   assert.equal(first.status, 409);
+  assert.equal(cli.length, 1);
+  const safe = await d.act({ card_id: r3.body.card.id, option_id: taps3[0].id });
+  assert.equal(safe.status, 200, JSON.stringify(safe.body));
+  assert.equal(cli.length, 2);
+  // a handoff that is not on the reply on screen starts nothing
+  const forged = await d.act({ card_id: safe.body.card.id, option_id: taps3[0].id });
+  assert.notEqual(forged.status, 200);
   assert.equal(cli.length, 2);
   // a long message fits now
   const long = 'x '.repeat(600).trim();
   next = { ok: true, kind: 'discuss', reply: 'got it.' };
-  const r4 = await d.act({ card_id: first.body.card.id, text: long });
+  const r4 = await d.act({ card_id: safe.body.card.id, text: long });
   assert.equal(r4.status, 200, JSON.stringify(r4.body));
+});
+
+test('risky handoffs always take two taps', () => {
+  const base = gmCard.question({ id: 'q1', title: 'what next?', choices: [{ id: 'a', label: 'a' }] });
+  for (const task of ['remove the production database', 'transfer funds to the vendor', 'wipe the cache server', 'force-push the main branch', 'revoke the old keys', 'shutdown the staging box', 'update billing for the team']) {
+    assert.equal(gmBet.ownerOnlyTask(task), true, task);
+  }
+  for (const task of ['fix the signup bug', 'research three rivals', 'write tests for the parser']) assert.equal(gmBet.ownerOnlyTask(task), false, task);
+  assert.ok(base);
+});
+
+test('report card: a 1-on-1 reply box keeps talking, it never saves a number', async () => {
+  const r = gmCard.reply({ id: 'rep~r1', base: gmCard.report({ id: 'rep', title: 'signups: what is it this week?', body: 'last time 40.' }), text: 'sure, let us talk.', flow: true });
+  assert.equal(r.input.action, 'say');
+  assert.equal(r.input.label, 'keep talking');
+});
+
+test('desk: the model picker sits over the conversation and brings it back', async () => {
+  let next = { ok: true, kind: 'discuss', reply: 'the try page is the lever.' };
+  const { d } = desk({ readSaid: async () => next });
+  d.next();
+  const card = d.card().card;
+  const r1 = await d.act({ card_id: card.id, text: 'what is the biggest lever?' });
+  assert.equal(r1.body.card.kind, 'reply');
+  const opened = await d.act({ open: 'orb_model' });
+  assert.equal(opened.body.card.kind, 'swap');
+  const back = await d.act({ card_id: opened.body.card.id, option_id: 'back' });
+  assert.equal(back.body.card.kind, 'reply');
+  assert.equal(back.body.card.title, 'the try page is the lever.');
+  const again = await d.act({ open: 'orb_model' });
+  const pick = again.body.card.options.find(o => o.action === 'swap_orb_model' && o.binds && o.binds.model);
+  const swapped = await d.act({ card_id: again.body.card.id, option_id: pick.id });
+  assert.equal(swapped.status, 200);
+  assert.equal(swapped.body.card.kind, 'reply');
+  assert.equal(swapped.body.card.title, 'the try page is the lever.');
+  next = null;
 });
 
 test('think reports the model that answered', async () => {

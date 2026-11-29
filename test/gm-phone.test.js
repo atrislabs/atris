@@ -516,7 +516,7 @@ test('page: one renderer: draw(card) is the only place a card is drawn, and ever
   assert.match(script, /var rest = card\.options\.filter\(function \(o\) \{ return !o\.cell && flips\.indexOf\(o\) < 0; \}\);\n\s+var quiet = function \(o\) \{ return !o\.style \|\| o\.style === 'quiet'; \};/);
   // a deck card's previous and next are the card's own options too, drawn at the top beside its place
   assert.match(script, /var flips = card\.count \? card\.options\.filter\(function \(o\) \{ return o\.action === 'flip' && !o\.cell; \}\) : \[\];/);
-  assert.match(script, /if \(card\.input\) b\.appendChild\(inputLine\(card\.input\)\);/);
+  assert.match(script, /if \(card\.input\) b\.appendChild\(inputLine\(card\.input, card\)\);/);
   // an idea in a choice: a big title and one plain line of why
   assert.match(script, /btn\.appendChild\(el\('span', 't', o\.label\)\);\n\s+if \(o\.detail\) btn\.appendChild\(el\('span', 'w', o\.detail\)\);/);
   assert.match(html, /\.option \.t \{[^}]*font-size: 20px;/);
@@ -857,9 +857,9 @@ test('page: a card\'s box is its input: a quiet line that turns into the field i
   const html = phonePage('NONCE');
   const script = html.split('<script nonce="NONCE">')[1].split('</script>')[0];
   assert.match(script, /var open = wrap\.appendChild\(el\('button', 'quiet', input\.label \|\| 'or say something'\)\);/);
-  assert.match(script, /typeHere\(open, input\.placeholder \|\| 'say something', input\.max \|\| 280, function \(text, field\) \{ send\(field, \{ text: text \}, null\); \}\);/);
+  assert.match(script, /typeHere\(open, input\.placeholder \|\| 'say something', input\.max \|\| 2000, function \(text, field\) \{ send\(field, \{ text: text \}, null\); \}\);/);
   // an option that takes words (something else) turns into the field the same way
-  assert.match(script, /if \(o\.type\) \{ typeHere\(btn, o\.type\.placeholder \|\| o\.label, o\.type\.max \|\| 280, function \(text, field\) \{ send\(field, \{ option_id: o\.id, text: text \}, o\); \}\); return; \}/);
+  assert.match(script, /if \(o\.type\) \{ typeHere\(btn, o\.type\.placeholder \|\| o\.label, o\.type\.max \|\| 2000, function \(text, field\) \{ send\(field, \{ option_id: o\.id, text: text \}, o\); \}\); return; \}/);
   // the field takes the tapped button's own height to the subpixel, so nothing under it moves
   assert.match(script, /field\.style\.height = btn\.getBoundingClientRect\(\)\.height \+ 'px';/);
   // the same words carry the same id on every try, so a retry never sends twice
@@ -1007,7 +1007,7 @@ test('page: only the orb, its cards, and the working count; big type and no plum
   // the old decision sheet is gone from the phone: no only-you link, no review asks, no target strip
   for (const gone of ['open-only', 'id="sheet"', 'only you', "'/state'", "'/action'", 'toast', 'oldest', 'target']) assert.equal(html.includes(gone), false, gone);
   // the footer: the working count, or the team when nothing runs, and the small need-you line while yeses wait
-  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><\/div>/);
+  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><button type="button" class="quiet" id="orb-model" title="model powering the orb" hidden><\/button><\/div>/);
   // no small text anywhere on the page
   const sizes = [...html.matchAll(/font-size: (\d+)px/g)].map(m => Number(m[1]));
   assert.ok(sizes.length > 3);
@@ -1074,7 +1074,7 @@ test('page: while the next card is on its way the dots keep moving; on the calm 
   assert.match(html, /body\.waiting \.bet \{ position: absolute;/);
   assert.match(html, /\.stage \{ transform-origin: 50% 0; transition: transform 0\.6s cubic-bezier\(0\.65, 0, 0\.35, 1\); \}/);
   // its box is open from the start and stays open, without taking the cursor
-  assert.match(script, /if \(box\(\)\.getAttribute\('data-kind'\) === 'wait'\) typeHere\(open, input\.placeholder \|\| 'add a note for this idea', input\.max \|\| 280, function \(text, field\) \{ sendNote\(field, text\); \}, true\);/);
+  assert.match(script, /if \(box\(\)\.getAttribute\('data-kind'\) === 'wait'\) typeHere\(open, input\.placeholder \|\| 'add a note for this idea', input\.max \|\| 2000, function \(text, field\) \{ sendNote\(field, text\); \}, true\);/);
   assert.match(script, /if \(stay \|\| input\.value\.trim\(\) \|\| field\.classList\.contains\('chosen'\) \|\| !field\.isConnected\) return;/);
   assert.match(script, /if \(stay\) return field;\n\s+dimOthers\(field\);\n\s+input\.focus\(\);/);
   // a note names the calm line and carries its own send id; the card stays, and only its live words change
