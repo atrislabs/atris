@@ -122,6 +122,19 @@ function memberReadiness(workspaceRoot, auth, probe) {
   };
 }
 
+function staleMemberExports(workspaceRoot) {
+  try {
+    const { exportMembers } = require('../lib/member-export');
+    const result = exportMembers(workspaceRoot, { check: true });
+    const drifted = result.stale
+      .filter((entry) => fs.existsSync(path.join(workspaceRoot, entry.path)))
+      .map((entry) => entry.path);
+    return [...drifted, ...result.removed].sort();
+  } catch {
+    return [];
+  }
+}
+
 function collectDoctor(options = {}) {
   const packageRoot = options.packageRoot || path.join(__dirname, '..');
   const node = parseNodeVersion(options.nodeVersion || process.version);
@@ -136,6 +149,13 @@ function collectDoctor(options = {}) {
   const warnings = installWarnings(packageRoot);
   const probe = options.binInstalled || require('../lib/engine-registry').binInstalled;
   const members = memberReadiness(workspace_root, auth, probe);
+  const stale_exports = members.members ? staleMemberExports(workspace_root) : [];
+  members.stale_exports = stale_exports;
+  if (stale_exports.length) {
+    const sample = stale_exports.slice(0, 3).join(', ');
+    const more = stale_exports.length > 3 ? ` (+${stale_exports.length - 3} more)` : '';
+    warnings.push(`saved member copies are behind source (${sample}${more}); run atris member export`);
+  }
   return {
     ok: true,
     action: 'doctor',

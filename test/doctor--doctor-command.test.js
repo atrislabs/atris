@@ -201,3 +201,40 @@ test('doctorCommand prints usage and exits 0 on --help', (t) => {
   assert.equal(code, 0);
   assert.match(lines.join('\n'), /Usage: atris doctor \[--live\] \[--json\]/);
 });
+
+test('doctorCommand warns read-only when exported member copies drift behind MEMBER.md', (t) => {
+  const { exportMembers } = require('../lib/member-export');
+  const { packageRoot, root } = fixture(t);
+  const ws = makeWorkspace(t, root, { members: ['alice'], git: true });
+  const memberFile = path.join(ws, 'atris', 'team', 'alice', 'MEMBER.md');
+  fs.writeFileSync(memberFile, '---\nrole: builder\ndescription: Builds things\n---\nOriginal rules.\n');
+
+  // Initial export -> clean doctor with zero stale exports.
+  exportMembers(ws);
+  const cleanLines = captureLog(t);
+  assert.equal(doctorCommand(['--json'], {
+    packageRoot,
+    cwd: ws,
+    nodeVersion: 'v22.5.1',
+    binInstalled: (bin) => bin === 'git' || bin === 'claude',
+  }), 0);
+  const cleanPayload = JSON.parse(cleanLines.join('\n'));
+  assert.deepEqual(cleanPayload.members.stale_exports, []);
+  assert.equal(cleanPayload.warnings.length, 0);
+
+  // Edit MEMBER.md without re-exporting -> doctor flags stale copies without touching disk.
+  const beforeCopy = fs.readFileSync(path.join(ws, '.claude', 'agents', 'alice.md'), 'utf8');
+  fs.writeFileSync(memberFile, '---\nrole: builder\ndescription: Builds things\n---\nUpdated rules.\n');
+
+  const driftLines = captureLog(t);
+  assert.equal(doctorCommand(['--json'], {
+    packageRoot,
+    cwd: ws,
+    nodeVersion: 'v22.5.1',
+    binInstalled: (bin) => bin === 'git' || bin === 'claude',
+  }), 0);
+  const driftPayload = JSON.parse(driftLines.join('\n'));
+  assert.ok(driftPayload.members.stale_exports.includes(path.join('.claude', 'agents', 'alice.md')));
+  assert.ok(driftPayload.warnings.some((w) => w.includes('saved member copies are behind source') && w.includes('atris member export')));
+  assert.equal(fs.readFileSync(path.join(ws, '.claude', 'agents', 'alice.md'), 'utf8'), beforeCopy);
+});
