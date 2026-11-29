@@ -22,7 +22,7 @@ const VALUE_FLAGS = new Set([
   '--filter', '--limit', '--cursor', '--since', '--as', '--title', '--why', '--body', '--detail',
   '--visual', '--kind', '--lane', '--note', '--story', '--reason', '--card', '--proof', '--text', '--engine', '--choose', '--member', '--wait', '--cards', '--goal',
   '--reply',
-  '--session', '--ask', '--append-b64', '--failed',
+  '--session', '--ask', '--append-b64', '--failed', '--person-grant',
 ]);
 const BOOL_FLAGS = new Set(['--first', '--last', '--stream', '--no-call', '--ask', '--retry', '--run', '--tagged', '--independent', '--confirm', '--dry-run', '--undo', '--done', '--needs-sign-in']);
 
@@ -76,8 +76,10 @@ const HELP = [
   '       atris feed propose --as <member> --title "<title>" --why "<how it moves the goal>"',
   '                          [--body "<text>"] [--detail "<technical notes>"] [--visual \'<json>\']',
   '                          [--kind proposal|question] [--lane money|billing|...] [--story "<line>"]',
-  '       atris feed decide <card> approve|dismiss [--note "<text>"]',
-  '       atris feed dismiss <card> [<card> ...] [--undo]',
+  '       atris feed decide <card> approve|dismiss [--note "<text>"] [--person-grant <grant>]',
+  '                          (--person-grant: a tap in the Atris app, proven by the Atris server for this one card; it lets a',
+  '                          person decide on a computer whose commands run as an agent, and works once)',
+  '       atris feed dismiss <card> [<card> ...] [--undo] [--person-grant <grant> for one card]',
   '                          (takes cards off your feed: an idea or question waiting for you is dismissed as with decide;',
   '                          any other card is hidden for you only and shows under --filter dismissed. --undo brings it back)',
   '       atris feed unqueue <card>   take approved work off the waiting line; the card comes back to you, approve again to re-add it',
@@ -449,9 +451,12 @@ async function run(args = [], context = {}) {
       if (!card || !choice) throw new feed.FeedError(400, 'usage: atris feed decide <card> approve|dismiss [--note "<text>"]');
       // A campaign question answered here also reaches the campaign's cloud copy when it has one.
       const campaigns = require('../lib/campaign-feed');
-      out = campaigns.isCardId(card) && choice === 'approve' && flags.note
+      // --person-grant: the Atris app's tap, checked with the Atris server first (lib/person-grant.js).
+      const personGrant = flags['person-grant'] === undefined ? null
+        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: card, action: choice, deps });
+      out = !personGrant && campaigns.isCardId(card) && choice === 'approve' && flags.note
         ? await campaigns.answerAskSynced(root, card, flags.note, { env, deps })
-        : feed.decide(root, card, choice, { note: flags.note, env, deps });
+        : feed.decide(root, card, choice, { note: flags.note, env, deps, personGrant });
     } else if (sub === 'pass') {
       // --cards '[{"id": "...", "seen": false}]' lets the screen say which cards were never on screen.
       let items = positional.slice(1);
@@ -460,7 +465,10 @@ async function run(args = [], context = {}) {
       }
       out = feed.passCards(root, items, { env });
     } else if (sub === 'dismiss') {
-      out = feed.dismissCards(root, positional.slice(1), { env, deps, undo: flags.undo === true });
+      const ids = positional.slice(1);
+      const personGrant = flags['person-grant'] === undefined ? null
+        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: ids.length === 1 ? ids[0] : '', action: 'dismiss', deps });
+      out = feed.dismissCards(root, ids, { env, deps, undo: flags.undo === true, personGrant });
     } else if (sub === 'unqueue') {
       out = feed.unqueueCard(root, positional[1], { env });
     } else if (sub === 'move') {
