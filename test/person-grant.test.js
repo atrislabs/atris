@@ -226,3 +226,14 @@ test('person grant: approving finished work runs the accept check as the person,
   assert.equal(body.outcome.reason, 'accepted');
   assert.deepEqual(seen, [{ taskId: id, actor: `user:${PERSON}`, marked: false }]);
 });
+
+test('person grant: listed from an agent session, a card shows its own reason first, the agent reason only when nothing else holds it', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  const agentView = (id) => feed.listCards(ctx.root, { filter: 'all', limit: 100, env: computerEnv(ctx) }).cards.find((c) => c.id === id);
+  assert.match(agentView(card.id).cannot_decide_reason, /Only a person can decide/);
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const after = feed.readCard(ctx.root, card.id, { env: computerEnv(ctx) });
+  assert.equal(after.can_decide, false);
+  assert.doesNotMatch(after.cannot_decide_reason, /Only a person/);
+});
