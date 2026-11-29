@@ -1,0 +1,40 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
+const { collectShippedBrief, renderShippedBrief } = require('../lib/shipped-brief');
+const { stateSnapshot, renderHtml } = require('../lib/element-inspect');
+const { suggestionCommand } = require('../commands/orb');
+const cli = path.resolve(__dirname, '../bin/atris.js');
+function run(root, args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim(); }
+function command(root, ...args) { return spawnSync(process.execPath, [cli, 'element', ...args], { cwd: root, encoding: 'utf8', timeout: 20000, env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' } }); }
+test('brief cleans private identifiers and shows held items', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-'));
+  try {
+    fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [{ status: 'review', title: 'WEB-123 review access', updated_at: new Date().toISOString() }] }));
+    const brief = collectShippedBrief(root, { gitLog: [{ sha: 'a'.repeat(40), when: new Date().toISOString(), title: 'CLI-456 update abcdef123 — token=secretvalue' }] });
+    const text = renderShippedBrief(brief);
+    assert.doesNotMatch(text, /CLI-456|WEB-123|abcdef123|—|secretvalue/);
+    assert.match(text, /redacted/); assert.equal(brief.held.length, 1);
+    assert.match(renderHtml(), /Just Shipped/); assert.match(renderHtml(), /\/api\/undo/);
+    assert.ok(stateSnapshot(root).shipped); assert.equal(suggestionCommand({ kind: 'shipped' }, 1), 'atris element shipped');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test('cli reports and safely reverts a real change', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-git-'));
+  try {
+    run(root, ['init']); run(root, ['config', 'user.email', 'test@example.com']); run(root, ['config', 'user.name', 'test']);
+    fs.mkdirSync(path.join(root, 'atris')); fs.writeFileSync(path.join(root, 'atris', 'atris.md'), 'fixture');
+    fs.writeFileSync(path.join(root, 'file'), 'before\n'); run(root, ['add', 'file', 'atris/atris.md']); run(root, ['commit', '-m', 'start']);
+    fs.writeFileSync(path.join(root, 'file'), 'after\n'); run(root, ['commit', '-am', 'improve the file']);
+    let result = command(root, 'shipped'); assert.equal(result.status, 0, result.stderr); assert.match(result.stdout, /improve the file/);
+    result = command(root, 'shipped', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).landed[0].title, 'improve the file');
+    result = command(root, 'undo', '1', '--dry-run', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).dry_run, true);
+    fs.writeFileSync(path.join(root, 'file'), 'dirty\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 1); assert.match(result.stderr, /uncommitted changes/);
+    fs.writeFileSync(path.join(root, 'file'), 'after\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(path.join(root, 'file'), 'utf8'), 'before\n'); assert.match(run(root, ['log', '-1', '--format=%s']), /^Revert /);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

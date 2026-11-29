@@ -14,13 +14,13 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
-  'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
+  'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
 const VALUE_FLAGS = new Set([
   '--channel', '--filter', '--note', '--limit', '--cursor', '--since', '--as', '--member', '--engine',
   '--id', '--after', '--timeout', '--interval', '--lease', '--wait', '--proof', '--file', '--window',
-  '--description', '--every', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
+  '--hours', '--description', '--every', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
 ]);
 
 const HELP = [
@@ -58,6 +58,8 @@ const HELP = [
   '                                                                   repeating board messages (cron as a message to an agent)',
   '       atris element mirror on --channel <channel> | off | status | tick [--dry] [--limit 20]',
   '                                                                   mirror feed activity to one channel, only when a person turns it on',
+  '       atris element shipped [--hours 24] [--json]                see what landed',
+  '       atris element undo <n|ref> [--dry-run] [--hours 24] [--json] undo a change',
   '       atris element inspect [--port 4100] [--no-open]             open the local Element web viewer on 127.0.0.1',
   '       atris element say | more | members | doctor | setup | theme all decision-feed commands work here too',
   '',
@@ -203,6 +205,17 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   }
 
   try {
+    if (sub === 'shipped' || sub === 'undo') {
+      const shipped = require('../lib/shipped-brief');
+      const hours = flags.hours === undefined ? 24 : Number(flags.hours);
+      if (!Number.isFinite(hours) || hours <= 0) { console.error('error: hours must be a positive number.'); return 1; }
+      const out = sub === 'shipped' ? shipped.collectShippedBrief(root, { hours }) : shipped.undoShippedItem(root, positional[1], { hours, dryRun: flags['dry-run'] === true });
+      if (json) console.log(JSON.stringify(out, null, 2));
+      else if (sub === 'shipped') console.log(shipped.renderShippedBrief(out));
+      else if (!out.ok) console.error(out.error);
+      else console.log(out.dry_run ? `ready to undo ${out.title}.` : `undid ${out.undone}.`);
+      return out.ok === false ? 1 : 0;
+    }
     if (sub === 'mirror') {
       const mirror = require('../lib/element-mirror');
       const action = positional[1] || 'status';

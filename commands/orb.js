@@ -99,6 +99,7 @@ function showHelp() {
 function suggestionCommand(suggestion, n) {
   const kind = String(suggestion && suggestion.kind || '');
   const label = String(suggestion && suggestion.label || '');
+  if (kind === 'shipped') return 'atris element shipped';
   if (kind === 'digest') return 'atris stream --once';
   if (kind === 'log') return 'atris log';
   if (kind === 'review' && /^accept\b/i.test(label)) return 'atris task reviews';
@@ -407,5 +408,6 @@ async function runOrb(args = []) {
 module.exports = {
   runOrb,
   formatJobNotification,
+  suggestionCommand,
   tailLines,
 };

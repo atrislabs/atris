@@ -17,6 +17,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 
 | Task | Primary path | Notes |
 |------|--------------|-------|
+| shipped brief and undo | `lib/shipped-brief.js`, `commands/element.js`, `lib/element-inspect.js`, `lib/orb-context.js`, `commands/orb.js` | recent changes, held decisions, safe revert, local viewer and Orb suggestion |
 | endpoint performance and weekly speed reports | `commands/perf.js`, `lib/perf.js`, `lib/perf-routes.js`, `lib/perf-html.js`, `docs/perf.md` | url checks, authenticated backend route snapshots, weighted ranking and self-contained dashboard |
 | cli entrypoint and command router | `bin/atris.js` | dispatch chain, knownCommands, help |
 | known commands list | `lib/known-commands.js` | command names and typo suggestions defined via `suggestCommands` |
