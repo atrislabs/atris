@@ -4359,3 +4359,49 @@ test('swarm: a stop while the facts are read leaves no timer behind, so the proc
   // the source deadline is 7.5 seconds into a 30 second budget; nothing waits for it
   assert.ok(lived < 4000, `the process lived ${lived} ms after a stop at 50 ms`);
 });
+
+test('free text: follow-up steer after a card Q&A carries prior thread context, and a question misread as instruction never steers', async () => {
+  const root = workspace();
+  const NAGO = m => new Date(NOW - m * 60000).toISOString();
+  const seen = [];
+  const h = jobDesk(root, { m1: { id: 'm1', owner: 'builder', status: 'running', objective: 'Write the try page.', created_at: NAGO(30), last_tick_at: NAGO(1), human_asks: [] } }, {
+    driverAlive: () => true,
+    live: ['builder'],
+    readSaid: async (opts) => {
+      seen.push(opts);
+      if (opts.text === 'should we cut pricing?') {
+        return opts.hint
+          ? { ok: true, kind: 'question', reply: 'cutting pricing could double trials.' }
+          : { ok: true, kind: 'instruction', reply: 'cutting pricing now.' };
+      }
+      return { ok: true, kind: 'instruction', reply: '' };
+    },
+  });
+  const q = await h.d.talk({ member: 'builder', text: 'should we cut pricing?' });
+  assert.equal(q.stay, true, 'a question misclassified as instruction is retried and stays on the card');
+  assert.equal(h.cli.length, 0, 'a question ending with ? never fires steer');
+  assert.match(seen[1].hint || '', /question mark/);
+  const go = await h.d.talk({ member: 'builder', text: 'do that' });
+  assert.deepEqual(go, { ok: true, ack: 'sent to builder.' });
+  const steerArgs = Array.isArray(h.cli[0]) ? h.cli[0] : h.cli[0].args;
+  const payload = steerArgs[steerArgs.length - 1];
+  assert.match(payload, /^the owner says: do that/);
+  assert.match(payload, /cutting pricing could double trials/, 'prior Q&A context travels with the steer');
+});
+
+test('bundle: owner corrections from earlier reworked ideas stay in later prompts as durable preferences', async () => {
+  const root = workspace();
+  const ledger = path.join(root, 'bets.jsonl');
+  fs.writeFileSync(ledger, [
+    JSON.stringify({ id: 'b1', workspace: root, status: 'passed', owner_note: 'make it work for teams without a designer', bet: { title: 'Redesign homepage', expect: 'more signups', check_date: '2026-11-01' } }),
+    JSON.stringify({ id: 'b2', workspace: root, status: 'passed', owner_note: 'make it work for teams without a designer', bet: { title: 'Duplicate preference', expect: 'x', check_date: '2026-11-02' } }),
+    JSON.stringify({ id: 'b3', workspace: root, status: 'passed', owner_note: 'never cold email existing customers', bet: { title: 'Outbound blast', expect: 'y', check_date: '2026-11-03' } }),
+  ].join('\n') + '\n');
+  const bundle = await gmBet.readBundle(root, { ledgerFile: ledger, today: TODAY, deps: { ...fixtureDeps } });
+  assert.deepEqual(bundle.sources.owner_notes.notes, [
+    'make it work for teams without a designer',
+    'never cold email existing customers',
+  ], 'distinct owner corrections survive in order');
+  const text = gmBet.bundleText(bundle);
+  assert.match(text, /## preferences from earlier ideas\n- make it work for teams without a designer\n- never cold email existing customers/);
+});
