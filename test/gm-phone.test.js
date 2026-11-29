@@ -278,7 +278,7 @@ test('over http: malformed phone requests return 4xx and leave the session alive
       assert.equal(await raw(target), 400);
     }
     for (const body of ['{', 'null', '[]', '"x"']) assert.equal(await raw('/action', body), 400);
-    assert.equal(await raw('/action', JSON.stringify({ padding: 'x'.repeat(5000) })), 413);
+    assert.equal(await raw('/action', JSON.stringify({ padding: 'x'.repeat(20000) })), 413);
     assert.equal((await h.call('GET', '/state')).status, 200);
     assert.equal((await h.call('GET', '/state?label=%23%5C')).status, 200);
     assert.equal(h.ran.length, 0);
@@ -458,17 +458,17 @@ test('over http: an empty queue tap gets a question card at once; its answer goe
     assert.equal(q.kind, 'question');
     assert.equal(q.options.length, 3);
     // two parts: the question, and what is going on with why the answer matters
-    assert.equal(q.title, 'what matters most for this project this month?');
+    assert.equal(q.title, 'what one move would make today a breakthrough?');
     assert.equal(q.body, 'installs dropped to 1,511 last week, down from 1,640.');
     // same token, origin, and json checks as every other post
-    assert.equal((await post({ card_id: q.id, option_id: 'money' }, { token: 'nope' })).status, 403);
-    assert.equal((await post({ card_id: q.id, option_id: 'money' }, { origin: 'http://evil.example' })).status, 403);
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' }, { token: 'nope' })).status, 403);
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' }, { origin: 'http://evil.example' })).status, 403);
     assert.equal((await post({ card_id: q.id, option_id: 'nope' })).json.reason, 'bad_option');
-    const answered = await post({ card_id: q.id, option_id: 'money' });
+    const answered = await post({ card_id: q.id, option_id: 'unblock' });
     assert.equal(answered.status, 200);
     assert.notEqual(answered.json.card.id, q.id, 'the answer is the next card');
-    assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(ledgerFile)), root).focus.label, 'making money from it');
-    assert.equal((await post({ card_id: q.id, option_id: 'money' })).json.reason, 'gone', 'that card is gone now');
+    assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(ledgerFile)), root).coo_open.label, 'unblock what is stuck');
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' })).json.reason, 'gone', 'that card is gone now');
     assert.equal(calls.length, 1, 'still the one generation in the background');
   } finally {
     await h.close();
@@ -889,7 +889,7 @@ test('over http: say something goes through the same token and json checks', asy
     const shown = (await post({ orb: true })).json.card;
     assert.equal((await post({ card_id: shown.id, text: 'hi' }, { token: 'nope' })).status, 403);
     assert.equal((await post({ card_id: shown.id, text: 'hi' }, { origin: 'http://evil.example' })).status, 403);
-    assert.equal((await post({ card_id: shown.id, text: 'x'.repeat(281) })).json.reason, 'too_long');
+    assert.equal((await post({ card_id: shown.id, text: 'x'.repeat(2001) })).json.reason, 'too_long');
     assert.equal((await post({ card_id: shown.id, text: '  ' })).json.reason, 'empty');
     const ok = await post({ card_id: shown.id, text: 'more people using it, in schools' });
     assert.deepEqual([ok.status, ok.json.ack], [200, 'got it: more people using it, in schools.']);
@@ -1503,7 +1503,7 @@ test('browser: on the calm line the owner types, the idea lands and waits; words
     });
     // the one generic question is answered, so a tap with nothing ready is the calm line
     desk.next();
-    desk.answer({ choice: 'money' });
+    desk.answer({ choice: 'unblock' });
     assert.equal(desk.next().kind, 'wait');
     // the drafting that began before the answer stopped, and a fresh one knows it
     await new Promise(r => setImmediate(r));
