@@ -119,6 +119,77 @@ test('atris update --yes exports the team in a business project and in a plain p
   assert.equal(fs.existsSync(path.join(dry, '.claude', 'agents')), false);
 });
 
+test('--check exits 0 when copies are fresh', (t) => {
+  const root = project(t, [['twin', VALIDATOR.replace('validator', 'twin')]]);
+  exportMembers(root);
+  const env = { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const r = spawnSync(process.execPath, [cli, 'member', 'export', '--check'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /all exported copies are up to date/);
+});
+
+test('--check exits 1 and names the stale copy after editing MEMBER.md, leaves copy untouched', (t) => {
+  const root = project(t, [['twin', VALIDATOR.replace('validator', 'twin')]]);
+  exportMembers(root);
+  const copyPath = path.join(root, '.claude', 'agents', 'twin.md');
+  const before = fs.readFileSync(copyPath, 'utf8');
+  fs.writeFileSync(path.join(root, 'atris', 'team', 'twin', 'MEMBER.md'),
+    VALIDATOR.replace('validator', 'twin').replace('Reviewer', 'Lead Reviewer'));
+  const env = { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const r = spawnSync(process.execPath, [cli, 'member', 'export', '--check'], { cwd: root, env, encoding: 'utf8' });
+  assert.equal(r.status, 1, `expected exit 1, stderr: ${r.stderr}`);
+  assert.match(r.stdout, /stale:.*twin/);
+  assert.equal(fs.readFileSync(copyPath, 'utf8'), before, 'copy must not change on disk');
+});
+
+test('task ready --as twin warns when exported copy is behind and not when fresh', (t) => {
+  const root = project(t, [['twin', VALIDATOR.replace('validator', 'twin')]]);
+  exportMembers(root);
+  const taskDb = require('../lib/task-db');
+  const dbPath = path.join(root, '.atris', 'state', 'tasks.db');
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = taskDb.open(dbPath);
+  try {
+    const task1 = taskDb.addTask(db, { title: 'test task', workspaceRoot: root, tag: 'test' });
+    taskDb.claimTask(db, { id: task1.id, claimedBy: 'twin' });
+    // Edit MEMBER.md so twin's exported copy is stale.
+    fs.writeFileSync(path.join(root, 'atris', 'team', 'twin', 'MEMBER.md'),
+      VALIDATOR.replace('validator', 'twin').replace('Reviewer', 'Lead Reviewer'));
+    const env = {
+      ...process.env,
+      HOME: root,
+      ATRIS_TASKS_DB: dbPath,
+      ATRIS_SKIP_UPDATE_CHECK: '1',
+      ATRIS_NO_INTERACTIVE: '1',
+      ATRIS_NONINTERACTIVE: '1',
+      ATRIS_AGENT_PROOF_ONLY: '0',
+    };
+    const r = spawnSync(process.execPath, [
+      cli, 'task', 'ready', task1.id,
+      '--as', 'twin',
+      '--proof', 'Verifier passed: checked output on disk after edit.',
+      '--result', 'Operators can now trust the updated copy on the first read, which saves review time.',
+    ], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout + r.stderr, /twin's exported copy is behind its page/);
+
+    // Re-export so copies are fresh, then hand in a second task.
+    exportMembers(root);
+    const task2 = taskDb.addTask(db, { title: 'test task 2', workspaceRoot: root, tag: 'test' });
+    taskDb.claimTask(db, { id: task2.id, claimedBy: 'twin' });
+    const r2 = spawnSync(process.execPath, [
+      cli, 'task', 'ready', task2.id,
+      '--as', 'twin',
+      '--proof', 'Verifier passed: checked output on disk after edit.',
+      '--result', 'Operators can now trust the updated copy on the first read, which saves review time.',
+    ], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(r2.status, 0, r2.stderr + r2.stdout);
+    assert.doesNotMatch(r2.stdout + r2.stderr, /exported copy is behind/);
+  } finally {
+    taskDb.close();
+  }
+});
+
 test('export carries SOUL, MISSION and goals, not only MEMBER.md', (t) => {
   const root = project(t, [['validator', VALIDATOR]]);
   const dir = path.join(root, 'atris', 'team', 'validator');

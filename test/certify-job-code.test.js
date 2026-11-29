@@ -74,6 +74,32 @@ function cli(fx, args) {
 
 const scratchDirs = (fx) => fs.readdirSync(fx.tmp).filter((n) => n.startsWith('atris-job-check-')).sort();
 
+for (const claim of ['unclaimed', 'claimed', 'different actor']) {
+  test(`${claim} hand-in checks the named work copy's commit`, () => {
+    const fx = project();
+    try {
+      const copy = path.join(fx.base, 'copy');
+      git(['worktree', 'add', '-q', copy, 'codex/builder-branch-only'], fx.repo);
+      const verify = 'node --test test/branch-only.test.js';
+      const id = taskDb.addTask(fx.db, { title: 'Branch-only hand-in', workspaceRoot: fx.repo, tag: 'test', metadata: { verify } }).id;
+      if (claim !== 'unclaimed') assert.equal(taskDb.claimTask(fx.db, { id, claimedBy: 'codex' }).claimed, true);
+      const proof = 'Verifier passed: the saved file was read back after the change and matches the expected text.';
+      const ready = spawnSync(process.execPath, [CLI, 'task', 'ready', id, '--as', claim === 'different actor' ? 'other' : 'codex', '--result', 'Anyone can now see the saved result is correct because the file was fixed.', '--proof', proof, '--work-root', copy], {
+        cwd: fx.repo, encoding: 'utf8', env: { ...process.env, ATRIS_TASKS_DB: fx.dbPath, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_NO_INTERACTIVE: '1', ATRIS_NONINTERACTIVE: '1' }, timeout: 20000,
+      });
+      assert.equal(ready.status, 0, ready.stderr + ready.stdout);
+      const out = cli(fx, ['task', 'certify-verified', '--json']);
+      const cache = taskDb.getTask(fx.db, id).metadata.verify_cache;
+      assert.equal(cache.ok, true, JSON.stringify(out.results));
+      assert.equal(cache.code_sha, fx.work);
+      assert.notEqual(cache.code_source, 'checkout');
+    } finally {
+      taskDb.close();
+      fs.rmSync(fx.base, { recursive: true, force: true });
+    }
+  });
+}
+
 test('the second check runs the test that lives only on the job\'s branch, then cleans up', () => {
   const fx = project();
   const before = scratchDirs(fx);

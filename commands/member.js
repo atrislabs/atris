@@ -2045,6 +2045,7 @@ function scoreProblemCandidate(candidate, purpose) {
 
 function collectProblemDiscoveryEvidence(name, purpose, runtimeKind = memberRuntimeKind(name)) {
   const candidates = [];
+  const oldestAllowed = Date.now() - (7 * 24 * 60 * 60 * 1000);
   const sources = problemSignalSources();
   const sourcesWithRows = [];
   const logErrorScan = runtimeKind === 'signal-scout' ? runLogErrorScan() : null;
@@ -2059,6 +2060,9 @@ function collectProblemDiscoveryEvidence(name, purpose, runtimeKind = memberRunt
       row_count: rows.length,
     });
     rows.forEach((row, index) => {
+      const timestamp = signalTimestamp(row);
+      const ms = typeof timestamp === 'number' ? timestamp : Date.parse(timestamp);
+      if (Number.isFinite(ms) && ms < oldestAllowed) return;
       const candidate = problemCandidateFromSignal(row, source, index, name, purpose);
       if (candidate) candidates.push(candidate);
     });
@@ -11337,11 +11341,28 @@ async function memberRoom(...args) {
 function memberExport(...args) {
   const { exportMembers, summaryLine } = require('../lib/member-export');
   const dryRun = args.includes('--dry-run');
+  const check = args.includes('--check');
   const root = process.cwd();
   if (!fs.existsSync(path.join(root, 'atris', 'team'))) {
     console.error('No atris/team folder here, so there are no members to export.');
     process.exitCode = 1;
     return null;
+  }
+  if (check) {
+    const result = exportMembers(root, { check: true });
+    const stale = [
+      ...result.stale,
+      ...result.removed.map((file) => ({ path: file, member: path.basename(file, path.extname(file)), target: 'removed' })),
+    ];
+    if (args.includes('--json')) {
+      console.log(JSON.stringify({ ok: stale.length === 0, stale }, null, 2));
+    } else if (stale.length === 0) {
+      console.log('all exported copies are up to date');
+    } else {
+      for (const s of stale) console.log(`stale: ${s.path} (${s.member})`);
+    }
+    if (stale.length) process.exitCode = 1;
+    return result;
   }
   const result = exportMembers(root, { dryRun });
   if (args.includes('--json')) {

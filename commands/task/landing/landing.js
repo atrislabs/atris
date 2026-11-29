@@ -231,6 +231,20 @@ function readyWorkRoot(args) {
   return resolved;
 }
 
+function warnStaleMemberExport(actor, useStderr) {
+  try {
+    const memberDir = path.join(process.cwd(), 'atris', 'team', actor, 'MEMBER.md');
+    if (!fs.existsSync(memberDir)) return;
+    const { checkMemberExportStaleness } = require('../../../lib/member-export');
+    const stale = checkMemberExportStaleness(process.cwd(), actor);
+    if (stale.length) {
+      const msg = `${actor}'s exported copy is behind its page, run: atris member export`;
+      if (useStderr) process.stderr.write(msg + '\n');
+      else console.log(msg);
+    }
+  } catch {}
+}
+
 function cmdReady(args) {
   const pos = positional(args);
   const id = pos[0];
@@ -507,6 +521,7 @@ function cmdReady(args) {
       task: taskCard,
       next_command: nextCommand,
     };
+    warnStaleMemberExport(actor, true);
     printCliJson(
       fullReady,
       compactSuccessPayload({
@@ -525,6 +540,7 @@ function cmdReady(args) {
   }
   console.log(`ready for approval ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
   if (resultTrace) console.log('Result trace recorded.');
+  warnStaleMemberExport(actor, wantsJson(args));
   console.log(handoff.rule);
   if (!verifyAutoCertifyAllowed) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId) || result.row || taskId);

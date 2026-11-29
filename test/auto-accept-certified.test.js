@@ -1005,3 +1005,86 @@ test('verifyCommandEnv keeps caller PATH order and only appends missing dirs', (
   assert.equal(withBin[0], binDir);
   assert.equal(withBin.filter((p) => p === binDir).length, 1);
 });
+
+test('CLI-1528: job with recorded commit touching only non-skill files is not held by dirty skills in main folder', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-1528-noskill-'));
+  try {
+    assert.equal(spawnSync('git', ['init', '-q', '-b', 'master'], { cwd: root }).status, 0);
+    spawnSync('git', ['config', 'user.email', 'test@test'], { cwd: root });
+    spawnSync('git', ['config', 'user.name', 'test'], { cwd: root });
+    fs.mkdirSync(path.join(root, 'test'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'test', 'ok.test.js'), 'require("node:test")("ok", () => {});\n');
+    fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'lib', 'foo.js'), 'module.exports = {};\n');
+    spawnSync('git', ['add', '.'], { cwd: root });
+    spawnSync('git', ['commit', '-qm', 'init'], { cwd: root });
+    fs.writeFileSync(path.join(root, 'lib', 'bar.js'), 'module.exports = 1;\n');
+    spawnSync('git', ['add', 'lib/bar.js'], { cwd: root });
+    spawnSync('git', ['commit', '-qm', 'add bar'], { cwd: root });
+    const commitSha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    // Unrelated dirty skill file sitting unsaved in the main folder (like the 44 files in personal_context).
+    fs.mkdirSync(path.join(root, 'atris', 'skills', 'dirty-skill'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'atris', 'skills', 'dirty-skill', 'SKILL.md'), '---\nname: dirty\n---\nDirty skill\n');
+
+    const withCommit = reviewTask({
+      metadata: {
+        work_commit: commitSha,
+        verify: 'node --test',
+        latest_agent_proof: 'node --test passed',
+      },
+      review: { proof: 'node --test passed' },
+    });
+    withCommit.workspace_root = root;
+    const accepted = evaluateAutoAccept(withCommit, { acceptAll: true, executeVerify: true });
+    assert.equal(accepted.eligible, true, JSON.stringify(accepted));
+
+    // Without a recorded commit, the dirty skill file still holds the job (fail closed).
+    const withoutCommit = reviewTask({
+      metadata: {
+        verify: 'node --test',
+        latest_agent_proof: 'node --test passed',
+      },
+      review: { proof: 'node --test passed' },
+    });
+    withoutCommit.workspace_root = root;
+    const held = evaluateAutoAccept(withoutCommit, { acceptAll: true, executeVerify: true });
+    assert.equal(held.eligible, false, JSON.stringify(held));
+    assert.equal(held.reason, 'skill_eval_receipt_required');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('CLI-1528: job with recorded commit touching a skill file IS held by skill eval gate', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-1528-skill-'));
+  try {
+    assert.equal(spawnSync('git', ['init', '-q', '-b', 'master'], { cwd: root }).status, 0);
+    spawnSync('git', ['config', 'user.email', 'test@test'], { cwd: root });
+    spawnSync('git', ['config', 'user.name', 'test'], { cwd: root });
+    fs.mkdirSync(path.join(root, 'test'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'test', 'ok.test.js'), 'require("node:test")("ok", () => {});\n');
+    fs.mkdirSync(path.join(root, 'atris', 'skills', 'my-skill'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'atris', 'skills', 'my-skill', 'SKILL.md'), '---\nname: my-skill\n---\nA skill\n');
+    spawnSync('git', ['add', '.'], { cwd: root });
+    spawnSync('git', ['commit', '-qm', 'init with skill'], { cwd: root });
+    fs.writeFileSync(path.join(root, 'atris', 'skills', 'my-skill', 'SKILL.md'), '---\nname: my-skill\n---\nUpdated skill\n');
+    spawnSync('git', ['add', '.'], { cwd: root });
+    spawnSync('git', ['commit', '-qm', 'update skill'], { cwd: root });
+    const commitSha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+
+    const task = reviewTask({
+      metadata: {
+        work_commit: commitSha,
+        verify: 'node --test',
+        latest_agent_proof: 'node --test passed',
+      },
+      review: { proof: 'node --test passed' },
+    });
+    task.workspace_root = root;
+    const held = evaluateAutoAccept(task, { acceptAll: true, executeVerify: true });
+    assert.equal(held.eligible, false, JSON.stringify(held));
+    assert.equal(held.reason, 'skill_eval_receipt_required');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
