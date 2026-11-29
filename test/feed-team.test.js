@@ -55,14 +55,28 @@ test('settings: one default model, stored in the project atris config; an unavai
   assert.equal(JSON.parse(fs.readFileSync(path.join(ctx.root, 'atris', '.config'), 'utf8')).feed.default_engine, 'codex');
 });
 
-test('settings: a member\'s own roster line, else the feed default, else the house pick', (t) => {
+test('settings: a member thinks on the model its role was given, else the feed model, else the house pick; the feed model can power everyone', (t) => {
   const ctx = project(t, ['scout', 'writer'], { engine: null });
   const workspace = team.memberEngine(ctx.root, 'writer');
   assert.equal(workspace.source, 'house');
+  // For everyone with no feed model saved: the model shown in effect becomes it.
+  assert.deepEqual([team.setEveryone(ctx.root, 'on', { env: ctx.env }).default_engine, team.memberEngine(ctx.root, 'writer').source], [workspace.id, 'everyone']);
   fs.writeFileSync(path.join(ctx.root, 'atris', '.config'), JSON.stringify({ feed: { default_engine: 'codex' } }));
   fs.writeFileSync(path.join(ctx.root, 'atris', 'ROSTER.md'), '# roster\n\n## team\n- scout: haiku\n');
   assert.deepEqual([team.memberEngine(ctx.root, 'scout').id, team.memberEngine(ctx.root, 'scout').source], ['haiku', 'member']);
   assert.deepEqual([team.memberEngine(ctx.root, 'writer').id, team.memberEngine(ctx.root, 'writer').source], ['codex', 'feed']);
+  // The member file names the role's intelligence too: its agent, model and effort, run as named.
+  const file = path.join(ctx.root, 'atris', 'team', 'writer', 'MEMBER.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/^---\n/, '---\nagent: claude\nmodel: claude-opus-5-5\neffort: medium\n'));
+  const own = team.memberEngine(ctx.root, 'writer');
+  assert.deepEqual([own.id, own.source, own.from, own.model, own.effort, own.name], ['claude', 'member', 'card', 'claude-opus-5-5', 'medium', 'Claude Opus 5.5']);
+  assert.deepEqual(team.turnInvocation(own, 'hi').args.slice(0, 6), ['-p', 'hi', '--model', 'claude-opus-5-5', '--effort', 'medium'], 'the named model runs, never a smaller one');
+  // Set for everyone, the feed model powers every member until a person turns that off.
+  assert.throws(() => team.setEveryone(ctx.root, 'on', { env: ctx.agentEnv }), (e) => e.status === 403);
+  assert.equal(team.setEveryone(ctx.root, 'on', { env: ctx.env }).everyone, true);
+  assert.deepEqual([team.memberEngine(ctx.root, 'writer').id, team.memberEngine(ctx.root, 'writer').source], ['codex', 'everyone']);
+  assert.equal(team.setEveryone(ctx.root, 'off', { env: ctx.env }).everyone, false);
+  assert.equal(team.memberEngine(ctx.root, 'writer').id, 'claude');
 });
 
 // ------------------------------------------------------------ ON and OFF
@@ -72,7 +86,7 @@ test('members: on or off from the existing member switch; a member nobody switch
   fs.writeFileSync(path.join(ctx.root, 'atris', 'team', 'boss', 'MEMBER.md'), '---\nname: boss\nrole: Owner\ntype: human\n---\n');
   let list = team.listMembers(ctx.root, { env: ctx.env });
   assert.equal(list.on, 0);
-  assert.deepEqual(Object.keys(list.members[0]).sort(), ['doing', 'engine', 'engine_available', 'engine_name', 'engine_source', 'last_active', 'name', 'on', 'role']);
+  assert.deepEqual(Object.keys(list.members[0]).sort(), ['doing', 'engine', 'engine_available', 'engine_name', 'engine_source', 'last_active', 'model', 'name', 'on', 'role']);
   list = team.setOn(ctx.root, 'scout', true, { env: ctx.env });
   assert.equal(list.members.find((m) => m.name === 'scout').on, true);
   assert.equal(list.members.find((m) => m.name === 'scout').engine, 'codex');

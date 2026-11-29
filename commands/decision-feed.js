@@ -303,11 +303,12 @@ function printText(command, out, { streamed = false } = {}) {
   }
   if (command === 'engines') {
     for (const e of out.engines) console.log(`${e.available ? 'ready' : '-    '}  ${e.id.padEnd(14)} ${e.name} (${e.kind})${e.reason ? `: ${e.reason}` : ''}`);
-    console.log(`default for members with none of their own: ${out.engine_in_effect}`);
+    console.log(`${out.everyone ? 'feed model for everyone' : 'feed model for members with none of their own'}: ${out.engine_name || out.engine_in_effect}`);
     return;
   }
   if (command === 'settings') {
-    console.log(`default model: ${out.engine_in_effect}${out.default_engine ? '' : ' (picked for you: Codex on this computer when it is signed in, else Atris 2 Fast)'}${out.engine_available ? '' : `, cannot run here: ${out.engine_reason}`}`);
+    console.log(`feed model: ${out.engine_name || out.engine_in_effect}${out.default_engine ? '' : ' (picked for you: Codex on this computer when it is signed in, else Atris 2 Fast)'}${out.engine_available ? '' : `, cannot run here: ${out.engine_reason}`}`);
+    console.log(out.everyone ? 'powers: everyone on the team' : 'powers: members with no model of their own; the rest think on their own');
     const standing = out.standing_yes;
     if (standing) {
       const today = standing.count_readable ? `${standing.started_today} of ${standing.per_day} started today` : 'today\'s count cannot be read, so nothing starts';
@@ -535,9 +536,14 @@ async function run(args = [], context = {}) {
       out = feed.requestMoreIdeas(root, { env, deps });
     } else if (sub === 'settings') {
       if (positional[1] === 'set') {
-        if (!positional[2] || positional[3] === undefined) throw new feed.FeedError(400, 'usage: atris feed settings set default-engine <id> | member-engine <member> <id|none> | local-pings-per-day <n> | cloud-pings-per-day <n> | member-gap-seconds <n> | standing-yes on|off | standing-yes-per-day <n>');
+        if (!positional[2] || positional[3] === undefined) throw new feed.FeedError(400, 'usage: atris feed settings set default-engine <id> | default-model <id> <model> | everyone on|off | member-engine <member> <id|none> [model] | local-pings-per-day <n> | cloud-pings-per-day <n> | member-gap-seconds <n> | standing-yes on|off | standing-yes-per-day <n>');
         if (positional[2] === 'default-engine') out = team().setDefaultEngine(root, positional[3], { env });
-        else if (positional[2] === 'member-engine') out = team().setMemberEngine(root, positional[3], positional[4], { env });
+        else if (positional[2] === 'default-model') {
+          if (!positional[4]) throw new feed.FeedError(400, 'Pick a model for this engine.');
+          out = team().setDefaultEngine(root, positional[3], { env, model: positional[4] });
+        }
+        else if (positional[2] === 'everyone') out = team().setEveryone(root, positional[3], { env });
+        else if (positional[2] === 'member-engine') out = team().setMemberEngine(root, positional[3], positional[4], { env, ...(positional[5] ? { model: positional[5] } : {}) });
         else if (['standing-yes', 'standing-yes-per-day'].includes(positional[2])) out = standingYes().setStandingYes(root, positional[2], positional[3], { env });
         else out = team().setLimit(root, positional[2], positional[3], { env });
       } else if (positional[1]) {
