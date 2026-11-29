@@ -21,7 +21,7 @@ function standingYes() {
 const VALUE_FLAGS = new Set([
   '--filter', '--limit', '--cursor', '--since', '--as', '--title', '--why', '--body', '--detail',
   '--visual', '--kind', '--lane', '--note', '--story', '--reason', '--card', '--proof', '--text', '--engine', '--choose', '--member', '--wait', '--cards', '--goal',
-  '--reply',
+  '--reply', '--days',
   '--session', '--ask', '--append-b64', '--failed',
 ]);
 const BOOL_FLAGS = new Set(['--first', '--last', '--stream', '--no-call', '--ask', '--retry', '--run', '--tagged', '--independent', '--confirm', '--dry-run', '--undo', '--done', '--needs-sign-in']);
@@ -54,6 +54,12 @@ function parse(args) {
   return { positional, flags, json };
 }
 
+// What powered a role's post: --engine "<words>" when given (empty says nothing),
+// else what this shell honestly shows (lib/feed-powered.js). Never changes the author.
+function powered(flags, env) {
+  return require('../lib/feed-powered').poweredByFor(flags.engine, env);
+}
+
 function visualFlag(raw) {
   if (raw === undefined) return undefined;
   try {
@@ -76,6 +82,9 @@ const HELP = [
   '       atris feed propose --as <member> --title "<title>" --why "<how it moves the goal>"',
   '                          [--body "<text>"] [--detail "<technical notes>"] [--visual \'<json>\']',
   '                          [--kind proposal|question] [--lane money|billing|...] [--story "<line>"]',
+  '                          [--engine "<what powers this, like Claude Code on Sam\'s Mac>"]   on propose, revise, talk --as,',
+  '                          reply --as and emit --as: shown under the role\'s name. Without it the feed fills it only from what this',
+  '                          shell shows (a tool\'s own marker, like Claude Code or Codex, and this computer\'s name); --engine "" says nothing',
   '       atris feed decide <card> approve|dismiss [--note "<text>"]',
   '       atris feed dismiss <card> [<card> ...] [--undo]',
   '                          (takes cards off your feed: an idea or question waiting for you is dismissed as with decide;',
@@ -100,6 +109,7 @@ const HELP = [
   '                          runs on Codex on this computer when it is signed in, else Atris 2 Fast; Fable and Claude Code run only when you pick them here.',
   '       atris feed engines                  the models usable on this computer right now (the Atris models: atris-fast, atris-pro, atris-max)',
   '       atris feed members                  the team: on or off, model in effect, last active, what it is doing; [cloud on|off] when the cloud wake switch disagrees',
+  '       atris feed powered [--days 7]       per team member, what powered its cards and comments in the last days, and how many',
   '       atris feed member on|off <name>          also sets waking on notes in the cloud, in a business folder',
   '       atris feed ping [<member>] [--reason scroll|heartbeat|event|refresh|more] [--stream]',
   '                          (members think up ideas in one fast turn each, up to 3 at once; --stream prints cards as they are written)',
@@ -148,6 +158,11 @@ const HELP = [
   `in the background (at most ${feed.FEED_MAX_RUNNING} at once; the rest wait in order).`,
 ];
 
+// ", powered by Claude Code on Sam's Mac" after a role's name, or nothing.
+function poweredText(post) {
+  return post && post.powered_by ? `, powered by ${post.powered_by}` : '';
+}
+
 function textCard(card) {
   const note = card.kind === 'post' || card.kind === 'ask';
   const waiting = card.source.type === 'session';
@@ -160,12 +175,12 @@ function textCard(card) {
   if (card.why) lines.push(`        why: ${card.why}`);
   if (card.kind === 'result' || card.proof.status !== 'none') lines.push(`        proof: ${card.proof.status}`);
   if (card.run && card.run.status === 'queued') lines.push(`        waiting to start, number ${card.run.position} in line`);
-  lines.push(`        ${card.author.name} · ${card.id}`);
+  lines.push(`        ${card.author.name}${poweredText(card)} · ${card.id}`);
   const count = card.reply_count || 0;
   const social = [(card.reactions || []).map((r) => `${r.emoji} ${r.count}`).join(' '), count ? `${count} repl${count === 1 ? 'y' : 'ies'}` : '']
     .filter(Boolean).join(' · ');
   if (social) lines.push(`        ${social}`);
-  for (const reply of card.replies || []) lines.push(`          ${reply.author.name}${reply.kind ? ` (${reply.kind})` : ''}: ${reply.text}`);
+  for (const reply of card.replies || []) lines.push(`          ${reply.author.name}${reply.kind ? ` (${reply.kind})` : ''}${poweredText(reply)}: ${reply.text}`);
   if (card.outcome) {
     lines.push(`        outcome: ${card.outcome.answer}`);
     lines.push(`        next: ${card.outcome.next} (${card.outcome.owner.type === 'user' ? 'yours' : `${card.outcome.owner.name} has it next`})`);
@@ -224,7 +239,7 @@ function printText(command, out, { streamed = false } = {}) {
     return;
   }
   if (command === 'messages') {
-    for (const message of out.messages) console.log(`${message.from.name}: ${message.text}`);
+    for (const message of out.messages) console.log(`${message.from.name}${poweredText(message)}: ${message.text}`);
     if (out.reply_pending) console.log('(waiting for the team member to answer)');
     if (!out.messages.length) console.log('no messages yet');
     return;
@@ -246,11 +261,11 @@ function printText(command, out, { streamed = false } = {}) {
     return;
   }
   if (command === 'ask') {
-    console.log(`${out.reply.author.name}: ${out.reply.text}`);
+    console.log(`${out.reply.author.name}${poweredText(out.reply)}: ${out.reply.text}`);
     return;
   }
   if (command === 'replies') {
-    for (const reply of out.replies) console.log(`${reply.author.name}: ${reply.text}`);
+    for (const reply of out.replies) console.log(`${reply.author.name}${poweredText(reply)}: ${reply.text}`);
     if (!out.replies.length) console.log('no comments yet');
     if (out.truncated) console.log(`(${out.reply_count + (out.dropped || 0) - out.replies.length} older comment(s) not shown)`);
     return;
@@ -260,13 +275,25 @@ function printText(command, out, { streamed = false } = {}) {
     return;
   }
   if (command === 'talk') {
-    if (out.reply) console.log(`${out.reply.from.name}: ${out.reply.text}`);
+    if (out.reply) console.log(`${out.reply.from.name}${poweredText(out.reply)}: ${out.reply.text}`);
+    else if (out.message && out.message.from.type === 'agent') console.log(`${out.message.from.name}${poweredText(out.message)}: ${out.message.text}`);
     else console.log(out.reply_skipped || 'sent.');
     return;
   }
   if (command === 'members') {
     const { mismatchMark } = require('../lib/wake-sync');
     for (const m of out.members) console.log(`${m.on ? 'on ' : 'off'}  ${m.name.padEnd(14)} ${m.engine_name}${m.engine_available ? '' : ' (cannot run here)'}${m.doing ? `  · ${m.doing}` : ''}${mismatchMark(m)}`);
+    return;
+  }
+  if (command === 'powered') {
+    for (const role of out.roles) {
+      console.log(role.member);
+      for (const e of role.engines) {
+        const counts = [e.cards ? `${e.cards} card${e.cards === 1 ? '' : 's'}` : '', e.comments ? `${e.comments} comment${e.comments === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+        console.log(`  ${e.powered_by || 'not recorded'}: ${counts}`);
+      }
+    }
+    if (!out.roles.length) console.log(`nothing posted by the team in the last ${out.days} days`);
     return;
   }
   if (command === 'member') {
@@ -440,7 +467,8 @@ async function run(args = [], context = {}) {
     } else if (sub === 'propose') {
       out = feed.proposeCard(root, {
         as: flags.as, title: flags.title, why: flags.why, body: flags.body, detail: flags.detail,
-        visual: visualFlag(flags.visual), kind: flags.kind, lane: flags.lane, story: flags.story, env,
+        visual: visualFlag(flags.visual), kind: flags.kind, lane: flags.lane, story: flags.story,
+        powered_by: powered(flags, env), env,
       });
       // A teammate backing an idea can make it able to start by the standing yes.
       if (out.merged) standingYes().standingYesQuietly(root, { env, deps });
@@ -481,7 +509,9 @@ async function run(args = [], context = {}) {
           command = 'ask';
           out = await team().askMember(root, { member: flags.member, cardId: card, text: flags.text || positional.slice(2).join(' '), independent: flags.independent === true, engine: flags.engine, env, deps, onEvent });
         } else {
-          out = await feed.talk(root, card, positional.slice(2).join(' '), { as: flags.as, choose: flags.choose, env, deps, onEvent });
+          out = await feed.talk(root, card, positional.slice(2).join(' '), {
+            as: flags.as, choose: flags.choose, ...(flags.as ? { powered_by: powered(flags, env) } : {}), env, deps, onEvent,
+          });
         }
       } catch (error) {
         const known = feed.asFeedError(error);
@@ -499,7 +529,7 @@ async function run(args = [], context = {}) {
       if (!positional[1]) throw new feed.FeedError(400, 'usage: atris feed revise <card> --as <member> ...');
       out = feed.revise(root, positional[1], {
         as: flags.as, title: flags.title, why: flags.why, body: flags.body, detail: flags.detail,
-        visual: visualFlag(flags.visual), story: flags.story, env,
+        visual: visualFlag(flags.visual), story: flags.story, powered_by: powered(flags, env), env,
       });
     } else if (sub === 'more') {
       out = feed.requestMoreIdeas(root, { env, deps });
@@ -521,6 +551,8 @@ async function run(args = [], context = {}) {
       // One on/off per member, marked when the cloud note-wake switch disagrees.
       const sync = require('../lib/wake-sync');
       out = sync.markMembers(team().listMembers(root, { env }), await sync.cloudSwitches(root, deps));
+    } else if (sub === 'powered') {
+      out = require('../lib/feed-powered').tally(root, { days: flags.days === undefined ? 7 : flags.days, env });
     } else if (sub === 'member') {
       const [, onOff, name] = positional;
       if (!['on', 'off'].includes(onOff) || !name) throw new feed.FeedError(400, 'usage: atris feed member on|off <name>');
@@ -551,7 +583,7 @@ async function run(args = [], context = {}) {
       out = team().emit(root, {
         as: flags.as, type: positional[1], title: flags.title, why: flags.why, body: flags.body, detail: flags.detail,
         visual: visualFlag(flags.visual), lane: flags.lane, card: flags.card, proof: flags.proof,
-        text: flags.text || positional.slice(2).join(' '), env, deps,
+        text: flags.text || positional.slice(2).join(' '), powered_by: flags.as ? powered(flags, env) : null, env, deps,
       });
     } else if (sub === 'clear') {
       out = room().clear(root, { env, confirmed: flags.confirm === true });
@@ -567,7 +599,7 @@ async function run(args = [], context = {}) {
       const card = positional[1];
       const text = flags.text || positional.slice(2).join(' ');
       if (!card || !text) throw new feed.FeedError(400, 'usage: atris feed reply <card> "<text>" [--as <member>]');
-      out = await room().replySynced(root, card, text, { as: flags.as, env, deps });
+      out = await room().replySynced(root, card, text, { as: flags.as, ...(flags.as ? { powered_by: powered(flags, env) } : {}), env, deps });
     } else if (sub === 'replies') {
       if (!positional[1]) throw new feed.FeedError(400, 'usage: atris feed replies <card> [--limit N]');
       out = room().replies(root, positional[1], { limit: flags.limit, env });
@@ -633,7 +665,7 @@ async function run(args = [], context = {}) {
 
 const DECISION_SUBCOMMANDS = new Set(['cards', 'theme', 'propose', 'decide', 'pass', 'dismiss', 'unqueue', 'move', 'talk', 'messages', 'revise', 'more', 'run', 'help',
   'waiting',
-  'settings', 'engines', 'members', 'member', 'ping', 'think', 'emit', 'events', 'start', 'doctor', 'repair', 'notes',
+  'settings', 'engines', 'members', 'powered', 'member', 'ping', 'think', 'emit', 'events', 'start', 'doctor', 'repair', 'notes',
   'say', 'react', 'reply', 'replies', 'discuss', 'work', 'clear', 'setup', 'scrub-keys', 'turns']);
 
 const LEGACY_BARE_NOTICE = 'note: bare `atris feed` now opens the decision feed. Output is not a terminal, so this run showed the '
