@@ -48,7 +48,7 @@ Some found failures live in the desktop app or the backend. Their rows here prov
 | 40 | 200 rounds with failures and a restart leave no copies and nothing stuck | soak: 200 rounds with a failing, slow model and a restart leave no copies, nothing stuck, and an empty line | yes |
 | 41 | The models list says what can run here, local and cloud, and why not | engines: what can run here, local and cloud, each with a reason when it cannot | yes |
 | 42 | One default model; a pick that cannot run is refused, never saved | settings: one default model, stored in the project atris config; an unavailable pick is refused, never saved | yes |
-| 43 | A member's own model, else the feed default, else the house pick (Codex here, else Atris 2 Fast; never a costly model unless a person picked it for the feed) | settings: a member's own roster line, else the feed default, else the house pick | yes |
+| 43 | A member thinks on the model its role was given (its roster line, else its member file's agent, model and effort, run as named), else the feed model, else the house pick; set for everyone, the feed model powers every member | settings: a member thinks on the model its role was given, else the feed model, else the house pick; the feed model can power everyone | yes |
 | 44 | ON and OFF use the existing member switch; nobody is on by accident | members: on or off from the existing member switch; a member nobody switched on is off | yes |
 | 45 | Approving an idea from an OFF member says so and starts nothing | members: approving an idea from an OFF member says so and starts nothing | yes |
 | 46 | An approval whose model cannot run is refused plainly | members: an approval whose model cannot run here is refused plainly | yes |
@@ -134,6 +134,8 @@ Some found failures live in the desktop app or the backend. Their rows here prov
 | 125 | `atris feed turns` lists waiting turns oldest first with no message text; show and answer refuse unknown, expired and badly named ids before touching a file | turns: list, show and answer refuse unknown, expired and badly named turns, and list shows no message text | yes |
 | 126 | `thinking` stays true while a background teammate process started under the switch is alive | turns: thinking is true while a background teammate process started under the switch is alive, false once it is gone | no |
 | 127 | Without the switch a cloud turn goes to the network call exactly as before | turns: without the switch a cloud turn goes to the network call as before and writes no file | yes |
+| 128 | Every member reads the team's day before it speaks: the owner's chats with each teammate, their work notes and what landed, never a card line, a dry run or one member's own notes | the team's day: every member hears the owner's chats, work notes and what changed; card lines, dry runs and one member's notes stay out | yes |
+| 129 | The team proposes a new teammate as one card; only the owner's yes adds it, turned on. The card then says it joined | stream: a teammate proposal becomes one card; the owner's yes adds the teammate, turned on. The card says it joined | yes |
 
 ## The caller makes the model call
 
@@ -153,7 +155,7 @@ The one who asked then closes it in its next thought, and is asked before everyo
 
 ## Which model the feed runs on
 
-With no choice made, the feed runs on Codex on this computer when it is installed and signed in, else Atris 2 Fast. The Atris models are `atris-fast` (Atris 2 Fast), `atris-pro` (Atris 2 Pro) and `atris-max` (Atris 2 Max); they need this computer signed in to Atris, and a missing, expired or scoped pass counts as signed out (`lib/sentinel-cloud.js` `modelSignIn`). The workspace's saved engine is not used. A member's roster line is used unless it names a costly model (`fable`, `claude`); then it is passed over and reported as `skipped`. A costly model runs in the feed only when a person picked it for the feed: `atris feed settings set default-engine <id>`, `atris feed settings set member-engine <member> <id|none>`, or one ask with `atris feed talk --member <name> --engine <id>`.
+Each member thinks on the intelligence its role was given: its roster line, else the `agent` (or `engine`), `model` and `effort` lines of its MEMBER.md, run as named and never swapped for a smaller model. The feed model (`atris feed settings set default-engine <id>`, with a model `default-model <id> <model>`) fills in for a member with none of its own; with `atris feed settings set everyone on` it powers every member until it is turned off. A person's pick for one member (`atris feed settings set member-engine <member> <id|none> [model]`) or for one ask (`atris feed talk --member <name> --engine <id>`) comes first. With no choice made anywhere, the feed runs on Codex on this computer when it is installed and signed in, else Atris 2 Fast. The Atris models are `atris-fast` (Atris 2 Fast), `atris-pro` (Atris 2 Pro) and `atris-max` (Atris 2 Max); they need this computer signed in to Atris. A missing, expired or scoped pass counts as signed out (`lib/sentinel-cloud.js` `modelSignIn`). The workspace's saved engine is not used.
 
 ## The feed asking by itself
 
