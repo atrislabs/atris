@@ -43,22 +43,22 @@ const PROPOSE = ['propose', '--as', 'scout', '--title', 'Call the ten oldest lea
 test('--engine is saved on the card as powered_by and shown under the role, the author stays the role', async (t) => {
   const ctx = project(t);
   const env = plain(ctx);
-  const { code, out } = await cliJson(ctx, [...PROPOSE, '--engine', 'Claude Code on Keshav’s Mac'], env);
+  const { code, out } = await cliJson(ctx, [...PROPOSE, '--engine', 'Claude Code on Sam’s Mac'], env);
   assert.equal(code, 0);
-  assert.equal(out.card.powered_by, "Claude Code on Keshav's Mac");
+  assert.equal(out.card.powered_by, "Claude Code on Sam's Mac");
   assert.equal(out.card.author.id, 'agent:scout');
   assert.equal(out.card.author.name, 'scout');
   const listed = feed.listCards(ctx.root, { env, limit: 50 }).cards.find((card) => card.id === out.card.id);
-  assert.equal(listed.powered_by, "Claude Code on Keshav's Mac");
+  assert.equal(listed.powered_by, "Claude Code on Sam's Mac");
   const text = await cli(ctx, ['cards'], env);
-  assert.match(text.text, /scout, powered by Claude Code on Keshav's Mac · task:/);
+  assert.match(text.text, /scout, powered by Claude Code on Sam's Mac · task:/);
 });
 
 test('without --engine a tool marker in the shell names the tool, with the machine when it is known', async (t) => {
   const ctx = project(t);
-  const env = plain(ctx, { CLAUDECODE: '1', ATRIS_MACHINE_NAME: 'Keshav’s MacBook Pro' });
+  const env = plain(ctx, { CLAUDECODE: '1', ATRIS_MACHINE_NAME: 'Sam’s MacBook Pro' });
   const { out } = await cliJson(ctx, PROPOSE, env);
-  assert.equal(out.card.powered_by, "Claude Code on Keshav's MacBook Pro");
+  assert.equal(out.card.powered_by, "Claude Code on Sam's MacBook Pro");
   assert.equal(out.card.author.id, 'agent:scout');
 });
 

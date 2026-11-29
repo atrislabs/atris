@@ -82,7 +82,7 @@ const HELP = [
   '       atris feed propose --as <member> --title "<title>" --why "<how it moves the goal>"',
   '                          [--body "<text>"] [--detail "<technical notes>"] [--visual \'<json>\']',
   '                          [--kind proposal|question] [--lane money|billing|...] [--story "<line>"]',
-  '                          [--engine "<what powers this, like Claude Code on Keshav\'s Mac>"]   on propose, revise, talk --as,',
+  '                          [--engine "<what powers this, like Claude Code on Sam\'s Mac>"]   on propose, revise, talk --as,',
   '                          reply --as and emit --as: shown under the role\'s name. Without it the feed fills it only from what this',
   '                          shell shows (a tool\'s own marker, like Claude Code or Codex, and this computer\'s name); --engine "" says nothing',
   '       atris feed decide <card> approve|dismiss [--note "<text>"]',
@@ -158,7 +158,7 @@ const HELP = [
   `in the background (at most ${feed.FEED_MAX_RUNNING} at once; the rest wait in order).`,
 ];
 
-// ", powered by Claude Code on Keshav's Mac" after a role's name, or nothing.
+// ", powered by Claude Code on Sam's Mac" after a role's name, or nothing.
 function poweredText(post) {
   return post && post.powered_by ? `, powered by ${post.powered_by}` : '';
 }
