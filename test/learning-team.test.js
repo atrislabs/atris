@@ -140,6 +140,18 @@ test('note checks fail below three notes and cap at four', () => {
   assert.equal(learn.validateNotes(null, sources).ok, false);
 });
 
+test('fact limits retain one fact per section before second facts', () => {
+  const sources = [{ id: 'S1', summary: '# First\nfirst facts\n# Second\nsecond fact' }];
+  const facts = Array.from({ length: 14 }, (_, i) => ({ section: 'S1.1', text: `First ${i}` }));
+  facts.push({ section: 'S1.2', text: 'Second section fact' });
+  const notes = ['A', 'B', 'C'].map((title, i) => ({ title, rule: title, sources: ['S1'], facts: i ? [] : facts }));
+  const result = learn.validateNotes({ notes }, sources);
+  assert.equal(result.ok, true);
+  assert.equal(result.notes[0].facts.length, 14);
+  assert.ok(result.notes[0].facts.includes('Second section fact'));
+  assert.ok(!result.notes[0].facts.includes('First 13'));
+});
+
 test('index update adds one learning line and replaces it on rerun', () => {
   const start = '# Atris Wiki Index\n\n## Concepts\n\n- keep me\n';
   const once = learn.updateIndexText(start, { slug: 'agent-security', line: '- first (briefs/agent-security.md)' });
