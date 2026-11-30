@@ -218,7 +218,6 @@ const {
   missingOwnerMemberWarning,
   ensureMemberMissionFile,
   removeLegacyGeneratedMissionViews,
-  defaultMissionEffort,
   runMissionAudible,
 } = require('../lib/mission-core');
 const { EFFORT_LEVELS } = require('../lib/effort-router');

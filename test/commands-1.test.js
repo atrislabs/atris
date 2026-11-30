@@ -1957,7 +1957,7 @@ test('member wake discovers autonomous objective from env-declared external sign
       reward: 0.2,
       next_task_suggestion: 'Scan customer behavior metrics for autonomous objective gaps',
       lesson: 'External metrics show repeated user dropoff before member objective creation.',
-      created_at: '2026-06-03T09:00:00.000Z',
+      created_at: new Date().toISOString(),
     })}\n`, 'utf8');
 
     const wake = runCli(['member', 'wake', 'command-leader', '--json'], {
@@ -1992,7 +1992,7 @@ test('member wake discovers autonomous objective from configured metrics signal 
       schema: 'atris.metrics.problem_signal.v1',
       current_blocker: 'API metrics show onboarding users stall before any member objective exists.',
       recommended_next_action: 'Patch onboarding API conversion drop from user behavior metrics',
-      created_at: '2026-06-03T09:15:00.000Z',
+      created_at: new Date().toISOString(),
     })}\n`, 'utf8');
 
     const wake = runCli(['member', 'wake', 'command-leader', '--json'], { cwd: dir });
