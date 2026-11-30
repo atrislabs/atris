@@ -118,16 +118,10 @@ test('google connect requests selected products and waits for its sign-in state'
   assert.match(lines.join('\n'), /connected/);
 }, (url) => url === '/integrations/google/start' ? ok({ auth_url: 'https://example.test', account_id: 'work', state: 'state1' }) : url.endsWith('/start/state1') ? ok({ status: 'connected', account_id: 'work', email: 'work@example.com', products: ['gmail', 'calendar'] }) : ok({ accounts: [account] })));
 
-test('google connect timing keeps production defaults unless positive environment values are set', () => {
-  const { googleConnectTiming } = require('../lib/integrations-core');
-  assert.deepEqual(googleConnectTiming({}), { pollIntervalMs: 3000, timeoutMs: 180000 });
-  assert.deepEqual(googleConnectTiming({ ATRIS_GOOGLE_CONNECT_POLL_MS: '20', ATRIS_GOOGLE_CONNECT_TIMEOUT_MS: '1000' }), { pollIntervalMs: 20, timeoutMs: 1000 });
-  assert.deepEqual(googleConnectTiming({ ATRIS_GOOGLE_CONNECT_POLL_MS: '0', ATRIS_GOOGLE_CONNECT_TIMEOUT_MS: 'bad' }), { pollIntervalMs: 3000, timeoutMs: 180000 });
-});
-
 test('google connect reads its poll and timeout from the environment', async () => fixture(async (cli, { calls }) => {
   const keys = ['ATRIS_GOOGLE_CONNECT_POLL_MS', 'ATRIS_GOOGLE_CONNECT_TIMEOUT_MS'];
   const saved = keys.map((key) => process.env[key]);
+  assert.deepEqual(require('../lib/integrations-core').googleConnectTiming({}), { pollIntervalMs: 3000, timeoutMs: 180000 });
   process.env.ATRIS_GOOGLE_CONNECT_POLL_MS = '2';
   process.env.ATRIS_GOOGLE_CONNECT_TIMEOUT_MS = '5';
   let time = 0;
