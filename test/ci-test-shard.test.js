@@ -89,9 +89,19 @@ test('the real runner queues the expensive file before the alphabetically first 
   const root = fixture(t);
   write(root, 'test/a.test.js', "require('node:test')('light fixture', () => {});");
   write(root, 'test/gm-phone-health.test.js', "require('node:test')('heavy fixture', () => {});");
+  write(root, 'test/helpers/plain.js', "console.log('plain helper ran');");
+  const actions = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  t.after(() => {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  });
   const run = runGroup(root, '1/1');
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.deepEqual(run.stdout.match(/(?:heavy|light) fixture/g), ['heavy fixture', 'light fixture']);
+  for (const file of ['test/a.test.js', 'test/gm-phone-health.test.js', 'test/helpers/plain.js']) {
+    assert.ok(run.stdout.includes(`ci-file-timing ["${file}"`), file);
+  }
 });
 
 test('a failing real test returns failure and an empty group runs nothing', (t) => {
