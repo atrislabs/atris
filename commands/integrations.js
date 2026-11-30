@@ -34,8 +34,7 @@ const {
   loadCredentials,
   apiRequestJson,
   takeContext,
-  GMAIL_CONNECT_POLL_MS,
-  GMAIL_CONNECT_TIMEOUT_MS,
+  googleConnectTiming,
   GMAIL_SEND_USAGE,
   gmailVerdictsPath,
   appendGmailVerdicts,
@@ -483,8 +482,9 @@ async function googleConnect(name, products, business, deps = {}) {
   }
   if (!(deps.openAuthUrl || openGmailAuthUrl)(url, deps)) (deps.json ? console.error : console.log)(`open this url in your browser: ${url}`);
   if (!deps.json) console.log('waiting for google sign-in...');
-  const interval = deps.pollIntervalMs ?? GMAIL_CONNECT_POLL_MS;
-  const timeout = deps.timeoutMs ?? GMAIL_CONNECT_TIMEOUT_MS;
+  const timing = googleConnectTiming();
+  const interval = deps.pollIntervalMs ?? timing.pollIntervalMs;
+  const timeout = deps.timeoutMs ?? timing.timeoutMs;
   const count = Math.max(1, Math.ceil(timeout / interval));
   const now = deps.now || Date.now;
   const deadline = now() + timeout;
@@ -494,7 +494,7 @@ async function googleConnect(name, products, business, deps = {}) {
   for (let i = 0; i < count && now() < deadline; i += 1) {
     await sleep(Math.min(interval, Math.max(0, deadline - now())));
     if (now() >= deadline) break;
-    const pollOptions = { method: 'GET', token, timeoutMs: Math.max(1, Math.min(interval, deadline - now())), retries: 0 };
+    const pollOptions = { method: 'GET', token, timeoutMs: Math.max(1, Math.min(timing.requestTimeoutMs, deadline - now())), retries: 0 };
     const check = await apiRequestJson(`/integrations/google/start/${encodeURIComponent(state)}`, pollOptions);
     if (check.status === 404) {
       if (deps.json) return googleSignInFailure(check, { error: 'sign_in_expired', retry });
