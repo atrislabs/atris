@@ -121,7 +121,7 @@ test('google connect requests selected products and waits for its sign-in state'
 test('google connect reads its poll and timeout from the environment', async () => fixture(async (cli, { calls }) => {
   const keys = ['ATRIS_GOOGLE_CONNECT_POLL_MS', 'ATRIS_GOOGLE_CONNECT_TIMEOUT_MS'];
   const saved = keys.map((key) => process.env[key]);
-  assert.deepEqual(require('../lib/integrations-core').googleConnectTiming({}), { pollIntervalMs: 3000, timeoutMs: 180000 });
+  assert.deepEqual(require('../lib/integrations-core').googleConnectTiming({}), { pollIntervalMs: 3000, timeoutMs: 180000, requestTimeoutMs: 3000 });
   process.env.ATRIS_GOOGLE_CONNECT_POLL_MS = '2';
   process.env.ATRIS_GOOGLE_CONNECT_TIMEOUT_MS = '5';
   let time = 0;
@@ -132,7 +132,7 @@ test('google connect reads its poll and timeout from the environment', async () 
     keys.forEach((key, i) => { if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i]; });
   }
   assert.equal(time, 5);
-  assert.equal(calls.filter((call) => call.url === '/integrations/google/start/state1').length, 2);
+  assert.deepEqual(calls.filter((call) => call.url === '/integrations/google/start/state1').map((call) => call.options.timeoutMs), [3, 1]);
 }, (url) => url === '/integrations/google/start' ? ok({ auth_url: 'https://example.test', state: 'state1' }) : url.endsWith('/state1') ? ok({ status: 'pending' }) : ok({ accounts: [] })));
 
 test('personal google use saves selected products and the mail cache', async () => fixture(async (cli, { root, calls }) => {

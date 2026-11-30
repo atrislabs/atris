@@ -494,7 +494,7 @@ async function googleConnect(name, products, business, deps = {}) {
   for (let i = 0; i < count && now() < deadline; i += 1) {
     await sleep(Math.min(interval, Math.max(0, deadline - now())));
     if (now() >= deadline) break;
-    const pollOptions = { method: 'GET', token, timeoutMs: Math.max(1, Math.min(interval, deadline - now())), retries: 0 };
+    const pollOptions = { method: 'GET', token, timeoutMs: Math.max(1, Math.min(timing.requestTimeoutMs, deadline - now())), retries: 0 };
     const check = await apiRequestJson(`/integrations/google/start/${encodeURIComponent(state)}`, pollOptions);
     if (check.status === 404) {
       if (deps.json) return googleSignInFailure(check, { error: 'sign_in_expired', retry });
