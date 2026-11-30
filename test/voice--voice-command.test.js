@@ -134,7 +134,7 @@ test('card prints the voice card built from the repo doctrine, and --hook wraps 
     assert.strictEqual(voiceCommand(['card'], { ...options, stdout: plain.stream }), 0);
     assert.ok(plain.text.startsWith('Start with the answer. Name the exact thing in plain words'));
     assert.ok(plain.text.includes('Status example:\n'));
-    assert.ok(plain.text.endsWith('the change is ready.\n'));
+    assert.match(plain.text, /\nLanding example:\n\*\*[^*\n]+\*\* \*\*Done:\*\* [^\n]+\n$/);
 
     const hook = capture();
     assert.strictEqual(voiceCommand(['card', '--hook'], { ...options, stdout: hook.stream }), 0);
