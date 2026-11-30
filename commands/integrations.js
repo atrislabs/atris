@@ -34,8 +34,7 @@ const {
   loadCredentials,
   apiRequestJson,
   takeContext,
-  GMAIL_CONNECT_POLL_MS,
-  GMAIL_CONNECT_TIMEOUT_MS,
+  googleConnectTiming,
   GMAIL_SEND_USAGE,
   gmailVerdictsPath,
   appendGmailVerdicts,
@@ -483,8 +482,9 @@ async function googleConnect(name, products, business, deps = {}) {
   }
   if (!(deps.openAuthUrl || openGmailAuthUrl)(url, deps)) (deps.json ? console.error : console.log)(`open this url in your browser: ${url}`);
   if (!deps.json) console.log('waiting for google sign-in...');
-  const interval = deps.pollIntervalMs ?? GMAIL_CONNECT_POLL_MS;
-  const timeout = deps.timeoutMs ?? GMAIL_CONNECT_TIMEOUT_MS;
+  const timing = googleConnectTiming();
+  const interval = deps.pollIntervalMs ?? timing.pollIntervalMs;
+  const timeout = deps.timeoutMs ?? timing.timeoutMs;
   const count = Math.max(1, Math.ceil(timeout / interval));
   const now = deps.now || Date.now;
   const deadline = now() + timeout;

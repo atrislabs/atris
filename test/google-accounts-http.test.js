@@ -31,7 +31,7 @@ async function fixture(handler, run, { business = false, sticky, provisioned = f
   const part = (v) => Buffer.from(JSON.stringify(v)).toString('base64url');
   const token = `${part({ alg: 'none' })}.${part({ type: 'agent_access', sub: 'test-person', exp: 4102444800 })}.test`;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('ATRIS_')));
-  Object.assign(env, { HOME: root, USERPROFILE: root, PATH: `${path.join(root, 'bin')}${path.delimiter}${env.PATH}`, ATRIS_TOKEN: token, ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_GMAIL_ACCOUNT_FILE: path.join(root, 'mail.json'), ATRIS_SKIP_UPDATE_CHECK: '1', TERM_SESSION_ID: 'google-http-test' });
+  Object.assign(env, { HOME: root, USERPROFILE: root, PATH: `${path.join(root, 'bin')}${path.delimiter}${env.PATH}`, ATRIS_TOKEN: token, ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_GMAIL_ACCOUNT_FILE: path.join(root, 'mail.json'), ATRIS_GOOGLE_CONNECT_POLL_MS: '20', ATRIS_GOOGLE_CONNECT_TIMEOUT_MS: '1000', ATRIS_SKIP_UPDATE_CHECK: '1', TERM_SESSION_ID: 'google-http-test' });
   const runCli = (input, args) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [path.resolve(__dirname, '../bin/atris.js'), ...args], { cwd: root, env, stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let stdout = '', stderr = ''; child.stdout.on('data', (chunk) => { stdout += chunk; }); child.stderr.on('data', (chunk) => { stderr += chunk; });
