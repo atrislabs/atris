@@ -194,9 +194,13 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
   assert.match(prompt, /Use only these/);
 
   const wiki = path.join(root, 'atris', 'wiki');
+  const brief0 = () => fs.readFileSync(path.join(wiki, 'briefs', 'ai-agent-security.md'), 'utf8');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
-  assert.match(note, /^sources:\n {2}- https:\/\/example\.com\/incident$/m);
-  assert.match(note, /- S1\. \[Agent security incident write-up\]\(https:\/\/example\.com\/incident\) \(\[discussion\]\(https:\/\/news\.ycombinator\.com\/item\?id=11\)\), post, 2026-11-01/);
+  // Short header; the URLs live once, in the topic brief's source list.
+  assert.match(note, /^---\nsources: \[S1\]\nlast_compiled: /);
+  assert.ok(!/https?:\/\//.test(note));
+  assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\), which lists sources S1 from 2026-11-08\./);
+  assert.match(brief0(), /- S1\. \[Agent security incident write-up\]\(https:\/\/example\.com\/incident\) \(\[discussion\]\(https:\/\/news\.ycombinator\.com\/item\?id=11\)\), post, 2026-11-01/);
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
   assert.match(note, /\[Plant faults in tests\]\(plant-faults\.md\): open when you set up an agent review/);
   assert.ok(!/\u2014/.test(note));
