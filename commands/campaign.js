@@ -950,12 +950,34 @@ async function driveLoop(args, ctx, verb, view) {
 // work to do. The overnight heartbeat (atris pulse tick) calls it, so campaigns stacked
 // before bed keep moving all night: when one finishes, the next tick picks the next.
 // Skipped: done, paused, out of money, waiting on a person, or driven by another run.
+// When `atris campaign tick` last pushed each campaign, kept beside the store.
+function tickTurnsFile(home) {
+  return home ? path.join(home, 'tick-turns.json') : null;
+}
+
+function readTickTurns(home) {
+  const file = tickTurnsFile(home);
+  try { return file ? JSON.parse(fs.readFileSync(file, 'utf8')) || {} : {}; } catch { return {}; }
+}
+
+function writeTickTurn(home, id, at) {
+  const file = tickTurnsFile(home);
+  if (!file) return;
+  try {
+    const turns = readTickTurns(home);
+    turns[id] = at;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `${JSON.stringify(turns, null, 2)}\n`);
+  } catch {}
+}
+
 async function cmdTick(args, ctx) {
   const { listCampaigns } = require('../lib/campaign-store');
   const { liveHolder } = require('../lib/campaign-run-lock');
   const now = (ctx.loopDeps && ctx.loopDeps.now) || Date.now;
   let maxSteps = Math.max(1, Number(readFlag(args, '--max-steps', '')) || 4);
   const skipped = [];
+  const ready = [];
   let pick = null;
   for (const view of listCampaigns(ctx.store)) {
     if (view.error) { skipped.push({ id: view.id, why: `unreadable: ${view.error}` }); continue; }
@@ -970,12 +992,20 @@ async function cmdTick(args, ctx) {
     if (view.next_move && view.next_move.action === 'wait' && Date.now() < view.next_move.wake_at) { skipped.push({ id: view.id, why: `next check at ${new Date(view.next_move.wake_at).toISOString()}` }); continue; }
     const holder = ctx.campaignHome ? liveHolder(ctx.campaignHome, view.id) : null;
     if (holder) { skipped.push({ id: view.id, why: `another run drives it (pid ${holder.pid})` }); continue; }
+    ready.push({ view, schedule });
+  }
+  // Take turns: the ready campaign pushed longest ago goes first, so one campaign with
+  // endless work cannot starve the rest. Never-pushed ones keep list order.
+  const turns = readTickTurns(ctx.campaignHome);
+  ready.sort((a, b) => (turns[a.view.id] || 0) - (turns[b.view.id] || 0));
+  if (ready.length) {
+    const { view, schedule } = ready[0];
     if (schedule) {
       schedules.markFired(ctx.campaignHome, view.id, schedule, now());
       if (!readFlag(args, '--max-steps', '')) maxSteps = schedule.steps;
     }
+    writeTickTurn(ctx.campaignHome, view.id, now());
     pick = view;
-    break;
   }
   if (!pick) {
     const why = skipped.length ? skipped.map((s) => `${s.id}: ${s.why}`).join('; ') : 'every campaign here is done, paused, or out of money';
