@@ -1014,6 +1014,10 @@ function helpText() {
     'atris team prune - flag members with no recent activity; deletes nothing',
     'atris team park <name> [--note "<reason>"] - hide a member from the team views; it still runs by name',
     'atris team unpark <name> - bring a parked member back',
+    'atris team org [--json] - pods as a tree, then who is in no pod',
+    'atris team pod list|show <pod>|set <pod> [flags]|assign <pod> <member>|unassign <pod> <member>|rm <pod> [--force]',
+    '  set flags: --name, --parent <pod|none>, --lead, --members a,b, --verifier <member|none>, --human <name|none>,',
+    '             --owns a,b, --can-do-alone a,b, --hands-off-to a,b, --file <json>, --json',
     '',
     'usage: atris team [roster|presence] [--all] [--json] [--html] [--record]',
     'usage: atris team prune [--days N] [--json]',
@@ -1050,6 +1054,129 @@ function teamParkCommand(parked, rest, deps = {}) {
   return 0;
 }
 
+const POD_USAGE = 'usage: atris team org [--json] | atris team pod list|show|set|assign|unassign|rm ... (see atris team --help)';
+const POD_SET_FLAGS = {
+  '--name': 'name', '--parent': 'parent', '--lead': 'lead', '--members': 'members', '--verifier': 'verifier',
+  '--human': 'human', '--owns': 'owns', '--can-do-alone': 'can_do_alone', '--hands-off-to': 'hands_off_to', '--file': 'file',
+};
+const POD_LIST_FIELDS = new Set(['members', 'owns', 'can_do_alone', 'hands_off_to']);
+const POD_NULLABLE = new Set(['parent', 'verifier', 'human']);
+
+function splitList(value) {
+  return String(value).split(',').map((v) => v.trim()).filter(Boolean);
+}
+
+function podSetInput(root, slug, flags, pods) {
+  let base;
+  try { base = pods.showPod(root, slug, []).pod; } catch { base = null; }
+  let input = base ? { ...base } : { version: 1, slug, name: pods.titleCase(slug), parent: null, members: [], verifier: null, human: null };
+  delete input.missingMembers;
+  if (flags.file !== undefined) {
+    let fromFile;
+    try { fromFile = JSON.parse(fs.readFileSync(flags.file, 'utf8')); } catch (err) {
+      throw new pods.PodError('bad_file', `could not read ${flags.file}: ${err.message}`);
+    }
+    input = { ...input, ...fromFile };
+  }
+  for (const [key, value] of Object.entries(flags)) {
+    if (key === 'file') continue;
+    if (POD_LIST_FIELDS.has(key)) input[key] = splitList(value);
+    else if (POD_NULLABLE.has(key) && value === 'none') input[key] = null;
+    else input[key] = value;
+  }
+  // A new lead joins the members; a lead that used to be implied stays only if listed.
+  if (input.lead && Array.isArray(input.members) && !input.members.includes(input.lead)) input.members = [input.lead, ...input.members];
+  if (input.slug !== slug) throw new pods.PodError('slug_mismatch', `slug in input "${input.slug}" does not match "${slug}"`);
+  return input;
+}
+
+function teamPodCommand(args, deps = {}) {
+  const write = deps.write || process.stdout.write.bind(process.stdout);
+  const error = deps.error || process.stderr.write.bind(process.stderr);
+  const pods = require('../lib/team-pods');
+  const json = args.includes('--json');
+  const rest = args.filter((a) => a !== '--json');
+  const root = deps.root || repoRoot(deps.cwd || process.cwd());
+  const roster = Array.isArray(deps.rosterSlugs) ? deps.rosterSlugs : undefined;
+  const fail = (code, message, exit = 1) => {
+    if (json) write(`${JSON.stringify({ error: { code, message } })}\n`);
+    else error(`${message}\n`);
+    return exit;
+  };
+  const out = (value, text) => { write(`${json ? JSON.stringify(value, null, 2) : text}\n`); return 0; };
+  try {
+    if (rest[0] === 'org') {
+      if (rest.length > 1) return fail('usage', POD_USAGE, 2);
+      const org = pods.buildOrgTree(root, roster);
+      return out(org, pods.renderOrg(org));
+    }
+    const sub = rest[1];
+    const slug = rest[2];
+    if (sub === 'list' || sub === undefined) {
+      if (rest.length > 2) return fail('usage', POD_USAGE, 2);
+      const state = pods.loadPods(root, roster);
+      const lines = state.pods.map((p) => `${p.slug}: ${p.name}, lead ${p.lead}, ${p.members.length} member${p.members.length === 1 ? '' : 's'}${p.parent ? `, under ${p.parent}` : ''}`);
+      if (!lines.length) lines.push('no pods yet.');
+      lines.push(`unassigned: ${state.unassigned.join(', ') || 'none'}`);
+      for (const w of state.warnings) lines.push(`warning: ${w.message}`);
+      return out(state, lines.join('\n'));
+    }
+    if (!slug) return fail('usage', POD_USAGE, 2);
+    if (sub === 'show') {
+      if (rest.length > 3) return fail('usage', POD_USAGE, 2);
+      const shown = pods.showPod(root, slug, roster);
+      const p = shown.pod;
+      const text = [
+        `${p.name} (${p.slug})`,
+        `parent: ${p.parent || 'none'}`,
+        `lead: ${p.lead}`,
+        `members: ${p.members.join(', ')}`,
+        `verifier: ${p.verifier || 'none'}`,
+        `human: ${p.human || 'none'}`,
+        `owns: ${p.owns.join(', ') || 'nothing'}`,
+        `can do alone: ${p.can_do_alone.join(', ') || 'nothing'}`,
+        `hands off to: ${p.hands_off_to.join(', ') || 'nobody'}`,
+        `sub pods: ${shown.children.join(', ') || 'none'}`,
+        ...shown.warnings.map((w) => `warning: ${w.message}`),
+      ].join('\n');
+      return out(shown, text);
+    }
+    if (sub === 'set') {
+      const flags = {};
+      for (let i = 3; i < rest.length; i += 1) {
+        const arg = rest[i];
+        const eq = arg.indexOf('=');
+        const name = eq > 0 ? arg.slice(0, eq) : arg;
+        const key = POD_SET_FLAGS[name];
+        if (!key) return fail('usage', `unknown option ${arg}\n${POD_USAGE}`, 2);
+        const value = eq > 0 ? arg.slice(eq + 1) : rest[++i];
+        if (value === undefined) return fail('usage', `${name} needs a value`, 2);
+        flags[key] = value;
+      }
+      const input = podSetInput(root, slug, flags, pods);
+      if (!input.lead) return fail('missing_lead', 'a new pod needs --lead <member>');
+      const saved = pods.savePod(root, input, roster);
+      return out(saved, `saved pod ${saved.pod.slug}${saved.warnings.map((w) => `\nwarning: ${w.message}`).join('')}`);
+    }
+    if (sub === 'assign' || sub === 'unassign') {
+      const member = rest[3];
+      if (!member || rest.length > 4) return fail('usage', POD_USAGE, 2);
+      const fn = sub === 'assign' ? pods.assignPodMember : pods.unassignPodMember;
+      const saved = fn(root, slug, member, roster);
+      return out(saved, `${sub === 'assign' ? 'added' : 'removed'} ${member} ${sub === 'assign' ? 'to' : 'from'} ${slug}`);
+    }
+    if (sub === 'rm') {
+      const extra = rest.slice(3).filter((a) => a !== '--force');
+      if (extra.length) return fail('usage', POD_USAGE, 2);
+      const removed = pods.removePod(root, slug, { force: rest.includes('--force') });
+      return out({ removed: removed.removed }, `removed pod ${removed.removed}${removed.reparented.length ? `; moved to the top: ${removed.reparented.join(', ')}` : ''}`);
+    }
+    return fail('usage', POD_USAGE, 2);
+  } catch (err) {
+    return fail(err.code && typeof err.code === 'string' ? err.code : 'error', err.message);
+  }
+}
+
 function teamCommand(args = [], deps = {}) {
   if (args.some((a) => a === '--business' || a.startsWith('--business='))) {
     return require('./computer').codeOpsTeamCommand(args);
@@ -1078,6 +1205,9 @@ function teamCommand(args = [], deps = {}) {
     const output = json ? JSON.stringify(report, null, 2) : renderTeamPrune(report, days);
     (deps.write || process.stdout.write.bind(process.stdout))(`${output}\n`);
     return 0;
+  }
+  if (args[0] === 'org' || args[0] === 'pod') {
+    return teamPodCommand(args, deps);
   }
   if (args[0] === 'park' || args[0] === 'unpark') {
     return teamParkCommand(args[0] === 'park', args.slice(1), deps);
