@@ -109,3 +109,102 @@ test('cleanup still keeps a copy that also holds other ignored data', () => with
     fs.rmSync(root, { recursive: true, force: true });
   }
 }));
+
+test('cleanup removes merged copies holding rebuildable dist, symlinked node_modules/venv, tagged caches, Swift .build, and saves atris status/brain/reviews', () => withSavedDir((saved) => {
+  const root = initRepo();
+  const extDeps = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-ext-deps-'));
+  const worktree = `${root}-rebuildable`;
+  try {
+    write(root, 'package.json', '{"name":"demo"}\n');
+    write(root, 'ios/Package.swift', '// swift-tools-version:5.9\n');
+    write(root, '.gitignore', [
+      'dist/',
+      'node_modules',
+      'venv',
+      '.ruff_cache/*',
+      'ios/.build/',
+      'atris/status/',
+      'atris/brain/',
+      'atris/now.md',
+      '.atris/reviews/',
+      '.env.local',
+      '',
+    ].join('\n'));
+    git(root, ['add', 'package.json', 'ios/Package.swift', '.gitignore']);
+    git(root, ['commit', '-qm', 'add manifests and gitignore']);
+
+    fs.mkdirSync(path.join(extDeps, 'node_modules'));
+    fs.mkdirSync(path.join(extDeps, 'venv', 'bin'), { recursive: true });
+    write(extDeps, 'venv/pyvenv.cfg', 'home = /usr/bin\n');
+    write(extDeps, 'venv/bin/activate', '# activate\n');
+
+    git(root, ['worktree', 'add', '-q', '-b', 'rebuildable', worktree, 'HEAD']);
+    write(worktree, 'dist/index.html', '<html></html>\n');
+    fs.symlinkSync(path.join(extDeps, 'node_modules'), path.join(worktree, 'node_modules'));
+    fs.symlinkSync(path.join(extDeps, 'venv'), path.join(worktree, 'venv'));
+    write(worktree, '.ruff_cache/CACHEDIR.TAG', 'Signature: 8a477f597d28d172789f06886806bc55\n');
+    write(worktree, '.ruff_cache/.gitignore', '*\n');
+    write(worktree, 'ios/.build/build.db', 'cache');
+    write(worktree, 'atris/status/now.md', 'status\n');
+    write(worktree, 'atris/brain/STATUS.md', 'brain\n');
+    write(worktree, 'atris/now.md', 'now\n');
+    write(worktree, '.atris/reviews/r1.md', 'review\n');
+    backdateTree(worktree, 2);
+
+    const result = cleanupWorktrees({ root, base: 'HEAD', apply: true, activeCwds: [] });
+    assert.equal(result.removed.length, 1, JSON.stringify(result.kept));
+    assert.equal(fs.existsSync(worktree), false);
+    const dir = path.join(saved, path.basename(root), path.basename(worktree));
+    assert.equal(fs.readFileSync(path.join(dir, 'atris/status/now.md'), 'utf8'), 'status\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'atris/brain/STATUS.md'), 'utf8'), 'brain\n');
+    assert.equal(fs.readFileSync(path.join(dir, 'atris/now.md'), 'utf8'), 'now\n');
+    assert.equal(fs.readFileSync(path.join(dir, '.atris/reviews/r1.md'), 'utf8'), 'review\n');
+  } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', worktree], { cwd: root });
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(extDeps, { recursive: true, force: true });
+  }
+}));
+
+test('cleanup still keeps a copy holding .env.local even alongside rebuildable dist', () => withSavedDir(() => {
+  const root = initRepo();
+  const worktree = `${root}-env-keep`;
+  try {
+    write(root, 'package.json', '{"name":"demo"}\n');
+    write(root, '.gitignore', 'dist/\n.env.local\n');
+    git(root, ['add', 'package.json', '.gitignore']);
+    git(root, ['commit', '-qm', 'add manifest']);
+    git(root, ['worktree', 'add', '-q', '-b', 'env-keep', worktree, 'HEAD']);
+    write(worktree, 'dist/index.html', '<html></html>\n');
+    write(worktree, '.env.local', 'SECRET=1\n');
+    backdateTree(worktree, 2);
+
+    const result = cleanupWorktrees({ root, base: 'HEAD', apply: true, activeCwds: [] });
+    assert.equal(result.removed.length, 0);
+    assert.deepEqual(result.kept.find((item) => item.reason === 'ignored_data').files, ['.env.local']);
+  } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', worktree], { cwd: root });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}));
+
+test('cleanup keeps a copy if dist/ contains non-asset user data like a sqlite db', () => withSavedDir(() => {
+  const root = initRepo();
+  const worktree = `${root}-dist-db`;
+  try {
+    write(root, 'package.json', '{"name":"demo"}\n');
+    write(root, '.gitignore', 'dist/\n');
+    git(root, ['add', 'package.json', '.gitignore']);
+    git(root, ['commit', '-qm', 'add manifest']);
+    git(root, ['worktree', 'add', '-q', '-b', 'dist-db', worktree, 'HEAD']);
+    write(worktree, 'dist/local.db', 'user rows');
+    backdateTree(worktree, 2);
+
+    const result = cleanupWorktrees({ root, base: 'HEAD', apply: true, activeCwds: [] });
+    assert.equal(result.removed.length, 0);
+    assert.deepEqual(result.kept.find((item) => item.reason === 'ignored_data').files, ['dist/local.db']);
+  } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', worktree], { cwd: root });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}));
