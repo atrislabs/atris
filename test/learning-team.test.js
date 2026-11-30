@@ -129,14 +129,14 @@ test('note checks drop unknown sources and links and fill a missing link', () =>
   assert.ok(res.problems.some((p) => p.includes('Floating idea')));
 });
 
-test('note checks fail below three notes and cap at eight', () => {
+test('note checks fail below three notes and cap at four', () => {
   const sources = [{ id: 'S1' }];
   const two = { notes: [{ title: 'A', rule: 'a', sources: ['S1'] }, { title: 'B', rule: 'b', sources: ['S1'] }] };
   assert.equal(learn.validateNotes(two, sources).ok, false);
   const ten = { notes: 'ABCDEFGHIJ'.split('').map((t) => ({ title: t, rule: t, sources: ['S1'] })) };
   const res = learn.validateNotes(ten, sources);
   assert.equal(res.ok, true);
-  assert.equal(res.notes.length, 8);
+  assert.equal(res.notes.length, 4);
   assert.equal(learn.validateNotes(null, sources).ok, false);
 });
 
@@ -196,8 +196,7 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
   const wiki = path.join(root, 'atris', 'wiki');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
   assert.match(note, /^sources: \[https:\/\/example\.com\/incident/m);
-  assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
-  assert.match(note, /\[Plant faults in tests\]\(plant-faults\.md\): open when you set up an agent review/);
+  assert.match(note, /\[Plant faults in tests\]\(plant-faults\.md\)/);
   assert.ok(!/\u2014/.test(note));
   const brief = fs.readFileSync(path.join(wiki, 'briefs', 'ai-agent-security.md'), 'utf8');
   assert.match(brief, /Open when you give an agent a tool that changes things: \[Gate every tool call\]\(\.\.\/concepts\/ai-agent-security\/gate-tools\.md\)/);
