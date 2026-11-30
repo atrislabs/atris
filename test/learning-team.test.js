@@ -140,6 +140,17 @@ test('note checks fail below three notes and cap at five', () => {
   assert.equal(learn.validateNotes(null, sources).ok, false);
 });
 
+test('a comparison note keeps one table row per choice with exact numbers', () => {
+  const sources = [{ id: 'S1' }];
+  const notes = ['A', 'B', 'C'].map((t) => ({ title: t, rule: t, sources: ['S1'] }));
+  notes[0].table = { columns: ['Plan', 'Price'], rows: [['Pro', '$50/mo'], ['Max', '$200 | yearly'], ['bad row'], ['', '$1']] };
+  notes[1].table = { columns: ['only one'], rows: [['x']] };
+  const res = learn.validateNotes({ notes }, sources);
+  assert.deepEqual(res.notes[0].table, { columns: ['Plan', 'Price'], rows: [['Pro', '$50/mo'], ['Max', '$200 / yearly']] });
+  assert.equal(res.notes[1].table, null);
+  assert.equal(res.notes[2].table, null);
+});
+
 test('index update adds one learning line and replaces it on rerun', () => {
   const start = '# Atris Wiki Index\n\n## Concepts\n\n- keep me\n';
   const once = learn.updateIndexText(start, { slug: 'agent-security', line: '- first (briefs/agent-security.md)' });
