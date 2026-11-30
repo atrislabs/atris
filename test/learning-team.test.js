@@ -129,14 +129,14 @@ test('note checks drop unknown sources and links and fill a missing link', () =>
   assert.ok(res.problems.some((p) => p.includes('Floating idea')));
 });
 
-test('note checks fail below three notes and cap at five', () => {
+test('note checks fail below three notes and cap at eight', () => {
   const sources = [{ id: 'S1' }];
   const two = { notes: [{ title: 'A', rule: 'a', sources: ['S1'] }, { title: 'B', rule: 'b', sources: ['S1'] }] };
   assert.equal(learn.validateNotes(two, sources).ok, false);
-  const seven = { notes: 'ABCDEFG'.split('').map((t) => ({ title: t, rule: t, sources: ['S1'] })) };
-  const res = learn.validateNotes(seven, sources);
+  const ten = { notes: 'ABCDEFGHIJ'.split('').map((t) => ({ title: t, rule: t, sources: ['S1'] })) };
+  const res = learn.validateNotes(ten, sources);
   assert.equal(res.ok, true);
-  assert.equal(res.notes.length, 5);
+  assert.equal(res.notes.length, 8);
   assert.equal(learn.validateNotes(null, sources).ok, false);
 });
 
