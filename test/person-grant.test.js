@@ -237,3 +237,31 @@ test('person grant: listed from an agent session, a card shows its own reason fi
   assert.equal(after.can_decide, false);
   assert.doesNotMatch(after.cannot_decide_reason, /Only a person/);
 });
+
+test('person grant: a grant minted for another business is refused when this workspace is bound to a business', async (t) => {
+  const fs = require('fs');
+  const path = require('path');
+  const ctx = project(t);
+  fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, '.atris', 'business.json'), JSON.stringify({ business_id: 'biz-b' }), 'utf8');
+  const card = propose(ctx);
+  const cloud = server();
+  const wrongBizGrant = cloud.mint(card.id, 'approve');
+  const { code, body } = await decideCli(ctx, ['decide', card.id, 'approve', '--person-grant', wrongBizGrant], { redeemGrant: cloud.redeemGrant });
+  assert.equal(code, 1);
+  assert.match(body.error.message, /could not be checked/i);
+  assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null);
+});
+
+test('person grant: dismiss --undo rejects before redeeming so the grant is not burned', async (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  let calls = 0;
+  const { code } = await decideCli(
+    ctx,
+    ['dismiss', card.id, '--undo', '--person-grant', `${'A'.repeat(32)}~${'B'.repeat(43)}`],
+    { redeemGrant: async () => { calls += 1; return { ok: true }; } },
+  );
+  assert.equal(code, 1);
+  assert.equal(calls, 0);
+});

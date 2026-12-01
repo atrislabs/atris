@@ -218,7 +218,6 @@ const {
   missingOwnerMemberWarning,
   ensureMemberMissionFile,
   removeLegacyGeneratedMissionViews,
-  defaultMissionEffort,
   runMissionAudible,
 } = require('../lib/mission-core');
 const { EFFORT_LEVELS } = require('../lib/effort-router');
@@ -9495,6 +9494,7 @@ async function resolveMissionRunPhase(context) {
 
 async function executeMissionRunTicksPhase(context) {
     const {
+      args,
       asJson,
       cwd,
       explicitMaxWallSeconds,
@@ -9538,6 +9538,25 @@ async function executeMissionRunTicksPhase(context) {
         source: 'explicit-max-wall',
         requested_seconds: explicitMaxWallSeconds,
       }).mission;
+    } else if (!runBudgetContract && mission.budget_contract) {
+      // A rerun with only a policy flag keeps the saved time but must honor
+      // the flag; before, the stored "use the whole time" silently won.
+      const wantedPolicy = hasFlag(args, '--stop-when-done')
+        ? 'stop_when_done'
+        : (hasFlag(args, '--spend-full-budget') || hasFlag(args, '--use-whole-budget') ? 'spend_full_budget' : '');
+      const stored = mission.budget_contract;
+      if (wantedPolicy && stored.policy !== wantedPolicy) {
+        const rebuilt = buildMissionBudgetContract(stored.requested_seconds, args, {
+          budgetLabel: stored.budget_label,
+          ...(stored.budget_tier ? { budgetTier: stored.budget_tier } : {}),
+        });
+        if (rebuilt && rebuilt.policy === wantedPolicy) {
+          mission = saveMission({ ...mission, budget_contract: rebuilt }, cwd, 'mission_budget_updated', {
+            source: 'explicit-policy-flag',
+            policy: wantedPolicy,
+          }).mission;
+        }
+      }
     }
     let runtimeMission = runtimeView(mission);
     if (['complete', 'stopped'].includes(mission.status)) {

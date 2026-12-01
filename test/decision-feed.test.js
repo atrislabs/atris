@@ -31,12 +31,12 @@ function cardsOf(ctx, taskId, filter = 'all') {
   return cards(ctx, filter).filter((card) => card.source.id === taskId);
 }
 
-function receipt(ctx, taskId, passed, stamp) {
+function receipt(ctx, taskId, passed, stamp, at) {
   const dir = path.join(ctx.root, 'atris', 'runs');
   fs.mkdirSync(dir, { recursive: true });
   const slug = taskId.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
   fs.writeFileSync(path.join(dir, `2026-11-14-task-${slug}-${stamp}.json`), JSON.stringify({
-    schema: 'atris.task_receipt.v1', task_id: taskId, command: 'npm test', result: { passed, exit: passed ? 0 : 1 },
+    schema: 'atris.task_receipt.v1', task_id: taskId, command: 'npm test', result: { passed, exit: passed ? 0 : 1 }, ...(at ? { at } : {}),
   }));
 }
 
@@ -659,6 +659,19 @@ test('decide: approving finished work goes through the human accept path', (t) =
   const out = feed.decide(ctx.root, cardIdOf, 'approve', { env: ctx.env, deps: { accept: (root, taskId, actor) => { seen.push([taskId, actor]); return { ok: true }; } } });
   assert.equal(out.outcome.reason, 'accepted');
   assert.deepEqual(seen, [[id, 'user:owner']]);
+});
+
+test('decide: a yes on finished work stands on the check its member recorded; a check that did not pass is not proof', (t) => {
+  const ctx = project(t);
+  const handedIn = (exit) => ({ latest_agent_proof: 'done', feed: { result: { by: 'writer', at: '2026-11-29T10:01:00.000Z',
+    check: { command: 'node --test test/welcome.test.js', exit, passed: exit === 0, at: '2026-11-29T10:00:00.000Z' } } } });
+  const evidence = (id) => feed._internal.reviewEvidence({ ...tasks.getTask(ctx.db, id) }, ctx.root);
+  const passed = add(ctx, { title: 'Rewrite the welcome note', status: 'review', claimedBy: 'writer', metadata: handedIn(0) });
+  assert.equal(evidence(passed), 'Element verifier exit 0 at 2026-11-29T10:00:00.000Z. Command: node --test test/welcome.test.js');
+  const skipped = add(ctx, { title: 'Rewrite the goodbye note', status: 'review', claimedBy: 'writer', metadata: handedIn(75) });
+  assert.equal(evidence(skipped), 'done', 'a check that skipped itself proves nothing');
+  receipt(ctx, passed, true, '2026-11-29T10-05-00-000Z', '2026-11-29T10:05:00.000Z');
+  assert.match(evidence(passed), /^Verified: npm test \(exit 0\)\. Receipt: atris\/runs\//, 'a newer passing receipt for this task wins');
 });
 
 test('decide: approving a held question drops the hold and starts its member', (t) => {

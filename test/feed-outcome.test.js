@@ -216,7 +216,7 @@ test('a teammate with a discussion to close is asked before everyone else', (t) 
 
 // ------------------------------------------------------------ which model
 
-test('with no choice made the feed runs on Codex here, else Atris fast, and never on a costly model', (t) => {
+test('a member thinks on the model its role was given; with no model anywhere the feed runs on Codex here, else Atris fast', (t) => {
   const ctx = project(t, ['scout', 'writer'], { engine: null });
   // The workspace's saved engine, chosen for other work, names the costliest one.
   fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
@@ -234,17 +234,15 @@ test('with no choice made the feed runs on Codex here, else Atris fast, and neve
   assert.equal(team.settingsView(ctx.root, noCodex).engine_in_effect, 'atris-fast');
   assert.deepEqual([team.memberEngine(ctx.root, 'scout', onlyClaude).id, team.memberEngine(ctx.root, 'scout', onlyClaude).available], ['haiku', true]);
   assert.deepEqual([team.memberEngine(ctx.root, 'scout', nothing).id, team.memberEngine(ctx.root, 'scout', nothing).available], ['atris-fast', false]);
-  // A member whose own line names a costly model for its normal work does not bring it into the feed.
-  for (const costly of ['fable', 'claude']) {
-    fs.writeFileSync(path.join(ctx.root, 'atris', 'ROSTER.md'), `# roster\n\n## team\n- scout: ${costly}\n- writer: haiku\n`);
-    for (const options of [withCodex, noCodex, onlyClaude, nothing]) {
+  // The intelligence a role was given speaks in the feed: its roster line, whatever it names.
+  for (const own of ['fable', 'claude']) {
+    fs.writeFileSync(path.join(ctx.root, 'atris', 'ROSTER.md'), `# roster\n\n## team\n- scout: ${own}\n- writer: haiku\n`);
+    for (const options of [withCodex, noCodex, onlyClaude]) {
       const picked = team.memberEngine(ctx.root, 'scout', options);
-      assert.ok(!team.COSTLY.has(picked.id), `${costly} is not carried in (${picked.id})`);
-      assert.equal(picked.skipped, costly);
+      assert.deepEqual([picked.id, picked.source, picked.from], [own, 'member', 'roster']);
     }
   }
   assert.deepEqual([team.memberEngine(ctx.root, 'writer', withCodex).id, team.memberEngine(ctx.root, 'writer', withCodex).source], ['haiku', 'member']);
-  assert.equal(team.memberEngine(ctx.root, 'scout', withCodex).id, 'codex');
 });
 
 test('a person\'s own pick for the feed is honoured: for one ask, for one member, or as the feed default', async (t) => {
@@ -412,13 +410,13 @@ test('second review: approved work keeps the member\'s own model, a reopened out
   const path = require('path');
   const { changed } = require('./helpers/feed-project');
   const ctx = project(t, ['asker', 'scout', 'writer'], { engine: null });
-  // Comments never land on a costly model by default; work a person approved runs on the member's own line.
+  // The member's own line is its model for comments and for work a person approved alike.
   fs.writeFileSync(path.join(ctx.root, 'atris', 'ROSTER.md'), '# roster\n\n## team\n- scout: claude\n');
   const env = { env: { ...ctx.env, ATRIS_FEED_INSTALLED: 'claude' }, authToken: () => 'signed-in' };
   const forComments = team.memberEngine(ctx.root, 'scout', env);
-  assert.deepEqual([forComments.id, forComments.skipped], ['atris-fast', 'claude']);
+  assert.deepEqual([forComments.id, forComments.source], ['claude', 'member']);
   assert.equal(team.memberEngine(ctx.root, 'scout', { ...env, purpose: 'work' }).id, 'claude');
-  // With nothing chosen, work goes to a model that can change files here, and still never a costly one.
+  // With nothing chosen, work goes to a model that can change files here.
   assert.equal(team.memberEngine(ctx.root, 'writer', { ...env, purpose: 'work' }).id, 'haiku');
   assert.equal(team.memberEngine(ctx.root, 'writer', env).id, 'atris-fast');
   // The owner talked past an outcome: it no longer starts work.

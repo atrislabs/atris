@@ -36,6 +36,8 @@ The phone checks for words kept after a failed send, replies that keep the card'
 
 The workspace-free help sweep in `test/commands-7.test.js` runs two CLI processes at a time. Every invocation has its own home and working folder and still checks the exit code, output and absence of local state.
 
+Quick and full checks reuse Node's compiled code within each runner's temporary folder. The workflow does not enable the cache for coverage runs or the selected test groups.
+
 ## Feature: Release (`atris release`)
 
 **Purpose:** Tag a release, bump version, create GitHub release, draft /launch post
@@ -84,5 +86,6 @@ The task list limit cases in `test/commands-6.test.js` create the first row thro
 ## Balanced GitHub test groups and review resilience
 
 - `scripts/ci-test-shard.js:15` discovers the Node 24 default test patterns, excluding node_modules. `scripts/ci-test-shard.js:22` assigns every discovered file once, largest measured cost first, to the lightest of eight groups using `test/ci-file-durations.json`. `scripts/ci-ordered-tests.js` runs the assigned files through the Node test API in that order instead of the CLI's alphabetical order. The same file isolation, command-test splitting, and failure status remain. `test/ci-test-shard.test.js` compares eight real child runs with native discovery.
+- `scripts/gm-phone-layout.js` waits for the phone layout to settle before measuring it. `test/gm-phone-session.test.js:10` keeps all 100 cards in one browser session in a separate file so it can run alongside the other phone health checks.
 - **Unavailable second review:** `commands/mission.js` records a passed build check followed by an unavailable reviewer as `review unavailable`; `lib/roster-runs.js`, `lib/roster-suggest.js`, `lib/roster-swap.js`, and `lib/router-brain.js` display or exclude it from builder scoring. Regression: `test/mission-review-unavailable.test.js`.
 - **Member work prompt:** `commands/mission.js` builds the engine-independent work prompt (`test/mission-tick-prompt.test.js` checks job-first startup and retained boundaries).

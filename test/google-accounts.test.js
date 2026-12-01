@@ -118,6 +118,23 @@ test('google connect requests selected products and waits for its sign-in state'
   assert.match(lines.join('\n'), /connected/);
 }, (url) => url === '/integrations/google/start' ? ok({ auth_url: 'https://example.test', account_id: 'work', state: 'state1' }) : url.endsWith('/start/state1') ? ok({ status: 'connected', account_id: 'work', email: 'work@example.com', products: ['gmail', 'calendar'] }) : ok({ accounts: [account] })));
 
+test('google connect reads its poll and timeout from the environment', async () => fixture(async (cli, { calls }) => {
+  const keys = ['ATRIS_GOOGLE_CONNECT_POLL_MS', 'ATRIS_GOOGLE_CONNECT_TIMEOUT_MS'];
+  const saved = keys.map((key) => process.env[key]);
+  assert.deepEqual(require('../lib/integrations-core').googleConnectTiming({}), { pollIntervalMs: 3000, timeoutMs: 180000, requestTimeoutMs: 3000 });
+  process.env.ATRIS_GOOGLE_CONNECT_POLL_MS = '2';
+  process.env.ATRIS_GOOGLE_CONNECT_TIMEOUT_MS = '5';
+  let time = 0;
+  try {
+    const code = await cli.googleConnect('work', ['gmail'], null, { json: true, openAuthUrl: () => true, sleep: async (ms) => { time += ms; }, now: () => time });
+    assert.equal(code, 1);
+  } finally {
+    keys.forEach((key, i) => { if (saved[i] === undefined) delete process.env[key]; else process.env[key] = saved[i]; });
+  }
+  assert.equal(time, 5);
+  assert.deepEqual(calls.filter((call) => call.url === '/integrations/google/start/state1').map((call) => call.options.timeoutMs), [3, 1]);
+}, (url) => url === '/integrations/google/start' ? ok({ auth_url: 'https://example.test', state: 'state1' }) : url.endsWith('/state1') ? ok({ status: 'pending' }) : ok({ accounts: [] })));
+
 test('personal google use saves selected products and the mail cache', async () => fixture(async (cli, { root, calls }) => {
   fs.unlinkSync(path.join(root, '.atris', 'business.json'));
   await cli.googleCommand('use', 'work', '--only', 'mail,calendar');

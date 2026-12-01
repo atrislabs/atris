@@ -84,6 +84,24 @@ test('tick pushes the first campaign with work and skips done, paused, and waiti
   assert.equal(getCampaign(store, 'cmp-later').judge_runs, 1, 'only one campaign moves per tick');
 });
 
+test('tick takes turns: the next tick pushes a campaign that has not had a turn yet', async (t) => {
+  const store = createMemoryStore({ origin: 'laptop' });
+  const home = makeTempDir(t, 'atris-campaign-tick-');
+  for (const id of ['cmp-first', 'cmp-second']) await start(store, home, id);
+  let clock = 1000;
+  const deps = () => ({ loopDeps: { ...quiet().loopDeps, now: () => clock } });
+  const one = await run(store, home, ['tick', '--max-steps', '1'], deps());
+  assert.match(one.out, /advancing cmp-first/);
+  clock = 2000;
+  const two = await run(store, home, ['tick', '--max-steps', '1'], deps());
+  assert.match(two.out, /advancing cmp-second/, 'the campaign listed first must not starve the second');
+  clock = 3000;
+  const three = await run(store, home, ['tick', '--max-steps', '1'], deps());
+  assert.match(three.out, /advancing cmp-first/, 'turns come back around');
+  const turns = JSON.parse(fs.readFileSync(path.join(home, 'tick-turns.json'), 'utf8'));
+  assert.deepEqual(turns, { 'cmp-first': 3000, 'cmp-second': 2000 });
+});
+
 test('tick says plainly when nothing here has work, and moves nothing', async (t) => {
   const store = createMemoryStore({ origin: 'laptop' });
   const home = makeTempDir(t, 'atris-campaign-tick-');

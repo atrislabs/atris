@@ -193,3 +193,35 @@ test('notes: a lasting preference said in a conversation is kept, shown back, us
   for (let i = 0; i < 25; i += 1) digest.addNote(ctx.root, { text: `Keep note number ${i} short`, member: 'writer', from: 'a card' });
   assert.equal(digest.listNotes(ctx.root, { member: 'writer' }).filter((n) => n.member === 'writer').length, 20, 'capped');
 });
+
+// --------------------------------------------------------------- the team's day
+
+test("the team's day: every member hears the owner's chats, work notes and what changed; card lines, dry runs and one member's notes stay out", (t) => {
+  const ctx = project(t, ['scout', 'writer']);
+  const log = (slug, day, lines) => {
+    const file = path.join(ctx.root, 'atris', 'team', slug, 'logs', `${day}.md`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, `${lines.join('\n')}\n`);
+  };
+  log('scout', '2026-11-29', [
+    '## 09:00 · can you check the checkout', '- ask: can you check the checkout today? [Attachment: a.png] kind: image',
+    '- result: > **The checkout passed on two real baskets.** OPTIONS: ["Ship it"]', '- thread: desk_p1_team_scout',
+    '## 10:00 · Replied on a card in the feed', '- card: post:abc', '- text: a line the feed already shows',
+    '## 11:00 · Member wake decision', '- decision: wait', '- mode: dry_run',
+    '## 12:00 · Learned from the owner', '- note: Show the number first', '- scope: member',
+  ]);
+  log('writer', '2026-11-28', ['## 20:00 · Task note', '- title: Rewrite the pricing page', '- note: First draft is up for the owner.']);
+  log('writer', '2026-11-27', ['## 08:00 · Task note', '- title: Too old to matter', '- note: old']);
+  assert.deepEqual(digest.teamActivity(ctx.root, { now: new Date(2026, 10, 29, 18, 0).getTime() }).lines, [
+    '- 9h ago, the owner asked scout in chat: "can you check the checkout today?" scout answered: The checkout passed on two real baskets.',
+    '- 22h ago, writer (task note) "Rewrite the pricing page": First draft is up for the owner.',
+  ]);
+  // Every member's prompt carries the team's day and who owns what.
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  log('scout', today, [`## ${now.toTimeString().slice(0, 5)} · Task note`, '- title: Fix the empty basket bug', '- note: Fixed and checked on two baskets.']);
+  const prompt = team.ideaPrompt(ctx.root, 'writer', 'scroll');
+  assert.match(prompt, /the team's day[^\n]*\n- \d+m ago, scout \(task note\) "Fix the empty basket bug": Fixed and checked on two baskets\./);
+  assert.match(prompt, /- scout: scout of the team/);
+  assert.doesNotMatch(prompt, /Show the number first/);
+});

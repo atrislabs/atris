@@ -69,8 +69,7 @@ test('stream: a card cut off mid-way, or one that fails the checks, is dropped a
   assert.ok(dropped.some((e) => /plain words/.test(e.reason) && /One rewrite did not fix it/.test(e.reason)), 'one rewrite was tried first');
   assert.ok(dropped.some((e) => /stopped before the card was finished/.test(e.reason)));
   assert.ok(events.some((e) => e.type === 'card_rewriting'));
-  assert.ok(events.some((e) => e.type === 'retry'), 'an empty round tries once more');
-  assert.match(events.find((e) => e.type === 'empty').reason, /tried twice/);
+  assert.ok(!events.some((e) => e.type === 'retry'), 'a tap for more asks for one new card, once');
   assert.equal(feed.listCards(ctx.root, { env: ctx.env }).cards.length, 0, 'nothing was created');
 });
 
@@ -265,4 +264,21 @@ test('refusals: a day limit says so plainly with the reset time, in the answer a
   const done = events.find((e) => e.type === 'done');
   assert.match(done.reason, /It resets in/);
   assert.ok(done.resets_at);
+});
+
+test('stream: a teammate proposal becomes one card; the owner\'s yes adds the teammate, turned on. The card says it joined', async (t) => {
+  const ctx = project(t, ['scout']);
+  ctx.deps.turn = streaming(ctx, 'TEAMMATE\nNAME: pdf-owner\nROLE: PDF reading and fixes\nWHY: Three PDF asks this week had nobody to own them\n'
+    + 'BODY: Start with the side by side view.\nSOURCE: The owner\'s chats this week\nEND\n'
+    + 'TEAMMATE\nNAME: scout\nROLE: Another scout\nWHY: More reading\nEND\n');
+  const { events } = await streamPing(ctx, { reason: 'refresh' });
+  const done = events.filter((e) => e.type === 'card_done');
+  assert.deepEqual(done.map((e) => e.card.title), ['New teammate: PDF reading and fixes']);
+  assert.ok(events.some((e) => e.type === 'card_dropped' && /One new teammate in one go/.test(e.reason)));
+  const out = feed.decide(ctx.root, done[0].card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(out.outcome.reason, 'teammate_added');
+  assert.match(fs.readFileSync(path.join(ctx.root, 'atris', 'team', 'pdf-owner', 'MEMBER.md'), 'utf8'), /role: PDF reading and fixes/);
+  assert.equal(team.isOn(ctx.root, 'pdf-owner'), true);
+  const result = feed.listCards(ctx.root, { env: ctx.env }).cards.find((card) => card.kind === 'result');
+  assert.match(`${result.title} ${result.body}`, /pdf-owner joined the team/);
 });

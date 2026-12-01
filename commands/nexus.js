@@ -23,6 +23,7 @@ const importer = require('./nexus-import');
 const hour = require('./nexus-hour');
 const experiments = require('./nexus-experiments');
 const rank = require('./nexus-rank');
+const doubles = require('./nexus-doubles');
 
 const USAGE = [
   'atris nexus: your people, the same cards as atris.ai/dashboard/nexus',
@@ -64,6 +65,7 @@ const USAGE = [
   ...hour.HELP,
   ...experiments.HELP,
   ...rank.HELP,
+  ...doubles.HELP,
   '  --json on any of these prints one JSON object for agents (the store\'s own answer when it answers)',
   'The store is tried first. If it does not answer, reads use the saved list; changes are never saved there (wall, goal, due, paid, city, bring-over and the filters need the store).',
 ].join('\n');
@@ -262,7 +264,11 @@ async function nexusCommand(args = [], deps = {}) {
     else err(short.error);
     return 2;
   }
-  const words = short.words;
+  // `search --group "<list>"` with no words means everyone on that list, the same as `list --group`.
+  const filtered = flags.group || flags.stage || flags.closeness;
+  const words = (short.words[0] === 'search' || short.words[0] === 'find') && short.words.length === 1 && filtered
+    ? ['list']
+    : short.words;
   const sub = SUBS.has(words[0]) ? words[0] : null;
 
   const fail = (message, extra = {}) => {
@@ -288,6 +294,9 @@ async function nexusCommand(args = [], deps = {}) {
   // Before the person-search fallback, so "atris nexus score" never looks up a person called "score".
   if (experiments.SUBS.has(words[0])) {
     return experiments.run({ rawArgs: args, log, err, now, request: deps.apiRequestJson || apiRequestJson, getToken: deps.getToken || defaultToken, notLoggedIn: NOT_LOGGED_IN, confirm: deps.confirm });
+  }
+  if (doubles.SUBS.has(words[0])) {
+    return doubles.run({ rawArgs: args, log, err, request: deps.apiRequestJson || apiRequestJson, getToken: deps.getToken || defaultToken, notLoggedIn: NOT_LOGGED_IN });
   }
   if (rank.SUBS.has(words[0])) {
     return rank.run({ rawArgs: args, log, err, now, request: deps.apiRequestJson || apiRequestJson, getToken: deps.getToken || defaultToken, notLoggedIn: NOT_LOGGED_IN });

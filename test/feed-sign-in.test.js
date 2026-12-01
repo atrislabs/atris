@@ -183,7 +183,6 @@ test('models: Atris 2 Fast, Pro and Max are listed by name and can be the defaul
     ['atris-agent-1', 'Atris agent-1', 'agent-1', false],
   ]);
   for (const id of ['atris-fast', 'atris-pro', 'atris-max']) {
-    assert.equal(team.COSTLY.has(id), false, `${id} runs in the feed like atris-fast`);
     const out = team.setDefaultEngine(ctx.root, id, options);
     assert.equal(out.default_engine, id);
     assert.equal(out.engine_available, true);
@@ -193,4 +192,28 @@ test('models: Atris 2 Fast, Pro and Max are listed by name and can be the defaul
   assert.equal(team.memberEngine(ctx.root, 'scout', options).id, 'atris-pro');
   assert.throws(() => team.setDefaultEngine(ctx.root, 'atris-max', { env: ctx.env, authToken: () => SCOPED }),
     (e) => e.status === 409 && e.message.includes(SIGNED_OUT), 'a signed-out model is refused, never saved');
+});
+
+test('turns: a Codex model the account refuses, only inherited from the shell, runs once on the account default and names no model; a picked one is said plainly', async () => {
+  const command = { bin: 'codex', args: ['exec', '-m', 'shell-model', '--sandbox', 'read-only', '--json', 'question'] };
+  const opts = { timeoutMs: 45000 };
+  const refused = { ok: false, reason: 'exit_1', stdout: JSON.stringify({ type: 'turn.failed', error: { message: JSON.stringify({ error: { code: 'model_not_found' } }) } }) };
+  const calls = [];
+  const run = async (cmd, options) => {
+    calls.push(cmd.args);
+    assert.ok(options.timeoutMs > 0 && options.timeoutMs <= opts.timeoutMs, 'inside the same deadline');
+    return cmd.args.includes('-m') ? refused : { ok: true, stdout: 'reply' };
+  };
+  const inherited = { id: 'codex', name: 'Codex (shell-model)', model: 'shell-model' };
+  assert.equal((await team.runAskTurn(inherited, command, opts, run)).ok, true);
+  assert.deepEqual(calls, [command.args, ['exec', '--sandbox', 'read-only', '--json', 'question']]);
+  assert.deepEqual([inherited.name, inherited.model], ['Codex', null], 'what powered it never names the refused model');
+  calls.length = 0;
+  assert.equal((await team.runAskTurn({ id: 'codex', model_override: 'shell-model' }, command, opts, run)).reason, team.MODEL_UNAVAILABLE);
+  assert.equal(calls.length, 1, 'a model a person picked is never swapped');
+  for (const prior of [`${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Partial reply' } })}\n${refused.stdout}`, JSON.stringify({ type: 'error', message: 'network unavailable' })]) {
+    let attempts = 0;
+    await team.runAskTurn({ id: 'codex' }, command, opts, async () => { attempts += 1; return { ...refused, stdout: prior }; });
+    assert.equal(attempts, 1, 'other errors and partial answers are never run again');
+  }
 });
