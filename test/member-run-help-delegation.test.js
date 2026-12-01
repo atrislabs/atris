@@ -22,7 +22,8 @@ test('member run --help says where work goes, how to pick Opus, and what lands',
   assert.match(out, /a job that says do not commit stays in this folder too\./);
   assert.match(out, /choose Claude Opus: add --engine claude --model "opus 5\.5" --ignite\./);
   assert.match(out, /ATRIS_CLAUDE_SPEND_OK=claude-opus-5-5 atris member run growth/);
-  assert.match(out, /without that yes, the run falls back to Haiku\./);
+  assert.match(out, /on your Claude subscription an unattended Opus run just starts\./);
+  assert.match(out, /without that yes, a metered run does not start\. it is never moved to another model\./);
   assert.match(out, /commit: a run in its own checkout whose check passes saves its leftover work as a commit on its branch\./);
   assert.match(out, /a run in this folder \(--shared-checkout\) or a job that says do not commit is not saved this way\./);
   assert.match(out, /land: work merges only if self-landing is on \(\.atris\/policy\/autoland\.json with "enabled": true\)\./);

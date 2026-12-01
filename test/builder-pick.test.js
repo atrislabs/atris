@@ -1636,7 +1636,7 @@ test('explicit: a member the roster does not decide leaves the job on its turn, 
   const dealt = (env = ENV) => startSteering({ root, env, now: NOW, plays: CODEX_STRONG }).deal(turns(list), POOL);
   assert.deepEqual(engines(dealt().entries), ['claude', 'codex'], 'claude is fine, so the job stays on its turn');
 
-  const stopped = dealt({ ...ENV, ATRIS_RUNNER_MODEL: 'claude-mystery-9' });
+  const stopped = dealt({ ...ENV, ATRIS_RUNNER_MODEL: 'claude-mystery-9', ANTHROPIC_BASE_URL: 'https://gateway.example' });
   assert.deepEqual(stopped.ready, ['codex']);
   assert.deepEqual(engines(stopped.entries), ['codex', 'codex'], 'the guard would stop claude, so the job nobody chose an engine for goes to an engine that is ready');
 });
@@ -1708,10 +1708,33 @@ test('explicit: with one engine ready, a named engine that is cooling still gets
 // An engine the Claude spend guard would stop is never picked. The model judged is the one the engine's launch
 // will carry (lib/runner-command.js launchFor), decided from the environment the picker is given; the verdict is
 // the guard's, given for the environment the worker will run in.
+//
+// The guard is for metered API billing only: a worker on the plan login, the subscription, is never stopped,
+// whatever its model. So every stop below is asked about a worker whose environment names a metered route.
 
 const PAID = 'claude-mystery-9'; // a model the runner's own cheap-model rule does not catch by name, so claude would really run on it
-const paid = (extra = {}) => ({ ...ENV, ATRIS_RUNNER_MODEL: PAID, ...extra });
-const STOPPED = `left out, not ready: claude (paid model ${PAID}, no spend approval)`;
+const METERED = { ANTHROPIC_BASE_URL: 'https://gateway.example' }; // a route that bills per token, with no key
+const GUARDED = { ...ENV, ...METERED };
+const paid = (extra = {}) => ({ ...GUARDED, ATRIS_RUNNER_MODEL: PAID, ...extra });
+const STOPPED = `left out, not ready: claude (paid model ${PAID} on a metered route, no spend approval)`;
+
+test('spend guard: a worker on the plan login is never left out, whatever model its launch carries', (t) => {
+  const { root } = projectRoom(t);
+  const rest = (env, workerEnv) => startSteering({ root, env: { ...ENV, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
+  const same = { ready: ['claude', 'codex'], resting: [], note: '' };
+  for (const model of [PAID, 'claude-opus-5-5', 'claude-fable-5-1', 'opus']) {
+    assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: model }), same, `${model}, a plain worker`);
+    assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: model }, fleet.SEALED_WORKER_GUARD_ENV), same, `${model}, a sealed worker`);
+    // The launching side's metered route is not the sealed worker's.
+    assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: model, ...METERED }, fleet.SEALED_WORKER_GUARD_ENV), same, `${model}, sealed from a metered launching side`);
+  }
+  // A launch nobody can read, or one with no model at all, is the plan login's too.
+  assert.deepEqual(rest({ ATRIS_RUNNER_COMMAND_TEMPLATE: '{bin} -p {prompt}' }), same);
+  assert.deepEqual(rest({ ATRIS_CLAUDE_MODEL: PAID }), same);
+  // The same launches on a metered route are stopped.
+  assert.equal(rest({ ATRIS_RUNNER_MODEL: PAID, ...METERED }).note, STOPPED);
+  assert.equal(rest({ ATRIS_RUNNER_MODEL: PAID }, METERED).note, STOPPED, 'a route only the worker has');
+});
 
 // Every variable the launch reads, cleared, so a launch built in this process sees only what a test sets.
 const NO_RUNNER_VARS = Object.fromEntries(['ATRIS_RUNNER_MODEL', 'ATRIS_CLAUDE_MODEL', 'ATRIS_RUNNER_BIN', 'ATRIS_CLAUDE_BIN',
@@ -1754,7 +1777,7 @@ test('spend guard: an unattended run with no approval never picks a paid Claude 
 
 test('spend guard: the legacy ATRIS_CLAUDE_MODEL alone is a model the launch carries, so it stops claude too', (t) => {
   const { root } = projectRoom(t);
-  const legacy = { ...ENV, ATRIS_CLAUDE_MODEL: PAID };
+  const legacy = { ...GUARDED, ATRIS_CLAUDE_MODEL: PAID };
   const steer = startSteering({ root, env: legacy, now: NOW, plays: CLAUDE_STRONG });
   const dealt = steer.deal(turns([job(1), job(2), job(3), job(4)]), POOL);
   assert.deepEqual(dealt.ready, ['codex'], 'with only the legacy variable set, the picker used to see Haiku and keep claude');
@@ -1780,13 +1803,16 @@ test('spend guard: the picker judges the model the launch carries, for every cla
     { ATRIS_RUNNER_MODEL: 'claude-opus-5-5', ATRIS_CLAUDE_SPEND_OK: 'claude-opus-5-5' },
     { ATRIS_RUNNER_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: 'sk-test-not-real' },
     { ATRIS_RUNNER_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: 'sk-test-not-real', ATRIS_CLAUDE_KEY_OK: '1' },
+    // The plan login: no metered route, so nothing is stopped.
+    { ATRIS_RUNNER_MODEL: PAID, ANTHROPIC_BASE_URL: '' },
+    { ATRIS_RUNNER_MODEL: 'claude-opus-5-5', ANTHROPIC_BASE_URL: '' },
   ];
   for (const engine of ['claude', 'fable', 'haiku']) {
     for (const extra of cases) {
       const carried = launchedModel(engine, extra);
       assert.equal(launchFor(engine, { env: extra }).model, carried, `${engine} ${JSON.stringify(extra)}: the model the launch names`);
-      const stopped = startSteering({ root, env: { ...ENV, ...extra }, now: NOW, plays: [] }).rest([engine]).resting.length > 0;
-      assert.equal(stopped, Boolean(unattendedStop({ model: carried, env: extra })), `${engine} ${JSON.stringify(extra)}: the guard's verdict on what the launch carries`);
+      const stopped = startSteering({ root, env: { ...GUARDED, ...extra }, now: NOW, plays: [] }).rest([engine]).resting.length > 0;
+      assert.equal(stopped, Boolean(unattendedStop({ model: carried, env: { ...METERED, ...extra } })), `${engine} ${JSON.stringify(extra)}: the guard's verdict on what the launch carries`);
     }
   }
 });
@@ -1794,7 +1820,7 @@ test('spend guard: the picker judges the model the launch carries, for every cla
 test('spend guard: an engine with an approved model, or a Haiku engine, can be picked', (t) => {
   const { root } = projectRoom(t);
   const list = [job(1), job(2), job(3), job(4)];
-  const steered = (env) => startSteering({ root, env: { ...ENV, ...env }, now: NOW, plays: CLAUDE_STRONG }).deal(turns(list), POOL);
+  const steered = (env) => startSteering({ root, env: { ...GUARDED, ...env }, now: NOW, plays: CLAUDE_STRONG }).deal(turns(list), POOL);
 
   const approved = steered({ ATRIS_RUNNER_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID });
   assert.deepEqual(approved.ready, ['claude', 'codex']);
@@ -1813,7 +1839,7 @@ test('spend guard: an engine with an approved model, or a Haiku engine, can be p
 
 test('spend guard: a pay-per-use Claude key stops every claude engine, whatever the model, unless the key is approved', (t) => {
   const { root, home } = projectRoom(t);
-  const rest = (env) => startSteering({ root, env: { ...ENV, ATRIS_RUNNER_MODEL: 'claude-haiku-5-5', ...env }, now: NOW, plays: [] }).rest(['claude', 'codex', 'cursor']);
+  const rest = (env) => startSteering({ root, env: { ...GUARDED, ATRIS_RUNNER_MODEL: 'claude-haiku-5-5', ...env }, now: NOW, plays: [] }).rest(['claude', 'codex', 'cursor']);
   const keyed = rest({ ANTHROPIC_API_KEY: 'sk-test-not-real' });
   assert.deepEqual(keyed.ready, ['codex', 'cursor'], 'engines that are not the claude program are not asked');
   assert.deepEqual(keyed.resting, [{ name: 'claude', why: 'a pay-per-use Claude key is set' }]);
@@ -1829,21 +1855,24 @@ test('spend guard: it is judged with the resting engines in one line, and steeri
   registry.setEngineHealth('cursor', 'cooling', root);
   const both = startSteering({ root, env: paid(), now: Date.now(), plays: [] }).rest(['claude', 'codex', 'cursor']);
   assert.deepEqual(both.ready, ['codex']);
-  assert.equal(both.note, `left out, not ready: cursor (cooling), claude (paid model ${PAID}, no spend approval)`);
+  assert.equal(both.note, `left out, not ready: cursor (cooling), claude (paid model ${PAID} on a metered route, no spend approval)`);
   const off = startSteering({ root, pick: 'turns', env: paid(), now: NOW, plays: [] }).rest(['claude', 'codex', 'cursor']);
   assert.deepEqual(off, { ready: ['claude', 'codex', 'cursor'], resting: [], note: '' });
 });
 
 test('spend guard: the model is judged in the launch\'s environment and the verdict in the worker\'s, which can be a sealed one with no approvals and no key', (t) => {
   const { root } = projectRoom(t);
-  const rest = (env, workerEnv) => startSteering({ root, env: { ...ENV, ...env }, workerEnv, now: NOW, plays: [] }).rest(['claude', 'codex']);
+  const rest = (env, workerEnv) => startSteering({ root, env: { ...GUARDED, ...env }, workerEnv, now: NOW, plays: [] }).rest(['claude', 'codex']);
 
-  // The launching side approves a paid model. A sealed worker carries no approval, so its hook would stop the run.
+  // The launching side approves a paid model. A worker on the same metered route that carries no approval would be
+  // stopped by its hook. A sealed worker is on the plan login, so it needs none.
   const approvedHere = { ATRIS_RUNNER_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID };
   assert.deepEqual(rest(approvedHere).ready, ['claude', 'codex'], 'a worker that inherits the approval may run it');
-  const sealedNoApproval = rest(approvedHere, {});
-  assert.deepEqual(sealedNoApproval.ready, ['codex'], 'a worker with no approval would be stopped');
-  assert.equal(sealedNoApproval.note, STOPPED);
+  const meteredNoApproval = rest(approvedHere, METERED);
+  assert.deepEqual(meteredNoApproval.ready, ['codex'], 'a metered worker with no approval would be stopped');
+  assert.equal(meteredNoApproval.note, STOPPED);
+  assert.deepEqual(rest(approvedHere, {}).ready, ['claude', 'codex'], 'a worker with no metered route is not');
+  assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: PAID }, fleet.SEALED_WORKER_GUARD_ENV).ready, ['claude', 'codex'], 'nor is a sealed one');
 
   // The launching side has a pay-per-use key. A sealed worker has it stripped, so nothing would stop it.
   const keyedHere = { ATRIS_RUNNER_MODEL: 'claude-haiku-5-5', ANTHROPIC_API_KEY: 'sk-test-not-real' };
@@ -1851,14 +1880,14 @@ test('spend guard: the model is judged in the launch\'s environment and the verd
   assert.deepEqual(rest(keyedHere, { ANTHROPIC_API_KEY: '' }).ready, ['claude', 'codex'], 'a worker with the key stripped is not');
 
   // The model still comes from the launching side: the worker's environment has none of it.
-  assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: PAID }, { ATRIS_RUNNER_MODEL: 'claude-haiku-5-5' }).ready, ['codex'], 'what the worker could be told does not change the --model the launch builds');
+  assert.deepEqual(rest({ ATRIS_RUNNER_MODEL: PAID }, { ...METERED, ATRIS_RUNNER_MODEL: 'claude-haiku-5-5' }).ready, ['codex'], 'what the worker could be told does not change the --model the launch builds');
 });
 
 test('spend guard: the fleet\'s own launch is judged by the --model it passes, through the model remaps the worker really gets', (t) => {
   const { root } = projectRoom(t);
   const REMAP = { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-5' };
-  const ask = (env, workerEnv) => startSteering({ root, env: { ...ENV, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
-  const OPUS_LINE = 'left out, not ready: claude (paid model claude-opus-5-5, no spend approval)';
+  const ask = (env, workerEnv) => startSteering({ root, env: { ...GUARDED, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
+  const OPUS_LINE = 'left out, not ready: claude (paid model claude-opus-5-5 on a metered route, no spend approval)';
 
   // The fleet really does pass the bare name, and the program reads `haiku` through ANTHROPIC_DEFAULT_HAIKU_MODEL.
   assert.equal(launchedModel('claude', { ATRIS_RUNNER_MODEL: 'haiku' }), 'haiku');
@@ -1867,7 +1896,7 @@ test('spend guard: the fleet\'s own launch is judged by the --model it passes, t
   assert.deepEqual(remapped.ready, ['codex'], 'but not where the worker maps haiku to Opus');
   assert.equal(remapped.note, OPUS_LINE);
   // The environment the worker gets decides, not the launching side's.
-  assert.equal(ask({ ATRIS_RUNNER_MODEL: 'haiku' }, REMAP).note, OPUS_LINE, 'a remap only the worker has');
+  assert.equal(ask({ ATRIS_RUNNER_MODEL: 'haiku' }, { ...METERED, ...REMAP }).note, OPUS_LINE, 'a remap only the worker has');
   assert.deepEqual(ask({ ATRIS_RUNNER_MODEL: 'haiku', ...REMAP }, fleet.SEALED_WORKER_GUARD_ENV).ready, ['claude', 'codex'], 'a sealed worker is given none, whatever the launching side has');
   // The yes is for the model it maps to.
   assert.deepEqual(ask({ ATRIS_RUNNER_MODEL: 'haiku', ...REMAP, ATRIS_CLAUDE_SPEND_OK: 'claude-opus-5-5' }).ready, ['claude', 'codex']);
@@ -1879,33 +1908,37 @@ test('spend guard: a launch with no --model is judged on ANTHROPIC_MODEL in the 
   // A launch of the claude program with no --model: another engine's own launch, with claude as the runner program.
   const NO_FLAG = { ATRIS_RUNNER_BIN: 'claude' };
   assert.equal(launchedModel('devin', NO_FLAG), '', 'the launch really carries no model');
-  assert.deepEqual(launchFor('devin', { env: { ...ENV, ...NO_FLAG } }), { engine: 'devin', bin: 'claude', model: '' });
-  const ask = (env, workerEnv) => startSteering({ root, env: { ...ENV, ...NO_FLAG, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['devin']);
-  const stopped = (model) => `left out, not ready: devin (paid model ${model}, no spend approval)`;
-  const SEALED = fleet.SEALED_WORKER_GUARD_ENV;
+  assert.deepEqual(launchFor('devin', { env: { ...GUARDED, ...NO_FLAG } }), { engine: 'devin', bin: 'claude', model: '' });
+  const ask = (env, workerEnv) => startSteering({ root, env: { ...GUARDED, ...NO_FLAG, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['devin']);
+  const stopped = (model) => `left out, not ready: devin (paid model ${model} on a metered route, no spend approval)`;
+  // A worker given nothing but its metered route: no model variable, no approval. (A sealed worker is given no
+  // route either, so it is on the plan login and is not stopped: the last line here.)
+  const BARE = { ...fleet.SEALED_WORKER_GUARD_ENV, ...METERED };
 
   // The worker's environment names Haiku, so that is the model.
   assert.deepEqual(ask({}, { ANTHROPIC_MODEL: 'claude-haiku-5-5' }).ready, ['devin']);
   assert.deepEqual(ask({ ANTHROPIC_MODEL: 'claude-haiku-5-5' }).ready, ['devin'], 'a plain worker has the launching side\'s environment');
-  // An operator setting alone is not the worker's: a sealed worker is given none, and falls back to the paid default.
-  const operator = ask({ ANTHROPIC_MODEL: 'claude-haiku-5-5' }, SEALED);
+  // An operator setting alone is not the worker's: a bare worker is given none, and falls back to the paid default.
+  const operator = ask({ ANTHROPIC_MODEL: 'claude-haiku-5-5' }, BARE);
   assert.deepEqual(operator.ready, []);
   assert.equal(operator.note, stopped('default'));
-  assert.equal(ask({}, SEALED).note, stopped('default'), 'and with nothing set anywhere, the same');
+  assert.equal(ask({}, BARE).note, stopped('default'), 'and with nothing set anywhere, the same');
   // A paid model in the worker's environment is that model, and a yes for it lets it through.
-  assert.equal(ask({}, { ANTHROPIC_MODEL: PAID }).note, stopped(PAID));
-  assert.deepEqual(ask({}, { ANTHROPIC_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID }).ready, ['devin']);
+  assert.equal(ask({}, { ...METERED, ANTHROPIC_MODEL: PAID }).note, stopped(PAID));
+  assert.deepEqual(ask({}, { ...METERED, ANTHROPIC_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID }).ready, ['devin']);
   // The name haiku is read through the remap the worker has.
   assert.deepEqual(ask({}, { ANTHROPIC_MODEL: 'haiku' }).ready, ['devin']);
-  assert.equal(ask({}, { ANTHROPIC_MODEL: 'haiku', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-5' }).note, stopped('claude-opus-5-5'));
+  assert.equal(ask({}, { ...METERED, ANTHROPIC_MODEL: 'haiku', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-opus-5-5' }).note, stopped('claude-opus-5-5'));
 
   // No settings file is read, from any home: the operator's say Haiku, and neither a plain worker nor a sealed one gets that.
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'claude-haiku-5-5' }));
   assert.equal(ask({ HOME: home }).note, stopped('default'), 'a plain worker whose home says Haiku');
-  assert.equal(ask({ HOME: home }, { HOME: home }).note, stopped('default'));
-  assert.equal(ask({ HOME: home }, SEALED).note, stopped('default'), 'a sealed worker, from a launching side whose home says Haiku');
-  assert.equal(ask({}, { HOME: home, ANTHROPIC_MODEL: PAID }).note, stopped(PAID), 'and the environment is still read first');
+  assert.equal(ask({ HOME: home }, { ...METERED, HOME: home }).note, stopped('default'));
+  assert.equal(ask({ HOME: home }, BARE).note, stopped('default'), 'a bare worker, from a launching side whose home says Haiku');
+  assert.equal(ask({}, { ...METERED, HOME: home, ANTHROPIC_MODEL: PAID }).note, stopped(PAID), 'and the environment is still read first');
+  // A sealed worker has no metered route, so it starts whatever the model turns out to be.
+  assert.deepEqual(ask({ HOME: home }, fleet.SEALED_WORKER_GUARD_ENV).ready, ['devin']);
 });
 
 // A command template somebody wrote is never read for its model. It can start anything with anything: a model in it may
@@ -1921,7 +1954,7 @@ test('spend guard: a custom launch template is never read for its model, so clau
   // The operator's own Claude settings say Haiku. A worker with a home of its own does not get them.
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'haiku' }));
-  const ask = (env, workerEnv) => startSteering({ root, env: { ...ENV, HOME: home, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
+  const ask = (env, workerEnv) => startSteering({ root, env: { ...GUARDED, HOME: home, ...env }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
   const out = (said, why) => {
     assert.deepEqual(said.ready, ['codex'], why);
     assert.equal(said.note, CANNOT_TELL, why);
@@ -1931,8 +1964,10 @@ test('spend guard: a custom launch template is never read for its model, so clau
   out(ask(templated('{bin} -p x --model $(printf %s op us)', { ANTHROPIC_MODEL: 'haiku' })), 'a model the shell works out');
   // Two: the word after -p is the prompt, not a model.
   out(ask(templated('{bin} -p {model}')), 'a slot that is a prompt word');
-  // Three: no model flag at all. A sealed worker falls back to the paid default whatever the operator's settings say.
-  out(ask(templated('{bin} -p {prompt}'), fleet.SEALED_WORKER_GUARD_ENV), 'a sealed worker with no model flag');
+  // Three: no model flag at all. A worker given only its metered route falls back to the paid default whatever the
+  // operator's settings say. A sealed worker has no such route, so it is not stopped.
+  out(ask(templated('{bin} -p {prompt}'), { ...fleet.SEALED_WORKER_GUARD_ENV, ...METERED }), 'a bare metered worker with no model flag');
+  assert.deepEqual(ask(templated('{bin} -p {prompt}'), fleet.SEALED_WORKER_GUARD_ENV).ready, ['claude', 'codex'], 'a sealed worker');
   out(ask(templated('{bin} -p {prompt}')), 'and a plain one');
   // A model typed into the template is not read either: paid or Haiku, and the line does not name one.
   for (const rest of [`--model ${PAID}`, '--model claude-haiku-5-5', `--model=${PAID}`, '--model haiku', `--model ${PAID}; echo --model claude-haiku-5-5`, '--model "$MODEL"']) {
@@ -1949,7 +1984,7 @@ test('spend guard: a custom launch template is never read for its model, so clau
 
 test('spend guard: only an approval of the paid default covers a launch nobody can read, and a pay-per-use key still stops it for its own reason', (t) => {
   const { root } = projectRoom(t);
-  const ask = (extra, workerEnv) => startSteering({ root, env: { ...ENV, ...templated('{bin} -p {prompt} --model claude-haiku-5-5', extra) }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
+  const ask = (extra, workerEnv) => startSteering({ root, env: { ...GUARDED, ...templated('{bin} -p {prompt} --model claude-haiku-5-5', extra) }, ...(workerEnv ? { workerEnv } : {}), now: NOW, plays: [] }).rest(['claude', 'codex']);
 
   // An approval is for a model. A model nobody can tell is covered by none of the ones named.
   assert.deepEqual(ask({ ATRIS_CLAUDE_SPEND_OK: PAID }).ready, ['codex']);
@@ -1958,12 +1993,12 @@ test('spend guard: only an approval of the paid default covers a launch nobody c
   // What it counts as is the paid default, so an owner who approves that has covered it.
   assert.deepEqual(ask({ ATRIS_CLAUDE_SPEND_OK: 'default' }).ready, ['claude', 'codex']);
   assert.deepEqual(ask({ ATRIS_CLAUDE_SPEND_OK: `${PAID},default` }).ready, ['claude', 'codex']);
-  // A sealed worker is given no approval, whatever the launching side has.
-  assert.deepEqual(ask({ ATRIS_CLAUDE_SPEND_OK: 'default' }, fleet.SEALED_WORKER_GUARD_ENV).ready, ['codex']);
-  assert.deepEqual(ask({}, { ATRIS_CLAUDE_SPEND_OK: 'default' }).ready, ['claude', 'codex'], 'the worker\'s environment is the one that counts');
+  // A worker given its metered route and no approval is stopped, whatever the launching side has.
+  assert.deepEqual(ask({ ATRIS_CLAUDE_SPEND_OK: 'default' }, METERED).ready, ['codex']);
+  assert.deepEqual(ask({}, { ...METERED, ATRIS_CLAUDE_SPEND_OK: 'default' }).ready, ['claude', 'codex'], 'the worker\'s environment is the one that counts');
   // The worker's own ANTHROPIC_MODEL says nothing about a launch that may carry its own flag.
   assert.deepEqual(ask({ ANTHROPIC_MODEL: 'claude-haiku-5-5' }).ready, ['codex']);
-  assert.deepEqual(ask({}, { ANTHROPIC_MODEL: 'claude-haiku-5-5' }).ready, ['codex']);
+  assert.deepEqual(ask({}, { ...METERED, ANTHROPIC_MODEL: 'claude-haiku-5-5' }).ready, ['codex']);
   // A pay-per-use key stops the engine whatever the template says, and the template is not blamed for it.
   const keyed = ask({ ATRIS_CLAUDE_SPEND_OK: 'default', ANTHROPIC_API_KEY: 'sk-test-not-real' });
   assert.deepEqual(keyed.ready, ['codex']);

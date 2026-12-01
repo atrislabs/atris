@@ -7,9 +7,10 @@ function showSpendHelp() {
   console.log('usage: atris spend guard [install|uninstall|status]');
   console.log('       atris spend log [--limit N]');
   console.log('');
-  console.log('The guard stops unattended Claude runs on paid models (anything but Haiku)');
+  console.log('The guard is for metered API billing. A run on your Claude subscription starts on any model.');
+  console.log('It stops unattended runs that carry a pay-per-use Anthropic key, and unattended runs');
+  console.log('past Haiku on another metered route (a custom endpoint, Bedrock, Vertex or Foundry)');
   console.log(`unless ${guard.APPROVAL_ENV}=<model> names the model for that run.`);
-  console.log('It also stops unattended runs that carry a pay-per-use Anthropic key.');
   console.log('A run it stops does not start. It is never moved to another model.');
   console.log('Interactive Claude sessions are never blocked.');
 }
@@ -29,7 +30,8 @@ function guardCommand(action = 'status') {
     const status = guard.installGuard();
     printStatus(status);
     if (status.installed) {
-      console.log('Unattended Claude runs on paid models now need a yes on this computer.');
+      console.log('Unattended Claude runs that would bill a metered API now need a yes on this computer.');
+      console.log('Runs on your Claude subscription are not stopped.');
     }
     return status.installed ? 0 : 1;
   }

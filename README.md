@@ -565,7 +565,7 @@ Under the hood, Atris can keep score on real repo work.
 ```bash
 atris scorecard                            # find past changes whose own tests can grade an AI (no AI runs)
 atris scorecard run                        # try each one with Haiku on your Claude plan
-atris scorecard run --models haiku,opus    # compare models; past Haiku needs ATRIS_CLAUDE_SPEND_OK=<model>
+atris scorecard run --models haiku,opus    # compare models, all on your Claude plan
 ```
 
 - A past change becomes a task when its tests fail before it and pass after it. The ask is what your team wrote for that change.
