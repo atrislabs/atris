@@ -174,7 +174,15 @@ const isolatedHome = (ws, bin) => ({
   ANTHROPIC_DEFAULT_OPUS_MODEL: undefined,
   ANTHROPIC_DEFAULT_SONNET_MODEL: undefined,
   ANTHROPIC_DEFAULT_HAIKU_MODEL: undefined,
+  ANTHROPIC_BASE_URL: undefined,
+  CLAUDE_CODE_USE_BEDROCK: undefined,
+  CLAUDE_CODE_USE_VERTEX: undefined,
+  CLAUDE_CODE_USE_FOUNDRY: undefined,
 });
+
+// The Claude spend guard is for metered API billing only. A route that bills per token, with no key: where a test
+// wants the guard to stop claude, the flight runs with this set. Without it the run is on the plan login.
+const METERED = { ANTHROPIC_BASE_URL: 'https://gateway.example' };
 
 // A team member whose engine the project's roster decides.
 function addMember(app, member, engine) {
@@ -678,7 +686,7 @@ test('a job that names an engine that is out of credit still goes there, and the
   });
 });
 
-test('the Claude spend guard: an unattended run with no approval never picks a paid Claude model, and one line names the engine and why', async (t) => {
+test('the Claude spend guard: an unattended run on a metered route with no approval never picks a paid Claude model, and one line names the engine and why', async (t) => {
   const { ws, app, store } = room(t);
   const bin = fakeEngines(ws, ['claude', 'codex', 'cursor-agent']);
   // The best record belongs to claude.
@@ -687,14 +695,22 @@ test('the Claude spend guard: an unattended run with no approval never picks a p
   store.plays(12, { member: 'fleet-cursor', outcome: 'dropped', at: FIRST });
   const rows = jobs(4);
   // A model the runner's own cheap-model rule does not catch by name, so claude would really run on it.
-  const paid = { ATRIS_RUNNER_MODEL: 'claude-mystery-9' };
+  const paid = { ATRIS_RUNNER_MODEL: 'claude-mystery-9', ...METERED };
+
+  // The same model on the plan login, the subscription, is picked freely: nothing is billed per token.
+  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: 'claude-mystery-9' }, async () => {
+    const plan = await dryFlight(app, rows, { engines: null });
+    assert.ok(plan.flight.roster.includes('claude'));
+    assert.ok(plan.flight.staffed.some((row) => row.engine === 'claude'), 'the best record leads on the plan login');
+    assert.ok(!plan.logs.some((line) => /not ready/.test(line)));
+  });
 
   await withEnv({ ...isolatedHome(ws, bin), ...paid }, async () => {
     const stopped = await dryFlight(app, rows, { engines: null });
     assert.ok(!stopped.flight.roster.includes('claude'));
     assert.equal(stopped.flight.staffed.length, 4);
     assert.ok(stopped.flight.staffed.every((row) => row.engine !== 'claude'), 'claude has the best record and still gets nothing');
-    assert.deepEqual(stopped.logs.filter((line) => /not ready/.test(line)), ['  left out, not ready: claude (paid model claude-mystery-9, no spend approval)']);
+    assert.deepEqual(stopped.logs.filter((line) => /not ready/.test(line)), ['  left out, not ready: claude (paid model claude-mystery-9 on a metered route, no spend approval)']);
 
     const turns = await dryFlight(app, rows, { engines: null, pick: 'turns' });
     assert.ok(turns.flight.staffed.some((row) => row.engine === 'claude'), 'turns is today\'s dealing; the guard\'s own hook still stops the run');
@@ -740,12 +756,12 @@ test('the Claude spend guard is asked about the launch the fleet will really mak
   store.plays(12, { member: 'fleet-codex', outcome: 'dropped', at: FIRST });
   store.plays(12, { member: 'fleet-cursor', outcome: 'dropped', at: FIRST });
   const rows = jobs(4);
-  const legacy = { ATRIS_CLAUDE_MODEL: 'claude-mystery-9' }; // the only model variable set: the launch carries this model
+  const legacy = { ATRIS_CLAUDE_MODEL: 'claude-mystery-9', ...METERED }; // the only model variable set: the launch carries this model
 
   await withEnv({ ...isolatedHome(ws, bin), ...legacy }, async () => {
     const stopped = await dryFlight(app, rows, { engines: null });
     assert.ok(stopped.flight.staffed.every((row) => row.engine !== 'claude'), 'the launch would carry a paid model with no approval, and the hook would stop it');
-    assert.deepEqual(stopped.logs.filter((line) => /not ready/.test(line)), ['  left out, not ready: claude (paid model claude-mystery-9, no spend approval)']);
+    assert.deepEqual(stopped.logs.filter((line) => /not ready/.test(line)), ['  left out, not ready: claude (paid model claude-mystery-9 on a metered route, no spend approval)']);
   });
   await withEnv({ ...isolatedHome(ws, bin), ...legacy, ATRIS_CLAUDE_SPEND_OK: 'claude-mystery-9' }, async () => {
     const approved = await dryFlight(app, rows, { engines: null });
@@ -764,7 +780,7 @@ test('a caller that names its engines keeps every one of them in the pool, spend
   const bin = fakeEngines(ws, ['claude', 'codex']);
   store.plays(12, { member: 'fleet-claude', outcome: 'landed', at: FIRST });
   store.plays(12, { member: 'fleet-codex', outcome: 'dropped', at: FIRST });
-  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: 'claude-mystery-9' }, async () => {
+  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: 'claude-mystery-9', ...METERED }, async () => {
     const { flight, logs } = await dryFlight(app, jobs(4), { engines: ['claude', 'codex'] });
     assert.deepEqual(flight.roster, ['claude', 'codex']);
     assert.ok(flight.staffed.some((row) => row.engine === 'claude'));
@@ -1184,7 +1200,7 @@ test('a retry on a list the caller named keeps an engine the spend guard would s
   // The best record belongs to claude, whose launch carries a paid model nobody approved.
   store.plays(12, { member: 'fleet-claude', outcome: 'landed', at: FIRST });
   store.plays(12, { member: 'fleet-cursor', outcome: 'dropped', at: FIRST });
-  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: 'claude-mystery-9' }, async () => {
+  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: 'claude-mystery-9', ...METERED }, async () => {
     const named = await dispatchRun(app, { installedEngines: ['codex', 'cursor', 'claude'] });
     assert.deepEqual(named.asked, ['codex', 'claude'], 'the caller named claude: its record wins the retry, and the guard\'s own hook is the one that stops a run');
     for (const name of ['claude', 'codex', 'cursor']) registry.setEngineHealth(name, 'ready', app);
@@ -1198,17 +1214,20 @@ test('steeringFor: the spend guard is asked in the environment the workers will 
   const { ws, app } = room(t);
   const bin = fakeEngines(ws, ['claude', 'codex']);
   const PAID = 'claude-mystery-9';
-  const STOPPED = `left out, not ready: claude (paid model ${PAID}, no spend approval)`;
+  const STOPPED = `left out, not ready: claude (paid model ${PAID} on a metered route, no spend approval)`;
   const KEYED = 'left out, not ready: claude (a pay-per-use Claude key is set)';
   const ask = (options = {}) => fleet.steeringFor({ root: app, ...options }).rest(['claude', 'codex']);
 
-  // Plain workers inherit the environment this process runs in, owner approval and all.
-  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID }, () => {
+  // Plain workers inherit the environment this process runs in, metered route, owner approval and all.
+  await withEnv({ ...isolatedHome(ws, bin), ...METERED, ATRIS_RUNNER_MODEL: PAID, ATRIS_CLAUDE_SPEND_OK: PAID }, () => {
     assert.deepEqual(ask().ready, ['claude', 'codex'], 'the approval reaches a plain worker');
-    // A sealed worker (a one-lap build) is given no approval, so the hook would stop the same run.
-    const sealed = ask({ sealed: true });
-    assert.deepEqual(sealed.ready, ['codex']);
-    assert.equal(sealed.note, STOPPED);
+  });
+  await withEnv({ ...isolatedHome(ws, bin), ...METERED, ATRIS_RUNNER_MODEL: PAID }, () => {
+    const plain = ask();
+    assert.deepEqual(plain.ready, ['codex'], 'a plain worker on a metered route with no approval would be stopped');
+    assert.equal(plain.note, STOPPED);
+    // A sealed worker (a one-lap build) is given no metered route: it runs on the plan login, which is never stopped.
+    assert.deepEqual(ask({ sealed: true }), { ready: ['claude', 'codex'], resting: [], note: '' });
   });
 
   // A pay-per-use key is in this process; a sealed worker has it stripped, a plain worker keeps it.
@@ -1220,7 +1239,7 @@ test('steeringFor: the spend guard is asked in the environment the workers will 
   });
 
   // A list the caller named is never filtered, sealed or not, and steering off never asks.
-  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_MODEL: PAID }, () => {
+  await withEnv({ ...isolatedHome(ws, bin), ...METERED, ATRIS_RUNNER_MODEL: PAID }, () => {
     for (const sealed of [false, true]) {
       assert.deepEqual(ask({ named: true, sealed }), { ready: ['claude', 'codex'], resting: [], note: '' });
     }
@@ -1230,10 +1249,11 @@ test('steeringFor: the spend guard is asked in the environment the workers will 
   // The environment a sealed worker is given, as far as the guard reads it.
   assert.ok(Object.isFrozen(fleet.SEALED_WORKER_GUARD_ENV));
   assert.equal(unattendedStop({ model: 'claude-haiku-5-5', env: fleet.SEALED_WORKER_GUARD_ENV }), null);
-  assert.equal(unattendedStop({ model: PAID, env: fleet.SEALED_WORKER_GUARD_ENV }).why, `paid model ${PAID}, no spend approval`);
+  assert.equal(unattendedStop({ model: PAID, env: fleet.SEALED_WORKER_GUARD_ENV }), null, 'no metered route: the plan login');
+  assert.equal(unattendedStop({ model: PAID, env: { ...fleet.SEALED_WORKER_GUARD_ENV, ...METERED } }).why, `paid model ${PAID} on a metered route, no spend approval`);
 });
 
-test('steeringFor: a custom launch template sits claude out of a plain flight and a sealed one, and the line says it could not tell', async (t) => {
+test('steeringFor: on a metered route a custom launch template sits claude out of a plain flight, and the line says it could not tell', async (t) => {
   const { ws, app } = room(t);
   const bin = fakeEngines(ws, ['claude', 'codex']);
   const LINE = 'left out, not ready: claude (could not tell which model its custom launch template uses, so it counts as paid, and there is no spend approval)';
@@ -1243,21 +1263,24 @@ test('steeringFor: a custom launch template sits claude out of a plain flight an
   fs.writeFileSync(path.join(ws, 'home', '.claude', 'settings.json'), JSON.stringify({ model: 'haiku' }));
 
   for (const template of ['{bin} -p x --model $(printf %s op us)', '{bin} -p {model}', '{bin} -p {prompt}', '{bin} -p {prompt} --model claude-haiku-5-5']) {
-    await withEnv({ ...isolatedHome(ws, bin), ANTHROPIC_MODEL: 'haiku', ATRIS_RUNNER_COMMAND_TEMPLATE: template }, () => {
-      for (const sealed of [false, true]) {
-        const said = ask({ sealed });
-        assert.deepEqual(said.ready, ['codex'], `${template}, sealed ${sealed}`);
-        assert.equal(said.note, LINE, `${template}, sealed ${sealed}`);
-      }
+    await withEnv({ ...isolatedHome(ws, bin), ...METERED, ANTHROPIC_MODEL: 'haiku', ATRIS_RUNNER_COMMAND_TEMPLATE: template }, () => {
+      const said = ask();
+      assert.deepEqual(said.ready, ['codex'], template);
+      assert.equal(said.note, LINE, template);
+      // A sealed worker is given no metered route, so it is on the plan login and is not stopped.
+      assert.deepEqual(ask({ sealed: true }).ready, ['claude', 'codex'], `${template}, sealed`);
       // A list the caller named is never filtered.
       assert.deepEqual(fleet.steeringFor({ root: app, named: true, sealed: true }).rest(['claude', 'codex']), { ready: ['claude', 'codex'], resting: [], note: '' });
     });
   }
 
-  // Approving the paid default covers it for a plain worker, which inherits the approval, and not for a sealed one.
-  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_COMMAND_TEMPLATE: '{bin} -p {prompt}', ATRIS_CLAUDE_SPEND_OK: 'default' }, () => {
+  // Approving the paid default covers it for a plain worker, which inherits the approval.
+  await withEnv({ ...isolatedHome(ws, bin), ...METERED, ATRIS_RUNNER_COMMAND_TEMPLATE: '{bin} -p {prompt}', ATRIS_CLAUDE_SPEND_OK: 'default' }, () => {
     assert.deepEqual(ask().ready, ['claude', 'codex']);
-    assert.equal(ask({ sealed: true }).note, LINE);
+  });
+  // On the plan login nobody needs to tell the model.
+  await withEnv({ ...isolatedHome(ws, bin), ATRIS_RUNNER_COMMAND_TEMPLATE: '{bin} -p {prompt}' }, () => {
+    for (const sealed of [false, true]) assert.deepEqual(ask({ sealed }).ready, ['claude', 'codex']);
   });
 
   // The same flight without the template is the fleet's own launch, which passes Haiku.

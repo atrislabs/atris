@@ -745,9 +745,10 @@ function memberRunWith(name, args, { quiet = false, closeTaskIds = [] } = {}) {
     console.log('where work goes: in its own checkout and branch by default in a git repo. --shared-checkout works in this folder.');
     console.log('  a job that says do not commit stays in this folder too.');
     console.log('choose Claude Opus: add --engine claude --model "opus 5.5" --ignite.');
-    console.log('  an unattended Opus run needs a plan that covers it or your yes for that run:');
+    console.log('  on your Claude subscription an unattended Opus run just starts.');
+    console.log('  on a metered API route (a pay-per-use key, a custom endpoint, Bedrock, Vertex) it needs your yes for that run:');
     console.log('  ATRIS_CLAUDE_SPEND_OK=claude-opus-5-5 atris member run growth "<job>" --engine claude --model "opus 5.5" --ignite');
-    console.log('  without that yes, the run falls back to Haiku.');
+    console.log('  without that yes, a metered run does not start. it is never moved to another model.');
     console.log('commit: a run in its own checkout whose check passes saves its leftover work as a commit on its branch.');
     console.log('  a run in this folder (--shared-checkout) or a job that says do not commit is not saved this way.');
     console.log('land: work merges only if self-landing is on (.atris/policy/autoland.json with "enabled": true).');

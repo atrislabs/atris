@@ -318,7 +318,7 @@ test('a run about to bill a key instead of the plan is stopped before it works',
   assert.equal(fs.existsSync(mark), false);
 });
 
-test('no AI starts without a plan login, with extra usage on, or past haiku without a yes', () => {
+test('no AI starts without a plan login or with extra usage on, and on the plan any model starts', () => {
   const engine = fakeEngine();
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scorecard-home-'));
   assert.throws(() => sc.preflight(['claude-haiku-5-5'], { env: { HOME: empty, PATH: '' } }), /log in first/);
@@ -331,9 +331,10 @@ test('no AI starts without a plan login, with extra usage on, or past haiku with
 
   const home = planHome();
   const env = { HOME: home, PATH: '', ATRIS_SCORECARD_ENGINE: engine };
-  assert.throws(() => sc.preflight(['claude-haiku-5-5', 'claude-opus-5-5'], { env }), /ATRIS_CLAUDE_SPEND_OK=claude-opus-5-5/);
-  const ok = sc.preflight(['claude-opus-5-5'], { env: { ...env, ATRIS_CLAUDE_SPEND_OK: 'claude-opus-5-5' } });
+  // 2026-12-01: a model past Haiku used to need ATRIS_CLAUDE_SPEND_OK here. The run is on the subscription, so it does not.
+  const ok = sc.preflight(['claude-haiku-5-5', 'claude-opus-5-5'], { env });
   assert.equal(ok.plan, 'Claude max plan');
+  assert.equal(ok.bin, engine);
 });
 
 test('cheapest first counts the pricier model only where the cheaper one failed', () => {

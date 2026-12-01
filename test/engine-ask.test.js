@@ -1020,9 +1020,13 @@ test('a light claude start asks the spend guard first only where its hook is ins
     assert.equal(stopped.result.reason, 'spend_stopped');
     assert.match(stopped.result.stderr, /claude spend guard: this unattended Claude run carries a pay-per-use key/);
 
-    const paid = await ask(guarded, 'claude-opus-5-5');
-    assert.equal(paid.spawned, false, 'hook installed: a paid model with no yes stops the same way the hook would');
-    assert.match(paid.result.stderr, /claude-opus-5-5 is a paid Claude model/);
+    const paid = await ask(guarded, 'claude-opus-5-5', { ANTHROPIC_BASE_URL: 'https://gateway.example' });
+    assert.equal(paid.spawned, false, 'hook installed: a paid model on a metered route with no yes stops the same way the hook would');
+    assert.match(paid.result.stderr, /claude-opus-5-5 would bill per token here \(ANTHROPIC_BASE_URL\)/);
+
+    const plan = await ask(guarded, 'claude-opus-5-5');
+    assert.equal(plan.spawned, true, 'hook installed: the same model on the plan login launches');
+    assert.equal(plan.result.ok, true);
 
     const free = await ask(guarded, 'claude-haiku-5-5');
     assert.equal(free.spawned, true);

@@ -41,6 +41,10 @@ test('the spend-guard view of a sealed worker is the environment a sealed worker
   const parent = {
     ANTHROPIC_API_KEY: 'sk-test-should-never-pass-through',
     ANTHROPIC_AUTH_TOKEN: 'token-should-never-pass-through',
+    ANTHROPIC_BASE_URL: 'https://gateway.invalid/should-never-pass-through',
+    CLAUDE_CODE_USE_BEDROCK: '1',
+    CLAUDE_CODE_USE_VERTEX: '1',
+    CLAUDE_CODE_USE_FOUNDRY: '1',
     ANTHROPIC_MODEL: 'claude-haiku-5-5',
     ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-haiku-5-5',
     ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-haiku-5-5',
@@ -67,20 +71,24 @@ test('the spend-guard view of a sealed worker is the environment a sealed worker
       for (const model of ['claude-haiku-5-5', 'haiku', 'claude-mystery-9', 'claude-opus-5-5', '']) {
         assert.deepStrictEqual(unattendedStop({ model, env }), unattendedStop({ model, env: SEALED_WORKER_GUARD_ENV }), `${JSON.stringify(model)}: the guard says the same thing about both`);
       }
-      // The worker's home is its own: Claude reads its settings from there, and there are none, so a run with no
-      // --model falls back to the paid default, which is what the picker is told.
+      // The worker's home is its own: Claude reads its settings from there, and there are none. It has no key and
+      // no metered route either, so it runs on the plan login and the guard stops no model, named or not.
       assert.notStrictEqual(env.HOME, ownerHome);
       assert.ok(!fs.existsSync(path.join(env.HOME, '.claude', 'settings.json')), 'the owner\'s Claude settings are not copied in');
       assert.ok(!fs.existsSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json')));
-      assert.equal(unattendedStop({ model: '', env: { ...SEALED_WORKER_GUARD_ENV, HOME: env.HOME } }).model, 'default');
+      assert.equal(unattendedStop({ model: '', env: { ...SEALED_WORKER_GUARD_ENV, HOME: env.HOME } }), null);
+      for (const model of ['claude-mystery-9', 'claude-opus-5-5', '']) assert.equal(unattendedStop({ model, env }), null, `${JSON.stringify(model)}: a sealed worker is on the plan login`);
     }
-    // And the parent's own view differs, so this test would notice a worker that kept an approval or a model.
-    assert.equal(unattendedStop({ model: 'claude-mystery-9', env: process.env }), null);
-    assert.notEqual(unattendedStop({ model: 'claude-mystery-9', env: SEALED_WORKER_GUARD_ENV }), null);
-    assert.equal(unattendedStop({ model: '', env: process.env }), null, 'the parent\'s ANTHROPIC_MODEL is Haiku');
-    assert.notEqual(unattendedStop({ model: '', env: SEALED_WORKER_GUARD_ENV }), null, 'the worker has none');
+    // And the parent's own view differs, so this test would notice a worker that kept a key, a route or a remap.
+    assert.equal(unattendedStop({ model: 'claude-mystery-9', env: process.env }), null, 'the parent approved its key and that model');
+    const parentNoApproval = { ...process.env, [APPROVAL_ENV]: '' };
+    assert.equal(unattendedStop({ model: 'claude-mystery-9', env: parentNoApproval }).reason, 'paid_model', 'the parent is on a metered route');
+    assert.equal(unattendedStop({ model: 'claude-mystery-9', env: SEALED_WORKER_GUARD_ENV }), null, 'the worker is not');
+    const parentNoKeyOk = { ...process.env, ATRIS_CLAUDE_KEY_OK: '' };
+    assert.equal(unattendedStop({ model: 'claude-haiku-5-5', env: parentNoKeyOk }).reason, 'paid_key', 'the parent carries a key');
+    assert.equal(unattendedStop({ model: 'claude-haiku-5-5', env: SEALED_WORKER_GUARD_ENV }), null, 'the worker has none');
     const parentRemapOnly = { ...process.env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', ATRIS_CLAUDE_KEY_OK: '', [APPROVAL_ENV]: '' };
-    assert.deepEqual(unattendedStop({ model: 'haiku', env: parentRemapOnly }), { reason: 'paid_model', model: 'claude-opus-5-5', why: 'paid model claude-opus-5-5, no spend approval' }, 'and the parent\'s remap is not the worker\'s');
+    assert.deepEqual(unattendedStop({ model: 'haiku', env: parentRemapOnly }), { reason: 'paid_model', model: 'claude-opus-5-5', why: 'paid model claude-opus-5-5 on a metered route, no spend approval' }, 'and the parent\'s remap is not the worker\'s');
     assert.equal(unattendedStop({ model: 'haiku', env: SEALED_WORKER_GUARD_ENV }), null);
   } finally {
     for (const [key, value] of Object.entries(previous)) {
