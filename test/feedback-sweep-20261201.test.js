@@ -48,9 +48,12 @@ test('mission dry run reports a plan without writing state', t => {
     assert.equal(fs.existsSync(path.join(root, '.atris')), false);
   }
 });
-test('scratch task writes preserve workspace views', t => {
+test('scratch task writes preserve real workspace views', t => {
+  const nonTmpBase = path.resolve(__dirname, '..');
   for (const envKey of ['ATRIS_TASKS_DB', 'ATRIS_TEST_STATE_DIR']) {
-    const root = workspace(t);
+    const root = fs.mkdtempSync(path.join(nonTmpBase, '.tmp-feedback-sweep-ws-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
     const scratch = workspace(t);
     const todo = path.join(root, 'atris', 'TODO.md');
     const projection = path.join(root, '.atris', 'state', 'tasks.projection.json');
@@ -60,10 +63,8 @@ test('scratch task writes preserve workspace views', t => {
     const value = envKey === 'ATRIS_TASKS_DB' ? path.join(scratch, 'tasks.db') : scratch;
     const result = run(root, ['task', 'delegate', 'scratch task', '--to', 'tester', '--json'], { [envKey]: value });
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    if (envKey === 'ATRIS_TASKS_DB') {
-      assert.equal(fs.readFileSync(todo, 'utf8'), 'original todo\n');
-      assert.equal(fs.readFileSync(projection, 'utf8'), 'original projection\n');
-    }
+    assert.equal(fs.readFileSync(todo, 'utf8'), 'original todo\n');
+    assert.equal(fs.readFileSync(projection, 'utf8'), 'original projection\n');
   }
 });
 
@@ -90,15 +91,17 @@ test('existing and due mission dry runs leave mission state untouched', t => {
 });
 test('shared task-view guard allows workspace databases and temporary workspaces', t => {
   const { isScratchTaskViewBlocked, writeFileAtomic } = require('../lib/json-file');
-  const root = fs.realpathSync(workspace(t));
-  const view = path.join(root, '.atris', 'state', 'tasks.projection.json');
+  const nonTmpRoot = fs.mkdtempSync(path.join(path.resolve(__dirname, '..'), '.tmp-feedback-sweep-guard-'));
+  t.after(() => fs.rmSync(nonTmpRoot, { recursive: true, force: true }));
+  const view = path.join(nonTmpRoot, '.atris', 'state', 'tasks.projection.json');
   const oldDb = process.env.ATRIS_TASKS_DB;
   const oldState = process.env.ATRIS_TEST_STATE_DIR;
   t.after(() => {
     if (oldDb === undefined) delete process.env.ATRIS_TASKS_DB; else process.env.ATRIS_TASKS_DB = oldDb;
     if (oldState === undefined) delete process.env.ATRIS_TEST_STATE_DIR; else process.env.ATRIS_TEST_STATE_DIR = oldState;
   });
-  process.env.ATRIS_TASKS_DB = path.join(root, '.atris', 'tasks.db');
+  delete process.env.ATRIS_TEST_STATE_DIR;
+  process.env.ATRIS_TASKS_DB = path.join(nonTmpRoot, '.atris', 'tasks.db');
   assert.equal(isScratchTaskViewBlocked(view), false);
   writeFileAtomic(view, 'allowed');
   assert.equal(fs.readFileSync(view, 'utf8'), 'allowed');
@@ -108,5 +111,6 @@ test('shared task-view guard allows workspace databases and temporary workspaces
   assert.equal(fs.readFileSync(view, 'utf8'), 'allowed');
   delete process.env.ATRIS_TASKS_DB;
   process.env.ATRIS_TEST_STATE_DIR = fs.realpathSync(workspace(t));
+  assert.equal(isScratchTaskViewBlocked(view), true);
   assert.equal(isScratchTaskViewBlocked(path.join(os.tmpdir(), 'example', 'atris', 'TODO.md')), false);
 });
