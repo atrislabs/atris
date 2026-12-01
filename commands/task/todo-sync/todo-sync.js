@@ -329,8 +329,7 @@ function cmdExport(args) {
     workspaceRoot: scopedWorkspaceRoot(taskDb, args, { everywhere }),
     limit: all ? null : 500,
   }));
-  fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.writeFileSync(outPath, JSON.stringify(projection, null, 2) + '\n', 'utf8');
+  writeFileAtomic(outPath, JSON.stringify(projection, null, 2) + '\n');
   if (wantsJson(args)) {
     printJson({
       ok: true,

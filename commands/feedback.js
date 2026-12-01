@@ -277,11 +277,11 @@ async function deleteFeedback(idPrefix) {
 function printHelp(write = console.log) {
   write('');
   write('Usage:');
-  write('  atris feedback "message"               Submit quoted feedback (global)');
-  write('  atris feedback submit "message"        Submit feedback (global)');
+  write('  atris feedback "message" --account     Submit account-wide feedback');
+  write('  atris feedback submit "message" --account');
   write('  atris feedback submit "msg" --business <slug>');
-  write('  atris feedback                         List feedback');
-  write('  atris feedback list                    List feedback');
+  write('  atris feedback --account               List account-wide feedback');
+  write('  atris feedback list --account          List account-wide feedback');
   write('  atris feedback triage <id>             Print a reproduction brief');
   write('  atris feedback triage <id> --dispatch  Run triage and record its verdict');
   write('  atris feedback resolve <id> "<note>"   Mark resolved (admin)');
@@ -289,6 +289,8 @@ function printHelp(write = console.log) {
   write('  atris feedback delete <id>             Delete feedback (admin)');
   write('');
   write('IDs may be the first 8 chars of the UUID.');
+  write('Use --account for account-wide feedback outside a bound workspace.');
+  write('Use --business <slug> to submit feedback for a business.');
   write('Business slugs come from ~/.atris/businesses.json.');
   write('');
 }
@@ -344,7 +346,7 @@ function rejectUnknownFeedbackCommand(subcommand) {
 async function feedbackCommand() {
   const rawArgs = process.argv.slice(3);
   const dispatchRequested = rawArgs.includes('--dispatch');
-  const [businessArg, args] = extractFlag(rawArgs.filter((arg) => arg !== '--dispatch'), '--business', '-b');
+  const [businessArg, args] = extractFlag(rawArgs[0] === 'triage' ? rawArgs.filter((arg) => arg !== '--dispatch') : rawArgs, '--business', '-b');
   const businessId = resolveBusinessArg(businessArg);
   if (businessArg && !businessId) {
     console.error(`Error: unknown business "${businessArg}". Check ~/.atris/businesses.json`);
@@ -357,6 +359,14 @@ async function feedbackCommand() {
   }
 
   const subcommand = args[0];
+
+  if (['resolve', 'close', 'delete', 'list'].includes(subcommand)) {
+    const unknown = args.slice(1).find(arg => String(arg).startsWith('-'));
+    if (unknown) {
+      console.error(`Unknown flag: ${unknown}. Usage: atris feedback ${subcommand}${subcommand === 'list' ? '' : ' <id>'}${subcommand === 'resolve' ? ' "<resolution>"' : ''}`);
+      process.exit(1);
+    }
+  }
 
   if (subcommand === 'list') {
     await listFeedback();

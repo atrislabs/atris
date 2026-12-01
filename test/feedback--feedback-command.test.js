@@ -51,7 +51,7 @@ test('feedback help aliases print usage and available actions without authentica
     for (const alias of ['help', '--help', '-h']) {
       assert.strictEqual(await invoke(alias), undefined);
       assert.ok(logs.includes('Usage:'));
-      assert.ok(logs.includes('  atris feedback submit "message"        Submit feedback (global)'));
+      assert.ok(logs.includes('  atris feedback submit "message" --account'));
       assert.ok(logs.includes('  atris feedback triage <id> --dispatch  Run triage and record its verdict'));
       assert.ok(logs.includes('IDs may be the first 8 chars of the UUID.'));
       assert.deepStrictEqual(errors, []);

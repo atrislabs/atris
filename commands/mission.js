@@ -3675,7 +3675,7 @@ async function startMissionFromRunObjective(objective, args) {
     ? 'auto-improver'
     : (process.env.ATRIS_AGENT_ID || 'mission-lead');
   const preflightOwner = readFlag(args, '--owner', inferredOwner);
-  const missionRunPreflight = landRun && dryRun ? null : buildMissionRunRoomPreflight(rawObjective, args, {
+  const missionRunPreflight = dryRun ? null : buildMissionRunRoomPreflight(rawObjective, args, {
     root: process.cwd(),
     owner: preflightOwner,
     allowTrustedRun: !inferredLoop.wantsLongRun,
@@ -3729,6 +3729,8 @@ async function startMissionFromRunObjective(objective, args) {
     '--stop',
     stopCondition,
   ];
+  const engine = readFlag(args, '--engine', '');
+  if (engine) startArgs.push('--engine', engine);
   if (verifier) startArgs.push('--verify', verifier);
   if (budgetTier) startArgs.push('--budget', budgetTier.name);
   const campaignFlag = readFlag(args, '--campaign', '');
@@ -3742,6 +3744,11 @@ async function startMissionFromRunObjective(objective, args) {
   if (hasFlag(args, '--xp-task') || hasFlag(args, '--agent-xp') || missionRunPreflight?.task_spine_required) startArgs.push('--xp-task');
 
   const mission = markMissionRunContinuation(missionFromArgs(startArgs));
+  if (dryRun) {
+    printJsonOrText({ ok: true, action: 'mission_run_dry_run', mission },
+      ['Mission dry run.', `Objective: ${mission.objective}`, `Owner: ${mission.owner}`, `Verify: ${verifier || 'none'}`], asJson);
+    return;
+  }
   let campaignReserve = 0;
   if (mission.campaign_id) {
     const check = campaignMissions().checkCampaignStart(process.cwd(), mission.campaign_id, { missionId: mission.id, reserveUsd: readFlag(args, '--reserve', '') });
@@ -6172,7 +6179,7 @@ function missionSortTime(mission) {
 function selectDueMission(root = process.cwd(), now = new Date(), options = {}) {
   const missions = listMissions(root);
   for (const mission of missions) {
-    if (!missionIsRunnable(mission) || !missionObjectiveIsJunk(mission.objective)) continue;
+    if (options.dryRun || !missionIsRunnable(mission) || !missionObjectiveIsJunk(mission.objective)) continue;
     stopMissionRecord(mission, 'junk_objective_gate', root, { writeStopReceipt: false });
     console.error(`auto-stopped junk mission: "${String(mission.objective || '')}"`);
   }
@@ -9372,7 +9379,7 @@ async function resolveMissionRunPhase(context) {
     return;
   }
 
-  let mission = dueMode && !ref ? selectDueMission(cwd, new Date(), { headlessOnly }) : resolveMission(ref, cwd);
+  let mission = dueMode && !ref ? selectDueMission(cwd, new Date(), { headlessOnly, dryRun: hasFlag(args, '--dry-run') }) : resolveMission(ref, cwd);
   if (!mission && dueMode && !ref) {
     printJsonOrText(
       { ok: true, action: 'run_skipped', reason: 'no_due_mission', mission: null },
@@ -9413,6 +9420,12 @@ async function resolveMissionRunPhase(context) {
     maxWallSeconds = Math.max(60, Number(budgetTier.requested_seconds));
   } else if (!maxWallFlag && Number(mission.budget_contract?.requested_seconds) > 0) {
     maxWallSeconds = Math.max(60, Number(mission.budget_contract.requested_seconds));
+  }
+  if (hasFlag(args, '--dry-run')) {
+    printJsonOrText({ ok: true, action: 'mission_run_dry_run', mission },
+      ['Mission dry run.', `Objective: ${mission.objective}`, `Owner: ${mission.owner}`, `Verify: ${mission.verifier || 'none'}`], asJson);
+    context.handled = true;
+    return;
   }
   const detachedDriverLifecycle = installDetachedMissionDriverLifecycle(mission, cwd);
   context.detachedDriverLifecycle = detachedDriverLifecycle;
