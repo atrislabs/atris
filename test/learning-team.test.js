@@ -196,7 +196,7 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
   const wiki = path.join(root, 'atris', 'wiki');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
   assert.match(note, /^sources: \[https:\/\/example\.com\/incident\]$/m);
-  assert.match(note, /^from: Agent security incident write-up, 2026-11-01$/m);
+  assert.ok(!/^# /m.test(note));
   assert.ok(!/^Sources:|## Sources|\*\*Rule\.\*\*/m.test(note));
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
   assert.match(note, /\[Plant faults in tests\]\(plant-faults\.md\): open when you set up an agent review/);
