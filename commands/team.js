@@ -1018,6 +1018,9 @@ function helpText() {
     'atris team pod list|show <pod>|set <pod> [flags]|assign <pod> <member>|unassign <pod> <member>|rm <pod> [--force]',
     '  set flags: --name, --parent <pod|none>, --lead, --members a,b, --verifier <member|none>, --human <name|none>,',
     '             --owns a,b, --can-do-alone a,b, --hands-off-to a,b, --file <json>, --json',
+    'atris team pod check [--json] - health check: what is safe to tidy and what needs your yes',
+    'atris team pod tidy [--apply] [--proposal <id>] [--json] - dry run by default; --apply drops dead links only;',
+    '             --apply --proposal <id> applies one change you approved',
     '',
     'usage: atris team [roster|presence] [--all] [--json] [--html] [--record]',
     'usage: atris team prune [--days N] [--json]',
@@ -1054,7 +1057,7 @@ function teamParkCommand(parked, rest, deps = {}) {
   return 0;
 }
 
-const POD_USAGE = 'usage: atris team org [--json] | atris team pod list|show|set|assign|unassign|rm ... (see atris team --help)';
+const POD_USAGE = 'usage: atris team org [--json] | atris team pod list|show|set|assign|unassign|rm|check|tidy ... (see atris team --help)';
 const POD_SET_FLAGS = {
   '--name': 'name', '--parent': 'parent', '--lead': 'lead', '--members': 'members', '--verifier': 'verifier',
   '--human': 'human', '--owns': 'owns', '--can-do-alone': 'can_do_alone', '--hands-off-to': 'hands_off_to', '--file': 'file',
@@ -1120,6 +1123,30 @@ function teamPodCommand(args, deps = {}) {
       lines.push(`unassigned: ${state.unassigned.join(', ') || 'none'}`);
       for (const w of state.warnings) lines.push(`warning: ${w.message}`);
       return out(state, lines.join('\n'));
+    }
+    if (sub === 'check' || sub === 'tidy') {
+      const auto = require('../lib/team-pods-auto');
+      if (sub === 'check') {
+        if (rest.length > 2) return fail('usage', POD_USAGE, 2);
+        const report = auto.analyzePodsHealth(root);
+        return out(report, auto.renderHealth(report, 'pod health check'));
+      }
+      let apply = false;
+      let proposalId = null;
+      for (let i = 2; i < rest.length; i += 1) {
+        const arg = rest[i];
+        if (arg === '--apply') { apply = true; continue; }
+        if (arg === '--proposal') { proposalId = rest[++i]; if (!proposalId) return fail('usage', '--proposal needs an id', 2); continue; }
+        if (arg.startsWith('--proposal=')) {
+          proposalId = arg.slice('--proposal='.length);
+          if (!proposalId.trim()) return fail('usage', '--proposal needs an id', 2);
+          continue;
+        }
+        return fail('usage', `unknown option ${arg}\n${POD_USAGE}`, 2);
+      }
+      if (proposalId && !apply) return fail('usage', '--proposal needs --apply', 2);
+      const report = auto.tidyPods(root, { apply, proposalId });
+      return out(report, auto.renderHealth(report, report.dryRun ? 'pod tidy (dry run, nothing written)' : 'pod tidy'));
     }
     if (!slug) return fail('usage', POD_USAGE, 2);
     if (sub === 'show') {
