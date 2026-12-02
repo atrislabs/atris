@@ -3784,11 +3784,34 @@ function memberList(...flags) {
 
 function printMemberCreateUsage(stream = console.log) {
   stream('Usage: atris member create <name> [--role="Title"] [--description="..."] [--push]');
+  stream('       atris member create [--interactive] or --quick --name="Name" --job="..." [--learn-from=a,b] [--proof="..."] [--json]');
 }
 
 async function memberCreate(name, ...flags) {
   if (name === '--help' || name === '-h' || flags.includes('--help') || flags.includes('-h')) {
     printMemberCreateUsage();
+    return;
+  }
+  const createArgs = [name, ...flags].filter(arg => arg !== undefined);
+  const quick = hasFlag(createArgs, '--quick');
+  const interactive = hasFlag(createArgs, '--interactive') || hasFlag(createArgs, '-i') || (!name && process.stdin.isTTY);
+  if (quick || interactive) {
+    const positional = name && !String(name).startsWith('-') ? name : '';
+    try {
+      const result = await require('../lib/member-create-interactive').runInteractiveMemberCreate({
+        options: {
+          quick, interactive: Boolean(interactive || (quick && process.stdin.isTTY && !readFlag(createArgs, '--job') && !readFlag(createArgs, '--mission'))) ,
+          name: readFlag(createArgs, '--name', positional), job: readFlag(createArgs, '--job'),
+          mission: readFlag(createArgs, '--mission'), role: readFlag(createArgs, '--role'),
+          learnFrom: readFlag(createArgs, '--learn-from'), proof: readFlag(createArgs, '--proof'),
+          json: hasFlag(createArgs, '--json'),
+        },
+      });
+      if (result.ok && hasFlag(createArgs, '--push')) await memberPush(result.slug);
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
     return;
   }
   if (!name || String(name).startsWith('-')) {
@@ -11608,6 +11631,9 @@ async function memberCommand(subcommand, ...args) {
       console.log('  purge-archived      Delete archived members older than --days=60 with confirmation');
       console.log('');
       console.log('Create flags:');
+      console.log('  --interactive, -i     Design a teammate together');
+      console.log('  --quick --name="Name" --job="..."  Create a teammate quickly');
+      console.log('  --mission, --learn-from, --proof, --json  Set mission, context, proof, or JSON output');
       console.log('  --role="Title"         Set the member role');
       console.log('  --description="..."    Set the member description');
       console.log('  --push                 Also create a cloud agent after scaffolding');
