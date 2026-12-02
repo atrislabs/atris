@@ -174,7 +174,7 @@ function timestoneCommand(args = [], deps = {}) {
 
   const child = spawnSync(engine.python, [path.join(engine.root, SCRIPT), ...plan.words], {
     cwd: path.join(engine.root, 'backend'),
-    env,
+    env: { ...env, ATRIS_NO_VOICE: '1', ATRIS_IN_HOOK: '1' },
     stdio: 'inherit',
   });
   if (child.error) return fail(`Timestone could not start: ${child.error.message}`);
