@@ -132,3 +132,33 @@ test('Timestone forwards inherited environment with hook suppression enabled', (
   }), 0);
   assert.deepEqual(childEnv, { ...env, ATRIS_NO_VOICE: '1', ATRIS_IN_HOOK: '1' });
 });
+
+test('cli previews and installs global hook and diagnoses workspace from a nested folder', t => {
+  const { root, cwd, run } = fixture(t);
+  const boot = (...args) => run(['boot', ...args], '', {}, cwd);
+  assert.match(boot('--install-global', '--dry-run'), /dry run: created/);
+  assert.equal(JSON.parse(boot('--doctor', '--json')).antigravityGlobal, false);
+  assert.match(boot('--install-global'), /created .*\.gemini\/config\/hooks.json/);
+  const report = JSON.parse(boot('--doctor', '--json'));
+  assert.equal(report.antigravityGlobal, true);
+  assert.equal(report.codexTrust, 'missing');
+  assert.deepEqual(report.recentReceipts, []);
+  const human = boot('--doctor');
+  assert.match(human, /codex hook: missing \(missing\)/);
+  assert.match(human, /antigravity global hook: installed/);
+  assert.match(human, /atris sync --yes && codex/);
+  assert.ok(human.includes(root));
+});
+
+test('compact mode emits exactly four lines for each harness', t => {
+  const { root, run } = fixture(t);
+  for (const harness of ['claude', 'codex', 'antigravity']) {
+    const output = JSON.parse(run(['boot', '--hook', harness], JSON.stringify({ cwd: root }), { ATRIS_BOOT_COMPACT: '1' }));
+    const card = harness === 'antigravity' ? output.injectSteps[0].systemMessage.systemMessage : output.hookSpecificOutput.additionalContext;
+    assert.match(card, /^ATRIS BOOT CARD \(subagent\)/);
+    assert.equal(card.split('\n').length, 4);
+    if (harness === 'antigravity') assert.deepEqual(output, { injectSteps: [{ systemMessage: { systemMessage: card } }] });
+  }
+  const doctor = run(['boot', '--doctor'], '', {}, root);
+  assert.match(doctor, /recent boot receipts: claude, codex, antigravity/);
+});

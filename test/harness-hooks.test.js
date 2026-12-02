@@ -43,3 +43,49 @@ test('install previews, upgrades managed commands and preserves neighboring hook
     file_path: files.claude, contents: result.claude.content,
   } }, { cwd: root }).allowed, false);
 });
+
+test('global install previews, creates, leaves unchanged and preserves sibling hooks', t => {
+  const { installGlobalAntigravityHook } = require('../lib/harness-hooks');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'global-boot-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const preview = installGlobalAntigravityHook(home, { dryRun: true });
+  assert.equal(preview.filePath, path.join(home, '.gemini/config/hooks.json'));
+  assert.equal(fs.existsSync(preview.filePath), false);
+  assert.deepEqual(installGlobalAntigravityHook(home), preview);
+  assert.equal(preview.action, 'created');
+  assert.equal(installGlobalAntigravityHook(home).action, 'unchanged');
+  const sibling = { SessionStart: [{ type: 'command', command: 'other' }] };
+  fs.writeFileSync(preview.filePath, JSON.stringify({ sibling }));
+  const update = installGlobalAntigravityHook(home);
+  assert.equal(update.action, 'updated');
+  assert.deepEqual(JSON.parse(fs.readFileSync(update.filePath)), { sibling, ...JSON.parse(preview.content) });
+});
+
+test('doctor scopes trust to the project section and keeps the last five valid receipts', t => {
+  const { checkHarnessHooks, checkCodexHookTrust } = require('../lib/harness-hooks');
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-'));
+  t.after(() => fs.rmSync(homeDir, { recursive: true, force: true }));
+  const root = path.join(homeDir, 'repo');
+  const alias = path.join(homeDir, 'alias');
+  const trust = () => checkCodexHookTrust(alias, { homeDir });
+  assert.equal(trust(), 'missing');
+  syncAllHarnessHooks(root);
+  fs.symlinkSync(root, alias);
+  assert.equal(trust(), 'untrusted');
+  fs.mkdirSync(path.join(homeDir, '.codex'));
+  const config = path.join(homeDir, '.codex/config.toml');
+  const section = dir => '[hooks.state."' + dir + '/.codex/hooks.json:session_start:0"]';
+  fs.writeFileSync(config, section(alias) + '\n' + section(homeDir) + '\ntrusted_hash = "other"');
+  assert.equal(trust(), 'untrusted');
+  for (const dir of [alias, fs.realpathSync(root)]) {
+    fs.writeFileSync(config, section(dir) + '\ntrusted_hash = "abc"');
+    assert.equal(trust(), 'trusted');
+  }
+  fs.mkdirSync(path.join(root, '.atris'));
+  const entries = Array.from({ length: 7 }, (_, i) => ({ i }));
+  fs.writeFileSync(path.join(root, '.atris/boot-receipts.jsonl'), entries.map(e => JSON.stringify(e)).join('\nbad\n'));
+  assert.deepEqual(checkHarnessHooks(alias, { homeDir }), {
+    claude: true, codex: true, codexTrust: 'trusted', antigravityRepo: true, antigravityGlobal: false,
+    recentReceipts: entries.slice(-5),
+  });
+});
