@@ -291,11 +291,9 @@ test('member run infers test checks from goal text and runs a second-model refer
   assert.ok(startArgs.includes('node --test test/member-fleet.test.js'));
   assert.ok(!startArgs.includes('--no-verify'));
 
-  assert.equal(pickCrossEngineVerifier({ runner: 'claude' }, base), 'codex');
-  assert.equal(pickCrossEngineVerifier({ runner: 'codex' }, base), 'claude');
-
   const root = path.join(base, 'repo');
   const binDir = path.join(base, 'bin');
+  const originalPath = process.env.PATH;
   try {
     fs.mkdirSync(root, { recursive: true });
     fs.mkdirSync(binDir, { recursive: true });
@@ -310,6 +308,10 @@ test('member run infers test checks from goal text and runs a second-model refer
     const fakeCodex = path.join(binDir, 'codex');
     fs.writeFileSync(fakeCodex, '#!/bin/sh\necho "VERDICT: PASS"\n', 'utf8');
     fs.chmodSync(fakeCodex, 0o755);
+
+    process.env.PATH = [binDir, originalPath].filter(Boolean).join(path.delimiter);
+    assert.equal(pickCrossEngineVerifier({ runner: 'claude' }, base), 'codex');
+    assert.equal(pickCrossEngineVerifier({ runner: 'codex' }, base), 'claude');
 
     const git = (args, cwd = root) => {
       const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -348,7 +350,6 @@ test('member run infers test checks from goal text and runs a second-model refer
         env: {
           ...process.env,
           ATRIS_SKIP_UPDATE_CHECK: '1',
-          PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
         },
       }
     );
@@ -426,6 +427,8 @@ test('member run infers test checks from goal text and runs a second-model refer
     assert.equal(handoffPayload.handoff.to, 'executor');
     assert.match(handoffPayload.handoff.summary, /Build speed check for work\.txt/);
   } finally {
+    if (originalPath === undefined) delete process.env.PATH;
+    else process.env.PATH = originalPath;
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
