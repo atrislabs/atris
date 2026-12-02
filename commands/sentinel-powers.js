@@ -1,12 +1,14 @@
 'use strict';
 
-// The free sentinel commands: agents, guard, watch and flush. Each reports
-// to the dashboard through POST /api/sentinel/events (lib/sentinel-events.js).
+// The free sentinel commands: agents, guard, watch, flush and quantum. All
+// but quantum report to the dashboard through POST /api/sentinel/events
+// (lib/sentinel-events.js). quantum stays on this machine.
 //
 //   atris sentinel agents [path] [--home]        check an agent setup
 //   atris sentinel guard install|uninstall|status|test [--global]
 //   atris sentinel watch [path] [--fix] [--allow-major]  known attacks in dependencies
 //   atris sentinel flush                         send queued guard events
+//   atris sentinel quantum [path] [--host name]  ready for record now, read later?
 //
 // An upload problem is a warning line. It never changes the exit code.
 
@@ -366,6 +368,71 @@ async function guardCommand(argv, deps = {}) {
   return 2;
 }
 
+// ---------------------------------------------------------------- quantum
+
+function quantumHelp() {
+  console.log(`
+  atris sentinel quantum, is this project ready for "record now, read later"
+
+    atris sentinel quantum [path]                    read the code and the tools on this computer
+    atris sentinel quantum --host example.com        also ask a site whether it accepts the new lock
+    atris sentinel quantum --host a.com --host b.com
+    atris sentinel quantum --sites-in-code           also ask the outside sites the code names (at most 25)
+    atris sentinel quantum --json
+
+  someone can save encrypted traffic today and open it once the old
+  public-key math breaks. the new lock is a key exchange that mixes the old
+  math with ML-KEM (X25519MLKEM768), so a recording stays shut unless both
+  break.
+
+  it reads the code for places that lock data with the old math, turn the
+  new lock off or sign with the old math. it checks by version whether
+  node, openssl, curl and python here can ask for the new lock. each site
+  gets one normal handshake and no request. it uses fixed rules and no
+  model, never runs the project's code and sends nothing anywhere.
+
+  exit 0 pass or things to look at, 1 a site turned the new lock down,
+  3 a named site could not be checked.
+`);
+  return 0;
+}
+
+function parseQuantumFlags(argv) {
+  const opts = { paths: [], hosts: [], json: false, sitesInCode: false };
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    if (a === '--json') opts.json = true;
+    else if (a === '--sites-in-code') opts.sitesInCode = true;
+    else if (a === '--host') {
+      const v = argv[i + 1];
+      if (!v || v.startsWith('-')) throw new Error('--host needs a site name, like --host example.com');
+      opts.hosts.push(v);
+      i += 1;
+    } else if (a.startsWith('--host=')) opts.hosts.push(a.slice('--host='.length));
+    else if (a.startsWith('-') && a !== '-') throw new Error(`unknown flag: ${a}`);
+    else opts.paths.push(a);
+  }
+  return opts;
+}
+
+async function quantumCommand(argv, deps = {}) {
+  if (argv[0] === 'help' || argv.includes('--help') || argv.includes('-h')) return quantumHelp();
+  const quantum = require('../lib/sentinel-quantum');
+  let opts;
+  let root;
+  try {
+    opts = parseQuantumFlags(argv);
+    for (const h of opts.hosts) quantum.parseSite(h);
+    root = resolveRoot(opts, deps);
+  } catch (e) { console.error(`  ${e.message}`); return 2; }
+  const result = await quantum.runQuantum(root, { hosts: opts.hosts, sitesInCode: opts.sitesInCode, deps });
+  if (opts.json) console.log(JSON.stringify({ ok: result.grade !== 'fail', ...result }, null, 2));
+  else console.log(quantum.renderReport(result));
+  if (result.grade === 'fail') return 1;
+  // 3: a site the person named could not be checked, so it is neither a pass nor a finding.
+  return result.sites.some((s) => s.from === 'named' && s.status !== 'accepts') ? 3 : 0;
+}
+
 // ---------------------------------------------------------------- flush
 
 async function flushCommand(argv, deps = {}) {
@@ -434,4 +501,4 @@ async function runScheduledFreeChecks(root, deps = {}) {
   return out;
 }
 
-module.exports = { agentsCommand, guardCommand, watchCommand, flushCommand, runScheduledFreeChecks, runAgents, runWatchCheck, startUpdateNotice, uploadLine };
+module.exports = { agentsCommand, guardCommand, watchCommand, flushCommand, quantumCommand, runScheduledFreeChecks, runAgents, runWatchCheck, startUpdateNotice, uploadLine };
