@@ -104,12 +104,21 @@ test('brain compile writes STATUS.md, ledger, and state.json from a seeded works
     assert.equal(state.totalRows, 1);
     assert.equal(state.validRows, 1);
 
-    // The boot block lands in every root agent adapter.
-    for (const adapter of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
+    // The lean boot block lands in AGENTS.md and CLAUDE.md.
+    for (const adapter of ['AGENTS.md', 'CLAUDE.md']) {
       const text = fs.readFileSync(path.join(dir, adapter), 'utf8');
       assert.match(text, /Atris start-up notes/, `${adapter} should carry the boot block`);
+      assert.match(text, /`atris boot`/, `${adapter} should name atris boot`);
       assert.match(text, /`atris brain activate --root \.`/, `${adapter} should name the activation command`);
+      assert.match(text, /ATRIS BOOT CARD/, `${adapter} should skip a second boot`);
+      assert.match(text, /atris\/MAP\.md/, `${adapter} should point at the map`);
     }
+
+    // GEMINI.md is a short pointer to AGENTS.md, never a second copy.
+    const gemini = fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8');
+    assert.ok(gemini.split('\n').length < 10, 'GEMINI.md should stay under 10 lines');
+    assert.match(gemini, /See `AGENTS\.md`/);
+    assert.doesNotMatch(gemini, /ATRIS_BRAIN_COMPILE/);
   } finally {
     cleanupTempDir(dir);
   }
@@ -149,7 +158,7 @@ test('recompile with unchanged inputs is idempotent: same artifacts, one boot bl
     assert.equal(stripTimestamps(secondAgents), stripTimestamps(firstAgents));
 
     // The generated block is replaced in place, never appended a second time.
-    for (const adapter of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
+    for (const adapter of ['AGENTS.md', 'CLAUDE.md']) {
       const text = fs.readFileSync(path.join(dir, adapter), 'utf8');
       assert.equal(countOccurrences(text, '<!-- ATRIS_BRAIN_COMPILE:START -->'), 1,
         `${adapter} should hold exactly one generated block after recompile`);
@@ -185,6 +194,34 @@ test('recompile preserves operator prose around the generated block', () => {
     assert.match(agents, /Hand-written footer that also survives\./);
     assert.doesNotMatch(agents, /stale generated content/);
     assert.match(agents, /Atris start-up notes/);
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
+test('compile turns a legacy GEMINI.md into a pointer and keeps operator text', () => {
+  const dir = makeTempDir();
+  try {
+    seedWorkspace(dir);
+    fs.writeFileSync(path.join(dir, 'GEMINI.md'), [
+      '# GEMINI',
+      '',
+      'Gemini-only operator note.',
+      '',
+      '<!-- ATRIS_BRAIN_COMPILE:START -->',
+      'old duplicated boot block',
+      '<!-- ATRIS_BRAIN_COMPILE:END -->',
+      '',
+    ].join('\n'), 'utf8');
+
+    assert.equal(runCli(['brain', 'compile', '--yes', '--root', dir], { cwd: dir }).status, 0);
+    const first = fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8');
+    assert.match(first, /See `AGENTS\.md`/);
+    assert.match(first, /Gemini-only operator note\./);
+    assert.doesNotMatch(first, /ATRIS_BRAIN_COMPILE|old duplicated boot block/);
+
+    assert.equal(runCli(['brain', 'compile', '--yes', '--root', dir], { cwd: dir }).status, 0);
+    assert.equal(fs.readFileSync(path.join(dir, 'GEMINI.md'), 'utf8'), first);
   } finally {
     cleanupTempDir(dir);
   }

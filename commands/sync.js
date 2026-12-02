@@ -1,5 +1,6 @@
 const fs = require('fs');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
+const { syncAllHarnessHooks } = require('../lib/harness-hooks');
 const path = require('path');
 const { stateHome } = require('../lib/state-home');
 const { ensureWikiScaffold } = require('../lib/wiki');
@@ -711,24 +712,20 @@ Key behaviors:
   const claudeSettingsFile = path.join(process.cwd(), '.claude', 'settings.json');
   const claudeSettingsResult = upsertClaudeVoiceHook(claudeSettingsFile, {
     dryRun,
-    initialSettings: {
-      hooks: {
-        SessionStart: [
-          {
-            hooks: [
-              {
-                type: "command",
-                command: "[ -d atris ] && atris atris.md || true"
-              }
-            ]
-          }
-        ]
-      }
-    },
   });
+  const bootHooks = syncAllHarnessHooks(process.cwd(), { dryRun, preserveCustomClaudeStart: options.preserveCustomClaudeStart });
   if (claudeSettingsResult.action !== 'unchanged' && claudeSettingsResult.action !== 'skipped') {
     console.log(`${dryRun ? 'Would update' : '✓ Updated'} .claude/settings.json (voice hook)`);
     updated++;
+  } else if (['created', 'updated'].includes(bootHooks.claude.action)) {
+    console.log(`${dryRun ? 'Would update' : '✓ Updated'} .claude/settings.json (boot hook)`);
+    updated++;
+  }
+  for (const [result, file] of [[bootHooks.codex, '.codex/hooks.json'], [bootHooks.antigravity, '.agents/hooks.json']]) {
+    if (['created', 'updated'].includes(result.action)) {
+      console.log(`${dryRun ? 'Would update' : '✓ Updated'} ${file} (boot hook)`);
+      updated++;
+    }
   }
 
   // Update root CLAUDE.md with Atris block (prepend with markers)

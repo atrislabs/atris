@@ -17,6 +17,12 @@ process.on('unhandledRejection', (err) => {
   }
 }
 
+// Boot hooks must answer before general startup loads or prints anything.
+if (process.argv[2] === 'boot') {
+  require('../lib/boot-hook').runBootCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });
+  return;
+}
+
 // Agents call atris memory show, search, remember and the rest many times a
 // session. Answer them before the rest of the CLI loads: half the start time.
 if (process.argv[2] === 'memory'
@@ -2454,6 +2460,7 @@ if (command === 'guide') {
       .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
   } else {
     syncCmd({
+      preserveCustomClaudeStart: command === 'update',
       dryRun: args.includes('--dry-run'),
       yes: args.includes('--yes') || args.includes('-y'),
       force: args.includes('--force') || args.includes('--yes') || args.includes('-y'),

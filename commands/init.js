@@ -1,5 +1,6 @@
 const fs = require('fs');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
+const { syncAllHarnessHooks } = require('../lib/harness-hooks');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
 const { ensureExperimentsFramework } = require('./experiments');
@@ -1106,16 +1107,6 @@ Read atris/MAP.md. Begin iteration 1.`;
   const claudeSettingsResult = upsertClaudeVoiceHook(claudeSettingsFile, {
     initialSettings: {
       hooks: {
-        SessionStart: [
-          {
-            hooks: [
-              {
-                type: "command",
-                command: "[ -d atris ] && atris atris.md || true"
-              }
-            ]
-          }
-        ],
         Stop: [
           {
             hooks: [
@@ -1129,6 +1120,7 @@ Read atris/MAP.md. Begin iteration 1.`;
       }
     },
   });
+  syncAllHarnessHooks(process.cwd());
   if (claudeSettingsResult.action !== 'unchanged' && claudeSettingsResult.action !== 'skipped') {
     markReady('adapters', '.claude/settings.json', '✓ Wired Atris into Claude startup and replies');
   }
