@@ -31,7 +31,7 @@ test('design together uses workspace and teammate context in a complete bundle',
   const dir = result.path;
   assert.match(fs.readFileSync(path.join(dir, 'MEMBER.md'), 'utf8'), /## Teammate Context[\s\S]*Research carefully[\s\S]*Check sources/);
   assert.match(fs.readFileSync(path.join(dir, 'lessons.md'), 'utf8'), /Check sources/);
-  assert.match(fs.readFileSync(path.join(dir, 'MISSION.md'), 'utf8'), /## North Star[\s\S]*Research questions/);
+  assert.match(fs.readFileSync(path.join(dir, 'MISSION.md'), 'utf8'), /## North Star[\s\S]*Challenge my thinking and help me raise my bar/);
   const goals = JSON.parse(fs.readFileSync(path.join(dir, 'goals.json')));
   assert.equal(goals.schema, 'atris.member_goals.v1');
   assert.equal(goals.goals[0].status, 'active');
