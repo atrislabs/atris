@@ -2,6 +2,12 @@
 
 The engine registry, engine resource readings and cleanup, runner commands, dispatch defaults and refusals, model pickers. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+## Pinned dispatch and independent review
+
+`lib/dispatch-settings.js:19` resolves the model, effort and speed. `lib/engine-run.js:99` runs a read-only prompt or a task build under the watchdog, records the result and prints its exit code and receipt path. The receipt lists the fields the provider reported. A null `settings_drift` means some requested settings are unconfirmed.
+
+`commands/mission.js:9075` selects independent review families and carries each reviewer's roster model, effort and time limit. An unavailable reviewer yields to a ready backup. A reviewer who turns down the change ends the review.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

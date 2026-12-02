@@ -129,7 +129,7 @@ test('the default reviewer skips an engine that is not installed', () => {
     fs.writeFileSync(path.join(binDir, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     // Only claude is on PATH, so codex (the usual first pick) is not installed.
     process.env.PATH = `${binDir}:/usr/bin:/bin`;
-    assert.equal(mission.pickCrossEngineVerifier({ runner: 'fable' }, base), 'claude');
+    assert.equal(mission.pickCrossEngineVerifier({ runner: 'fable' }, base), '', 'Claude shares Fable’s family');
   } finally {
     process.env.PATH = oldPath;
     fs.rmSync(base, { recursive: true, force: true });
