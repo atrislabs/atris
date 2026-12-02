@@ -1217,12 +1217,6 @@ function renderNumberedLoadOrder(state) {
     .join('\n');
 }
 
-function renderBulletedLoadOrder(state) {
-  return brainLoadOrderFiles(state)
-    .map(rel => `- \`${rel}\``)
-    .join('\n');
-}
-
 function renderLoopHealthPanel(state) {
   const rows = (state.loopHealth || []).map(channel => {
     const status = channel.active ? 'active' : 'missing';
@@ -1332,24 +1326,32 @@ function generatedBootBlock(state, voiceCard = voiceCardForRoot(state.root)) {
   return `${GENERATED_START}
 ## Atris start-up notes
 
-This folder keeps notes that give every agent the same starting context.
-
-At the start of a session, run this and read what it prints:
-\`atris brain activate --root .\`
-
-Then read these files in order:
-${renderBulletedLoadOrder(state)}
-
-First reply: open with the one thing most worth doing today. Then say why, what is already prepared and where to look for more.
-Shape: \`<name>, today is about <the one thing>\` -> \`I picked this because <why now>\` -> \`Ready: <what is prepared>\` -> \`Go deeper: <2 to 4 paths>\`.
+If \`ATRIS BOOT CARD\` is already in this session, do not boot again. Otherwise run \`atris boot\` (or \`atris brain activate --root .\` for a team role).
+Check \`atris/MAP.md\` before searching. Save fresh notes after meaningful work with \`atris brain compile --root . --yes\`.
 
 Keep this voice in every reply:
 ${renderVoiceCardBlock(voiceCard)}
-
-After meaningful work, save fresh notes:
-\`atris brain compile --root . --yes\`
 ${GENERATED_END}
 `;
+}
+
+const GEMINI_POINTER = '# GEMINI\n\nSee `AGENTS.md` for all workspace instructions.\n';
+
+// GEMINI.md is a pointer: Antigravity already loads AGENTS.md, so a second
+// copy of the boot block is pure context drag. Strip any legacy generated
+// block and keep operator text outside the markers.
+function writeGeminiPointer(filePath) {
+  let current = readText(filePath);
+  const start = current.indexOf(GENERATED_START);
+  const end = current.indexOf(GENERATED_END);
+  if (start !== -1 && end !== -1 && end > start) {
+    current = `${current.slice(0, start)}${current.slice(end + GENERATED_END.length)}`;
+  }
+  const custom = current
+    .replace(/^\s*# GEMINI\s*\n/, '')
+    .replace(/See `AGENTS\.md` for all workspace instructions\.\s*/, '')
+    .trim();
+  fs.writeFileSync(filePath, custom ? `${GEMINI_POINTER}\n${custom}\n` : GEMINI_POINTER, 'utf8');
 }
 
 function upsertGeneratedBlock(filePath, title, block) {
@@ -1416,9 +1418,10 @@ function writeBrain(state) {
 
   const voiceCard = voiceCardForRoot(state.root);
   const bootBlock = generatedBootBlock(state, voiceCard);
-  for (const fileName of ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md']) {
+  for (const fileName of ['AGENTS.md', 'CLAUDE.md']) {
     upsertGeneratedBlock(path.join(state.root, fileName), fileName.replace(/\.md$/, ''), bootBlock);
   }
+  writeGeminiPointer(path.join(state.root, 'GEMINI.md'));
   const cursorVoicePath = path.join(state.root, '.cursor', 'rules', 'atris-voice.mdc');
   upsertCursorVoiceCard(cursorVoicePath, voiceCard);
 
