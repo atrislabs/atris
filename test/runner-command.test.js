@@ -195,7 +195,7 @@ test('compat runner profiles resolve to concrete runner configs', () => {
       bin: 'claude',
       model: DEFAULT_FABLE_RUNNER_MODEL,
       template: '',
-      command: /claude -p .*--model claude-fable-5-1\b/,
+      command: /claude -p .*--model claude-fable-5-2\b/,
     },
     {
       profile: 'composer',
@@ -303,7 +303,7 @@ test('runnerAvailabilityFailureMessage reports unknown profiles without rethrowi
 // does not resolve differently across Claude Code versions or account rollouts.
 test('default model is pinned to Haiku 5.5, the cheap model', () => {
   assert.equal(DEFAULT_CLAUDE_RUNNER_MODEL, 'claude-haiku-5-5');
-  assert.equal(DEFAULT_FABLE_RUNNER_MODEL, 'claude-fable-5-1');
+  assert.equal(DEFAULT_FABLE_RUNNER_MODEL, 'claude-fable-5-2');
 });
 
 // --- buildRunnerCommand: --model always injected ---
@@ -410,11 +410,11 @@ test('buildRunnerCommand requires a promptFile', () => {
   assert.throws(() => buildRunnerCommand(), /promptFile is required/);
 });
 
-test('the fable profile runs Fable 5.1, not the stale claude-fable-5', () => {
-  assert.equal(RUNNER_PROFILE_DEFS.fable.model, 'claude-fable-5-1');
-  withRunnerEnv({ ATRIS_RUNNER_PROFILE: 'fable', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-1' }, () => {
+test('the fable profile runs Fable 5.2, not the stale claude-fable-5', () => {
+  assert.equal(RUNNER_PROFILE_DEFS.fable.model, 'claude-fable-5-2');
+  withRunnerEnv({ ATRIS_RUNNER_PROFILE: 'fable', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-2' }, () => {
     const cmd = buildRunnerCommand({ promptFile: '/tmp/p.tmp' });
-    assert.match(cmd, /--model claude-fable-5-1(\s|$)/);
+    assert.match(cmd, /--model claude-fable-5-2(\s|$)/);
     assert.doesNotMatch(cmd, /claude-fable-5(\s|$)/);
   });
 });
@@ -455,11 +455,11 @@ test('ids, aliases and other engines model names pass through unchanged', () => 
 });
 
 test('a roster pick or mission model still saved as claude-fable-5 runs as Fable 5.1', () => {
-  assert.equal(runnerModelFor('fable', 'claude-fable-5'), 'claude-fable-5-1');
-  assert.equal(runnerModelFor('claude', 'claude-fable-5[1m]'), 'claude-fable-5-1[1m]');
+  assert.equal(runnerModelFor('fable', 'claude-fable-5'), 'claude-fable-5-2');
+  assert.equal(runnerModelFor('claude', 'claude-fable-5[1m]'), 'claude-fable-5-2[1m]');
   assert.equal(runnerModelFor('claude', 'claude-fable-5-1'), 'claude-fable-5-1');
-  withRunnerEnv({ ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-1' }, () => {
-    assert.match(buildRunnerCommand({ promptFile: '/tmp/p.tmp', model: 'claude-fable-5' }), /--model claude-fable-5-1(\s|$)/);
+  withRunnerEnv({ ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-2' }, () => {
+    assert.match(buildRunnerCommand({ promptFile: '/tmp/p.tmp', model: 'claude-fable-5' }), /--model claude-fable-5-2(\s|$)/);
   });
 });
 

@@ -120,7 +120,7 @@ test('claude steps keep their model pin', () => {
   // A pinned opus or fable runs as named, with no yes in the env.
   assert.match(tickCommand({ runner: 'claude', model: 'claude-opus-5-5' }), /^claude -p .* --model claude-opus-5-5 --strict-mcp-config --setting-sources project,local$/);
   assert.match(tickCommand({ runner: 'claude' }), /--model claude-haiku-5-5 --strict-mcp-config --setting-sources project,local$/);
-  assert.match(tickCommand({ runner: 'fable' }), /--model claude-fable-5-1 --strict-mcp-config --setting-sources project,local$/);
+  assert.match(tickCommand({ runner: 'fable' }), /--model claude-fable-5-2 --strict-mcp-config --setting-sources project,local$/);
   const template = { ATRIS_RUNNER_COMMAND_TEMPLATE: '{bin} -p {prompt} {modelFlag}' };
   assert.match(tickCommand({ runner: 'claude' }, template), /--model claude-haiku-5-5$/);
   assert.match(tickCommand({ runner: 'claude', model: 'default' }, template), /--model default$/);

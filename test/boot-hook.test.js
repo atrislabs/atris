@@ -87,6 +87,17 @@ test('duplicate sessions are silent and child conversations boot independently',
   assert.equal(fs.readFileSync(path.join(root, '.atris/boot-receipts.jsonl'), 'utf8').trim().split('\n').length, 2);
 });
 
+test('two different sessions in one repo within a minute each get a full card', t => {
+  const { root, run } = fixture(t);
+  for (const id of ['sessionA', 'sessionB']) {
+    const envelope = JSON.parse(run(['boot', '--hook', 'claude'], JSON.stringify({ cwd: root, session_id: id })));
+    assert.match(envelope.hookSpecificOutput.additionalContext, /^ATRIS BOOT CARD · live /);
+  }
+  const receipts = fs.readFileSync(path.join(root, '.atris/boot-receipts.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(receipts.length, 2);
+  assert.deepEqual(receipts.map(r => r.session_id), ['sessionA', 'sessionB']);
+});
+
 test('expired marker can be claimed again', t => {
   const { root } = fixture(t);
   const claim = () => claimSessionMarker('codex', 'session', { tmpdir: root });

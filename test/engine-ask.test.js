@@ -291,7 +291,7 @@ test('Fable without ATRIS_CLAUDE_SPEND_OK still asks on Fable, never on another 
   process.stderr.write = (chunk) => { stderr += String(chunk); return true; };
   try {
     const invocation = buildReadOnlyEngineInvocation('fable', 'find the real cause');
-    assert.deepEqual(invocation.args.slice(2, 4), ['--model', 'claude-fable-5-1']);
+    assert.deepEqual(invocation.args.slice(2, 4), ['--model', 'claude-fable-5-2']);
   } finally {
     process.stderr.write = realWrite;
     if (previousSpendOk !== undefined) process.env.ATRIS_CLAUDE_SPEND_OK = previousSpendOk;
@@ -301,14 +301,14 @@ test('Fable without ATRIS_CLAUDE_SPEND_OK still asks on Fable, never on another 
 
 function fableDefaultsCheck() {
   const parsed = parseEngineAskArgs(['find the real cause', '--engine', 'fable']);
-  assert.equal(parsed.jobs[0].model, 'claude-fable-5-1');
+  assert.equal(parsed.jobs[0].model, 'claude-fable-5-2');
   assert.equal(parsed.timeoutMs, 10 * 60 * 1000);
 
   const overridden = parseEngineAskArgs(['find the real cause', '--engine', 'fable', '--timeout', '30']);
   assert.equal(overridden.timeoutMs, 30000);
 
   const invocation = buildReadOnlyEngineInvocation('fable', 'find the real cause');
-  assert.deepEqual(invocation.args.slice(2, 4), ['--model', 'claude-fable-5-1']);
+  assert.deepEqual(invocation.args.slice(2, 4), ['--model', 'claude-fable-5-2']);
   assert.equal(invocation.args[invocation.args.indexOf('--permission-mode') + 1], 'plan');
   assert.ok(!invocation.args.includes('--safe-mode'));
 }
