@@ -23,16 +23,16 @@ test('claudeModelId turns display names into claude cli ids', () => {
 });
 
 test('claudeModelId maps retired models to their replacements and keeps [1m]', () => {
-  assert.strictEqual(claudeModelId('claude-fable-5'), 'claude-fable-5-1');
+  assert.strictEqual(claudeModelId('claude-fable-5'), 'claude-fable-5-2');
   assert.strictEqual(claudeModelId('claude-haiku-4-5'), 'claude-haiku-5-5');
   assert.strictEqual(claudeModelId('claude-haiku-4-5 [1m]'), 'claude-haiku-5-5[1m]');
-  assert.strictEqual(claudeModelId('fable 5 [1m]'), 'claude-fable-5-1[1m]');
+  assert.strictEqual(claudeModelId('fable 5 [1m]'), 'claude-fable-5-2[1m]');
 });
 
 test('currentClaudeModel swaps retired ids and leaves current ids alone', () => {
   assert.strictEqual(currentClaudeModel('claude-haiku-4-5-20251001'), 'claude-haiku-5-5');
   assert.strictEqual(currentClaudeModel('claude-haiku-5-5'), 'claude-haiku-5-5');
-  assert.strictEqual(currentClaudeModel('claude-fable-5 [1m]'), 'claude-fable-5-1[1m]');
+  assert.strictEqual(currentClaudeModel('claude-fable-5 [1m]'), 'claude-fable-5-2[1m]');
   assert.strictEqual(currentClaudeModel(''), '');
 });
 
@@ -51,8 +51,8 @@ test('normalizeRosterModel accepts aliases, spellings, and ids for claude-family
 });
 
 test('normalizeRosterModel upgrades retired picks and rejects names claude rejects', () => {
-  assert.strictEqual(normalizeRosterModel('claude', 'fable 5'), 'claude-fable-5-1');
-  assert.strictEqual(normalizeRosterModel('claude', 'claude-fable-5'), 'claude-fable-5-1');
+  assert.strictEqual(normalizeRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
+  assert.strictEqual(normalizeRosterModel('claude', 'claude-fable-5'), 'claude-fable-5-2');
   assert.throws(
     () => normalizeRosterModel('claude', 'gpt-5'),
     /claude does not know the model "gpt-5"/,
@@ -69,7 +69,7 @@ test('normalizeRosterModel normalizes grok names and passes other engines throug
 });
 
 test('savedRosterModel returns the normalized id or null for a bad saved name', () => {
-  assert.strictEqual(savedRosterModel('claude', 'fable 5'), 'claude-fable-5-1');
+  assert.strictEqual(savedRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
   assert.strictEqual(savedRosterModel('claude', 'not-a-model'), null);
   assert.strictEqual(savedRosterModel('grok', 'grok 4.7'), 'grok-4.7');
   assert.strictEqual(savedRosterModel('grok', 'claude-9'), null);
@@ -93,7 +93,7 @@ test('retiredModelsNamed finds retired ids spelled each way, once per base', () 
 test('exported constant tables stay frozen and list the expected entries', () => {
   assert.deepStrictEqual(CLAUDE_FAMILY_ENGINES, ['claude', 'fable', 'haiku']);
   assert.ok(CLAUDE_MODEL_ALIASES.includes('default'));
-  assert.strictEqual(RETIRED_CLAUDE_MODELS['claude-fable-5'], 'claude-fable-5-1');
+  assert.strictEqual(RETIRED_CLAUDE_MODELS['claude-fable-5'], 'claude-fable-5-2');
   assert.throws(() => {
     CLAUDE_FAMILY_ENGINES.push('gpt');
   }, TypeError);

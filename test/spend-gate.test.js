@@ -139,8 +139,8 @@ test('short names run as that model, never as haiku', () => {
 
 test('the fable profile and the legacy env run their named model', () => {
   launched({ ATRIS_RUNNER_PROFILE: 'fable' }, () => {
-    assert.equal(resolveClaudeRunnerModel({}), 'claude-fable-5-1');
-    assert.match(buildRunnerCommand({ promptFile: '/tmp/p.tmp' }), /--model claude-fable-5-1 --strict-mcp-config --setting-sources project,local$/);
+    assert.equal(resolveClaudeRunnerModel({}), 'claude-fable-5-2');
+    assert.match(buildRunnerCommand({ promptFile: '/tmp/p.tmp' }), /--model claude-fable-5-2 --strict-mcp-config --setting-sources project,local$/);
   });
   launched({ ATRIS_CLAUDE_MODEL: 'claude-opus-5-5' }, () => {
     assert.equal(resolveClaudeRunnerModel({}), 'claude-opus-5-5');

@@ -28,9 +28,9 @@ test('explicit models are trimmed and take precedence without normalization', ()
 });
 
 test('missing and blank models fall back to the selected profile pin', () => {
-  withRunnerEnv({ ATRIS_RUNNER_PROFILE: ' fable ', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-1' }, () => {
+  withRunnerEnv({ ATRIS_RUNNER_PROFILE: ' fable ', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-2' }, () => {
     for (const mission of [undefined, null, {}, { model: null }, { model: '' }, { model: ' \t\n' }]) {
-      assert.strictEqual(resolvePinnedRunnerModel(mission), 'claude-fable-5-1');
+      assert.strictEqual(resolvePinnedRunnerModel(mission), 'claude-fable-5-2');
     }
   });
   withRunnerEnv({ ATRIS_RUNNER_PROFILE: 'atris2-fast' }, () => {
@@ -39,13 +39,13 @@ test('missing and blank models fall back to the selected profile pin', () => {
 });
 
 test('unpinned profiles and absent profiles return empty despite model environment overrides', () => {
-  withRunnerEnv({ ATRIS_RUNNER_MODEL: 'runner-env-model', ATRIS_CLAUDE_MODEL: 'legacy-env-model', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-1' }, () => {
+  withRunnerEnv({ ATRIS_RUNNER_MODEL: 'runner-env-model', ATRIS_CLAUDE_MODEL: 'legacy-env-model', ATRIS_CLAUDE_SPEND_OK: 'claude-fable-5-2' }, () => {
     assert.strictEqual(resolvePinnedRunnerModel(), '');
     assert.strictEqual(resolvePinnedRunnerModel({ model: ' ' }), '');
     process.env.ATRIS_RUNNER_PROFILE = 'codex';
     assert.strictEqual(resolvePinnedRunnerModel({}), '');
     process.env.ATRIS_RUNNER_PROFILE = 'fable';
-    assert.strictEqual(resolvePinnedRunnerModel({}), 'claude-fable-5-1');
+    assert.strictEqual(resolvePinnedRunnerModel({}), 'claude-fable-5-2');
   });
 });
 
