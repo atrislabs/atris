@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const repoRoot = path.resolve(__dirname, '..');
+// Dispatch aliases intentionally pin provider models. Keep their count bounded.
 const baselinePath = path.join(__dirname, 'fixtures', 'model-name-ratchet.json');
 const SCAN_DIRS = ['lib', 'commands', 'bin'];
 // Ids with dashes and the everyday spaced names people type, so "opus 5.5"

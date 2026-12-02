@@ -1,4 +1,5 @@
 {
+  "lib/dispatch-settings.js": 6,
   "lib/engine-registry.js": 35,
   "lib/model-names.js": 27,
   "lib/roster-models.js": 7,
