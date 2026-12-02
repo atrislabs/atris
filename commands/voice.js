@@ -185,6 +185,8 @@ function voiceCommand(args, options = {}) {
     return 0;
   }
   if (subcommand === 'card') {
+    const env = options.env || process.env;
+    if (args.includes('--hook') && (env.ATRIS_NO_VOICE === '1' || env.ATRIS_IN_HOOK === '1' || env.ATRIS_NO_BOOT === '1')) return 0;
     const card = voiceCardForRoot(options.repoRoot || process.cwd());
     stdout.write(`${args.includes('--hook') ? JSON.stringify(buildVoiceCardHookJson(card)) : card}\n`);
     return 0;

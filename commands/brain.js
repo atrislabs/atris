@@ -864,8 +864,9 @@ function buildActivationCard(state, options = {}) {
   const remembered = readRememberedOperator(state.root);
   const rootArg = rootOption(state.root);
   const member = readMemberContext(state.root, requested);
-  const readFirst = ['atris/now.md', 'atris/MAP.md', 'atris/PERSONA.md'].filter(file => fs.existsSync(path.join(state.root, file)));
   const notes = notesInfo(state.root);
+  const first = notes.status === 'stale' ? ['atris/MAP.md', 'atris/now.md'] : ['atris/now.md', 'atris/MAP.md'];
+  const readFirst = [...first, 'atris/PERSONA.md'].filter(file => fs.existsSync(path.join(state.root, file)));
   const summary = buildActivationSummary(state.root);
   const contextLine = line => line && line.replace('atris task reviews', taskCommand(state.root, 'atris task reviews'));
   if (!requested) {
@@ -873,7 +874,7 @@ function buildActivationCard(state, options = {}) {
     if (readFirst.length) lines.push('', 'read these first:', ...readFirst.map(file => `  ${file}`));
     if (remembered) lines.push('', `last role used here: ${remembered}. for its next step: atris brain activate --member ${remembered}${rootArg}`);
     if (notes.status === 'missing') lines.push('', `start-up notes are not saved yet. save them: atris brain compile --root ${rootArg ? shellQuote(state.root) : '.'} --yes`);
-    if (notes.status === 'stale') lines.push('', `the saved start-up notes are ${notes.age_days} days old. refresh them: atris brain compile --root ${rootArg ? shellQuote(state.root) : '.'} --yes`);
+    if (notes.status === 'stale') lines.push('', `the saved start-up notes are ${notes.age_days} days old. run atris boot in the project folder for live counts. refresh them: atris brain compile --root ${rootArg ? shellQuote(state.root) : '.'} --yes`);
     return { ready: true, member: null, text: lines.join('\n'), readFirst, notes, summary };
   }
   const slug = normalizeMemberSlug(requested);
