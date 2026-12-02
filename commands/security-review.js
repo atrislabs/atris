@@ -1039,7 +1039,7 @@ function finishSystem(system, tell) {
 async function auditCommand(argv, deps = {}) {
   // These subcommands answer their own --help (atris sentinel fix --help).
   // The others get the list of every command, never a run.
-  const OWN_HELP = ['guard', 'bench', 'improve', 'fix', 'record'];
+  const OWN_HELP = ['guard', 'bench', 'improve', 'fix', 'record', 'quantum'];
   const SUBCOMMANDS = [...OWN_HELP, 'status', 'last', 'agents', 'watch', 'flush', 'upload', 'recheck', 'schedule'];
   const helpFlag = argv.includes('-h') || argv.includes('--help');
   if (helpFlag && SUBCOMMANDS.includes(argv[0]) && !OWN_HELP.includes(argv[0])) return printAuditHelpAll();
@@ -1066,9 +1066,9 @@ async function auditCommand(argv, deps = {}) {
     if (last.system) console.log(`${systemReviewNote(last, 'status shows it here. recheck and fix work on a review of one folder for now')}\n`);
     return status;
   }
-  if (['agents', 'guard', 'watch', 'flush'].includes(argv[0])) {
+  if (['agents', 'guard', 'watch', 'flush', 'quantum'].includes(argv[0])) {
     const powers = require('./sentinel-powers');
-    const run = { agents: powers.agentsCommand, guard: powers.guardCommand, watch: powers.watchCommand, flush: powers.flushCommand }[argv[0]];
+    const run = { agents: powers.agentsCommand, guard: powers.guardCommand, watch: powers.watchCommand, flush: powers.flushCommand, quantum: powers.quantumCommand }[argv[0]];
     return run(argv.slice(1), deps);
   }
   if (argv[0] === 'bench' || argv[0] === 'improve') {
@@ -1312,6 +1312,8 @@ function printAuditHelpAll() {
     atris sentinel watch --fix --allow-major    also take fixes that jump to a new major version
     atris sentinel guard install [--global]     stop risky agent commands before they run
     atris sentinel guard test                   see which sample commands the guard stops
+    atris sentinel quantum [path]               code and tools that leave a recording someone can open later
+    atris sentinel quantum --host example.com   also ask a site whether it accepts the quantum-safe key exchange
 
   results go to your atris dashboard only after you said yes (see above).
   secret values and file contents never leave.
