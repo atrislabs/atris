@@ -9,12 +9,22 @@ const { spawnSync } = require('node:child_process');
 const { engineVerifierLineup, runEngineVerifier } = require('../commands/mission');
 const { setEngineHealth, readEngineRegistry } = require('../lib/engine-registry');
 
+function installReviewBinaries(home) {
+  const dir = path.join(home, 'bin');
+  fs.mkdirSync(dir);
+  for (const name of ['codex', 'claude', 'agy']) fs.writeFileSync(path.join(dir, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const before = process.env.PATH;
+  process.env.PATH = dir + path.delimiter + before;
+  return () => { process.env.PATH = before; };
+}
+
 // Member lab 10/26: codex hung on every review and each job waited out the
 // full five minutes. The roster's review backup now steps in, a benched
 // reviewer goes behind it, and the builder never grades its own work.
 test('the review backup steps in, never as the builder grading itself', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-backup-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-home-'));
+  const restorePath = installReviewBinaries(home);
   const previous = process.env.ATRIS_MACHINE_ROSTER_PATH;
   process.env.ATRIS_MACHINE_ROSTER_PATH = path.join(home, '.atris', 'roster.json');
   try {
@@ -41,19 +51,20 @@ test('the review backup steps in, never as the builder grading itself', () => {
         else process.env.ATRIS_CLAUDE_SPEND_OK = before;
       }
     };
-    assert.deepEqual(withYes('claude-sonnet-5-5', () => lineup({ runner: 'claude', model: 'claude-sonnet-5-5' })), ['codex', 'claude claude-opus-5-5']);
-    // Opus built it, so opus may not review it, however the model is spelled.
-    assert.deepEqual(withYes('claude-opus-5-5', () => lineup({ runner: 'claude', model: 'claude-opus-5-5' })), ['codex']);
-    assert.deepEqual(withYes('opus', () => lineup({ runner: 'claude', model: 'opus' })), ['codex']);
-    assert.deepEqual(withYes('claude-opus-5-5[1m]', () => lineup({ runner: 'claude', model: 'claude-opus-5-5[1m]' })), ['codex']);
-    assert.deepEqual(withYes('opus', () => lineup({ model: 'opus' })), ['codex']);
+    assert.deepEqual(withYes('claude-sonnet-5-5', () => lineup({ runner: 'claude', model: 'claude-sonnet-5-5' })), ['codex gpt-6.1-sol', 'agy gemini-4-carbon-medium']);
+    // Every Claude spelling excludes the whole Anthropic family.
+    assert.deepEqual(withYes('claude-opus-5-5', () => lineup({ runner: 'claude', model: 'claude-opus-5-5' })), ['codex gpt-6.1-sol', 'agy gemini-4-carbon-medium']);
+    assert.deepEqual(withYes('opus', () => lineup({ runner: 'claude', model: 'opus' })), ['codex gpt-6.1-sol', 'agy gemini-4-carbon-medium']);
+    assert.deepEqual(withYes('claude-opus-5-5[1m]', () => lineup({ runner: 'claude', model: 'claude-opus-5-5[1m]' })), ['codex gpt-6.1-sol', 'agy gemini-4-carbon-medium']);
+    assert.deepEqual(withYes('opus', () => lineup({ model: 'opus' })), ['codex gpt-6.1-sol', 'agy gemini-4-carbon-medium']);
     // A named reviewer is never swapped.
-    assert.deepEqual(lineup({ runner: 'claude', model: 'claude-sonnet-5-5' }, 'codex'), ['codex']);
+    assert.deepEqual(lineup({ runner: 'claude', model: 'claude-sonnet-5-5' }, 'codex'), ['codex gpt-6.1-sol']);
     // A benched reviewer is skipped while its backup can run.
     setEngineHealth('codex', 'cooling', root);
-    assert.deepEqual(withYes('claude-sonnet-5-5', () => lineup({ runner: 'claude', model: 'claude-sonnet-5-5' })), ['claude claude-opus-5-5']);
-    assert.deepEqual(withYes('claude-opus-5-5', () => lineup({ runner: 'claude', model: 'claude-opus-5-5' })), ['codex']);
+    assert.deepEqual(withYes('claude-sonnet-5-5', () => lineup({ runner: 'claude', model: 'claude-sonnet-5-5' })), ['agy gemini-4-carbon-medium']);
+    assert.deepEqual(withYes('claude-opus-5-5', () => lineup({ runner: 'claude', model: 'claude-opus-5-5' })), ['agy gemini-4-carbon-medium']);
   } finally {
+    restorePath();
     if (previous === undefined) delete process.env.ATRIS_MACHINE_ROSTER_PATH;
     else process.env.ATRIS_MACHINE_ROSTER_PATH = previous;
     fs.rmSync(root, { recursive: true, force: true });
@@ -65,6 +76,7 @@ test('a reviewer timeout is shared across projects and a successful review clear
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-shared-'));
   const projectA = path.join(home, 'project-a');
   const projectB = path.join(home, 'project-b');
+  const restorePath = installReviewBinaries(home);
   const previous = { HOME: process.env.HOME, ATRIS_MACHINE_ROSTER_PATH: process.env.ATRIS_MACHINE_ROSTER_PATH, ATRIS_RUNNER_COMMAND_TEMPLATE: process.env.ATRIS_RUNNER_COMMAND_TEMPLATE };
   try {
     process.env.HOME = home;
@@ -82,17 +94,18 @@ test('a reviewer timeout is shared across projects and a successful review clear
     process.env.ATRIS_RUNNER_COMMAND_TEMPLATE = `node ${runner}`;
     const mission = { id: 'review-test', runner: 'claude', model: 'claude-sonnet-5-5', objective: 'check work' };
     const lineup = () => engineVerifierLineup(mission, projectB).map((entry) => entry.engine);
-    assert.deepEqual(lineup(), ['codex', 'claude']);
+    assert.deepEqual(lineup(), ['codex', 'agy']);
     const timedOut = await runEngineVerifier(mission, { cwd: projectA, refereeEngine: 'codex', timeoutMs: 100 });
     assert.equal(timedOut.timed_out, true);
     assert.equal(readEngineRegistry(projectA, { persist: false }).engines.find((entry) => entry.id === 'codex').health.status, 'cooling');
-    assert.deepEqual(lineup(), ['claude']);
+    assert.deepEqual(lineup(), ['agy']);
     process.env.REVIEW_TEST_PASS = '1';
     const passed = await runEngineVerifier(mission, { cwd: projectA, refereeEngine: 'codex', timeoutMs: 5000 });
     assert.equal(passed.passed, true);
     assert.equal(readEngineRegistry(projectA, { persist: false }).engines.find((entry) => entry.id === 'codex').health.status, 'ready');
-    assert.deepEqual(lineup(), ['codex', 'claude']);
+    assert.deepEqual(lineup(), ['codex', 'agy']);
   } finally {
+    restorePath();
     delete process.env.REVIEW_TEST_PASS;
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;

@@ -8476,7 +8476,16 @@ function spawnGenericRunnerTick(mission, opts) {
     let briefId = null;
     try {
       promptFile = writeRunnerPromptFile(cwd, mission.id, prompt);
-      cmd = buildRunnerCommand({ promptFile, model, ...(mission.roster_effort ? { effort: mission.roster_effort } : {}) });
+      const engine = canonicalEngineName(mission.runner);
+      const nativeReview = opts.reviewOnly && !process.env.ATRIS_RUNNER_COMMAND_TEMPLATE && !process.env.ATRIS_CLAUDE_COMMAND_TEMPLATE;
+      if (nativeReview && ['codex', 'agy', 'grok', 'muse', 'opencode', 'cursor'].includes(engine)) {
+        const { buildReadOnlyEngineInvocation } = require('../lib/engine-ask');
+        const invocation = buildReadOnlyEngineInvocation(engine, prompt, model, { effort: mission.roster_effort, timeoutMs, noWeb: true });
+        const args = engine === 'agy' ? ['--add-dir', cwd, ...invocation.args] : invocation.args;
+        cmd = [resolveClaudeRunnerBin(), ...args].map(shellQuote).join(' ');
+      } else {
+        cmd = buildRunnerCommand({ promptFile, model, ...(mission.roster_effort ? { effort: mission.roster_effort } : {}) });
+      }
       // A codex that prints JSONL events gets live step lines; its final
       // answer comes from the last-message file, the same text stdout held.
       const lastFile = promptFile.replace(/\.md$/, '.last.txt');
@@ -8485,7 +8494,6 @@ function spawnGenericRunnerTick(mission, opts) {
         cmd = eventsCmd;
         lastMessageFile = lastFile;
       }
-      const engine = canonicalEngineName(mission.runner);
       if (engine) {
         const record = appendBriefRecord(cwd, {
           author: mission.owner || 'mission',
@@ -8712,7 +8720,8 @@ function spawnClaudeTick(mission, opts) {
       '-p', `${runMarker(runOwner, runToken)}\n${prompt}`,
       '--output-format', 'stream-json',
       '--verbose',
-      '--permission-mode', 'bypassPermissions',
+      '--permission-mode', opts.reviewOnly ? 'plan' : 'bypassPermissions',
+      ...(opts.reviewOnly ? ['--safe-mode', '--tools', 'Read,Glob,Grep,Bash'] : []),
       '--include-partial-messages',
     ];
     if (model) args.push('--model', model);
@@ -8724,7 +8733,7 @@ function spawnClaudeTick(mission, opts) {
     const childEnv = { ...gitGuard.env, ATRIS_DISPATCH_DEPTH: String(dispatchDepth.depth + 1) };
     // The slim launch skips the user-level spend guard hook, so its decision
     // runs here first; a stop means the run never starts.
-    const spendStop = slimArgs.length ? slimLaunchSpendStop({ model, env: childEnv }) : '';
+    const spendStop = slimArgs.length || opts.reviewOnly ? slimLaunchSpendStop({ model, env: childEnv }) : '';
     if (spendStop) {
       gitGuard.cleanup();
       resolve({ ok: false, reason: 'claude-spend-blocked', error: spendStop, summary: spendStop, receipt_text: spendStop,
@@ -9040,21 +9049,7 @@ function engineVerifierResultFromRun(engineResult, engine = 'codex', options = {
 }
 
 function pickCrossEngineVerifier(mission, cwd = process.cwd(), preferredEngine = '') {
-  // The reviewer must not be the builder: a builder grading itself is no review.
-  // A named reviewer is used unless it is the builder's own engine.
-  const workerEngine = canonicalEngineName(mission?.runner) || 'claude';
-  const explicit = canonicalEngineName(preferredEngine || mission?.referee_engine || '');
-  if (explicit && explicit !== workerEngine) return explicit;
-  const candidates = (workerEngine === 'codex' ? ['claude', 'fable'] : ['codex', 'claude'])
-    .filter((candidate) => candidate !== workerEngine);
-  try {
-    const engines = engineRegistryView(cwd);
-    for (const candidate of candidates) {
-      const entry = engines.find((e) => e.id === candidate);
-      if (entry && entry.installed && entry.health?.status === 'ready') return candidate;
-    }
-  } catch {}
-  return workerEngine === 'codex' ? 'claude' : 'codex';
+  return engineVerifierLineup(mission, cwd, preferredEngine)[0]?.engine || '';
 }
 
 // Engine health lives in the main checkout, so a reviewer benched from one
@@ -9075,40 +9070,33 @@ function reviewerCooling(engine, registry) {
   return saved?.health?.status === 'cooling' && !registry.engineReadyAt(saved);
 }
 
-// Every spelling and version of one model family counts as the same model,
-// with or without the long-context tag. Unknown counts as same.
-function reviewerMayBeSameModel(a, b) {
-  const { CLAUDE_MODEL_ALIASES, CLAUDE_LONG_CONTEXT } = require('../lib/model-names');
-  const key = (model) => {
-    const name = String(model || '').toLowerCase().replace(CLAUDE_LONG_CONTEXT, '').replace(/^claude-/, '').trim();
-    return CLAUDE_MODEL_ALIASES.find((family) => name.split(/[^a-z]+/).includes(family)) || name;
-  };
-  const left = key(a);
-  const right = key(b);
-  return !left || !right || left.includes(right) || right.includes(left);
-}
-
-// Who reviews, in order. The usual reviewer first; then the roster's next
-// review worker, when it is not the builder grading itself: on the builder's
-// engine it must be a different model. A benched reviewer is skipped while
-// its backup can run. A named reviewer is never swapped.
+// Follow the review roster in order. Codex, Claude and a pinned Gemini are
+// independent backups when the roster's only other worker is the builder.
 function engineVerifierLineup(mission, cwd, preferredEngine = '', options = {}) {
-  const primary = pickCrossEngineVerifier(mission, cwd, preferredEngine);
-  const lineup = [{ engine: primary, model: '' }];
-  if (preferredEngine || mission?.referee_engine) return lineup;
+  const { modelFamily } = require('../lib/model-names');
+  const registry = require('../lib/engine-registry');
   const root = options.healthRoot || engineHealthRoot(cwd);
-  try {
-    const registry = require('../lib/engine-registry');
-    const workerEngine = canonicalEngineName(mission?.runner) || 'claude';
-    const workerModel = resolveMissionTickRunnerModel(mission);
-    const team = registry.resolveEngineForRoleRanked('validator', root, { job: 'review', quiet: true }).team || [];
-    const backup = team.find((engine) => engine && engine.id !== primary && !reviewerCooling(engine.id, registry)
-      && !(engine.id === workerEngine && reviewerMayBeSameModel(engine.roster_model, workerModel)));
-    if (!backup) return lineup;
-    lineup.push({ engine: backup.id, model: backup.roster_model || '' });
-    const saved = registry.readEngineRegistry(root, { persist: false }).engines.find((engine) => engine.id === primary);
-    if ((saved && !registry.engineReadyAt(saved)) || reviewerCooling(primary, registry)) lineup.shift();
-  } catch {}
+  const worker = mission?.runner || 'claude';
+  const builder = modelFamily(worker === 'manual' ? 'claude' : worker, mission?.model);
+  if (!builder) return [];
+  const explicit = canonicalEngineName(preferredEngine || mission?.referee_engine || '');
+  const team = registry.resolveEngineForRoleRanked('validator', root, { job: 'review', quiet: true }).team || [];
+  const available = registry.readEngineRegistry(root, { persist: false }).engines;
+  const defaults = ['codex', 'claude', 'agy'];
+  const candidates = [...new Set([explicit, ...team.map(e => e.id), ...defaults].filter(Boolean))];
+  const lineup = [];
+  for (const engine of candidates) {
+    const entry = available.find(e => e.id === engine);
+    const pin = team.find(e => e.id === engine);
+    const model = pin?.roster_model || (engine === 'agy' ? registry.DEFAULT_AGY_ASK_MODEL : '');
+    const family = modelFamily(engine, model);
+    if (!family || family === builder || engine === worker) continue;
+    const named = engine === explicit;
+    if (!named && (!entry?.installed || !registry.engineReadyAt(entry) || reviewerCooling(engine, registry))) continue;
+    const reviewer = { engine, model, effort: pin?.roster_effort || '', maxSeconds: pin?.roster_max_seconds || 0 };
+    if (named) return [reviewer];
+    if (!lineup.some(other => modelFamily(other.engine, other.model) === family)) lineup.push(reviewer);
+  }
   return lineup;
 }
 
@@ -9117,29 +9105,45 @@ async function runEngineVerifier(mission, options = {}) {
   const healthRoot = engineHealthRoot(cwd);
   const doneLooksLike = options.doneLooksLike !== undefined ? options.doneLooksLike : missionDoneLooksLike(mission, cwd);
   const lineup = engineVerifierLineup(mission, cwd, options.refereeEngine, { healthRoot });
-  let verdict = null;
-  for (const { engine, model } of lineup) {
-    const verifyMission = { ...mission, runner: engine, runner_kind: 'engine', model };
+  if (!lineup.length) return { passed: false, mode: 'engine-unavailable', engine: '', timed_out: false,
+    output: 'no ready reviewer from a known independent model family' };
+  // Send one bounded patch and the real check output to every candidate.
+  // The reviewer can open the changed files for anything beyond this excerpt.
+  let patch = options.diff;
+  if (patch === undefined) {
+    const git = spawnSync('git', ['diff', '--no-ext-diff', 'HEAD', '--', '.', ':(exclude).atris', ':(exclude)atris/runs'], { cwd, encoding: 'utf8', maxBuffer: 1024 * 1024 });
+    patch = git.stdout || '';
+  }
+  const evidence = [patch && 'Patch excerpt:\n' + patch.slice(0, 12000),
+    options.testOutput && 'Check output:\n' + options.testOutput.slice(-4000)].filter(Boolean).join('\n\n');
+  let verdict;
+  for (const { engine, model, effort, maxSeconds } of lineup) {
+    const timeoutMs = options.timeoutMs || maxSeconds * 1000 || ENGINE_VERIFY_TIMEOUT_MS;
+    const verifyMission = { ...mission, runner: engine, runner_kind: 'engine', model, roster_effort: effort };
     const restoreRunnerProfile = applyMissionRunnerProfile(engine);
-    let engineResult;
+    let pendingReview;
     try {
-      engineResult = await spawnClaudeTick(verifyMission, {
+      pendingReview = spawnClaudeTick(verifyMission, {
         sessionMode: 'set',
         sessionId: crypto.randomUUID(),
         cwd,
         signal: options.signal,
-        timeoutMs: options.timeoutMs || ENGINE_VERIFY_TIMEOUT_MS,
+        timeoutMs,
+        reviewOnly: true,
         prompt: buildEngineVerifyPrompt(mission, options.tickIndex || 1, doneLooksLike, {
-          timeoutMs: ENGINE_VERIFY_TIMEOUT_MS,
+          timeoutMs,
           checkPassed: options.checkPassed || '',
-        }),
+        }) + (evidence ? '\n\n' + evidence : ''),
         model: resolveMissionTickRunnerModel(verifyMission),
       });
     } catch (error) {
-      engineResult = { ok: false, error: error.message };
+      pendingReview = { ok: false, error: error.message };
     } finally {
+      // The child has captured its profile. Restore the parent immediately so
+      // concurrent reviews select their own runner.
       restoreRunnerProfile();
     }
+    const engineResult = await Promise.resolve(pendingReview).catch(error => ({ ok: false, error: error.message }));
     verdict = engineVerifierResultFromRun(engineResult, engine, {
       doneLooksLike,
       cwd,
@@ -9151,6 +9155,9 @@ async function runEngineVerifier(mission, options = {}) {
       try { setEngineHealth(engine, 'ready', healthRoot); } catch {}
       try { setEngineHealth(engine, 'ready', reviewerHealthRoot(engine)); } catch {}
     }
+    verdict.model = engineResult?.model_ran || model || '';
+    verdict.effort = effort;
+    verdict.timeout_ms = timeoutMs;
     if (verdict.mode !== 'engine-unavailable' || engineResult?.aborted) return verdict;
     // Member lab 10/26: codex hung on every review, and each job waited out
     // the full five minutes. Bench it so the next review starts on the backup.

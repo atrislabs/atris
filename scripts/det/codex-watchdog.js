@@ -10,7 +10,7 @@ const DEFAULT_STARTUP_DEADLINE_SECONDS = 90;
 const DEFAULT_MAX_RUNTIME_SECONDS = 3600;
 const USAGE = 'usage: node scripts/det/codex-watchdog.js ' +
   '[--startup-deadline <sec, default 90>] [--max-runtime <sec, default 3600>] ' +
-  '[--receipt <path>] -- <command...>';
+  '[--receipt <path>] [--no-retry] -- <command...>';
 
 function positiveSeconds(value, flag) {
   const seconds = Number(value);
@@ -24,10 +24,16 @@ function parseArgs(argv) {
   let startupDeadlineSeconds = DEFAULT_STARTUP_DEADLINE_SECONDS;
   let maxRuntimeSeconds = DEFAULT_MAX_RUNTIME_SECONDS;
   let receiptPath = '';
+  let retry = true;
   let index = 0;
 
   while (index < argv.length && argv[index] !== '--') {
     const flag = argv[index];
+    if (flag === '--no-retry') {
+      retry = false;
+      index += 1;
+      continue;
+    }
     if (flag !== '--startup-deadline' && flag !== '--max-runtime' && flag !== '--receipt') {
       throw new Error(`unknown option: ${flag}`);
     }
@@ -52,6 +58,7 @@ function parseArgs(argv) {
     startupDeadlineSeconds,
     maxRuntimeSeconds,
     receiptPath,
+    retry,
     command: argv[index + 1],
     commandArgs: argv.slice(index + 2),
   };
@@ -130,6 +137,12 @@ function runAttempt(config, remainingRuntimeMs) {
       killProcessGroup(child);
     };
 
+    // The engine owns a detached group. Forward cancellation before the
+    // supervisor exits so its children cannot outlive the dispatch.
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    const cancel = new Map(signals.map(signal => [signal, () => stop(signal)]));
+    for (const [signal, handler] of cancel) process.once(signal, handler);
+
     const startupTimer = setTimeout(() => {
       if (!sawOutput) stop('silent-start');
     }, Math.ceil(config.startupDeadlineSeconds * 1000));
@@ -142,10 +155,13 @@ function runAttempt(config, remainingRuntimeMs) {
       if (!stopReason) stopReason = 'spawn-error';
     });
     child.once('close', (code, signal) => {
+      for (const [name, handler] of cancel) process.removeListener(name, handler);
       clearTimeout(startupTimer);
       clearTimeout(runtimeTimer);
       if (spawnError) {
         resolve({ type: 'spawn-error', error: spawnError });
+      } else if (cancel.has(stopReason)) {
+        resolve({ type: 'exit', code: null, signal: stopReason });
       } else if (stopReason) {
         resolve({ type: stopReason });
       } else {
@@ -168,13 +184,13 @@ async function run(config) {
 
     const result = await runAttempt(config, remainingRuntimeMs);
     if (result.type === 'silent-start') {
-      if (attempt === 1) {
+      if (attempt === 1 && config.retry) {
         process.stderr.write(
           `watchdog: silent start after ${config.startupDeadlineSeconds}s, retrying once\n`
         );
         continue;
       }
-      process.stderr.write('watchdog: silent start twice, giving up\n');
+      process.stderr.write(config.retry ? 'watchdog: silent start twice, giving up\n' : 'watchdog: silent start, stopping\n');
       return 124;
     }
     if (result.type === 'max-runtime') {

@@ -69,6 +69,10 @@ No `on:` means this machine. `on: atris computer` is the computer Atris hosts; a
 - build: `atris engine <name> <task-id>`
 - switch: `atris engine <name>`
 
+## Dispatch a pinned model
+
+Use `atris engine run "astra ultrafast" --prompt "<question>"` for a read-only question or `atris engine run "terra low" --task <id>` for a task build. Add `--cwd <dir>` to choose the project. The final JSON line carries the exit code and receipt path. Check `observed` for settings the provider confirmed.
+
 ## FABLE: use the Atris profile
 
 FABLE is a canonical Atris CLI engine profile, not a model nickname. When the
