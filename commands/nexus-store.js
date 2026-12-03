@@ -571,9 +571,30 @@ async function runStore(ctx) {
     else log('  Nothing is waiting on you today.');
     const total = Number(data.total) || people.length;
     if (total > shown.length) log(`  Showing ${shown.length} of ${total}.${shown.length < people.length ? ' Add --all for the rest.' : ''}`);
+    for (const line of await birthdayLines(client, withTz)) log(line);
   }
   if (hint) err(hint);
   return 0;
+}
+
+// Near birthdays from the owner's own birthday column: today, the next 30 days and the last 7. Same rules as the
+// web Today view. A store without the birthdays address, or any failure, prints nothing: Today never breaks on it.
+const BIRTHDAYS_SHOWN = 10;
+async function birthdayLines(client, withTz) {
+  let data;
+  try { data = await client.get(withTz('/nexus/birthdays')); } catch { return []; }
+  const list = Array.isArray(data && data.birthdays) ? data.birthdays : [];
+  if (!list.length) return [];
+  const lines = ['', 'Birthdays'];
+  for (const b of list.slice(0, BIRTHDAYS_SHOWN)) {
+    const day = typeof b.month === 'number' ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][b.month - 1]} ${b.day}` : '';
+    const when = String(b.when || day);
+    const past = Number(b.in_days) < 0;
+    const age = b.turns ? `, ${past ? 'turned' : 'turns'} ${b.turns}` : '';
+    lines.push(`  ${b.name || 'Someone'}: ${past ? 'was ' : ''}${when}${day && when !== day ? ` (${day})` : ''}${age}`);
+  }
+  if (list.length > BIRTHDAYS_SHOWN) lines.push(`  Showing ${BIRTHDAYS_SHOWN} of ${list.length}.`);
+  return lines;
 }
 
 module.exports = { runStore, storeClient, prepare, StoreDown, StoreLocked, StoreError, LOCKED_LINE, BRING_OVER_LINE };
