@@ -4566,6 +4566,37 @@ function memberGoalFromMission(name, ...args) {
       goal.source === 'mission' && goal.status === 'active'
       && runtime.id && goal.mission_id === runtime.id
     ));
+    const liveNonMissionGoal = !force && staleGoals.length === 0
+      ? state.goals.find((goal) => (
+        goal.status === 'active'
+        && goal.source !== 'mission'
+        && (!runtime.id || goal.mission_id !== runtime.id)
+      ))
+      : null;
+    if (liveNonMissionGoal) {
+      printJsonOrText(
+        {
+          ok: true,
+          action: 'goal_kept_active',
+          member: name,
+          needs_user: false,
+          goal: liveNonMissionGoal,
+          mission: {
+            north_star: purpose.northStar,
+            runtime_id: runtime.id || null,
+            runtime_status: runtime.status || null,
+            runtime_next: runtime.next || null,
+          },
+          mission_file: paths.missionFile,
+          goals_path: paths.goalsJson,
+        },
+        [
+          `Kept active goal for ${name}: ${liveNonMissionGoal.title}`,
+        ],
+        asJson,
+      );
+      return;
+    }
     const staleList = staleGoals.map((goal) => goal.title || goal.id).join('; ');
     const ask = staleGoals.length
       ? `Mission ${runtime.id || compactSentence(runtimeFocus, 88)} is ${runtime.status}, so its active goal is stale. Retire ${compactSentence(staleList, 140)} by setting its status in goals.json, or start a living mission and run: atris member goal-from-mission ${name} --force`
@@ -4608,6 +4639,39 @@ function memberGoalFromMission(name, ...args) {
       goal.source === 'mission' && goal.status === 'active'
       && goal.mission_id === lostMission.id
     ));
+    const liveNonMissionGoal = !force && staleGoals.length === 0
+      ? state.goals.find((goal) => (
+        goal.status === 'active'
+        && goal.source !== 'mission'
+        && goal.mission_id !== lostMission.id
+      ))
+      : null;
+    if (liveNonMissionGoal) {
+      printJsonOrText(
+        {
+          ok: true,
+          action: 'goal_kept_active',
+          member: name,
+          needs_user: false,
+          goal: liveNonMissionGoal,
+          mission: {
+            north_star: purpose.northStar,
+            runtime_id: runtime.id || null,
+            runtime_status: runtime.status || null,
+            runtime_next: runtime.next || null,
+            record_found: false,
+            page_idle_days: lostMission.idle_days,
+          },
+          mission_file: paths.missionFile,
+          goals_path: paths.goalsJson,
+        },
+        [
+          `Kept active goal for ${name}: ${liveNonMissionGoal.title}`,
+        ],
+        asJson,
+      );
+      return;
+    }
     const staleList = staleGoals.map((goal) => goal.title || goal.id).join('; ');
     const ask = staleGoals.length
       ? `Mission ${lostMission.id} is not in missions.jsonl and now.md has been idle for ${lostMission.idle_days} days, so its active goal is stale. Retire ${compactSentence(staleList, 140)} by setting its status in goals.json, or start a living mission and run: atris member goal-from-mission ${name}`
