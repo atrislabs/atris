@@ -151,6 +151,30 @@ test('scan says so when the project has more files than it reads', () => {
   assert.strictEqual(quantum.scanCode(root, { maxFiles: 3 }).incomplete, true);
 });
 
+test('scan skips copies of the code that agents and tools leave inside the project', () => {
+  const root = tmp('quantum-copies-');
+  const line = "const sig = crypto.createSign('sha256');\n";
+  write(root, 'src/sign.js', line);
+  write(root, '.claude/worktrees/agent-1/src/sign.js', line);
+  write(root, '.atris/salvage/2026-11-24/x.untracked/src/sign.js', line);
+  write(root, 'scratch/copy-a/src/sign.js', line);
+  write(root, 'scratch/copy-a/.git', 'gitdir: /somewhere/repo/.git/worktrees/copy-a\n');
+  write(root, 'libs/sub/sign.js', line);
+  write(root, 'libs/sub/.git', 'gitdir: ../../.git/modules/sub\n');
+  const res = quantum.scanCode(root);
+  assert.deepStrictEqual(res.places.map((p) => p.file).sort(), ['libs/sub/sign.js', 'src/sign.js']);
+  assert.strictEqual(res.copies_skipped, 3);
+});
+
+test('copies do not use up the file budget before the real code', () => {
+  const root = tmp('quantum-copy-budget-');
+  for (let i = 0; i < 6; i += 1) write(root, `.claude/worktrees/a${i}/x.js`, 'const x = 1;\n');
+  write(root, 'zz/real.js', "crypto.createSign('sha256');\n");
+  const res = quantum.scanCode(root, { maxFiles: 3 });
+  assert.strictEqual(res.incomplete, false);
+  assert.deepStrictEqual(res.places.map((p) => p.file), ['zz/real.js']);
+});
+
 // ---------------------------------------------------------------- tools
 
 test('a tool can ask for the new lock from OpenSSL 3.5 on', () => {
