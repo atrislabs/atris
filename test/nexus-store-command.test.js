@@ -101,6 +101,7 @@ function backend({ data = seed(), file = JSON.stringify(fileList()), down = null
       return answer(200, { card, created: true });
     }
     if (key === 'GET /nexus/today') return answer(200, d.today || { today: '2026-11-14', tz: url.searchParams.get('tz') || 'UTC', total: 0, people: [] });
+    if (key === 'GET /nexus/birthdays') return d.birthdays === 'missing' ? answer(404, { detail: 'Not Found' }) : answer(200, d.birthdays || { today: '2026-11-14', total: 0, birthdays: [] });
     if (key === 'GET /nexus/wall') return answer(200, d.wall);
     if (key === 'GET /nexus/goal') return answer(200, { goal: d.goal });
     if (key === 'PUT /nexus/goal') {
@@ -153,7 +154,9 @@ test('today asks the store with the time zone and prints each reason with its da
   const { code, out, err } = await run([], server);
   assert.equal(code, 0);
   assert.equal(err, '');
-  assert.deepEqual(server.state.calls.map((c) => [c.method, c.path, c.query]), [['GET', '/nexus/today', { tz: 'Europe/London' }]]);
+  assert.deepEqual(server.state.calls.map((c) => [c.method, c.path, c.query]), [
+    ['GET', '/nexus/today', { tz: 'Europe/London' }], ['GET', '/nexus/birthdays', { tz: 'Europe/London' }]]);
+  assert.doesNotMatch(out, /Birthdays/, 'no near birthdays, no heading');
   assert.match(out, /Rae Sample: Wrote back 3 days ago\. Answer them\./);
   assert.match(out, /Bo Example: Follow-up is 2 days overdue\./);
   assert.match(out, /Cy Placeholder: Follow-up is due today\./);
@@ -168,6 +171,27 @@ test('today asks the store with the time zone and prints each reason with its da
 
   const json = await run(['--json'], backend({ data }));
   assert.equal(JSON.parse(json.out).people.length, 6, 'agents get the store\'s whole answer');
+});
+
+test('today ends with near birthdays, and a store without them prints today as before', async () => {
+  const data = seed();
+  data.birthdays = { today: '2026-11-14', total: 3, birthdays: [
+    { id: CY, name: 'Cy Placeholder', month: 11, day: 14, in_days: 0, turns: null, when: 'today' },
+    { id: CY, name: 'Di Four', month: 11, day: 25, in_days: 11, turns: 36, when: 'Nov 25' },
+    { id: CY, name: 'Ed Five', month: 11, day: 11, in_days: -3, turns: null, when: '3 days ago' },
+  ] };
+  const { code, out } = await run([], backend({ data }));
+  assert.equal(code, 0);
+  assert.match(out, /\n\nBirthdays\n  Cy Placeholder: today \(Nov 14\)\n  Di Four: Nov 25, turns 36\n  Ed Five: was 3 days ago \(Nov 11\)$/);
+
+  const json = await run(['--json'], backend({ data }));
+  assert.doesNotMatch(json.out, /Di Four/, 'the JSON stays the store\'s Today answer');
+
+  data.birthdays = 'missing';
+  const old = await run([], backend({ data }));
+  assert.equal(old.code, 0);
+  assert.equal(old.err, '');
+  assert.doesNotMatch(old.out, /Birthdays/);
 });
 
 test('wall flags people at Paying with no money recorded', async () => {
