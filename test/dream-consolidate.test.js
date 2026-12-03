@@ -150,8 +150,8 @@ test('dream consolidate --apply archives poison, trims bloated now.md, patches w
   const brainPayload = JSON.parse(brainRes.stdout);
   assert.equal(brainPayload.ok, true);
   assert.ok(brainPayload.dream_consolidation);
-  const agentsMd = fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8');
-  assert.match(agentsMd, /atris\/MEMORY_CORE\.md/);
+  const statusMd = fs.readFileSync(path.join(root, 'atris', 'brain', 'STATUS.md'), 'utf8');
+  assert.match(statusMd, /atris\/MEMORY_CORE\.md/);
 });
 
 test('dream consolidate preserves .atris/ path lessons, prunes lessons.json on quarantine, and ranks negative rewards as failed', (t) => {
