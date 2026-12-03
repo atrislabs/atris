@@ -4474,12 +4474,32 @@ function memberGoal(name, ...args) {
   );
 }
 
+function endedMissionFields(missionStatus) {
+  const status = lowerCompact(missionStatus);
+  return MISSION_TERMINAL_STATUSES.has(status) ? { mission_ended: true, mission_status: status } : {};
+}
+
+function memberGoalMissionContext(name, paths) {
+  const state = loadMemberGoals(name, paths);
+  const goal = activeGoal(state);
+  const purpose = missionPurpose(paths);
+  const page = purpose.runtimeMission || {};
+  const goalMissionId = String(goal?.mission_id || '').trim();
+  const pageId = String(page.id || '').trim();
+  const missions = (goalMissionId || pageId) ? memberRunMissionMap() : new Map();
+  const pinnedMission = goalMissionId ? missions.get(goalMissionId) : null;
+  const pinned = pinnedMission || (goalMissionId && pageId && goalMissionId === pageId ? page : null);
+  const goalTerminalMission = MISSION_TERMINAL_STATUSES.has(lowerCompact(pinned?.status)) ? pinned : null;
+  return { state, goal, purpose, missions, pinnedMission, goalTerminalMission };
+}
+
 function memberGoalFromMission(name, ...args) {
   const paths = requireMemberDir(name);
   const asJson = hasFlag(args, '--json');
   const force = hasFlag(args, '--force');
   const cadence = readFlag(args, '--cadence', 'manual') || 'manual';
-  const purpose = missionPurpose(paths);
+  const { purpose, state, goal: pinnedGoal, missions, goalTerminalMission } = memberGoalMissionContext(name, paths);
+  const endedPin = endedMissionFields(goalTerminalMission?.status);
   if (!purpose.meaningful) {
     const ask = `Define atris/team/${name}/MISSION.md with a concrete North Star before this member creates its own goal.`;
     const logPath = appendMemberGoalLog(paths.memberDir, name, 'Member goal-from-mission blocked', {
@@ -4487,7 +4507,7 @@ function memberGoalFromMission(name, ...args) {
       mission_file: path.relative(process.cwd(), paths.missionFile),
     });
     printJsonOrText(
-      { ok: true, action: 'needs_user', member: name, needs_user: true, ask, mission_file: paths.missionFile, log_path: logPath },
+      { ok: true, action: 'needs_user', member: name, needs_user: true, ...endedPin, ask, mission_file: paths.missionFile, log_path: logPath },
       [
         `Blocked for ${name}: MISSION.md needs a concrete North Star.`,
         `Ask: ${ask}`,
@@ -4497,8 +4517,11 @@ function memberGoalFromMission(name, ...args) {
     return;
   }
 
-  const state = loadMemberGoals(name, paths);
-  const runtime = purpose.runtimeMission;
+  const page = purpose.runtimeMission;
+  const record = missions.get(page.id || pinnedGoal?.mission_id);
+  // A finished run can reach the ledger before the member's now page.
+  const runtime = MISSION_TERMINAL_STATUSES.has(lowerCompact(record?.status))
+    ? { ...page, id: record.id, status: record.status, heading: record.objective || page.heading } : page;
   const runtimeFocus = runtime.heading || purpose.northStar;
   if (lowerCompact(runtime.status || '') === 'blocked') {
     const ask = runtime.next
@@ -4514,6 +4537,7 @@ function memberGoalFromMission(name, ...args) {
       {
         ok: true,
         action: 'needs_user',
+        ...endedPin,
         member: name,
         needs_user: true,
         ask,
@@ -4560,6 +4584,7 @@ function memberGoalFromMission(name, ...args) {
         needs_user: true,
         ask,
         stale_goals: staleGoals,
+        ...endedMissionFields(runtime.status),
         mission: {
           north_star: purpose.northStar,
           runtime_id: runtime.id || null,
@@ -4602,6 +4627,7 @@ function memberGoalFromMission(name, ...args) {
         member: name,
         needs_user: true,
         reason: 'mission_record_missing',
+        ...endedPin,
         ask,
         stale_goals: staleGoals,
         mission: {
@@ -7548,18 +7574,14 @@ const WAKE_DECISION_RULES = [
   wakeRuleSafeBoundedTick,
 ];
 
-function wakeDecision(name, paths, { force = false, runtimeKind = memberRuntimeKind(name) } = {}) {
-  const purpose = missionPurpose(paths);
+function wakeDecision(name, paths, { force, runtimeKind, missionContext } = {}) {
+  const { purpose, state, goal, pinnedMission, goalTerminalMission } = missionContext || memberGoalMissionContext(name, paths);
   const nowPath = path.join(paths.memberDir, 'now.md');
   const nowFile = fs.existsSync(nowPath) ? {
     path: path.relative(process.cwd(), nowPath),
     excerpt: String(purpose.nowText || '').slice(0, 500),
   } : null;
   const steering = readSteeringMemory(paths, name);
-  const state = loadMemberGoals(name, paths);
-  const goal = activeGoal(state);
-  const pinnedMission = goal?.mission_id ? memberRunMissionMap().get(String(goal.mission_id).trim()) || null : null;
-  const goalTerminalMission = pinnedMission && MISSION_TERMINAL_STATUSES.has(lowerCompact(pinnedMission.status || '')) ? pinnedMission : null;
   const runtimeMission = purpose.runtimeMission || {};
   const lostRuntimeMission = memberRuntimeMissionLost(paths, runtimeMission);
   const goalMissionId = String(goal?.mission_id || '').trim();
@@ -7648,8 +7670,10 @@ async function runMemberWake(name, { execute = false, confirmed = false, force =
   const refusal = memberRefusalFor(name, paths.memberFile);
   if (refusal) throw new Error(refusal);
   const runtimeKind = paths.runtimeKind || memberRuntimeKind(name);
+  const missionContext = memberGoalMissionContext(name, paths);
+  const ended = endedMissionFields(missionContext.goalTerminalMission?.status);
   if (runtimeKind === 'auto-improver') {
-    return runAutoImproverWake(name, paths, { execute, confirmed });
+    return { ...await runAutoImproverWake(name, paths, { execute, confirmed }), ...ended };
   }
   const isGeneralist = runtimeKind === 'generalist';
   const hasGeneralistDomainInput = Boolean(
@@ -7659,20 +7683,20 @@ async function runMemberWake(name, { execute = false, confirmed = false, force =
     || process.env.ATRIS_GENERALIST_DOMAIN,
   );
   if (isGeneralist && hasGeneralistDomainInput) {
-    return runGeneralistWake(name, paths, { execute, domainInput });
+    return { ...await runGeneralistWake(name, paths, { execute, domainInput }), ...ended };
   }
   if (runtimeKind === 'objective-generator') {
-    return runObjectiveGeneratorWake(name, paths, { execute });
+    return { ...await runObjectiveGeneratorWake(name, paths, { execute }), ...ended };
   }
   if (runtimeKind === 'supervisor') {
-    return runSupervisorWake(name, paths, { execute });
+    return { ...await runSupervisorWake(name, paths, { execute }), ...ended };
   }
   if (runtimeKind === 'wiki-miner') {
-    return runWikiMinerWake(name, paths, { execute });
+    return { ...await runWikiMinerWake(name, paths, { execute }), ...ended };
   }
-  const planned = wakeDecision(name, paths, { force, runtimeKind });
+  const planned = wakeDecision(name, paths, { force, runtimeKind, missionContext });
   if (isGeneralist && planned.decision === 'process_domain_file' && planned.domain_file?.path) {
-    return processDomainFile(planned.domain_file.path, { name, paths, execute });
+    return { ...await processDomainFile(planned.domain_file.path, { name, paths, execute }), ...ended };
   }
   const mode = execute ? 'execute' : 'dry_run';
   let decision = planned.decision;
@@ -7749,6 +7773,7 @@ async function runMemberWake(name, { execute = false, confirmed = false, force =
   }));
   const receiptPayload = {
     schema: 'atris.member_wake.v1',
+    ...ended,
     created_at: now,
     member: name,
     mode,
@@ -7808,6 +7833,7 @@ async function runMemberWake(name, { execute = false, confirmed = false, force =
   return {
     ok: true,
     action: 'wake',
+    ...ended,
     member: name,
     engine: wakeMemberEngine(name),
     mode,
@@ -7962,7 +7988,7 @@ function clipText(value, max = 70) {
 }
 
 async function memberWake(name, ...args) {
-  if (name) requireRunnableMember(name);
+  const paths = name && requireRunnableMember(name);
   const asJson = hasFlag(args, '--json');
   const execute = hasFlag(args, '--execute') && !hasFlag(args, '--dry-run');
   const confirmed = hasFlag(args, '--confirm-autonomy-policy');
@@ -7980,6 +8006,7 @@ async function memberWake(name, ...args) {
         ok: true,
         skipped: true,
         reason: 'asleep',
+        ...endedMissionFields(memberGoalMissionContext(name, paths).goalTerminalMission?.status),
         member: name,
         decision: 'stop',
       };
@@ -11448,6 +11475,11 @@ async function memberCommand(subcommand, ...args) {
       return memberPull(args[0]);
     case 'goal':
       return memberGoal(args[0], ...args.slice(1));
+    case 'next-work': {
+      const result = require('../lib/member-next-work').pickMemberNextWork({ root: process.cwd(), member: args[0] });
+      printJsonOrText(result, [result.line], hasFlag(args, '--json'));
+      return result;
+    }
     case 'goal-from-mission':
     case 'mission-goal':
       return memberGoalFromMission(args[0], ...args.slice(1));
@@ -11604,6 +11636,7 @@ async function memberCommand(subcommand, ...args) {
       console.log('  pull <name|id>      Pull a cloud agent as a local team member');
       console.log('  goal <name> "..."   Create/update a member long-term goal');
       console.log('  goal-from-mission <name>  Create/reuse a goal from MISSION.md and now.md');
+      console.log('  next-work <member> [--json]  Choose the next task or suggest one checked step');
       console.log('  goal-from-score <name>    Create/reuse an active goal from Team score evidence');
       console.log('  wake <name>         Decide tick/wait/ask/stop, then run one bounded work step on the roster engine (--plan to only decide; --keep keeps it working)');
       console.log('  run "<job>"         Pick the best member for the job and run it (same as dispatch "<job>" --ignite)');
