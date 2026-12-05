@@ -274,3 +274,46 @@ test('activeGoal normalizes status casing/whitespace and excludes failed and can
     'g-open',
   );
 });
+
+test('goal-from-mission keeps an active non-mission user goal when now.md only holds an old completed or vanished mission', (t) => {
+  for (const scenario of [
+    { label: 'completed', status: 'complete', ageDays: 1 },
+    { label: 'vanished', status: 'running', ageDays: 9 },
+  ]) {
+    const { dir, memberDir } = makeWorkspace(t);
+    const oldMissionId = `mission-2026-05-10-${scenario.label}`;
+    writeNow(memberDir, { id: oldMissionId, status: scenario.status, ageDays: scenario.ageDays });
+    fs.mkdirSync(path.join(dir, '.atris', 'state'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.atris', 'state', 'missions.jsonl'), '', 'utf8');
+
+    const goalsPath = path.join(memberDir, 'goals.json');
+    const state = {
+      schema: 'atris.member_goals.v1',
+      member: 'navigator',
+      updated_at: '2026-12-02T00:00:00.000Z',
+      goals: [
+        {
+          id: 'goal-user-live',
+          title: 'Continue cancer-lab research',
+          status: 'active',
+          cadence: 'manual',
+          source: null,
+          mission_id: null,
+          created_at: '2026-12-02T00:00:00.000Z',
+          experiments: [],
+          history: [],
+        },
+      ],
+    };
+    fs.writeFileSync(goalsPath, JSON.stringify(state, null, 2), 'utf8');
+
+    const res = runCli(dir, ['member', 'goal-from-mission', 'navigator', '--json']);
+    assert.equal(res.status, 0, `${scenario.label}: ${res.stderr || res.stdout}`);
+    const payload = JSON.parse(res.stdout);
+    assert.equal(payload.ok, true, scenario.label);
+    assert.equal(payload.action, 'goal_kept_active', scenario.label);
+    assert.equal(payload.needs_user, false, scenario.label);
+    assert.equal(payload.goal?.id, 'goal-user-live', scenario.label);
+    assert.deepEqual(JSON.parse(fs.readFileSync(goalsPath, 'utf8')), state, `${scenario.label}: goals.json unchanged`);
+  }
+});
