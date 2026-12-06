@@ -34,6 +34,13 @@ test('no export in commands/ or lib/ is unnamed by the rest of the repo', () => 
     'orphaned exports found — drop the export entry (the definition can stay if used internally)');
 });
 
+test('generated one-line mutation tests stay deleted', () => {
+  const generated = fs.readdirSync(path.join(ROOT, 'test'))
+    .filter((file) => /--mut-L\d+-\d+\.test\.js$/.test(file));
+  assert.deepEqual(generated, [],
+    'generated line tests belong in behavior suites, not one process per source line');
+});
+
 // Tests must never spawn the CLI with the repo root as cwd (CLI-1241): the CLI
 // then mutates the checkout's own .atris/state mid-suite. Every direct spawn of
 // bin/atris.js in test files needs an explicit cwd, and that cwd must not be

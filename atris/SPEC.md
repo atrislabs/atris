@@ -18,7 +18,7 @@ Each heading is a mistake this repo has made more than once. `atris code-review`
 
 A change may not add more net test lines than source lines.
 
-- **Generated line tests** (2026-10-23): a mutation run wrote one test file per surviving line, 43 lines each, in commits named "Catch a missed break in <file> line <n>". 1,225 such commits; 1,017 of the repo's 2,633 test files are these. Each pins one line, not a behavior.
+- **Generated line tests** (2026-10-23): a mutation run wrote one test file per surviving line, 43 lines each, in commits named "Catch a missed break in <file> line <n>". 1,225 such commits; at their peak 1,017 of the repo's 2,633 test files were these. Each pinned one line, not a behavior.
 - **Tests twice the size of the code** (2026-09-01 to 2026-11-19): net 273,548 test lines against 145,011 source lines.
 
 ### Arbitrary limits (always reviewed, 3 examples)
