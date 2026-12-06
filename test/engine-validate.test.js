@@ -8,6 +8,7 @@ const path = require('node:path');
 
 const { engineCommand } = require('../commands/engine');
 const { runAskProcess } = require('../lib/engine-ask');
+const { DEFAULT_FABLE_RUNNER_MODEL } = require('../lib/runner-command');
 const {
   MAX_REFEREE_ANSWER_CHARS,
   MAX_REFEREE_PROMPT_CHARS,
@@ -208,7 +209,7 @@ test('referee engine override reaches the ask machinery', async () => {
   let launchedJob;
   // Fable is spend-gated: the referee runs it only with the owner's yes.
   const previousSpendOk = process.env.ATRIS_CLAUDE_SPEND_OK;
-  process.env.ATRIS_CLAUDE_SPEND_OK = 'claude-fable-5-1';
+  process.env.ATRIS_CLAUDE_SPEND_OK = DEFAULT_FABLE_RUNNER_MODEL;
   try {
     writeAskReceipt(root, 'engine-ask-source.json', { at: '2026-08-12T20:00:00.000Z' });
     const code = await runEngineValidateCommand(['latest', '--engine', 'fable'], root, {
@@ -223,7 +224,7 @@ test('referee engine override reaches the ask machinery', async () => {
     });
     assert.equal(code, 0);
     assert.equal(launchedJob.engine, 'fable');
-    assert.equal(launchedJob.model, 'claude-fable-5-1');
+    assert.equal(launchedJob.model, DEFAULT_FABLE_RUNNER_MODEL);
   } finally {
     if (previousSpendOk === undefined) delete process.env.ATRIS_CLAUDE_SPEND_OK;
     else process.env.ATRIS_CLAUDE_SPEND_OK = previousSpendOk;

@@ -192,18 +192,18 @@ test('a night that learned nothing says so and saves nothing', async (t) => {
   assert.deepEqual(fs.readdirSync(path.join(dir, 'atris')), []);
 });
 
-test('the brain boot list names atris/learned.md only when the file exists', (t) => {
+test('the brain status load list names atris/learned.md only when the file exists', (t) => {
   const dir = project(t);
   fs.writeFileSync(path.join(dir, 'atris', 'MAP.md'), '# Map\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'atris', 'TODO.md'), '# TODO\n', 'utf8');
-  const bootBlock = () => read(dir, 'CLAUDE.md').split('Then read these files in order:')[1].split('First reply:')[0];
+  const loadOrder = () => read(dir, 'atris/brain/STATUS.md').split('## Load Order For Future Agents')[1].split('First reply:')[0];
 
   assert.equal(runCli(['brain', 'compile', '--yes', '--root', dir], { cwd: dir }).status, 0);
-  assert.doesNotMatch(bootBlock(), /learned\.md/);
+  assert.doesNotMatch(loadOrder(), /learned\.md/);
 
   fs.writeFileSync(path.join(dir, 'atris', 'learned.md'), `${HEADER}\n\n- a note\n`, 'utf8');
   assert.equal(runCli(['brain', 'compile', '--yes', '--root', dir], { cwd: dir }).status, 0);
-  assert.match(bootBlock(), /- `atris\/learned\.md`/);
+  assert.match(loadOrder(), /\d+\. `atris\/learned\.md`/);
 });
 
 function joinWith(dir, args, extra = {}) {
