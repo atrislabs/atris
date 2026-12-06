@@ -7,7 +7,7 @@
 // frozen moment while something is on its way, and once a card lands
 // nothing runs.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/3');
 const assert = require('node:assert/strict');
 const paths = require('../scripts/gm-phone-paths');
 const { findChrome } = require('../scripts/gm-phone-trace');

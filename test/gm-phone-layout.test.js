@@ -4,7 +4,7 @@
 // draws in headless Chrome (scripts/gm-phone-layout.js): phones small and
 // large, a phone on its side, a laptop, with and without a notch.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/2');
 const assert = require('node:assert/strict');
 const trace = require('../scripts/gm-phone-trace');
 const gmCard = require('../lib/gm-card');

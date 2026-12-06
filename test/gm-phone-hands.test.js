@@ -5,7 +5,7 @@
 // Mac that fails. Every test drives the real page in headless Chrome through
 // scripts/gm-phone-trace.js, with a desk that speaks the one card contract.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/3');
 const assert = require('node:assert/strict');
 
 const trace = require('../scripts/gm-phone-trace');

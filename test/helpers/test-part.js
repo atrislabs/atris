@@ -1,7 +1,7 @@
 // Splits one big test file across parallel CI shards. node --test shards by
-// file, so commands.test.js (400+ tests, one process) used to set the pace
-// for every merge. With ATRIS_TEST_SPLIT set (CI), the file keeps part 1 and
-// test/commands.part-N.test.js run the rest, round-robin by test order.
+// file, so the long phone browser files set the pace when their cases run one
+// after another. With ATRIS_TEST_SPLIT set (CI), the file keeps part 1 and
+// test/<name>.part-N.test.js runs the rest, round-robin by test order.
 // Unset (local runs), the file runs every test and the part files run none.
 const nodeTest = require('node:test');
 
