@@ -496,7 +496,7 @@ test('brain compile writes loadable status and ledger artifacts', () => {
   }
 });
 
-test('brain compile includes chat scan load pointer when present', () => {
+test('brain compile includes chat scan in the status load order when present', () => {
   const dir = makeTempDir();
   try {
     seedBrainWorkspace(dir);
@@ -506,16 +506,14 @@ test('brain compile includes chat scan load pointer when present', () => {
     }) + '\n', 'utf8');
     const res = runCli(['brain', 'compile', '--yes', '--root', dir, '--verify'], { cwd: dir });
     assert.equal(res.status, 0, res.stderr);
-    const claude = fs.readFileSync(path.join(dir, 'CLAUDE.md'), 'utf8');
-    assert.match(claude, /`\.atris\/state\/chat_scan\.latest\.json`/);
-    const agents = fs.readFileSync(path.join(dir, 'AGENTS.md'), 'utf8');
-    assert.match(agents, /`\.atris\/state\/chat_scan\.latest\.json`/);
+    const status = fs.readFileSync(path.join(dir, 'atris', 'brain', 'STATUS.md'), 'utf8');
+    assert.match(status, /`\.atris\/state\/chat_scan\.latest\.json`/);
   } finally {
     cleanupTempDir(dir);
   }
 });
 
-test('brain compile includes primary checkout chat scan pointer from worktrees', () => {
+test('brain compile includes primary checkout chat scan in worktree status load order', () => {
   const dir = makeTempDir();
   let worktreePath;
   try {
@@ -535,8 +533,6 @@ test('brain compile includes primary checkout chat scan pointer from worktrees',
 
     const res = runCli(['brain', 'compile', '--yes', '--root', worktreePath, '--verify'], { cwd: worktreePath });
     assert.equal(res.status, 0, res.stderr);
-    const agents = fs.readFileSync(path.join(worktreePath, 'AGENTS.md'), 'utf8');
-    assert.match(agents, /`\.atris\/state\/chat_scan\.latest\.json`/);
     const status = fs.readFileSync(path.join(worktreePath, 'atris', 'brain', 'STATUS.md'), 'utf8');
     assert.match(status, /`\.atris\/state\/chat_scan\.latest\.json`/);
   } finally {
