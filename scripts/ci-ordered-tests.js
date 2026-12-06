@@ -6,7 +6,8 @@ const { spec } = require('node:test/reporters');
 const { pipeline } = require('node:stream/promises');
 
 const files = process.argv.slice(2).map(file => path.resolve(file));
-const tests = run({ files, concurrency: true });
+// Four cores can run four files; the parent only orders their output.
+const tests = run({ files, concurrency: 4 });
 function recordTiming(file, durationMs, success) {
   if (process.env.GITHUB_ACTIONS && file) {
     console.log('ci-file-timing', JSON.stringify([path.relative(process.cwd(), file), durationMs, success]));
