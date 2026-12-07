@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { discover, assign } = require('./ci-test-shard');
+const { discover, assign, splitParent } = require('./ci-test-shard');
 const durations = require('../test/ci-file-durations.json');
 
 // How much the covering step may add. The require graph here is dense: about
@@ -153,14 +153,19 @@ function cover(root, changed, tests, { cap = COVER_CAP, milliseconds = COVER_MIL
 }
 
 function pick(root, base, options = {}) {
-  const quick = fs.readFileSync(path.join(root, 'test', 'fast-tests.txt'), 'utf8')
-    .split('\n').map((line) => line.trim()).filter(Boolean);
   // Only names the full run would also treat as tests, and only ones on disk.
   const testFiles = discover(root);
   const tests = new Set(testFiles);
+  const runnable = (file) => {
+    const parent = splitParent(file);
+    return parent && tests.has(parent) ? parent : file;
+  };
+  const quick = fs.readFileSync(path.join(root, 'test', 'fast-tests.txt'), 'utf8')
+    .split('\n').map((line) => line.trim()).filter(Boolean).map(runnable);
   const all = changedFiles(root, base);
-  const changed = all.filter((file) => tests.has(file) && fs.existsSync(path.join(root, file)));
-  const covering = cover(root, all, tests, options);
+  const changed = all.filter((file) => tests.has(file) && fs.existsSync(path.join(root, file))).map(runnable);
+  const covering = cover(root, all, tests, options)
+    .map((entry) => ({ ...entry, tests: [...new Set(entry.tests.map(runnable))] }));
   const added = covering.flatMap((entry) => entry.tests);
   return { quick, changed, covering, files: [...new Set([...quick, ...changed, ...added])] };
 }

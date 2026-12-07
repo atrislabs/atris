@@ -127,6 +127,9 @@ function coverRepo(t, change) {
   git(root, 'config', 'commit.gpgsign', 'false');
   write(root, 'test/fast-tests.txt', 'test/quick.test.js\n');
   write(root, 'test/quick.test.js', marker('quick'));
+  write(root, 'test/helpers/test-part.js', fs.readFileSync(path.join(__dirname, 'helpers/test-part.js')));
+  write(root, 'test/big.test.js', "const test = require('./helpers/test-part').splitTests('1/2');\nfor (let i = 0; i < 2; i++) test(`case ${i}`, () => console.log(`ran big-${i}`));\n");
+  write(root, 'test/big.part-2.test.js', "require('./helpers/test-part').runPart('../big.test.js', '2/2');\n");
   write(root, 'README.md', '# readme\n');
   write(root, 'lib/feed-core.js', 'module.exports = { name: "core" };\n');
   write(root, 'lib/feed-room.js', `module.exports = { core: () => ${needs('./feed-core')} };\n`);
@@ -150,6 +153,12 @@ function coverRepo(t, change) {
 }
 
 const edit = (file) => (root) => write(root, file, fs.readFileSync(path.join(root, file), 'utf8') + '// changed\n');
+
+test('a changed split part runs its parent whole in the quick check', (t) => {
+  const { root, base } = coverRepo(t, edit('test/big.part-2.test.js'));
+  assert.deepEqual(pick(root, base).changed, ['test/big.test.js']);
+  assert.deepEqual(runCheck(root, base).sort(), ['big-0', 'big-1', 'quick']);
+});
 
 test('a changed lib selects the tests that require it, directly or through another file', (t) => {
   const { root, base } = coverRepo(t, edit('lib/feed-room.js'));

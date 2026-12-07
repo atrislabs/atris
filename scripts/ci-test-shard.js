@@ -19,14 +19,47 @@ function discover(root) {
   })].sort();
 }
 
-function assign(files, count, weights = durations) {
+function splitParent(file) {
+  const part = /^(.*)\.part-(\d+)(\.test\.[cm]?[jt]s)$/.exec(file);
+  return part ? `${part[1]}${part[3]}` : null;
+}
+
+function assign(files, count, weights = durations, { split = false } = {}) {
   const shards = Array.from({ length: count }, () => ({ files: [], milliseconds: 0 }));
-  const cost = (file) => Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 1000;
+  // A part file shares its parent file's measured whole-suite cost. Spread one
+  // family over shards before packing by weight so a serial suite uses every runner.
+  const splitParts = new Map();
+  const splitFamily = new Map();
+  if (split) {
+    for (const file of files) {
+      const parent = splitParent(file);
+      if (!parent) continue;
+      const part = Number(/\.part-(\d+)\.test\.[cm]?[jt]s$/.exec(file)[1]);
+      splitParts.set(parent, Math.max(splitParts.get(parent) || 1, part));
+      splitFamily.set(file, parent);
+    }
+    for (const parent of splitParts.keys()) {
+      if (files.includes(parent)) splitFamily.set(parent, parent);
+    }
+  }
+  const measured = (file) => Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 1000;
+  const cost = (file) => {
+    const parent = splitFamily.get(file);
+    return parent ? measured(parent) / splitParts.get(parent) : measured(file);
+  };
   const ordered = [...files].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b, 'en'));
+  const usedFamilies = shards.map(() => new Set());
   for (const file of ordered) {
-    const lightest = shards.reduce((a, b) => b.milliseconds < a.milliseconds ? b : a);
+    const family = splitFamily.get(file);
+    let candidates = shards;
+    if (family) {
+      const open = shards.filter((_, index) => !usedFamilies[index].has(family));
+      if (open.length) candidates = open;
+    }
+    const lightest = candidates.reduce((a, b) => b.milliseconds < a.milliseconds ? b : a);
     lightest.files.push(file);
     lightest.milliseconds += cost(file);
+    if (family) usedFamilies[shards.indexOf(lightest)].add(family);
   }
   return shards;
 }
@@ -39,7 +72,7 @@ function main(args, root = path.resolve(__dirname, '..')) {
     console.error('choose a test group such as 1/8.');
     return 1;
   }
-  const shard = assign(discover(root), count)[index - 1];
+  const shard = assign(discover(root), count, durations, { split: true })[index - 1];
   // Calling node --test with no files would rediscover and run everything.
   if (!shard.files.length) return 0;
   // The CLI sorts file arguments. The API preserves the measured priority.
@@ -55,4 +88,4 @@ function main(args, root = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { discover, assign, main };
+module.exports = { discover, assign, main, splitParent };

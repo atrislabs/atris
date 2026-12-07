@@ -56,7 +56,7 @@ for (let i = 0; i < 12; i++) test('case ' + i, () => console.log('case-ran ' + i
   const discovered = discover(root);
   assert.deepEqual(discovered, [...files, 'test/commands.test.js',
     ...[2, 3, 4].map(i => `test/commands.part-${i}.test.js`)].sort());
-  const shards = assign(discovered, 8, {});
+  const shards = assign(discovered, 8, {}, { split: true });
   assert.deepEqual(shards.flatMap(s => s.files).sort(), discovered);
   const output = [];
   for (let i = 1; i <= 8; i++) {
@@ -74,7 +74,7 @@ for (let i = 0; i < 12; i++) test('case ' + i, () => console.log('case-ran ' + i
 
 test('recorded GitHub costs are balanced without losing a discovered file', () => {
   const files = discover(path.join(__dirname, '..'));
-  const shards = assign(files, 8);
+  const shards = assign(files, 8, undefined, { split: true });
   assert.deepEqual(shards.flatMap(s => s.files).sort(), files);
   const costs = shards.map(s => s.milliseconds);
   assert.ok(Math.max(...costs) / Math.min(...costs) < 1.05, costs.join(', '));
@@ -83,6 +83,17 @@ test('recorded GitHub costs are balanced without losing a discovered file', () =
   const expensive = Object.keys(durations).filter(f => files.includes(f)).sort((x, y) => durations[y] - durations[x]).slice(0, 8);
   assert.equal(expensive.length, 8);
   assert.equal(new Set(expensive.map(f => shards.findIndex(s => s.files.includes(f)))).size, expensive.length, expensive.join(', '));
+  const autolandParts = files.filter(f => /(^|\/)autoland(?:\.part-\d+)?\.test\.js$/.test(f));
+  assert.equal(autolandParts.length, 8);
+  assert.equal(new Set(autolandParts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, autolandParts.join(', '));
+});
+
+test('unsplit groups count a split parent at its whole-file cost', () => {
+  const files = ['test/autoland.test.js', 'test/autoland.part-2.test.js', 'test/light.test.js'];
+  const weights = { 'test/autoland.test.js': 8000, 'test/light.test.js': 1000 };
+  const total = shards => shards.reduce((sum, shard) => sum + shard.milliseconds, 0);
+  assert.equal(total(assign(files, 2, weights)), 10000);
+  assert.equal(total(assign(files, 2, weights, { split: true })), 9000);
 });
 
 test('the real runner queues the expensive file before the alphabetically first file', (t) => {
