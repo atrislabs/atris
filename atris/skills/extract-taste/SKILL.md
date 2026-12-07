@@ -138,11 +138,12 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 ```
 
 - Each template is self-contained. Its style block is scoped and `:host` paints the source's ground. Fonts load once, by a link in the head.
-- Use values exactly as measured (`-0.025em`, `510`, `rgba(255,255,255,.08)`), through the `:root` values where one exists. A piece at another scale than the source scales every value and the header says so.
+- Use values exactly as measured (`-0.025em`, `510`, `rgba(255,255,255,.08)`), through the `:root` values where one exists. A piece at another scale than the source scales every value and the header says so. Fine marks (dots, hairlines, grain) keep their real size, or they fade out when the piece is drawn smaller.
 - Use real elements with `:hover`, `:active` and `:focus-visible`. Use `white-space: pre` for code.
 - Motion plays on its own in a calm loop with a pause between runs. The canvas is then alive when it opens. Give it a Pause button and a `prefers-reduced-motion` rule that shows the end state still.
 - Values as captions belong on Palette, Fonts and Type scale only. Every other piece shows the thing itself.
 - `data-w` is the element plus a little of its ground. No text touches the frame. Omit `data-h` to fit content. Omit `data-x` and `data-y` to pack in order.
+- A piece with a fixed `data-h` puts its content in one wrapper that fills the piece and hides overflow. Tight line heights then stop reading as cut off.
 - A `canvas` element sizes from `clientWidth` and `clientHeight` (never `getBoundingClientRect`, which the zoom scales) and redraws in a `ResizeObserver`.
 - Original content only: new copy in their voice, an invented product name, pictures drawn in the source's colours and light. Never their logo, name, photos, illustrations, icons or text.
 - Show the source once, whole. Copy an image source as `source.<ext>` beside the canvas (for a URL, the first desktop screen) and show it in a `Source · …` piece placed first, with its size and where it came from. Nothing else uses it. It is someone else's work, kept for comparison only: add a `.gitignore` beside it with `source.*`.
@@ -157,7 +158,9 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 - It fails on duplicate ids, unloaded fonts, motion without reduced-motion, missing focus styles and console errors.
 - It warns on remote files, cut-off pieces, text touching the frame, a missing ground and flat grey boxes where a picture should be.
 
-It then shoots every piece alone at 1:1. Put each shot beside the same part of the source and fix the first difference you see, then the next, in this order: size and weight of the largest type, line height and tracking, ink levels, hairlines and radii, spacing, states and timing. Stop when the two are interchangeable apart from the words. The Application piece has no source. Check it against the rules, Take and Skip one by one.
+The header and the copy in the pieces are writing too. When the `atris` command is there, run `atris slop detect <canvas>/index.html` and fix what it lists.
+
+The check then shoots every piece alone at 1:1. Put each shot beside the same part of the source and fix the first difference you see, then the next, in this order: size and weight of the largest type, line height and tracking, ink levels, hairlines and radii, spacing, states and timing. Stop when the two are interchangeable apart from the words. The Application piece has no source. Check it against the rules, Take and Skip one by one.
 
 ### 7. Open and report
 
