@@ -33,15 +33,38 @@ const gmCard = require('../lib/gm-card');
 const { phonePage } = require('../lib/gm-phone-page');
 const { makeProfileDir, removeProfileDir, headlessArgs } = require('../lib/headless-chrome');
 
-const CHROMES = [
-  process.env.CHROME_PATH,
+const FIXED_CHROMES = [
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/google-chrome',
   '/usr/bin/google-chrome-stable',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
 ];
-const findChrome = () => CHROMES.find(p => p && fs.existsSync(p)) || null;
+const PATH_CHROMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
+function executableFile(file) {
+  if (!file) return false;
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function chromeOnPath() {
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    for (const name of PATH_CHROMES) {
+      const candidate = path.join(dir, name);
+      if (executableFile(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+function findChrome() {
+  if (executableFile(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  return FIXED_CHROMES.find(executableFile) || chromeOnPath();
+}
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };
 const LAPTOP = { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false };
