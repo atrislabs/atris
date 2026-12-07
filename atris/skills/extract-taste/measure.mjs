@@ -12,8 +12,8 @@
 // From the extract-taste skill by Julien Thibeaut (MIT, see LICENSE). Atris changes: the digest says
 // which font really draws the text and where it comes from. No button is clicked unless the agent names
 // it with --click, and nothing is hidden. A page that fails to load or answers with an error stops the
-// run. digest.json keeps every row and value. check asks for Take and Skip lines, looks at every piece
-// again under reduced motion, reads focus from the parsed styles, and fails when pieces or pictures did
+// run. digest.json keeps every row and value. check asks for Take and Skip lines, watches every piece
+// for 6 s under reduced motion, reads focus from the parsed styles, and fails when pieces or pictures did
 // not render. The grid and shot commands are gone: image writes the grid and no step used shot.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -528,7 +528,7 @@ const CHECK = `(async () => {
   for (const k of ['Take', 'Skip']) if (!new RegExp('^\\\\s*' + k + ':\\\\s*\\\\S', 'm').test(header)) problems.push('No “' + k + ':” line in the header. Take says what we borrow. Skip says what the source does that our taste files rule out (or “none”).')
   const rules = (header.split(/Rules:/)[1] || '').split(/\\n\\s*(Swaps|Avoid|Take|Skip):/)[0].split('\\n').filter((l) => /^\\s*-\\s/.test(l))
   if (rules.length < 3 || rules.length > 6) problems.push('Rules: ' + rules.length + ' found; write 3–6.')
-  rules.filter((l) => !/\\d/.test(l)).forEach((l) => problems.push('Rule without a number: ' + l.trim()))
+  rules.filter((l) => !/\\d|#[0-9a-f]{3,8}\\b/i.test(l)).forEach((l) => problems.push('Rule without a number or a colour value: ' + l.trim()))
   const short = (l) => l.trim().slice(2, 60) + '…'
   rules.filter((l) => l.trim().length > 130).forEach((l) => problems.push('Rule longer than one line (' + l.trim().length + ' chars, keep ≤ 130): ' + short(l)))
   rules.filter((l) => /\\b[xy]\\s*[=:]?\\s*\\d|\\(\\s*≈?\\s*\\d+\\s*,\\s*\\d+\\s*\\)|\\bat\\s+[xy]\\b/i.test(l)).forEach((l) => warnings.push('Rule may pin a position, which only fits the source. If it does, say it as a share or a relation (“text starts at 52% of the width”): ' + short(l)))
@@ -641,19 +641,41 @@ async function check(file, out) {
       const f = join(out, `${it.id}.png`)
       await screenshot(send, f, box)
       shots.push(f)
-      // The same piece as a device that asks for reduced motion sees it: nothing may move on its own.
-      // Two captures 0.7 s apart must match, and no animation may be running. This sees script motion too.
-      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
-      await go(send, events, `${url}?solo=${encodeURIComponent(it.id)}`)
-      await sleep(600)
-      const grab = async () => (await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { ...box, scale: 1 } })).data
-      const first = await grab()
-      await sleep(700)
-      const second = await grab()
-      const running = await evaluate(send, `[...document.querySelectorAll('.tc-preview')].flatMap((h) => h.shadowRoot ? h.shadowRoot.getAnimations() : []).filter((a) => a.playState === 'running').length`)
-      if (first !== second || running) r.problems.push(`${it.id}: still moving when the device asks for reduced motion (${first !== second ? 'two captures 0.7 s apart differ' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
-      await send('Emulation.setEmulatedMedia', { features: [] })
     }
+    // Every piece at once, as a device that asks for reduced motion sees it: nothing may move on its own.
+    // What is compared is each piece's state, not a picture of it (a picture of the zoomed canvas does not
+    // come out the same twice): its markup with every class, attribute and inline style, the pixels of its
+    // canvas elements, the time of its videos, and whether an animation is running. Motion made by a script
+    // has to change one of those. State is read five times over 6 s. That is longer than a slow loop rests
+    // (the starting page steps every 1.8 s, a rotating headline holds 3.4 s), and the gaps are uneven so a
+    // regular loop cannot hide between readings. A WebGL canvas may read as blank, so it is not vouched for.
+    const STATE = `[...document.querySelectorAll('.tc-item')].map((sec) => {
+      const root = sec.querySelector('.tc-preview').shadowRoot
+      const parts = root ? [root.innerHTML, ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL() } catch { return 'closed' } }), ...[...root.querySelectorAll('video')].map((v) => String(v.currentTime))] : []
+      let h = 5381
+      for (const part of parts) for (let i = 0; i < part.length; i++) h = ((h << 5) + h + part.charCodeAt(i)) | 0
+      return { id: sec.dataset.id, state: h + ':' + parts.reduce((n, part) => n + part.length, 0), running: root ? root.getAnimations().filter((a) => a.playState === 'running').length : 0, webgl: root ? [...root.querySelectorAll('canvas')].some((c) => { try { return !c.getContext('2d') } catch { return true } }) : false }
+    })`
+    const gaps = [700, 1100, 1700, 2500]
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await viewport(send, 1440, 900)
+    await go(send, events, url + '?check')
+    await sleep(800)
+    const readings = [await evaluate(send, STATE)]
+    for (const gap of gaps) {
+      await sleep(gap)
+      readings.push(await evaluate(send, STATE))
+    }
+    await send('Emulation.setEmulatedMedia', { features: [] })
+    let still = 0
+    for (const [i, first] of readings[0].entries()) {
+      const moved = readings.some((reading) => reading[i]?.state !== first.state)
+      const running = Math.max(...readings.map((reading) => reading[i]?.running ?? 0))
+      if (moved || running) r.problems.push(`${first.id}: still moving when the device asks for reduced motion (${moved ? 'its state changed within 6 s' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
+      else still++
+      if (first.webgl) r.warnings.push(`${first.id}: holds a canvas that is not 2D. Its pixels could not be read, so its stillness under reduced motion is not vouched for.`)
+    }
+    const watched = `Watched under reduced motion for 6 s (markup, canvas pixels, running animations): ${still} of ${readings[0].length} pieces stayed still. A loop that rests longer than 6 s between steps would not be seen.`
     const errs = [...new Set(errors)]
     errs.forEach((e) => r.problems.push('Console: ' + e))
     // the source may sit beside the canvas as source.<ext>, shown whole in one Source piece only;
@@ -669,6 +691,7 @@ async function check(file, out) {
     failed = r.problems.length > 0
     console.log(`${r.title} · ${r.items.length} items`)
     console.log(r.problems.length ? '\nFix:\n' + r.problems.map((p) => '- ' + p).join('\n') : '\nNo problems.')
+    console.log('\n' + watched)
     if (r.warnings.length) console.log('\nLook at:\n' + r.warnings.map((p) => '- ' + p).join('\n'))
     console.log('\nEach item alone at 1:1 (2x), to compare with the source:\n' + shots.join('\n'))
   })
