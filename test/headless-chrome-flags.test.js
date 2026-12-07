@@ -62,6 +62,31 @@ function assertSafeLaunch(launch, label) {
   assert.equal(fs.existsSync(profile), false, `${label} left its profile behind: ${profile}`);
 }
 
+test('findChrome keeps CHROME_PATH first and otherwise finds a chrome on PATH', (t) => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-path-test-'));
+  const pathDir = path.join(work, 'path-bin');
+  const envDir = path.join(work, 'env-bin');
+  fs.mkdirSync(pathDir, { recursive: true });
+  fs.mkdirSync(envDir, { recursive: true });
+  const pathChrome = path.join(pathDir, 'google-chrome');
+  const envChrome = path.join(envDir, 'google-chrome');
+  fs.writeFileSync(pathChrome, '', { mode: 0o755 });
+  fs.writeFileSync(envChrome, '', { mode: 0o755 });
+  const prevPath = process.env.PATH;
+  const prevChrome = process.env.CHROME_PATH;
+  t.after(() => {
+    if (prevPath === undefined) delete process.env.PATH; else process.env.PATH = prevPath;
+    if (prevChrome === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = prevChrome;
+    fs.rmSync(work, { recursive: true, force: true });
+  });
+  t.mock.method(fs, 'existsSync', (candidate) => candidate === pathChrome || candidate === envChrome);
+  process.env.PATH = pathDir;
+  process.env.CHROME_PATH = envChrome;
+  assert.equal(gmTrace.findChrome(), envChrome);
+  process.env.CHROME_PATH = path.join(work, 'missing-chrome');
+  assert.equal(gmTrace.findChrome(), pathChrome);
+});
+
 test('card, reel, and the gm phone trace launch chrome with the keychain flags and a throwaway profile', async (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-flags-test-'));
   const prevChrome = process.env.CHROME_PATH;
