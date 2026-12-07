@@ -41,20 +41,29 @@ const FIXED_CHROMES = [
   '/usr/bin/chromium-browser',
 ];
 const PATH_CHROMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'];
-const fileExists = file => file && fs.existsSync(file);
+function executableFile(file) {
+  if (!file) return false;
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
 function chromeOnPath() {
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
     for (const name of PATH_CHROMES) {
       const candidate = path.join(dir, name);
-      if (fileExists(candidate)) return candidate;
+      if (executableFile(candidate)) return candidate;
     }
   }
   return null;
 }
 function findChrome() {
-  if (fileExists(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
-  return FIXED_CHROMES.find(fileExists) || chromeOnPath();
+  if (executableFile(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+  return FIXED_CHROMES.find(executableFile) || chromeOnPath();
 }
 
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 3, mobile: true };

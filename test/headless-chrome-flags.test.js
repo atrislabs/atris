@@ -62,12 +62,17 @@ function assertSafeLaunch(launch, label) {
   assert.equal(fs.existsSync(profile), false, `${label} left its profile behind: ${profile}`);
 }
 
-test('findChrome keeps CHROME_PATH first and otherwise finds a chrome on PATH', (t) => {
+test('findChrome keeps CHROME_PATH first and otherwise finds an executable chrome on PATH', (t) => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-path-test-'));
+  const directoryDir = path.join(work, 'directory-bin');
+  const plainFileDir = path.join(work, 'plain-file-bin');
   const pathDir = path.join(work, 'path-bin');
   const envDir = path.join(work, 'env-bin');
+  fs.mkdirSync(path.join(directoryDir, 'google-chrome'), { recursive: true });
+  fs.mkdirSync(plainFileDir, { recursive: true });
   fs.mkdirSync(pathDir, { recursive: true });
   fs.mkdirSync(envDir, { recursive: true });
+  fs.writeFileSync(path.join(plainFileDir, 'google-chrome'), '', { mode: 0o644 });
   const pathChrome = path.join(pathDir, 'google-chrome');
   const envChrome = path.join(envDir, 'google-chrome');
   fs.writeFileSync(pathChrome, '', { mode: 0o755 });
@@ -79,8 +84,22 @@ test('findChrome keeps CHROME_PATH first and otherwise finds a chrome on PATH', 
     if (prevChrome === undefined) delete process.env.CHROME_PATH; else process.env.CHROME_PATH = prevChrome;
     fs.rmSync(work, { recursive: true, force: true });
   });
-  t.mock.method(fs, 'existsSync', (candidate) => candidate === pathChrome || candidate === envChrome);
-  process.env.PATH = pathDir;
+  const realStatSync = fs.statSync;
+  const realAccessSync = fs.accessSync;
+  const outsideWork = (candidate) => {
+    const error = new Error(`missing ${candidate}`);
+    error.code = 'ENOENT';
+    throw error;
+  };
+  t.mock.method(fs, 'statSync', (candidate, ...args) => {
+    if (String(candidate).startsWith(work + path.sep)) return realStatSync(candidate, ...args);
+    return outsideWork(candidate);
+  });
+  t.mock.method(fs, 'accessSync', (candidate, ...args) => {
+    if (String(candidate).startsWith(work + path.sep)) return realAccessSync(candidate, ...args);
+    return outsideWork(candidate);
+  });
+  process.env.PATH = [directoryDir, plainFileDir, pathDir].join(path.delimiter);
   process.env.CHROME_PATH = envChrome;
   assert.equal(gmTrace.findChrome(), envChrome);
   process.env.CHROME_PATH = path.join(work, 'missing-chrome');
