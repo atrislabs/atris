@@ -21,12 +21,38 @@ function discover(root) {
 
 function assign(files, count, weights = durations) {
   const shards = Array.from({ length: count }, () => ({ files: [], milliseconds: 0 }));
-  const cost = (file) => Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 1000;
+  // A part file shares its parent file's measured whole-suite cost. Spread one
+  // family over shards before packing by weight so a serial suite uses every runner.
+  const splitParts = new Map();
+  const splitFamily = new Map();
+  for (const file of files) {
+    const part = /^(.*)\.part-(\d+)(\.test\.[cm]?[jt]s)$/.exec(file);
+    if (!part) continue;
+    const parent = `${part[1]}${part[3]}`;
+    splitParts.set(parent, Math.max(splitParts.get(parent) || 1, Number(part[2])));
+    splitFamily.set(file, parent);
+  }
+  for (const parent of splitParts.keys()) {
+    if (files.includes(parent)) splitFamily.set(parent, parent);
+  }
+  const measured = (file) => Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 1000;
+  const cost = (file) => {
+    const parent = splitFamily.get(file);
+    return parent ? measured(parent) / splitParts.get(parent) : measured(file);
+  };
   const ordered = [...files].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b, 'en'));
+  const usedFamilies = shards.map(() => new Set());
   for (const file of ordered) {
-    const lightest = shards.reduce((a, b) => b.milliseconds < a.milliseconds ? b : a);
+    const family = splitFamily.get(file);
+    let candidates = shards;
+    if (family) {
+      const open = shards.filter((_, index) => !usedFamilies[index].has(family));
+      if (open.length) candidates = open;
+    }
+    const lightest = candidates.reduce((a, b) => b.milliseconds < a.milliseconds ? b : a);
     lightest.files.push(file);
     lightest.milliseconds += cost(file);
+    if (family) usedFamilies[shards.indexOf(lightest)].add(family);
   }
   return shards;
 }

@@ -83,6 +83,9 @@ test('recorded GitHub costs are balanced without losing a discovered file', () =
   const expensive = Object.keys(durations).filter(f => files.includes(f)).sort((x, y) => durations[y] - durations[x]).slice(0, 8);
   assert.equal(expensive.length, 8);
   assert.equal(new Set(expensive.map(f => shards.findIndex(s => s.files.includes(f)))).size, expensive.length, expensive.join(', '));
+  const autolandParts = files.filter(f => /(^|\/)autoland(?:\.part-\d+)?\.test\.js$/.test(f));
+  assert.equal(autolandParts.length, 8);
+  assert.equal(new Set(autolandParts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, autolandParts.join(', '));
 });
 
 test('the real runner queues the expensive file before the alphabetically first file', (t) => {
