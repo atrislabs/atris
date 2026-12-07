@@ -1,9 +1,8 @@
 // Measures a source so the taste canvas is built from numbers, not guesses. Node 18+, and Chrome, Chromium, Edge or Brave.
 //
-//   node measure.mjs site  <url> <dir> [--slices n|all] [--phone n|all] [--click "label"]
+//   node measure.mjs site  <url> <dir> [--slices n|all] [--phone n|all] [--depth px] [--click "label"]
 //                                                      screenshots, hover states and a style digest
-//   node measure.mjs image <file> <dir>                palette with shares, and grid.png to read sizes off
-//   node measure.mjs grid  <file> <out.png>            the image with a labelled pixel grid
+//   node measure.mjs image <file> <dir>                palette with shares, and grid.png (a labelled pixel grid) to read sizes off
 //   node measure.mjs crop  <file> x,y,w,h <out.png> [--zoom 4]   a region enlarged, grid in source pixels
 //   node measure.mjs pick  <file> x,y [x,y …]          exact colours at points
 //   node measure.mjs check <index.html> [<dir>]        the gate: problems to fix, then every piece alone
@@ -126,7 +125,8 @@ async function go(send, events, url) {
   const nav = await send('Page.navigate', { url })
   if (nav.errorText) throw new Error(`${url} did not load: ${nav.errorText}`)
   if (!(await timeout(loaded, 30_000))) console.log(`⚠ ${url} had not finished loading after 30 s. What follows may show a half-loaded page.`)
-  const status = await evaluate(send, `performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0`).catch(() => 0)
+  const status = await evaluate(send, `performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0`).catch(() => null)
+  if (status === null) console.log(`⚠ The answer code of ${url} could not be read. If the screenshots show an error page, this is not the source.`)
   if (status >= 400) throw new Error(`${url} answered ${status}: that is an error page, not the source. Nothing was captured.`)
 }
 
@@ -152,15 +152,15 @@ const viewport = (send, width, height, mobile = false, dpr = 1) =>
     }),
   ])
 
-// Scroll through once so lazy images and in-view reveals have run, then back to the top. Scrolling stops
-// at 20000 px because a page that loads more as it scrolls never ends; the true height is returned too,
-// so the caller can say how much was left.
-const SETTLE = `(async () => {
+// Scroll through once so lazy images and in-view reveals have run, then back to the top. Scrolling needs
+// a stop because a page that loads more as it scrolls never ends: 20000 px unless --depth says otherwise.
+// The true height is returned too, so the caller can say how much was left.
+const settle = (depth) => `(async () => {
   const s = (ms) => new Promise((r) => setTimeout(r, ms))
   const H = () => document.documentElement.scrollHeight
-  for (let y = 0; y < Math.min(H(), 20000); y += innerHeight * 0.8) { scrollTo(0, y); await s(160) }
+  for (let y = 0; y < Math.min(H(), ${depth}); y += innerHeight * 0.8) { scrollTo(0, y); await s(160) }
   scrollTo(0, 0); await s(600)
-  return { full: H(), height: Math.min(H(), 20000) }
+  return { full: H(), height: Math.min(H(), ${depth}) }
 })()`
 
 // Runs in the page: tallies what is actually rendered
@@ -177,7 +177,7 @@ const DIGEST = `(() => {
   }
   const tally = () => new Map()
   const add = (m, k, w = 1, sample) => { if (k == null || k === '') return; const e = m.get(k) || { n: 0, sample }; e.n += w; if (!e.sample && sample) e.sample = sample; m.set(k, e) }
-  const top = (m, n) => [...m].sort((a, b) => b[1].n - a[1].n).slice(0, n).map(([k, v]) => ({ value: k, weight: Math.round(v.n), sample: v.sample }))
+  const top = (m) => [...m].sort((a, b) => b[1].n - a[1].n).map(([k, v]) => ({ value: k, weight: Math.round(v.n), sample: v.sample }))
   const type = tally(), ink = tally(), fill = tally(), line = tally(), radius = tally(), shadow = tally(), space = tally(), widths = tally(), trans = tally(), anim = tally(), grads = tally(), filters = tally()
   let textChars = 0
   // which family really draws the text: the first one in a stack is only what the page asked for
@@ -222,14 +222,14 @@ const DIGEST = `(() => {
   const usedAnims = new Set()
   for (const el of document.querySelectorAll('*')) for (const n of getComputedStyle(el).animationName.split(',')) if (n.trim() !== 'none') usedAnims.add(n.trim())
   const faces = new Set(), vars = [], keyframes = [], unusedKeyframes = []
-  let varsSeen = 0, keyframesSeen = 0, sheetsUnread = 0
+  let sheetsUnread = 0
   for (const sheet of document.styleSheets) {
     let rules
     try { rules = sheet.cssRules } catch { sheetsUnread++; continue }
     const walk = (list) => { for (const r of list) {
       if (r.type === 5) faces.add((r.style.getPropertyValue('font-family') + ' ' + (r.style.getPropertyValue('font-weight') || '') + ' ' + (r.style.getPropertyValue('src').match(/url\\(([^)]+)\\)/) || [, ''])[1].replace(/["']/g, '').split('/').pop()).trim())
-      else if (r.type === 7) { if (usedAnims.has(r.name)) { keyframesSeen++; if (keyframes.length < 20) keyframes.push(r.cssText.replace(/\\s+/g, ' ').slice(0, 300)) } else if (unusedKeyframes.length < 30) unusedKeyframes.push(r.name) }
-      else if (r.selectorText && /^(:root|html|body)$/.test(r.selectorText.trim())) for (const p of r.style) if (p.startsWith('--')) { varsSeen++; if (vars.length < 120) vars.push(p + ': ' + r.style.getPropertyValue(p).trim()) }
+      else if (r.type === 7) { if (usedAnims.has(r.name)) keyframes.push(r.cssText.replace(/\\s+/g, ' ')); else unusedKeyframes.push(r.name) }
+      else if (r.selectorText && /^(:root|html|body)$/.test(r.selectorText.trim())) for (const p of r.style) if (p.startsWith('--')) vars.push(p + ': ' + r.style.getPropertyValue(p).trim())
       if (r.cssRules) walk(r.cssRules)
     } }
     walk(rules)
@@ -246,43 +246,53 @@ const DIGEST = `(() => {
     title: document.title, url: location.href, viewport: vw, height: document.documentElement.scrollHeight,
     themeColor: meta('theme-color'), colorScheme: getComputedStyle(document.documentElement).colorScheme,
     page: { background: hex(getComputedStyle(document.body).backgroundColor) || hex(getComputedStyle(document.documentElement).backgroundColor), textChars },
-    fontsLoaded: [...new Set(loaded)].slice(0, 30), fontFaces: [...faces].slice(0, 30), fontsInUse,
-    type: top(type, 18), ink: top(ink, 10), fill: top(fill, 12), lines: top(line, 8), radius: top(radius, 10), shadow: top(shadow, 8),
-    gradients: top(grads, 6), filters: top(filters, 6), spacing: top(space, 16), maxWidths: top(widths, 6),
-    transitions: top(trans, 10), animations: top(anim, 8), sheetsUnread, keyframes, keyframesSeen, unusedKeyframes: [...new Set(unusedKeyframes)], vars, varsSeen,
+    fontsLoaded: [...new Set(loaded)], fontFaces: [...faces], fontsInUse,
+    type: top(type), ink: top(ink), fill: top(fill), lines: top(line), radius: top(radius), shadow: top(shadow),
+    gradients: top(grads), filters: top(filters), spacing: top(space), maxWidths: top(widths),
+    transitions: top(trans), animations: top(anim), sheetsUnread, keyframes, unusedKeyframes: [...new Set(unusedKeyframes)], vars,
     drawn: Math.min(100, Math.round([...document.querySelectorAll('canvas, video, iframe')].reduce((sum, el) => { const r = el.getBoundingClientRect(); const w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)), h = Math.max(0, Math.min(r.bottom + scrollY, innerHeight) - Math.max(r.top + scrollY, 0)); return sum + w * h }, 0) / (innerWidth * innerHeight) * 100)),
     media: { img: document.images.length, svg: document.querySelectorAll('svg').length, video: document.querySelectorAll('video').length, canvas: document.querySelectorAll('canvas').length },
   }
 })()`
 
 function digestMarkdown(d) {
-  const list = (title, rows, f = (r) => `${r.value}  ×${r.weight}`) => (rows?.length ? `\n## ${title}\n` + rows.map((r) => '- ' + f(r)).join('\n') + '\n' : '')
+  // digest.json keeps every row. The printed digest shows the top rows of each list and says when there are more.
+  const list = (title, rows, max, f = (r) => `${r.value}  ×${r.weight}`) => {
+    if (!rows?.length) return ''
+    const cut = rows.length > max ? ` (first ${max} of ${rows.length}; all of them are in digest.json)` : ''
+    return `\n## ${title}${cut}\n` + rows.slice(0, max).map((r) => '- ' + f(r)).join('\n') + '\n'
+  }
+  // a headline has few characters, so a list ranked by characters can drop it: every large style is printed
+  const px = (r) => parseFloat(r.value.split(' · ')[1])
+  const shown = new Set(d.type.slice(0, 18).map((r) => r.value))
+  const bigLeft = d.type.filter((r) => !shown.has(r.value) && px(r) >= 28).sort((x, y) => px(y) - px(x))
   return [
     `# ${d.title}\n${d.url}\nviewport ${d.viewport}px · page ${d.height}px tall · background ${d.page.background} · color-scheme ${d.colorScheme}${d.themeColor ? ' · theme-color ' + d.themeColor : ''}`,
     `media: ${d.media.img} img, ${d.media.svg} svg, ${d.media.video} video, ${d.media.canvas} canvas` +
       (d.drawn >= 15 ? `\n⚠ ${d.drawn}% of the first screen is canvas, video or iframe: this digest cannot see inside it. Measure those parts from the screenshots (crop, pick) or from code.` : ''),
     d.sheetsUnread ? `\n⚠ ${d.sheetsUnread} stylesheet${d.sheetsUnread > 1 ? 's' : ''} could not be read (the browser keeps another origin's CSS closed). Font files, keyframes and root variables from ${d.sheetsUnread > 1 ? 'them' : 'it'} are missing below. What renders is still measured.\n` : '',
-    list('Fonts loaded', d.fontsLoaded.map((v) => ({ value: v })), (r) => r.value),
-    list('@font-face files', d.fontFaces.map((v) => ({ value: v })), (r) => r.value),
-    list('Fonts that draw the text, and where each comes from', d.fontsInUse, (r) =>
+    list('Fonts loaded', d.fontsLoaded.map((v) => ({ value: v })), 30, (r) => r.value),
+    list('@font-face files', d.fontFaces.map((v) => ({ value: v })), 30, (r) => r.value),
+    list('Fonts that draw the text, and where each comes from', d.fontsInUse, 30, (r) =>
       (r.from === 'unknown' ? `⚠ ${r.asked} is not on this machine, the page did not load it and the stack names nothing else that renders: the browser drew its own default face, name unknown` : r.asked === r.drawnIn ? r.asked : `⚠ ${r.asked} is not on this machine and the page did not load it: the text is drawn in ${r.drawnIn}`) +
       (r.from === 'unknown' ? '' : r.from === 'page' ? ' · loaded by the page' : r.from === 'machine' ? ' · supplied by this machine, not the page: a device without it draws the next family it has' : ' · a generic family: every device picks its own face') +
       `\n  stack: ${r.stack}`),
-    list('Type (family · size/line-height · weight · tracking · tag), weighted by characters', d.type, (r) => `${r.value}  ×${r.weight}  "${r.sample}"`),
-    list('Text colours, by characters', d.ink),
-    list('Fills, by area', d.fill),
-    list('Borders', d.lines),
-    list('Radii', d.radius, (r) => `${r.value}  ×${r.weight}  (${r.sample})`),
-    list('Shadows', d.shadow, (r) => `${r.value}  ×${r.weight}  (${r.sample})`),
-    list('Gradients', d.gradients),
-    list('Filters', d.filters),
-    list('Spacing values', d.spacing),
-    list('Max widths', d.maxWidths),
-    list('Transitions', d.transitions),
-    list('Animations', d.animations),
-    list(`Keyframes used on this page${d.keyframesSeen > d.keyframes.length ? ` (first ${d.keyframes.length} of ${d.keyframesSeen})` : ''}`, d.keyframes.map((v) => ({ value: v })), (r) => r.value),
+    list('Type (family · size/line-height · weight · tracking · tag), weighted by characters', d.type, 18, (r) => `${r.value}  ×${r.weight}  "${r.sample}"`),
+    list('Headline sizes (28px and up) with too few characters to make the list above', bigLeft, bigLeft.length, (r) => `${r.value}  ×${r.weight}  "${r.sample}"`),
+    list('Text colours, by characters', d.ink, 10),
+    list('Fills, by area', d.fill, 12),
+    list('Borders', d.lines, 8),
+    list('Radii', d.radius, 10, (r) => `${r.value}  ×${r.weight}  (${r.sample})`),
+    list('Shadows', d.shadow, 8, (r) => `${r.value}  ×${r.weight}  (${r.sample})`),
+    list('Gradients', d.gradients, 6),
+    list('Filters', d.filters, 6),
+    list('Spacing values', d.spacing, 16),
+    list('Max widths', d.maxWidths, 6),
+    list('Transitions', d.transitions, 10),
+    list('Animations', d.animations, 8),
+    list('Keyframes used on this page', d.keyframes.map((v) => ({ value: v.slice(0, 300) })), 20, (r) => r.value),
     d.unusedKeyframes?.length ? `\n## Keyframes in the CSS but on no element of this page\nNot evidence of motion here: build motion only from what is used above or seen in the shots.\n${d.unusedKeyframes.join(', ')}\n` : '',
-    list(`Root variables${d.varsSeen > d.vars.length ? ` (first ${d.vars.length} of ${d.varsSeen})` : ''}`, d.vars.map((v) => ({ value: v })), (r) => r.value),
+    list('Root variables', d.vars.map((v) => ({ value: v })), 120, (r) => r.value),
   ].join('\n')
 }
 
@@ -294,7 +304,7 @@ const OVERLAY_BUTTONS = `(() => {
   return [...new Set([...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')]
     .filter((el) => el.getBoundingClientRect().width > 0 && overlay(el))
     .map((el) => (el.textContent || el.value || '').trim().replace(/\\s+/g, ' '))
-    .filter((t) => t && t.length <= 40))]
+    .filter(Boolean).map((t) => (t.length > 60 ? t.slice(0, 60) + '…' : t)))]
 })()`
 
 const clickLabel = (label) => `(() => {
@@ -306,11 +316,13 @@ const clickLabel = (label) => `(() => {
   return true
 })()`
 
-// The first screen's actions, at rest and hovered: states the digest can only list
+// The first screen's actions, at rest and hovered: states the digest can only list. Two filled and two
+// plain ones show how the page answers a pointer, and each costs two screenshots; the output says how
+// many links and buttons there were in all.
 async function hoverShots(send, out) {
   await evaluate(send, 'scrollTo(0, 0)')
   await sleep(300)
-  const targets = await evaluate(send, `(() => {
+  const { out: targets, total } = await evaluate(send, `(() => {
     const seen = new Set(), out = []
     const vis = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el); return r.width > 16 && r.height > 12 && r.width < 600 && r.top >= 0 && r.bottom <= innerHeight && cs.visibility !== 'hidden' && +cs.opacity > 0 }
     const filled = (el) => { const cs = getComputedStyle(el); return !/rgba\\(0, 0, 0, 0\\)|transparent/.test(cs.backgroundColor) || parseFloat(cs.borderTopWidth) > 0 }
@@ -319,7 +331,7 @@ async function hoverShots(send, out) {
       out.push({ x: r.x, y: r.y, w: r.width, h: r.height, label: k, transition: cs.transitionDuration === '0s' ? 'no transition' : cs.transitionProperty.slice(0, 50) + ' ' + cs.transitionDuration.split(',')[0] + ' ' + cs.transitionTimingFunction.split(/,(?![^(]*\\))/)[0] }) } }
     pick(all.filter(filled), 2)
     pick(all.filter((el) => !filled(el)), 2)
-    return out
+    return { out, total: all.length }
   })()`)
   const lines = []
   for (const [i, t] of targets.entries()) {
@@ -336,7 +348,7 @@ async function hoverShots(send, out) {
     lines.push(`${before}\n${after}  "${t.label}" · ${t.transition}`)
   }
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 })
-  return lines
+  return { lines, total }
 }
 
 // Runs code against an image decoded in the page; code sees img, and returns a value
@@ -404,7 +416,7 @@ async function pick(file, points) {
 
 // Every screenshot is an image the agent then reads, so a run takes the first 8 desktop slices and the
 // first 2 phone screens unless told otherwise: --slices and --phone take a number or "all".
-async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, click } = {}) {
+async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, depth = 20000, click } = {}) {
   mkdirSync(out, { recursive: true })
   await withPage(async (send, events) => {
     await viewport(send, 1440, 900)
@@ -416,10 +428,10 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, cl
       await sleep(800)
       await evaluate(send, 'document.activeElement?.blur?.()') // a closed banner hands focus to the page: no stray ring in the shots
     }
-    const { full, height } = await evaluate(send, SETTLE)
+    const { full, height } = await evaluate(send, settle(depth))
     const files = []
-    const allSlices = Math.ceil(height / 900)
-    const slices = Math.min(wantSlices, allSlices)
+    const allSlices = Math.ceil(full / 900)
+    const slices = Math.min(wantSlices, Math.ceil(height / 900))
     for (let i = 0; i < slices; i++) {
       const f = join(out, `desktop-${i + 1}.png`)
       await screenshot(send, f, { x: 0, y: i * 900, width: 1440, height: Math.min(900, height - i * 900) })
@@ -434,20 +446,23 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, cl
     await viewport(send, 390, 844, true, 2)
     await go(send, events, url)
     await sleep(2500)
-    if (click && (await evaluate(send, clickLabel(click)))) await sleep(800) // the banner may come back on a fresh load
-    const { height: mh } = await evaluate(send, SETTLE)
-    const allPhones = Math.ceil(mh / 844)
-    const phones = Math.min(wantPhone, allPhones)
+    // the banner may come back on a fresh load: click again, and say so when the button is not there this time
+    const phoneClicked = click ? await evaluate(send, clickLabel(click)) : false
+    const phoneButtons = click && !phoneClicked ? await evaluate(send, OVERLAY_BUTTONS) : []
+    if (phoneClicked) await sleep(800)
+    const { full: mfull, height: mh } = await evaluate(send, settle(depth))
+    const allPhones = Math.ceil(mfull / 844)
+    const phones = Math.min(wantPhone, Math.ceil(mh / 844))
     for (let i = 0; i < phones; i++) {
       const f = join(out, `phone-${i + 1}.png`)
       await screenshot(send, f, { x: 0, y: i * 844, width: 390, height: Math.min(844, mh - i * 844) })
       files.push(f)
     }
     console.log(md)
-    if (click) console.log(`\nClicked "${click}" before capturing, as asked.`)
+    if (click) console.log(`\nClicked "${click}" before the desktop screens, as asked.` + (phoneClicked ? ' Clicked it again before the phone screens.' : `\n⚠ On the phone pass no button labelled "${click}" was found, so the phone screens were captured without the click.${phoneButtons.length ? ` Buttons in a dialog or a fixed layer there: ${phoneButtons.map((t) => `"${t}"`).join(', ')}.` : ' No button sat in a dialog or a fixed layer there.'}`))
     else if (overlayButtons.length) console.log(`\nButtons in a dialog or a fixed layer when the page opened: ${overlayButtons.map((t) => `"${t}"`).join(', ')}.\nNothing was clicked. If a banner covers the screenshots, run again with --click "<the label that closes it>".`)
-    if (hovers.length) console.log('\nHover, before and after (element · its transition):\n' + hovers.join('\n'))
-    if (full > height) console.log(`\n⚠ The page is ${full}px tall. It was scrolled and measured down to ${height}px only: a page this tall may load more as it scrolls.`)
+    if (hovers.lines.length) console.log(`\nHover, before and after, for ${hovers.lines.length} of the ${hovers.total} links and buttons on the first screen (element · its transition):\n` + hovers.lines.join('\n'))
+    if (full > height) console.log(`\n⚠ The page is ${full}px tall. It was scrolled and measured down to ${height}px only: a page this tall may load more as it scrolls. Go deeper with --depth <px>.`)
     console.log(`\nScreens (${full}px desktop page; ${slices} of ${allSlices} desktop slices of 900px, ${phones} of ${allPhones} phone screens${slices < allSlices || phones < allPhones ? '; take more with --slices <n|all> and --phone <n|all>' : ''}):\n` + files.join('\n'))
     console.log(`Digest: ${join(out, 'digest.json')}`)
   })
@@ -468,7 +483,7 @@ async function image(file, out) {
       for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 200) pts.push([px[i], px[i + 1], px[i + 2]])
       // linear-ish k-means in sRGB, seeded by luminance quantiles: stable from run to run
       const lum = (p) => 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
-      const sorted = [...pts].sort((a, b) => lum(a) - lum(b)), K = 10
+      const sorted = [...pts].sort((a, b) => lum(a) - lum(b)), K = 10 // ten groups: more than a palette card shows, few enough to come out the same each run
       let cs = Array.from({ length: K }, (_, i) => [...sorted[Math.floor((i + 0.5) / K * sorted.length)]])
       let lab = new Uint8Array(pts.length)
       for (let it = 0; it < 14; it++) {
@@ -526,7 +541,8 @@ const CHECK = `(async () => {
   const tpls = [...document.querySelectorAll('template[data-name]')]
   const header = [...document.body.childNodes].find((n) => n.nodeType === 8 && /Rules:/.test(n.textContent))?.textContent ?? ''
   if (!header) problems.push('No header comment with Feels / Rules / Swaps / Avoid.')
-  if (/\\bSOURCE\\b|\\bDATE\\b|FAMILY|URL, file name|one line, in plain words|what we borrow|what our taste rules out/.test(header) || /Taste · SOURCE/.test(document.title)) problems.push('The header or <title> still has template placeholders.')
+  const stubs = ['TASTE · SOURCE', 'captured DATE', 'FAMILY 500 at 64/64', 'URL, file name or description', 'one line, in plain words', 'what we borrow, as ideas that fit', 'what our taste rules out that the source does']
+  if (stubs.some((t) => header.includes(t)) || document.title === 'Taste · SOURCE') problems.push('The header or <title> still has template placeholders.')
   for (const k of ['Take', 'Skip']) if (!new RegExp('^\\\\s*' + k + ':\\\\s*\\\\S', 'm').test(header)) problems.push('No “' + k + ':” line in the header. Take says what we borrow. Skip says what the source does that our taste files rule out (or “none”).')
   const rules = (header.split(/Rules:/)[1] || '').split(/\\n\\s*(Swaps|Avoid|Take|Skip):/)[0].split('\\n').filter((l) => /^\\s*-\\s/.test(l))
   if (rules.length < 3 || rules.length > 6) problems.push('Rules: ' + rules.length + ' found; write 3–6.')
@@ -587,20 +603,20 @@ const CHECK = `(async () => {
     const walk = (list, reduced) => { for (const r of list) {
       if (r.type === 7) moves = true
       const inReduced = reduced || (r.type === 4 && r.media.mediaText.includes('prefers-reduced-motion'))
-      if (inReduced) calm = true
+      if (inReduced && r.style && [...r.style].some((p) => p.startsWith('transition') || p.startsWith('animation'))) calm = true
       if (r.style && !inReduced && ((r.style.transitionDuration || r.style.transition || '').match(/[1-9]/) || (r.style.animationName && r.style.animationName !== 'none') || (r.style.animation && r.style.animation !== 'none'))) moves = true
-      if (r.selectorText && r.selectorText.includes(':focus-visible')) ring = true
+      if (r.selectorText && r.style && r.selectorText.replace(/:not\\([^()]*\\)/g, '').includes(':focus-visible') && ([...r.style].some((p) => !p.startsWith('outline')) || (r.style.outlineStyle !== 'none' && r.style.outlineWidth !== '0px'))) ring = true
       if (r.cssRules && r.type !== 7) walk(r.cssRules, inReduced)
     } }
     for (const sheet of root.styleSheets) walk(sheet.cssRules, false)
-    if (moves && !calm) problems.push(id + ': has motion but no prefers-reduced-motion rule.')
-    if (root.querySelector('button, a[href], input, select, textarea') && !ring) problems.push(id + ': interactive but no :focus-visible style.')
+    if (moves && !calm) problems.push(id + ': has motion but no prefers-reduced-motion rule that sets its transition or animation.')
+    if (root.querySelector('button, a[href], input, select, textarea') && !ring) problems.push(id + ': interactive but no :focus-visible style that shows anything.')
     if (lum(getComputedStyle(host).backgroundColor) === null) warnings.push(id + ': :host has no background; the source’s ground is part of the taste.')
     grounds.push(lum(getComputedStyle(host).backgroundColor))
     // large lines, to catch the same headline shown in several pieces
     for (const el of root.querySelectorAll('*')) {
       const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').replace(/\s+/g, ' ').trim().toLowerCase()
-      if (own.length < 4 || parseFloat(getComputedStyle(el).fontSize) < 28) continue
+      if (own.length < 4 || parseFloat(getComputedStyle(el).fontSize) < 28) continue // 28px and up reads as a headline
       ;(big[own] ||= new Set()).add(id)
     }
     const grey = [...root.querySelectorAll('*')].find((el) => {
@@ -681,15 +697,14 @@ const text = (n) => {
 }
 const count = (n, d) => (text(n) === 'all' ? Infinity : Math.max(1, Math.floor(flag(n, d)) || d))
 try {
-  if (cmd === 'site' && a && b) await site(a, resolve(b), { slices: count('slices', 8), phone: count('phone', 2), click: text('click') })
+  if (cmd === 'site' && a && b) await site(a, resolve(b), { slices: count('slices', 8), phone: count('phone', 2), depth: Math.max(900, Math.floor(flag('depth', 20000)) || 20000), click: text('click') })
   else if (cmd === 'image' && a && b) await image(resolve(a), resolve(b))
-  else if (cmd === 'grid' && a && b) await gridImage(resolve(a), resolve(b))
   else if (cmd === 'crop' && a && b && rest[0] && !rest[0].startsWith('--')) await crop(resolve(a), b, resolve(rest[0]), flag('zoom', 4))
   else if (cmd === 'pick' && a && b) await pick(resolve(a), [b, ...rest])
   else if (cmd === 'check' && a) await check(a, resolve(b ?? join(tmpdir(), 'taste-check')))
   else if (cmd === 'shot' && a && b) await shot(a, resolve(b), flag('w', 1440), flag('h', 900), rest.includes('--full'))
   else {
-    console.log('node measure.mjs site <url> <dir> [--slices n|all] [--phone n|all] [--click "label"] | image <file> <dir> | grid <file> <out.png> | crop <file> x,y,w,h <out.png> [--zoom 4] | pick <file> x,y [x,y …] | check <index.html> [<dir>] | shot <url|file[?query]> <out.png> [--w 1440] [--h 900] [--full]')
+    console.log('node measure.mjs site <url> <dir> [--slices n|all] [--phone n|all] [--depth px] [--click "label"] | image <file> <dir> | crop <file> x,y,w,h <out.png> [--zoom 4] | pick <file> x,y [x,y …] | check <index.html> [<dir>] | shot <url|file[?query]> <out.png> [--w 1440] [--h 900] [--full]')
     process.exit(cmd ? 1 : 0)
   }
 } catch (e) {

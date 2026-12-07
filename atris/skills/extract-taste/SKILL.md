@@ -52,14 +52,14 @@ The taste files win. Where a canvas and `TASTE.md` disagree, follow `TASTE.md`. 
 | Source | Do |
 | --- | --- |
 | URL | `M site <url> <tmp>` gives desktop slices, phone screens, hover states of the first screen's actions and a digest of what renders. The digest lists fonts, type styles by use with samples, ink and fills, borders, radii, shadows, gradients, spacing, widths, transitions, the keyframes the page really uses and root variables. Look at every image, then read the digest. |
-| Image | `M image <file> <tmp>` gives the palette with shares and `grid.png`, the image under a labelled pixel grid. Read sizes off it. Zoom with `M crop <file> x,y,w,h <out.png>`. Get exact colours with `M pick <file> x,y`. `M grid <file> <out.png>` redraws the grid alone. |
+| Image | `M image <file> <tmp>` gives the palette with shares and `grid.png`, the image under a labelled pixel grid. Read sizes off it. Zoom with `M crop <file> x,y,w,h <out.png>`. Get exact colours with `M pick <file> x,y`. |
 | Video | `ffmpeg -i <in> -vf fps=10 <tmp>/f-%03d.png`, then measure stills as images. Timing comes from frame numbers: 6 frames at 10 fps is 600 ms. |
 | Code you have | Read the values from the files. They beat any measurement. |
 | App, PDF, deck, object | Screenshots or pages as images. An object gives colour, material and proportion. Carry them into surfaces, palette and type. |
 
 `M site` clicks nothing and hides nothing on its own. It lists the buttons that sit in a dialog or a fixed layer. When a banner covers the screenshots, run it again with `--click "<the label that closes it>"`. You judge which button that is. The script never guesses.
 
-A run takes the first 8 desktop slices and the first 2 phone screens and says how many there are. Take more with `--slices <n|all>` and `--phone <n|all>` when the look changes further down. `M shot <url or file> <out.png>` takes one screenshot at a size you pick (`--w`, `--h`, `--full`).
+A run takes the first 8 desktop slices and the first 2 phone screens and says how many there are. Take more with `--slices <n|all>` and `--phone <n|all>` when the look changes further down. Scrolling stops at 20000 px unless `--depth <px>` says otherwise. The printed digest shows the top rows of each list and says when there are more. `digest.json` keeps every row. Every style of 28px and up is always printed, since a headline has too few characters to rank high. `M shot <url or file> <out.png>` takes one screenshot at a size you pick (`--w`, `--h`, `--full`).
 
 A page that fails to load or answers with an error stops the run with the reason. A page still loading after 30 seconds is captured with a warning. The digest says when a stylesheet could not be read.
 
@@ -161,7 +161,7 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 - It fails on placeholders, on a missing Take or Skip line, on rule and piece counts and on rules without numbers or longer than a line. It also fails on fewer than 4 values and on pieces that did not render.
 - It fails on a missing Palette, Fonts, Type scale, Signature or Application piece, on pieces that are too wide and on the same large line in two pieces.
 - It fails on picture files other than the source, the source used outside its Source piece and a source without its `.gitignore`.
-- It fails on duplicate ids, unloaded fonts, pictures that did not load, motion without reduced-motion, missing focus styles and console errors.
+- It fails on duplicate ids, unloaded fonts, pictures that did not load, motion that reduced-motion does not still, a focus style that shows nothing and console errors.
 - It warns on a rule that may pin a position, remote files, cut-off pieces, text touching the frame, a missing ground and flat grey boxes where a picture should be. A warning is yours to judge.
 
 The header and the copy in the pieces are writing too. When the `atris` command is there, run `atris slop detect <canvas>/index.html` and fix what it lists.
