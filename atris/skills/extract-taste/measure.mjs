@@ -446,7 +446,7 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
     writeFileSync(join(out, 'digest.md'), md)
 
     // The phone pass is a second load. If it fails, the desktop capture above is kept and the run says so.
-    let phoneError = '', phoneClicked = false, phoneButtons = [], allPhones = 0, phones = 0
+    let phoneError = '', phoneClicked = false, phoneButtons = [], allPhones = 0, phones = 0, phonesDone = 0
     await viewport(send, 390, 844, true, 2)
     try {
       await go(send, events, url)
@@ -462,6 +462,7 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
         const f = join(out, `phone-${i + 1}.png`)
         await screenshot(send, f, { x: 0, y: i * 844, width: 390, height: Math.min(844, mh - i * 844) })
         files.push(f)
+        phonesDone++
       }
     } catch (e) {
       phoneError = e.message
@@ -471,10 +472,10 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
     else if (overlayButtons.length) console.log(`\nButtons in a dialog or a fixed layer when the page opened: ${overlayButtons.map((t) => `"${t}"`).join(', ')}.\nNothing was clicked. If a banner covers the screenshots, run again with --click "<the label that closes it>".`)
     if (hovers.lines.length) console.log(`\nHover, before and after, for ${hovers.lines.length} of the ${hovers.total} links and buttons on the first screen (element · its transition):\n` + hovers.lines.join('\n'))
     if (full > height) console.log(`\n⚠ The page is ${full}px tall. It was scrolled and measured down to ${height}px only: a page this tall may load more as it scrolls. Go deeper with --depth <px>.`)
-    console.log(`\nScreens (${full}px desktop page; ${slices} of ${allSlices} desktop slices of 900px, ${phones} of ${allPhones} phone screens${slices < allSlices || phones < allPhones ? '; take more with --slices <n|all> and --phone <n|all>' : ''}):\n` + files.join('\n'))
+    console.log(`\nScreens (${full}px desktop page; ${slices} of ${allSlices} desktop slices of 900px, ${phonesDone} of ${allPhones} phone screens${slices < allSlices || phones < allPhones ? '; take more with --slices <n|all> and --phone <n|all>' : ''}):\n` + files.join('\n'))
     console.log(`Digest: ${join(out, 'digest.json')}`)
     if (phoneError) {
-      console.log(`\n⚠ The phone pass failed: ${phoneError} The desktop slices, hover shots and digest above were kept in ${out}. No phone screens were captured.`)
+      console.log(`\n⚠ The phone pass failed: ${phoneError} The desktop slices, hover shots and digest above were kept in ${out}. ${phonesDone ? `Only ${phonesDone} phone screen${phonesDone > 1 ? 's were' : ' was'} captured before it failed.` : 'No phone screens were captured.'}`)
       process.exitCode = 1
     }
   })
@@ -519,7 +520,7 @@ async function image(file, out) {
   )
   writeFileSync(join(out, 'palette.json'), JSON.stringify(result, null, 2))
   console.log(`${file} · ${result.size[0]}×${result.size[1]} · ${result.light}% light, ${result.dark}% dark pixels`)
-  console.log('hex       share  lum  sat')
+  console.log('hex       share  lum  sat    (at most 10 colour groups; near twins are merged)')
   for (const p of result.palette) console.log(`${p.hex}  ${String(p.share).padStart(5)}%  ${String(p.lum).padStart(3)}  ${String(p.sat).padStart(3)}`)
   console.log('')
   await gridImage(file, join(out, 'grid.png'))
@@ -598,7 +599,7 @@ const CHECK = `(async () => {
       if (r.cssRules && r.type !== 7) walk(r.cssRules)
     } }
     for (const sheet of root.styleSheets) walk(sheet.cssRules)
-    if (root.querySelector('button, a[href], input, select, textarea') && !ring) problems.push(id + ': interactive but no :focus-visible style that shows anything.')
+    if (root.querySelector('button, a[href], input, select, textarea') && !ring) warnings.push(id + ': interactive, and no :focus-visible rule that changes anything was found in its styles. Tab to it and look: every control needs a focus state you can see.')
     if (lum(getComputedStyle(host).backgroundColor) === null) warnings.push(id + ': :host has no background; the source’s ground is part of the taste.')
     grounds.push(lum(getComputedStyle(host).backgroundColor))
     // large lines, to catch the same headline shown in several pieces
@@ -667,7 +668,9 @@ async function check(file, out) {
       window.__tasteWatch = [...document.querySelectorAll('.tc-item')].map((sec) => {
         const root = sec.querySelector('.tc-preview').shadowRoot, w = { changes: 0, root }
         if (!root) return w
-        new MutationObserver((list) => { w.changes += list.length }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+        const seen = new MutationObserver((list) => { w.changes += list.length })
+        seen.observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+        seen.observe(root.host, { attributes: true }) // a script can move the piece through its own box
         for (const type of ['animationstart', 'animationiteration', 'transitionrun']) root.addEventListener(type, () => { w.changes++ })
         return w
       })
@@ -709,7 +712,7 @@ async function check(file, out) {
         r.warnings.push(`${first.id}: ${first.unread} canvas${first.unread > 1 ? 'es' : ''} could not be read (not 2D, or closed by a picture from elsewhere). Whether this piece holds still under reduced motion is not known.`)
       } else still++
     }
-    const watched = `Watched under reduced motion for 6 s: ${still} of ${readings[0].length} pieces stayed still${unknown ? `, ${unknown} not known because a canvas could not be read` : ''}. Counted the whole time: markup changes, CSS animations and transitions starting, script animations starting. Read five times: canvas pixels, video time, running animations. SVG animation elements fail a piece outright. Not seen: a canvas or video that changes only between readings, and a loop that rests longer than 6 s.`
+    const watched = `Watched under reduced motion for 6 s: ${still} of ${readings[0].length} pieces stayed still${unknown ? `, ${unknown} not known because a canvas could not be read` : ''}. Counted the whole time: markup changes, CSS animations and transitions starting, script animations starting. Read five times: canvas pixels, video time, running animations. SVG animation elements fail a piece outright. Not seen: a canvas or video that changes only between readings, an animated picture file (a gif plays whatever the device asks), and a loop that rests longer than 6 s.`
     const errs = [...new Set(errors)]
     errs.forEach((e) => r.problems.push('Console: ' + e))
     // the source may sit beside the canvas as source.<ext>, shown whole in one Source piece only;

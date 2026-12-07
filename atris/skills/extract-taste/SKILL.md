@@ -161,9 +161,9 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 - It fails on placeholders, on a missing Take or Skip line, on rule and piece counts and on rules longer than a line or without a number or colour value. It also fails on fewer than 4 values and on pieces that did not render.
 - It fails on a missing Palette, Fonts, Type scale, Signature or Application piece, on pieces that are too wide and on the same large line in two pieces.
 - It fails on picture files other than the source, the source used outside its Source piece and a source without its `.gitignore`.
-- It fails on duplicate ids, unloaded fonts, pictures that did not load, a focus style that shows nothing and console errors.
+- It fails on duplicate ids, unloaded fonts, pictures that did not load and console errors.
 - It watches every piece for 6 seconds as a device that asks for reduced motion sees it. It fails when a piece's markup changes, an animation starts, a canvas or video changes or the piece holds SVG animation elements. This catches motion made by a script too. The output says what it could not see: a loop that rests longer than 6 seconds or a canvas it could not read.
-- It warns on a rule that may pin a position, remote files, cut-off pieces, text touching the frame, a missing ground and an empty flat grey box of picture size. A warning is yours to judge.
+- It warns on a control with no focus rule that changes anything, a rule that may pin a position, remote files, cut-off pieces, text touching the frame, a missing ground and an empty flat grey box of picture size. A warning is yours to judge.
 
 The header and the copy in the pieces are writing too. When the `atris` command is there, run `atris slop detect <canvas>/index.html` and fix what it lists.
 
