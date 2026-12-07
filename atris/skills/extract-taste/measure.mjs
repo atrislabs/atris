@@ -127,7 +127,7 @@ async function go(send, events, url) {
   if (!(await timeout(loaded, 30_000))) console.log(`⚠ ${url} had not finished loading after 30 s. What follows may show a half-loaded page.`)
   const status = await evaluate(send, `performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0`).catch(() => null)
   if (status === null || (status === 0 && /^https?:/i.test(url))) console.log(`⚠ The answer code of ${url} could not be read. If the screenshots show an error page, this is not the source.`)
-  if (status >= 400) throw new Error(`${url} answered ${status}: that is an error page, not the source. Nothing was captured.`)
+  if (status >= 400) throw new Error(`${url} answered ${status}: that is an error page, not the source.`)
 }
 
 async function evaluate(send, expression) {
@@ -422,7 +422,7 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
   mkdirSync(out, { recursive: true })
   await withPage(async (send, events) => {
     await viewport(send, 1440, 900)
-    await go(send, events, url)
+    await go(send, events, url).catch((e) => { throw new Error(`${e.message} Nothing was captured.`) })
     await sleep(2500)
     const overlayButtons = await evaluate(send, OVERLAY_BUTTONS)
     if (click) {
@@ -445,28 +445,38 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
     const md = digestMarkdown(digest)
     writeFileSync(join(out, 'digest.md'), md)
 
+    // The phone pass is a second load. If it fails, the desktop capture above is kept and the run says so.
+    let phoneError = '', phoneClicked = false, phoneButtons = [], allPhones = 0, phones = 0
     await viewport(send, 390, 844, true, 2)
-    await go(send, events, url)
-    await sleep(2500)
-    // the banner may come back on a fresh load: click again, and say so when the button is not there this time
-    const phoneClicked = click ? await evaluate(send, clickLabel(click)) : false
-    const phoneButtons = click && !phoneClicked ? await evaluate(send, OVERLAY_BUTTONS) : []
-    if (phoneClicked) await sleep(800)
-    const { full: mfull, height: mh } = await evaluate(send, settle(depth))
-    const allPhones = Math.ceil(mfull / 844)
-    const phones = Math.min(wantPhone, Math.ceil(mh / 844))
-    for (let i = 0; i < phones; i++) {
-      const f = join(out, `phone-${i + 1}.png`)
-      await screenshot(send, f, { x: 0, y: i * 844, width: 390, height: Math.min(844, mh - i * 844) })
-      files.push(f)
+    try {
+      await go(send, events, url)
+      await sleep(2500)
+      // the banner may come back on a fresh load: click again, and say so when the button is not there this time
+      phoneClicked = click ? await evaluate(send, clickLabel(click)) : false
+      phoneButtons = click && !phoneClicked ? await evaluate(send, OVERLAY_BUTTONS) : []
+      if (phoneClicked) await sleep(800)
+      const { full: mfull, height: mh } = await evaluate(send, settle(depth))
+      allPhones = Math.ceil(mfull / 844)
+      phones = Math.min(wantPhone, Math.ceil(mh / 844))
+      for (let i = 0; i < phones; i++) {
+        const f = join(out, `phone-${i + 1}.png`)
+        await screenshot(send, f, { x: 0, y: i * 844, width: 390, height: Math.min(844, mh - i * 844) })
+        files.push(f)
+      }
+    } catch (e) {
+      phoneError = e.message
     }
     console.log(md)
-    if (click) console.log(`\nClicked "${click}" before the desktop screens, as asked.` + (phoneClicked ? ' Clicked it again before the phone screens.' : `\n⚠ On the phone pass no button labelled "${click}" was found, so the phone screens were captured without the click.${phoneButtons.length ? ` Buttons in a dialog or a fixed layer there: ${phoneButtons.map((t) => `"${t}"`).join(', ')}.` : ' No button sat in a dialog or a fixed layer there.'}`))
+    if (click) console.log(`\nClicked "${click}" before the desktop screens, as asked.` + (phoneClicked ? ' Clicked it again before the phone screens.' : phoneError ? '' : `\n⚠ On the phone pass no button labelled "${click}" was found, so the phone screens were captured without the click.${phoneButtons.length ? ` Buttons in a dialog or a fixed layer there: ${phoneButtons.map((t) => `"${t}"`).join(', ')}.` : ' No button sat in a dialog or a fixed layer there.'}`))
     else if (overlayButtons.length) console.log(`\nButtons in a dialog or a fixed layer when the page opened: ${overlayButtons.map((t) => `"${t}"`).join(', ')}.\nNothing was clicked. If a banner covers the screenshots, run again with --click "<the label that closes it>".`)
     if (hovers.lines.length) console.log(`\nHover, before and after, for ${hovers.lines.length} of the ${hovers.total} links and buttons on the first screen (element · its transition):\n` + hovers.lines.join('\n'))
     if (full > height) console.log(`\n⚠ The page is ${full}px tall. It was scrolled and measured down to ${height}px only: a page this tall may load more as it scrolls. Go deeper with --depth <px>.`)
     console.log(`\nScreens (${full}px desktop page; ${slices} of ${allSlices} desktop slices of 900px, ${phones} of ${allPhones} phone screens${slices < allSlices || phones < allPhones ? '; take more with --slices <n|all> and --phone <n|all>' : ''}):\n` + files.join('\n'))
     console.log(`Digest: ${join(out, 'digest.json')}`)
+    if (phoneError) {
+      console.log(`\n⚠ The phone pass failed: ${phoneError} The desktop slices, hover shots and digest above were kept in ${out}. No phone screens were captured.`)
+      process.exitCode = 1
+    }
   })
 }
 
@@ -534,17 +544,18 @@ const CHECK = `(async () => {
   rules.filter((l) => /\\b[xy]\\s*[=:]?\\s*\\d|\\(\\s*≈?\\s*\\d+\\s*,\\s*\\d+\\s*\\)|\\bat\\s+[xy]\\b/i.test(l)).forEach((l) => warnings.push('Rule may pin a position, which only fits the source. If it does, say it as a share or a relation (“text starts at 52% of the width”): ' + short(l)))
   const vars = [...document.querySelectorAll('head style')].map((s) => s.textContent).join('\\n').match(/--(?!canvas)[\\w-]+\\s*:/g) || []
   if (vars.length < 4) problems.push('Put the taste’s values in :root (--taste-ink, --taste-ground, --taste-sans, --taste-ease…), at least 4, and use them in the pieces.')
-  const named = (re) => tpls.some((t) => re.test(t.dataset.name || ''))
-  if (!named(/^Palette\\b/i)) problems.push('No “Palette · …” piece: a swatch for every colour in use, with hex, role and where it appears.')
-  if (!named(/^Fonts?\\b/i)) problems.push('No “Fonts · …” piece: a card per family with its weights and uses (skip only for a still without text).')
-  if (!named(/^Type scale\\b/i)) problems.push('No “Type scale · …” piece: every text style in use, labelled role · weight · size/line · tracking.')
-  if (!named(/^Signature\\b/i)) problems.push('No “Signature · …” piece: the moment people remember from the source, drawn at full fidelity, up to 960 wide.')
-  if (!named(/^Application\\b/i)) problems.push('No “Application · …” piece: the taste on an element the source does not have.')
-  const kind = (t) => (/^(Layout|Signature)\\b/i.exec(t.dataset.name || '') || [''])[0].toLowerCase()
+  const kindOf = (t) => (t.dataset.name || '').split('·')[0].trim().toLowerCase() // "Source code · …" is not a Source piece
+  const named = (...kinds) => tpls.some((t) => kinds.includes(kindOf(t)))
+  if (!named('palette')) problems.push('No “Palette · …” piece: a swatch for every colour in use, with hex, role and where it appears.')
+  if (!named('fonts', 'font')) problems.push('No “Fonts · …” piece: a card per family with its weights and uses (skip only for a still without text).')
+  if (!named('type scale')) problems.push('No “Type scale · …” piece: every text style in use, labelled role · weight · size/line · tracking.')
+  if (!named('signature')) problems.push('No “Signature · …” piece: the moment people remember from the source, drawn at full fidelity, up to 960 wide.')
+  if (!named('application')) problems.push('No “Application · …” piece: the taste on an element the source does not have.')
+  const kind = (t) => (['layout', 'signature'].includes(kindOf(t)) ? kindOf(t) : '')
   const wide = tpls.filter((t) => +t.dataset.w > 720)
   const bad = wide.filter((t) => !kind(t) || (kind(t) === 'signature' && +t.dataset.w > 960))
   if (bad.length || wide.filter((t) => kind(t) === 'layout').length > 1 || wide.filter((t) => kind(t) === 'signature').length > 1) problems.push('Pieces are elements, not sections: only one Layout piece and one Signature piece (≤ 960) may be wider than 720 (' + wide.map((t) => t.id + ' ' + t.dataset.w).join(', ') + ').')
-  const pieces = tpls.filter((t) => !/^Source\\b/i.test(t.dataset.name || '')).length
+  const pieces = tpls.filter((t) => kindOf(t) !== 'source').length
   if (pieces < 6 || pieces > 14) problems.push(pieces + ' pieces beside the Source piece; make 6–14.')
   const seen = new Set(), names = new Set()
   for (const t of tpls) {
@@ -597,7 +608,7 @@ const CHECK = `(async () => {
       ;(big[own] ||= new Set()).add(id)
     }
     // an empty flat grey box of picture size, outside the palette card: the agent judges whether it stands in for a picture
-    const grey = /^Palette\\b/i.test(tpl.dataset.name || '') ? null : [...root.querySelectorAll('*')].find((el) => {
+    const grey = kindOf(tpl) === 'palette' ? null : [...root.querySelectorAll('*')].find((el) => {
       const cs = getComputedStyle(el) // offsetWidth, not getBoundingClientRect: the canvas zoom scales the latter
       if (el.offsetWidth < 100 || el.offsetHeight < 80 || el.textContent.trim() || cs.backgroundImage !== 'none' || el.children.length > 1 || el.querySelector('svg, canvas, img, video')) return false
       const m = cs.backgroundColor.match(/[\\d.]+/g); if (!m || (m[3] !== undefined && +m[3] === 0)) return false
@@ -613,7 +624,7 @@ const CHECK = `(async () => {
   missing.forEach((f) => problems.push('Font not loaded, falling back: ' + f + '. Add its <link> in <head> or swap it.'))
   const pic = /\\.(png|jpe?g|webp|gif|avif|heic|tiff?|bmp|mp4|mov|webm)$/i
   const used = (t) => [...t.matchAll(/(?:src=|url\\()\\s*["']?([^"')\\s>]+)|['"]([^'"\\s]+\\.(?:png|jpe?g|webp|gif|avif))['"]/gi)].map((m) => m[1] || m[2]).filter((u) => u && pic.test(u) && !/^(https?:|data:)/.test(u))
-  const refs = tpls.map((t) => ({ id: t.id, name: t.dataset.name || '', files: used(t.innerHTML) }))
+  const refs = tpls.map((t) => ({ id: t.id, kind: kindOf(t), files: used(t.innerHTML) }))
   const scriptFiles = [...document.scripts].flatMap((sc) => used(sc.textContent || ''))
   return { problems, warnings, items, refs, scriptFiles, title: document.title }
 })()`
@@ -643,39 +654,58 @@ async function check(file, out) {
       shots.push(f)
     }
     // Every piece at once, as a device that asks for reduced motion sees it: nothing may move on its own.
-    // What is compared is each piece's state, not a picture of it (a picture of the zoomed canvas does not
-    // come out the same twice): its markup with every class, attribute and inline style, the pixels of its
-    // canvas elements, the time of its videos, and whether an animation is running. Motion made by a script
-    // has to change one of those. State is read five times over 6 s. That is longer than a slow loop rests
-    // (the starting page steps every 1.8 s, a rotating headline holds 3.4 s), and the gaps are uneven so a
-    // regular loop cannot hide between readings. A WebGL canvas may read as blank, so it is not vouched for.
-    const STATE = `[...document.querySelectorAll('.tc-item')].map((sec) => {
+    // For 6 s an observer on each piece counts every change to its markup (classes, attributes, inline
+    // styles, text, nodes) and every animation or transition that starts, so nothing of that kind slips
+    // between readings. Canvas pixels cannot be observed, only read: they are read five times, with uneven
+    // gaps so a regular loop cannot hide. 6 s is longer than a slow loop rests (the starting page steps
+    // every 1.8 s, a rotating headline holds 3.4 s). A canvas that cannot be read (not 2D, or closed by a
+    // picture from elsewhere) is reported as not known, never as still.
+    const WATCH_START = `(() => {
+      window.__tasteWatch = [...document.querySelectorAll('.tc-item')].map((sec) => {
+        const root = sec.querySelector('.tc-preview').shadowRoot, w = { changes: 0 }
+        if (!root) return w
+        new MutationObserver((list) => { w.changes += list.length }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+        for (const type of ['animationstart', 'animationiteration', 'transitionrun']) root.addEventListener(type, () => { w.changes++ })
+        return w
+      })
+    })()`
+    const WATCH_READ = `[...document.querySelectorAll('.tc-item')].map((sec, i) => {
       const root = sec.querySelector('.tc-preview').shadowRoot
-      const parts = root ? [root.innerHTML, ...[...root.querySelectorAll('canvas')].map((c) => { try { return c.toDataURL() } catch { return 'closed' } }), ...[...root.querySelectorAll('video')].map((v) => String(v.currentTime))] : []
-      let h = 5381
-      for (const part of parts) for (let i = 0; i < part.length; i++) h = ((h << 5) + h + part.charCodeAt(i)) | 0
-      return { id: sec.dataset.id, state: h + ':' + parts.reduce((n, part) => n + part.length, 0), running: root ? root.getAnimations().filter((a) => a.playState === 'running').length : 0, webgl: root ? [...root.querySelectorAll('canvas')].some((c) => { try { return !c.getContext('2d') } catch { return true } }) : false }
+      let unread = 0, h = 5381, n = 0
+      for (const c of root ? root.querySelectorAll('canvas') : []) {
+        let data = null
+        try { data = c.getContext('2d') ? c.toDataURL() : null } catch { data = null }
+        if (data === null) { unread++; continue }
+        n += data.length
+        for (let k = 0; k < data.length; k++) h = ((h << 5) + h + data.charCodeAt(k)) | 0
+      }
+      for (const v of root ? root.querySelectorAll('video') : []) h = ((h << 5) + h + Math.round(v.currentTime * 1000)) | 0
+      return { id: sec.dataset.id, pixels: h + ':' + n, unread, running: root ? root.getAnimations().filter((a) => a.playState === 'running').length : 0, changes: window.__tasteWatch[i].changes }
     })`
     const gaps = [700, 1100, 1700, 2500]
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await viewport(send, 1440, 900)
     await go(send, events, url + '?check')
     await sleep(800)
-    const readings = [await evaluate(send, STATE)]
+    await evaluate(send, WATCH_START)
+    const readings = [await evaluate(send, WATCH_READ)]
     for (const gap of gaps) {
       await sleep(gap)
-      readings.push(await evaluate(send, STATE))
+      readings.push(await evaluate(send, WATCH_READ))
     }
     await send('Emulation.setEmulatedMedia', { features: [] })
-    let still = 0
+    let still = 0, unknown = 0
     for (const [i, first] of readings[0].entries()) {
-      const moved = readings.some((reading) => reading[i]?.state !== first.state)
-      const running = Math.max(...readings.map((reading) => reading[i]?.running ?? 0))
-      if (moved || running) r.problems.push(`${first.id}: still moving when the device asks for reduced motion (${moved ? 'its state changed within 6 s' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
-      else still++
-      if (first.webgl) r.warnings.push(`${first.id}: holds a canvas that is not 2D. Its pixels could not be read, so its stillness under reduced motion is not vouched for.`)
+      const changes = readings[readings.length - 1][i].changes
+      const redrawn = readings.some((reading) => reading[i].pixels !== first.pixels)
+      const running = Math.max(...readings.map((reading) => reading[i].running))
+      if (changes || redrawn || running) r.problems.push(`${first.id}: still moving when the device asks for reduced motion (${changes ? `its markup changed or an animation started ${changes} time${changes > 1 ? 's' : ''} in 6 s` : redrawn ? 'a canvas was redrawn within 6 s' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
+      else if (first.unread) {
+        unknown++
+        r.warnings.push(`${first.id}: ${first.unread} canvas${first.unread > 1 ? 'es' : ''} could not be read (not 2D, or closed by a picture from elsewhere). Whether this piece holds still under reduced motion is not known.`)
+      } else still++
     }
-    const watched = `Watched under reduced motion for 6 s (markup, canvas pixels, running animations): ${still} of ${readings[0].length} pieces stayed still. A loop that rests longer than 6 s between steps would not be seen.`
+    const watched = `Watched under reduced motion for 6 s: ${still} of ${readings[0].length} pieces stayed still${unknown ? `, ${unknown} not known because a canvas could not be read` : ''}. Markup changes and starting animations were counted the whole time. Canvas pixels were read five times, so a canvas that redraws only between readings, or a loop that rests longer than 6 s, would not be seen.`
     const errs = [...new Set(errors)]
     errs.forEach((e) => r.problems.push('Console: ' + e))
     // the source may sit beside the canvas as source.<ext>, shown whole in one Source piece only;
@@ -686,7 +716,7 @@ async function check(file, out) {
     const ignored = existsSync(join(dir, '.gitignore')) && readFileSync(join(dir, '.gitignore'), 'utf8').split('\n').some((l) => l.trim() === 'source.*')
     if (kept.length && !ignored) r.problems.push('Add a .gitignore beside the canvas with a line that says exactly “source.*”: the source is someone else’s work, kept for comparison, never committed.')
     if (extra.length) r.problems.push('Picture files beside the canvas (' + extra.join(', ') + '): crops and other pictures stay in <tmp>; every picture in a piece is drawn.')
-    for (const t of r.refs) if (t.files.length && !/^Source\b/i.test(t.name)) r.problems.push(t.id + ' uses ' + t.files.join(', ') + ': only the “Source · …” piece shows the source, whole; other pieces draw their pictures.')
+    for (const t of r.refs) if (t.files.length && t.kind !== 'source') r.problems.push(t.id + ' uses ' + t.files.join(', ') + ': only the “Source · …” piece shows the source, whole; other pieces draw their pictures.')
     for (const u of r.scriptFiles) r.problems.push('A script loads ' + u + ': pieces draw their pictures; never crop the source.')
     failed = r.problems.length > 0
     console.log(`${r.title} · ${r.items.length} items`)
