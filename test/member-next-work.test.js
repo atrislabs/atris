@@ -276,3 +276,54 @@ test('goal-from-mission and wake expose terminal status from the ledger or the p
   assert.equal(waiting.mission_ended, true);
   assert.equal(waiting.mission_status, 'finished');
 });
+
+test('campaigns with a lowercase brief and node judge scripts are found', (t) => {
+  const f = fixture(t);
+  f.write('atris/campaigns/cmp-index/brief.md', '# Index coverage\nLead: navigator\n');
+  f.write('atris/campaigns/cmp-index/judge.mjs', 'process.exit(1)\n');
+  const mjs = f.pick().pick;
+  assert.equal(mjs.source, 'spark_campaign');
+  assert.match(mjs.title, /Index coverage/);
+  assert.match(mjs.verifier, /^node .*cmp-index\/judge\.mjs/);
+  fs.rmSync(path.join(f.root, 'atris/campaigns/cmp-index/judge.mjs'));
+  f.write('atris/campaigns/cmp-index/judge.cjs', 'process.exit(1)\n');
+  assert.match(f.pick().pick.verifier, /^node .*cmp-index\/judge\.cjs/);
+});
+
+test('a campaign with only a judge script is found when it fits the member scope', (t) => {
+  const f = fixture(t);
+  f.write('atris/campaigns/cmp-broken-links/judge.sh', '#!/bin/sh\n# Repair broken map links\ntest -s map.md\n');
+  const idea = f.pick().pick;
+  assert.equal(idea.source, 'spark_campaign');
+  assert.equal(idea.title, 'Run one check for Repair broken map links');
+  assert.match(idea.verifier, /^sh .*cmp-broken-links\/judge\.sh/);
+  f.write('atris/campaigns/cmp-music/judge.sh', '#!/bin/sh\n# Tune playback start\nexit 1\n');
+  fs.rmSync(path.join(f.root, 'atris/campaigns/cmp-broken-links'), { recursive: true });
+  assert.equal(f.pick().source, 'mission');
+});
+
+test('mission focus items rotate past recent work before the north star', (t) => {
+  const f = fixture(t);
+  f.write(`${team}/MISSION.md`, [
+    '## North Star', 'Everyone can follow the project map.', '## Focus', '- Read MEMBER.md first',
+    '- Add alt text to every map image', '## Jobs', '- Sort the glossary entries alphabetically', '- Leave a short note',
+  ].join('\n'));
+  assert.equal(f.pick().pick.title, 'Add alt text to every map image');
+  f.tasks([row(1, 'Add alt text to every map image', { status: 'done', done_at: today })]);
+  const second = f.pick().pick;
+  assert.equal(second.source, 'mission');
+  assert.equal(second.title, 'Sort the glossary entries alphabetically');
+  assert.match(second.verifier, /expected outcome/);
+  f.tasks([row(1, 'Add alt text to every map image', { status: 'done', done_at: today }),
+    row(2, 'Sort the glossary entries alphabetically', { status: 'done', done_at: today })]);
+  assert.match(f.pick().pick.title, /^Check one example against the goal/);
+});
+
+test('member proof standard supplies the verifier for a mission idea', (t) => {
+  const f = fixture(t);
+  f.write(`${team}/MEMBER.md`, `---\nrole: Project mapper\ndescription: Checks links and repairs maps.\n---\n## Proof Standard\nRun \`${mapCheck}\` and read the result.\n`);
+  f.write(`${team}/MISSION.md`, '## North Star\nEveryone can follow the project map.\n## Priorities\n- Add alt text to every map image\n');
+  const idea = f.pick().pick;
+  assert.equal(idea.title, 'Add alt text to every map image');
+  assert.equal(idea.verifier, mapCheck);
+});
