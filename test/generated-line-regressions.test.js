@@ -1970,8 +1970,6 @@ test('a trailing limit flag reports its missing value', () => {
 
 // ---- test/idle-review-sweep--mut-L78-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { idleDecision } = require('../lib/idle-review-sweep');
 
 test('open work is skipped even when it belongs to a protected lane', () => {
@@ -1994,8 +1992,6 @@ test('open work is skipped even when it belongs to a protected lane', () => {
 
 // ---- test/balance-cmd--mut-L41-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { balanceCommand } = require('../commands/balance');
 
 test('balance JSON errors report the numeric response status', async () => {
@@ -2016,8 +2012,6 @@ test('balance JSON errors report the numeric response status', async () => {
 
 // ---- test/campaign-cadence--mut-L96-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { reviewPrompt } = require('../lib/campaign-cadence');
 
 test('reviewPrompt includes answer text in judge line when judge has run', () => {
@@ -2042,8 +2036,6 @@ test('reviewPrompt includes answer text in judge line when judge has run', () =>
 
 // ---- test/functional-owner--mut-L163-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2062,8 +2054,6 @@ test('exact member resolution preserves the requested engine owner', () => {
 
 // ---- test/roster-stale--mut-L138-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { attachStaleModels } = require('../lib/roster-stale');
 
 test('renewing a lead whose assignment ends today omits a zero-day duration', () => {
@@ -2096,8 +2086,6 @@ test('renewing a lead whose assignment ends today omits a zero-day duration', ()
 
 // ---- test/team-lineup--mut-L74-3.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2123,8 +2111,6 @@ test('boot lineup keeps a custom job when the full line exactly fits', (t) => {
 
 // ---- test/transactions-cmd--mut-L75-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { transactionsCommand } = require('../commands/transactions');
 
 test('zero limit reports a validation error', async () => {
@@ -2147,8 +2133,6 @@ test('zero limit reports a validation error', async () => {
 
 // ---- test/voice-card--mut-L149-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2168,8 +2152,6 @@ test('previewing a new Cursor card leaves its rule file absent', () => {
 
 // ---- test/x-search-cmd--mut-L380-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2202,8 +2184,6 @@ test('expired login wall surfaces the token mint failure reason', async () => {
 
 // ---- test/engine-receipt-sweep--mut-L17-8.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2232,8 +2212,6 @@ test('a running receipt without a pid is preserved when liveness is unknown', ()
 
 // ---- test/human-missions-cmd--mut-L386-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { missionProofPayload } = require('../commands/human-missions');
 
 test('structured proof changes survive a plain text proof summary', () => {
@@ -2254,8 +2232,6 @@ test('structured proof changes survive a plain text proof summary', () => {
 
 // ---- test/router-cmd--mut-L121-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { groupPicksBySignature } = require('../commands/router');
 
 test('outcomes carrying lane and message fields are not counted as picks', () => {
@@ -2276,8 +2252,6 @@ test('outcomes carrying lane and message fields are not counted as picks', () =>
 
 // ---- test/router-cmd--mut-L64-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { groupPicksBySignature } = require('../commands/router');
 
 test('a pick with an error is not itself a failed outcome', () => {
@@ -2299,8 +2273,6 @@ test('a pick with an error is not itself a failed outcome', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2335,8 +2307,6 @@ test('archived room receipt preserves its recorded timestamp', () => {
 
 // ---- test/task-explanation--mut-L115-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { taskExplanation } = require('../lib/task-explanation');
 
 test('a review landing supplies the finish when no authored finish or review summary exists', () => {
@@ -2355,8 +2325,6 @@ test('a review landing supplies the finish when no authored finish or review sum
 
 // ---- test/taste-lessons--mut-L42-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2387,8 +2355,6 @@ test('listTaste excludes a stored lesson with an invalid verdict', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2419,8 +2385,6 @@ test('a receipt builder keeps credit when its task names a different builder', (
 
 // ---- test/x-post-check--mut-L243-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { matchAnswer } = require('../lib/x-post-check');
 
 test('matches sixty percent word overlap without an exact opening phrase', () => {
@@ -2448,8 +2412,6 @@ test('matches sixty percent word overlap without an exact opening phrase', () =>
 
 // ---- test/api-key-cmd--mut-L81-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { apiKeyCommand } = require('../commands/api-key');
 
 test('create shows the original key when a replacement key is also returned', async () => {
@@ -2476,8 +2438,6 @@ test('create shows the original key when a replacement key is also returned', as
 
 // ---- test/brief-cmd--mut-L285-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { renderBrief } = require('../commands/brief');
 
 test('a fully displayed landed list has no held remainder', () => {
@@ -2502,8 +2462,6 @@ test('a fully displayed landed list has no held remainder', () => {
 
 // ---- test/buy-cmd--mut-L145-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { buyCommand } = require('../commands/buy');
 
 test('buy approve preserves the message when more input is needed', async () => {
@@ -2534,8 +2492,6 @@ test('buy approve preserves the message when more input is needed', async () => 
 
 // ---- test/campaign-missions--mut-L107-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2556,8 +2512,6 @@ test('reconciling a campaign that does not exist returns no ended missions', (t)
 
 // ---- test/campaign-sync--mut-L89-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { syncCampaign } = require('../lib/campaign-sync');
 
 test('pullWholeCampaign ignores events for other campaigns during initial sync', async () => {
@@ -2624,8 +2578,6 @@ test('pullWholeCampaign ignores events for other campaigns during initial sync',
 
 // ---- test/config-guard--mut-L49-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2649,8 +2601,6 @@ test('relative settings paths use the supplied working directory', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2678,8 +2628,6 @@ test('a stale running receipt without a process id is preserved', () => {
 
 // ---- test/feedback-triage--mut-L60-10.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2703,8 +2651,6 @@ test('keeps the first reproduction step when the report starts with its heading'
 
 // ---- test/idea-tick--mut-L64-3.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2731,8 +2677,6 @@ test('a lock with a zero process id can be reclaimed', () => {
 
 // ---- test/idle-review-sweep--mut-L31-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { idleDecision } = require('../lib/idle-review-sweep');
 
 test('negative idle days preserve the default grace period', () => {
@@ -2755,8 +2699,6 @@ test('negative idle days preserve the default grace period', () => {
 
 // ---- test/member-park--mut-L83-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2783,8 +2725,6 @@ test('rejects a member path even when it points to an existing card', () => {
 
 // ---- test/member-self-next-job--mut-L26-5.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { missionNextJob } = require('../lib/member-self-next-job');
 
 test('a mission starting with its north star retains its objective', () => {
@@ -2805,8 +2745,6 @@ test('a mission starting with its north star retains its objective', () => {
 
 // ---- test/next-cmd--mut-L110-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2837,8 +2775,6 @@ test('skipping an open task tells the operator to do the following task', () => 
 
 // ---- test/opening-lines--mut-L81-6.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2864,8 +2800,6 @@ test('previewing new operating rules leaves project instructions untouched', () 
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2888,8 +2822,6 @@ test('a one-day window includes a pick on its first calendar day', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2919,8 +2851,6 @@ test('a workspace prefix grant approves extra arguments only after matching toke
 
 // ---- test/playbook-cmd--mut-L310-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2944,8 +2874,6 @@ test('playbook add requires both family and rule when family is provided', () =>
 
 // ---- test/pulse--mut-L170-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -2982,8 +2910,6 @@ test('distinct failed jobs each produce a scorecard instead of suppressing the s
 
 // ---- test/router-cmd--mut-L67-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { groupPicksBySignature } = require('../commands/router');
 
 test('negative feedback counts as a bad pick without a runtime error', () => {
@@ -3002,8 +2928,6 @@ test('negative feedback counts as a bad pick without a runtime error', () => {
 
 // ---- test/scoreboard-cmd--mut-L36-4.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const { score } = require('../commands/scoreboard');
 
 test('score keeps the first best day when later days tie its count', () => {
@@ -3023,8 +2947,6 @@ test('score keeps the first best day when later days tie its count', () => {
 
 // ---- test/secret-gateway--mut-L57-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { normalizeGrant } = require('../lib/secret-gateway');
 
 test('grant rejects a relative path prefix without a query string', () => {
@@ -3043,8 +2965,6 @@ test('grant rejects a relative path prefix without a query string', () => {
 
 // ---- test/site-deploy-cmd--mut-L301-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3091,8 +3011,6 @@ test('spa creation reports a failed retry instead of announcing a successful dep
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3117,8 +3035,6 @@ test('build reports a missing build script when other scripts exist', async () =
 
 // ---- test/team-lineup--mut-L32-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3140,8 +3056,6 @@ test('boot line omits the claude tool prefix for its model label', (t) => {
 
 // ---- test/team-lineup--mut-L74-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3164,8 +3078,6 @@ test('bootTeamLine includes custom jobs when they fit alongside built-in jobs', 
 
 // ---- test/usage-cmd--mut-L22-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { usageCommand } = require('../commands/usage');
 
 test('usage treats a text response as having no recorded usage', async () => {
@@ -3184,8 +3096,6 @@ test('usage treats a text response as having no recorded usage', async () => {
 
 // ---- test/usage-cmd--mut-L29-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { usageCommand } = require('../commands/usage');
 
 function runUsage(data) {
@@ -3215,8 +3125,6 @@ test('usage with a populated 200 body prints the metric key', async () => {
 
 // ---- test/agent-client-cmd--mut-L143-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { agentClientCommand } = require('../commands/agent-client');
 
 test('revoke JSON preserves response fields while removing the client secret', async () => {
@@ -3244,8 +3152,6 @@ test('revoke JSON preserves response fields while removing the client secret', a
 
 // ---- test/agents-cmd--mut-L90-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3264,8 +3170,6 @@ test('agent rows preserve the team folder display name instead of its normalized
 
 // ---- test/api-key-cmd--mut-L105-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { apiKeyCommand } = require('../commands/api-key');
 
 test('rotate and revoke without an id print the exact usage error', async () => {
@@ -3288,8 +3192,6 @@ test('rotate and revoke without an id print the exact usage error', async () => 
 
 // ---- test/feedback-triage--mut-L184-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3324,8 +3226,6 @@ test('dispatch reports the resolved engine id string, not the engine object', as
 
 // ---- test/idea-tick--mut-L236-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3374,8 +3274,6 @@ test('a repeated build failure reports when its loop idea is also refused', asyn
 
 // ---- test/idle-review-sweep--mut-L31-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { idleDecision } = require('../lib/idle-review-sweep');
 
 test('zero idle close days uses the default grace period', () => {
@@ -3399,8 +3297,6 @@ test('zero idle close days uses the default grace period', () => {
 
 // ---- test/lesson-preflight--mut-L80-2.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3430,8 +3326,6 @@ test('matches a lesson through a three-letter slug keyword', () => {
 
 // ---- test/mission-ledger-compact--mut-L72-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3455,8 +3349,6 @@ test('forcing compaction removes history from a small ledger', (t) => {
 
 // ---- test/mission-task-gate--mut-L44-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
 
 test('an unaccepted task linked by legacy reference blocks completion', () => {
@@ -3482,11 +3374,9 @@ test('an unaccepted task linked by legacy reference blocks completion', () => {
 
 // ---- test/playbook-cmd--mut-L268-6.test.js ----
 {
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
 const { playbookCommand } = require('../commands/playbook');
 
 test('a leading --json option defaults to showing the playbook', (t) => {
@@ -3506,8 +3396,6 @@ test('a leading --json option defaults to showing the playbook', (t) => {
 
 // ---- test/roster-suggest--mut-L31-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { attachSuggestions } = require('../lib/roster-suggest');
 
 test('uses run timestamps when history arrives newest first', () => {
@@ -3538,8 +3426,6 @@ test('uses run timestamps when history arrives newest first', () => {
 
 // ---- test/roster-suggest--mut-L79-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { attachSuggestions } = require('../lib/roster-suggest');
 
 test('a pinned lead is judged on its own model despite successes on another model', () => {
@@ -3571,8 +3457,6 @@ test('a pinned lead is judged on its own model despite successes on another mode
 
 // ---- test/roster-swap--mut-L99-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { swapList } = require('../lib/roster-swap');
 
 test('swap list preserves an offered model name when normalization rejects it', () => {
@@ -3592,8 +3476,6 @@ test('swap list preserves an offered model name when normalization rejects it', 
 
 // ---- test/task-prune--mut-L107-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3616,8 +3498,6 @@ test('custom temporary roots put the shorter path before an alphabetically earli
 
 // ---- test/task-prune--mut-L136-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3646,8 +3526,6 @@ test('a temporary root retargeted to another directory does not classify its mis
 
 // ---- test/task-prune--mut-L147-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3669,8 +3547,6 @@ test('an unresolvable symlink loop does not prove a project folder is gone', () 
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3694,8 +3570,6 @@ test('listing any scope includes a lesson saved for design', () => {
 
 // ---- test/topup-cmd--mut-L52-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { topupCommand } = require('../commands/topup');
 
 test('topup reports the fallback error when a failed response has no error field', async () => {
@@ -3716,8 +3590,6 @@ test('topup reports the fallback error when a failed response has no error field
 
 // ---- test/verify-worktree-rewrite--mut-L74-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3737,8 +3609,6 @@ test('a check spanning two projects preserves both original copy paths', (t) => 
 
 // ---- test/x-post-check--mut-L407-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { checkXPosts } = require('../lib/x-post-check');
 
 test('checks a post discovered only through an inline status link', async () => {
@@ -3775,8 +3645,6 @@ test('checks a post discovered only through an inline status link', async () => 
 
 // ---- test/api-key-cmd--mut-L149-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { apiKeyCommand } = require('../commands/api-key');
 
 test('list reports the exact failed request response as JSON', async () => {
@@ -3801,8 +3669,6 @@ test('list reports the exact failed request response as JSON', async () => {
 
 // ---- test/campaign-schema--mut-L171-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { validateEvent } = require('../lib/campaign-schema');
 
 test('an event with an empty origin reports bad_origin', () => {
@@ -3825,8 +3691,6 @@ test('an event with an empty origin reports bad_origin', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3846,8 +3710,6 @@ test('moving a refused idea back to waiting clears its old refusal reason', () =
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3869,11 +3731,9 @@ test('blank skill entries do not become skill links in agent instructions', () =
 
 // ---- test/mission-artifact--mut-L94-7.test.js ----
 {
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
 const { writeMissionArtifact } = require('../lib/mission-artifact');
 
 test('a worker receipt supplies the completed timeline summary', () => {
@@ -3903,8 +3763,6 @@ test('a worker receipt supplies the completed timeline summary', () => {
 
 // ---- test/mission-task-gate--mut-L43-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
 
 test('a short task reference selects its accepted task instead of another pending task', () => {
@@ -3927,8 +3785,6 @@ test('a short task reference selects its accepted task instead of another pendin
 
 // ---- test/pull-cmd--mut-L87-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3955,8 +3811,6 @@ test('a conflict without a saved baseline does not offer a fabricated base copy'
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -3986,8 +3840,6 @@ test('archiving preserves a receipt with a directly recorded passing result', ()
 
 // ---- test/scorecard--mut-L186-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4011,8 +3863,6 @@ test('tasksShipped counts completed tasks with endgame tag', () => {
 
 // ---- test/scorecard--mut-L188-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4046,8 +3896,6 @@ test('an in-progress endgame task counts as attempted with no completed tasks or
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4066,8 +3914,6 @@ test('a custom job without a saved key still advertises its running tool', () =>
 
 // ---- test/team-lineup--mut-L70-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4088,8 +3934,6 @@ test('bootTeamLine shows a resolved built-in job without custom jobs', () => {
 
 // ---- test/try-repo--mut-L176-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4110,8 +3954,6 @@ test('installed dependencies do not contribute Python to the repository language
 
 // ---- test/workforce-presence--mut-L359-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { buildWorkforcePresence } = require('../lib/workforce-presence');
 
 test('claimed task preserves its title in workforce presence', () => {
@@ -4134,8 +3976,6 @@ test('claimed task preserves its title in workforce presence', () => {
 
 // ---- test/activity-stream--mut-L101-7.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const { buildActivityStream } = require('../lib/activity-stream');
 
 test('mission event titles prefer the summary over the objective', () => {
@@ -4158,8 +3998,6 @@ test('mission event titles prefer the summary over the objective', () => {
 
 // ---- test/agent-client-cmd--mut-L182-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4280,8 +4118,6 @@ test('a terminal that picked its own account is told the switch that reaches it'
 // the last word of the launch there is no next word, so it must stand alone:
 // its value is true, and the reading is unsure because the flag is not a switch.
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 
 const { splitArgs } = require('../lib/engine-processes');
 
@@ -4312,8 +4148,6 @@ test('a value flag that is the last word after a codex subcommand stands alone',
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4333,7 +4167,6 @@ test('uses a verification command supplied directly on the feedback row', () => 
 
 // ---- test/functional-owner--mut-L180-4.test.js ----
 {
-const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -4356,8 +4189,6 @@ test('falls back to default owner when task signals have zero score', (t) => {
 
 // ---- test/game-cmd--mut-L140-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { renderGameDashboard } = require('../commands/game');
 
 test('dashboard ignores a function supplied as the storyline', () => {
@@ -4376,8 +4207,6 @@ test('dashboard ignores a function supplied as the storyline', () => {
 
 // ---- test/member-scaffold--mut-L106-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4402,8 +4231,6 @@ test('a custom description becomes the member mission', () => {
 
 // ---- test/member-scaffold--mut-L187-9.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4424,11 +4251,9 @@ test('a required directory replaced by a regular file makes the bundle incomplet
 
 // ---- test/mission-artifact--mut-L110-7.test.js ----
 {
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
 const { writeMissionArtifact } = require('../lib/mission-artifact');
 
 test('completed goal includes the saved Claude receipt when no summary was recorded', () => {
@@ -4463,8 +4288,6 @@ test('completed goal includes the saved Claude receipt when no summary was recor
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4497,7 +4320,6 @@ test('sync normalizes a null principal to the default principal', async () => {
 
 // ---- test/permission-grants--mut-L65-6.test.js ----
 {
-const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -4519,8 +4341,6 @@ test('unsupported schema falls back to default store schema', (t) => {
 
 // ---- test/runs-prune--mut-L198-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4545,8 +4365,6 @@ test('preview reports the custom run directory relative to the project', (t) => 
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4572,8 +4390,6 @@ test('journal rewards in Notes contribute to the endgame total', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4601,8 +4417,6 @@ test('older failures appended after recent approvals do not displace the latest 
 
 // ---- test/verify-worktree-rewrite--mut-L22-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4622,8 +4436,6 @@ test('rewrites an agent check when the main project is nested below arena', (t) 
 
 // ---- test/voice-card--mut-L162-6.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4647,8 +4459,6 @@ test('appends brain compile block when compile start tag is missing closing tag'
 
 // ---- test/workforce-presence--mut-L250-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { buildWorkforcePresence } = require('../lib/workforce-presence');
 
 test('a receipt still identifies its process when the process start time is unavailable', () => {
@@ -4675,8 +4485,6 @@ test('a receipt still identifies its process when the process start time is unav
 
 // ---- test/brief-cmd--mut-L182-5.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4711,8 +4519,6 @@ test('a review task exactly 48 hours old has its age expressed in days', () => {
 
 // ---- test/buy-cmd--mut-L175-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { buyCommand } = require('../commands/buy');
 
 test('buy status warns that money may have moved when the state is unknown', async () => {
@@ -4741,8 +4547,6 @@ test('buy status warns that money may have moved when the state is unknown', asy
 
 // ---- test/idle-review-sweep--mut-L71-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { idleDecision } = require('../lib/idle-review-sweep');
 
 test('a review with missing activity dates keeps its grace period', () => {
@@ -4765,8 +4569,6 @@ test('a review with missing activity dates keeps its grace period', () => {
 
 // ---- test/lesson-preflight--mut-L42-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4800,8 +4602,6 @@ test('resolved object prompt rules remain eligible for matching', () => {
 
 // ---- test/manifest--mut-L191-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { threeWayCompare } = require('../lib/manifest');
 
@@ -4828,8 +4628,6 @@ test('different edits on both sides require conflict resolution instead of pulli
 
 // ---- test/member-switches--mut-L81-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4854,11 +4652,9 @@ test('changing a loop defaults a missing member awake flag to true', () => {
 
 // ---- test/mission-artifact--mut-L219-7.test.js ----
 {
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
 const { writeMissionArtifact } = require('../lib/mission-artifact');
 
 test('a supplied proof receipt contributes its summary to the timeline', () => {
@@ -4890,8 +4686,6 @@ test('a supplied proof receipt contributes its summary to the timeline', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4927,8 +4721,6 @@ test('sync preserves an existing active grant when the server also reports it ac
 
 // ---- test/x-search-cmd--mut-L173-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { parseXSearchArgs } = require('../commands/x-search');
 
 test('person without arguments returns the exact help options', () => {
@@ -4949,8 +4741,6 @@ test('person without arguments returns the exact help options', () => {
 
 // ---- test/campaign-cadence--mut-L114-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -4989,8 +4779,6 @@ test('zero rounds uses the unlimited default and runs until the loop stops', asy
 
 // ---- test/campaign-missions--mut-L41-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5025,8 +4813,6 @@ test('a mission owned by another campaign is refused with its existing owner', (
 
 // ---- test/campaign-new--mut-L130-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5062,8 +4848,6 @@ test('drafting preserves an explicit campaign id in its output', async () => {
 
 // ---- test/cleanup-summary--mut-L29-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5098,8 +4882,6 @@ test('a note is refused when there is no atris folder, and nothing is created', 
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5132,8 +4914,6 @@ test('a zero pid cannot establish that a running receipt is dead', () => {
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5155,8 +4935,6 @@ test('resuming makes the next question due at the requested time', () => {
 
 // ---- test/mission-room--mut-L493-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5186,8 +4964,6 @@ test('mission room context preserves the proposed member from owner resolution',
 
 // ---- test/one-lap-cmd--mut-L355-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5256,8 +5032,6 @@ test('resuming a review task rejects a matching verifier receipt that is not rev
 
 // ---- test/roster-markdown--mut-L162-11.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { replaceJobSection } = require('../lib/roster-markdown');
 
 test('removing the last job with a blank before its worker preserves the preceding pick', () => {
@@ -5276,7 +5050,6 @@ test('removing the last job with a blank before its worker preserves the precedi
 
 // ---- test/roster-suggest--mut-L75-6.test.js ----
 {
-const test = require('node:test');
 const assert = require('node:assert');
 const { attachSuggestions } = require('../lib/roster-suggest');
 
@@ -5305,8 +5078,6 @@ test('ignores workers with text when computing suggestions', () => {
 
 // ---- test/scorecard--mut-L147-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5334,8 +5105,6 @@ test('a rewarded journal entry contributes its reward with no completed tasks', 
 
 // ---- test/site-deploy-cmd--mut-L277-5.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5389,8 +5158,6 @@ test('an existing site accepts HTTP 200 when enabling spa routing without a warn
 
 // ---- test/team-lineup--mut-L31-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { bootTeamLine } = require('../lib/team-lineup');
 
 test('boot summary keeps the selected model when its label differs from the tool', () => {
@@ -5409,8 +5176,6 @@ test('boot summary keeps the selected model when its label differs from the tool
 
 // ---- test/team-lineup--mut-L68-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5430,8 +5195,6 @@ test('boot lineup shows a keyed build job exactly once', (t) => {
 
 // ---- test/tree-hash--mut-L20-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5451,7 +5214,6 @@ test('directory traversal reports a symbolic link loop instead of hashing an emp
 
 // ---- test/activity-stream--mut-L12-6.test.js ----
 {
-const { test } = require('node:test');
 const assert = require('node:assert');
 
 const {
@@ -5483,8 +5245,6 @@ test('a row whose only timestamp is zero never reaches the feed', () => {
 
 // ---- test/business-cmd--mut-L316-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { analyzeBusinessDoctor } = require('../commands/business');
 
 test('doctor repairs a cached alias pointing to another active business', () => {
@@ -5508,8 +5268,6 @@ test('doctor repairs a cached alias pointing to another active business', () => 
 
 // ---- test/idea-cmd--mut-L163-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5548,8 +5306,6 @@ test('the idea list prints the reason beneath a refused idea', (t) => {
 
 // ---- test/lesson-contradiction--mut-L82-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5578,8 +5334,6 @@ test('ignores a single path string instead of reporting its characters as missin
 
 // ---- test/manifest--mut-L184-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { buildManifest, threeWayCompare } = require('../lib/manifest');
 
@@ -5601,8 +5355,6 @@ test('a newly created local file is offered for upload after an empty sync', () 
 
 // ---- test/member-approval--mut-L39-5.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { parseApprovalRequired } = require('../lib/member-approval');
 
 test('an indentless YAML sequence retains its approval category', () => {
@@ -5625,8 +5377,6 @@ test('an indentless YAML sequence retains its approval category', () => {
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
-const assert = require('node:assert/strict');
 
 const { exportMembers } = require('../lib/member-export');
 
@@ -5648,8 +5398,6 @@ test('skips template directory when exporting team members', (t) => {
 
 // ---- test/one-lap-cmd--mut-L117-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5702,8 +5450,6 @@ test('runOneLap propagates the exact lock creation error when the lock folder de
 
 // ---- test/opening-lines--mut-L76-7.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5728,8 +5474,6 @@ test('appending operating rules preserves existing project instructions', () => 
 {
 require('./helpers/clean-temp');
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5764,8 +5508,6 @@ test('pulling a grant preserves its server revocation timestamp', async () => {
 
 // ---- test/roster-markdown--mut-L215-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { replaceTeamLine } = require('../lib/roster-markdown');
 
 test('updating a team member replaces their existing engine', () => {
@@ -5786,8 +5528,6 @@ test('updating a team member replaces their existing engine', () => {
 
 // ---- test/rsi-cmd--mut-L44-0.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5846,8 +5586,6 @@ test('a nothing outcome is counted as nothing', () => {
 
 // ---- test/team-presence--mut-L112-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { buildTeamPresence } = require('../lib/team-presence');
 
 test('custom mission cadence is preserved', () => {
@@ -5870,8 +5608,6 @@ test('custom mission cadence is preserved', () => {
 
 // ---- test/campaign-missions--mut-L47-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -5903,8 +5639,6 @@ test('a mission may reserve exactly the available campaign budget', (t) => {
 
 // ---- test/campaign-sync--mut-L211-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const { syncCampaign } = require('../lib/campaign-sync');
 
 function createTestStore(campaignId) {
@@ -5984,8 +5718,6 @@ test('pull ignores null or falsy incoming event entries without throwing', async
 
 // ---- test/engine-receipt-sweep--mut-L72-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6055,11 +5787,9 @@ test('sweep skips a receipt file that parses to null', () => {
 
 // ---- test/mission-artifact--mut-L309-0.test.js ----
 {
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const test = require('node:test');
 const { writeMissionArtifact } = require('../lib/mission-artifact');
 
 test('the timeline page shows the raw proof artifact path', () => {
@@ -6083,7 +5813,6 @@ test('the timeline page shows the raw proof artifact path', () => {
 
 // ---- test/pulse--mut-L421-0.test.js ----
 {
-const { test } = require('node:test');
 const assert = require('node:assert');
 
 const pulse = require('../lib/pulse');
@@ -6104,8 +5833,6 @@ test('verify_pass counts only ticks whose verify actually passed', () => {
 
 // ---- test/runs-prune--mut-L146-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6140,8 +5867,6 @@ test('keeping the newest run protects it even when its name sorts last', (t) => 
 
 // ---- test/taste-lessons--mut-L45-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6177,8 +5902,6 @@ test('matching across scopes excludes a stored lesson with an invalid scope', ()
 
 // ---- test/x-post-check--mut-L359-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 
 const { matchAnswer } = require('../lib/x-post-check');
 
@@ -6196,8 +5919,6 @@ test('a post the answer repeats word for word counts even when the author is nev
 
 // ---- test/accept-verify-gate--mut-L52-6.test.js ----
 {
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6224,8 +5945,6 @@ test('a single-word hollow command is classified as non-falsifying, not a file p
 
 // ---- test/dream-cmd--mut-L219-4.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6272,8 +5991,6 @@ test('dream accepts a card title with exactly five words', async () => {
 
 // ---- test/functional-owner--mut-L159-1.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6298,8 +6015,6 @@ test('an engine request is reported as remapped when the title names a member', 
 
 // ---- test/usage--mut-L66-3.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6324,8 +6039,6 @@ test('zero lookback keeps historical command usage', () => {
 
 // ---- test/idea-inbox--mut-L146-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6345,8 +6058,6 @@ test('a waiting idea retains its saved intake timestamp', () => {
 
 // ---- test/lesson-preflight--mut-L74-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6378,8 +6089,6 @@ test('matches ancestor and descendant paths through lesson preflight', () => {
 
 // ---- test/member-switches--mut-L74-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6402,8 +6111,6 @@ test('sleeping a member repairs a null saved entry', () => {
 
 // ---- test/member-switches--mut-L77-7.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -6429,8 +6136,6 @@ test('setting a loop repairs a saved null loop collection', () => {
 
 // ---- test/trust-tiers--mut-L186-6.test.js ----
 {
-const test = require('node:test');
-const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
