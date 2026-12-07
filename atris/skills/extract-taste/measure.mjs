@@ -306,7 +306,7 @@ const OVERLAY_BUTTONS = `(() => {
   return [...new Set([...document.querySelectorAll('button, [role=button], input[type=button], input[type=submit]')]
     .filter((el) => el.getBoundingClientRect().width > 0 && overlay(el))
     .map((el) => (el.textContent || el.value || '').trim().replace(/\\s+/g, ' '))
-    .filter(Boolean).map((t) => (t.length > 60 ? t.slice(0, 60) + '…' : t)))]
+    .filter(Boolean))]
 })()`
 
 const clickLabel = (label) => `(() => {
@@ -656,13 +656,16 @@ async function check(file, out) {
     // Every piece at once, as a device that asks for reduced motion sees it: nothing may move on its own.
     // For 6 s an observer on each piece counts every change to its markup (classes, attributes, inline
     // styles, text, nodes) and every animation or transition that starts, so nothing of that kind slips
-    // between readings. Canvas pixels cannot be observed, only read: they are read five times, with uneven
-    // gaps so a regular loop cannot hide. 6 s is longer than a slow loop rests (the starting page steps
+    // between readings; a script's el.animate() calls are counted the same way. Canvas pixels and video time
+    // cannot be observed, only read: they are read five times, with uneven gaps so a regular loop cannot
+    // hide. SVG animation elements run outside all of this, so a piece that holds one fails outright. 6 s is longer than a slow loop rests (the starting page steps
     // every 1.8 s, a rotating headline holds 3.4 s). A canvas that cannot be read (not 2D, or closed by a
     // picture from elsewhere) is reported as not known, never as still.
     const WATCH_START = `(() => {
+      const animate = Element.prototype.animate
+      Element.prototype.animate = function (...args) { const w = window.__tasteWatch.find((x) => x.root && x.root.contains(this)); if (w) w.changes++; return animate.apply(this, args) }
       window.__tasteWatch = [...document.querySelectorAll('.tc-item')].map((sec) => {
-        const root = sec.querySelector('.tc-preview').shadowRoot, w = { changes: 0 }
+        const root = sec.querySelector('.tc-preview').shadowRoot, w = { changes: 0, root }
         if (!root) return w
         new MutationObserver((list) => { w.changes += list.length }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
         for (const type of ['animationstart', 'animationiteration', 'transitionrun']) root.addEventListener(type, () => { w.changes++ })
@@ -680,7 +683,7 @@ async function check(file, out) {
         for (let k = 0; k < data.length; k++) h = ((h << 5) + h + data.charCodeAt(k)) | 0
       }
       for (const v of root ? root.querySelectorAll('video') : []) h = ((h << 5) + h + Math.round(v.currentTime * 1000)) | 0
-      return { id: sec.dataset.id, pixels: h + ':' + n, unread, running: root ? root.getAnimations().filter((a) => a.playState === 'running').length : 0, changes: window.__tasteWatch[i].changes }
+      return { id: sec.dataset.id, pixels: h + ':' + n, unread, smil: root ? root.querySelectorAll('animate, animateTransform, animateMotion, set').length : 0, running: root ? root.getAnimations().filter((a) => a.playState === 'running').length : 0, changes: window.__tasteWatch[i].changes }
     })`
     const gaps = [700, 1100, 1700, 2500]
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
@@ -699,13 +702,14 @@ async function check(file, out) {
       const changes = readings[readings.length - 1][i].changes
       const redrawn = readings.some((reading) => reading[i].pixels !== first.pixels)
       const running = Math.max(...readings.map((reading) => reading[i].running))
-      if (changes || redrawn || running) r.problems.push(`${first.id}: still moving when the device asks for reduced motion (${changes ? `its markup changed or an animation started ${changes} time${changes > 1 ? 's' : ''} in 6 s` : redrawn ? 'a canvas was redrawn within 6 s' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
+      if (first.smil) r.problems.push(`${first.id}: holds ${first.smil} SVG animation element${first.smil > 1 ? 's' : ''} (animate, animateTransform, animateMotion or set). They keep running when the device asks for reduced motion. Leave them out under reduced motion.`)
+      else if (changes || redrawn || running) r.problems.push(`${first.id}: still moving when the device asks for reduced motion (${changes ? `its markup changed or an animation started ${changes} time${changes > 1 ? 's' : ''} in 6 s` : redrawn ? 'a canvas or a video changed within 6 s' : running + ' animation' + (running > 1 ? 's' : '') + ' running'}). Show the end state, still.`)
       else if (first.unread) {
         unknown++
         r.warnings.push(`${first.id}: ${first.unread} canvas${first.unread > 1 ? 'es' : ''} could not be read (not 2D, or closed by a picture from elsewhere). Whether this piece holds still under reduced motion is not known.`)
       } else still++
     }
-    const watched = `Watched under reduced motion for 6 s: ${still} of ${readings[0].length} pieces stayed still${unknown ? `, ${unknown} not known because a canvas could not be read` : ''}. Markup changes and starting animations were counted the whole time. Canvas pixels were read five times, so a canvas that redraws only between readings, or a loop that rests longer than 6 s, would not be seen.`
+    const watched = `Watched under reduced motion for 6 s: ${still} of ${readings[0].length} pieces stayed still${unknown ? `, ${unknown} not known because a canvas could not be read` : ''}. Counted the whole time: markup changes, CSS animations and transitions starting, script animations starting. Read five times: canvas pixels, video time, running animations. SVG animation elements fail a piece outright. Not seen: a canvas or video that changes only between readings, and a loop that rests longer than 6 s.`
     const errs = [...new Set(errors)]
     errs.forEach((e) => r.problems.push('Console: ' + e))
     // the source may sit beside the canvas as source.<ext>, shown whole in one Source piece only;
