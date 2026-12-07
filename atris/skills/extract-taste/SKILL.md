@@ -51,11 +51,13 @@ The taste files win. Where a canvas and `TASTE.md` disagree, follow `TASTE.md`. 
 
 | Source | Do |
 | --- | --- |
-| URL | `M site <url> <tmp>` gives desktop slices, phone screens, hover states of the first screen's actions and a digest of what renders. The digest lists fonts, type styles by use with samples, ink and fills, borders, radii, shadows, gradients, spacing, widths, transitions, the keyframes the page really uses and root variables. It accepts an obvious consent banner first. Look at every image, then read the digest. |
-| Image | `M image <file> <tmp>` gives the palette with shares and `grid.png`, the image under a labelled pixel grid. Read sizes off it. Zoom with `M crop <file> x,y,w,h <out.png>`. Get exact colours with `M pick <file> x,y`. |
+| URL | `M site <url> <tmp>` gives desktop slices, phone screens, hover states of the first screen's actions and a digest of what renders. The digest lists fonts, type styles by use with samples, ink and fills, borders, radii, shadows, gradients, spacing, widths, transitions, the keyframes the page really uses and root variables. It clicks a consent button only when the button sits in an overlay. It says what it clicked or left alone and it hides nothing. Look at every image, then read the digest. |
+| Image | `M image <file> <tmp>` gives the palette with shares and `grid.png`, the image under a labelled pixel grid. Read sizes off it. Zoom with `M crop <file> x,y,w,h <out.png>`. Get exact colours with `M pick <file> x,y`. `M grid <file> <out.png>` redraws the grid alone. |
 | Video | `ffmpeg -i <in> -vf fps=10 <tmp>/f-%03d.png`, then measure stills as images. Timing comes from frame numbers: 6 frames at 10 fps is 600 ms. |
 | Code you have | Read the values from the files. They beat any measurement. |
 | App, PDF, deck, object | Screenshots or pages as images. An object gives colour, material and proportion. Carry them into surfaces, palette and type. |
+
+`M shot <url or file> <out.png>` takes one screenshot at a size you pick (`--w`, `--h`, `--full`). A page that fails to load stops the run with the reason. A page still loading after 30 seconds is captured with a warning.
 
 From pixels to CSS: divide by the image's scale (a 2880 px capture of a 1440 px page is 2x). Font size is about cap height / 0.7 for most sans faces and / 0.66 for wide ones. Line height is baseline to baseline. When the digest warns that the first screen is canvas, video or WebGL, measure those parts as images.
 
@@ -146,17 +148,17 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 - A piece with a fixed `data-h` puts its content in one wrapper that fills the piece and hides overflow. Tight line heights then stop reading as cut off.
 - A `canvas` element sizes from `clientWidth` and `clientHeight` (never `getBoundingClientRect`, which the zoom scales) and redraws in a `ResizeObserver`.
 - Original content only: new copy in their voice, an invented product name, pictures drawn in the source's colours and light. Never their logo, name, photos, illustrations, icons or text.
-- Show the source once, whole. Copy an image source as `source.<ext>` beside the canvas (for a URL, the first desktop screen) and show it in a `Source · …` piece placed first, with its size and where it came from. Nothing else uses it. It is someone else's work, kept for comparison only: add a `.gitignore` beside it with `source.*`.
+- Show the source once, whole. Copy an image source as `source.<ext>` beside the canvas (for a URL, the first desktop screen) and show it in a `Source · …` piece placed first, with its size and where it came from. Nothing else uses it and it does not count toward the 6 to 14. It is someone else's work, kept for comparison only: add a `.gitignore` beside it with `source.*`.
 
 ### 6. Check and compare
 
 `M check <canvas>/index.html <tmp>` is the gate. Fix everything it lists.
 
-- It fails on placeholders, on a missing Take or Skip line, on rule and piece counts, on rules without numbers, longer than a line or pinned to coordinates. It also fails on fewer than 4 values.
+- It fails on placeholders, on a missing Take or Skip line, on rule and piece counts and on rules without numbers or longer than a line. It also fails on fewer than 4 values and on pieces that did not render.
 - It fails on a missing Palette, Fonts, Type scale, Signature or Application piece, on pieces that are too wide and on the same large line in two pieces.
 - It fails on picture files other than the source, the source used outside its Source piece and a source without its `.gitignore`.
 - It fails on duplicate ids, unloaded fonts, motion without reduced-motion, missing focus styles and console errors.
-- It warns on remote files, cut-off pieces, text touching the frame, a missing ground and flat grey boxes where a picture should be.
+- It warns on a rule that may pin a position, remote files, cut-off pieces, text touching the frame, a missing ground and flat grey boxes where a picture should be. A warning is yours to judge.
 
 The header and the copy in the pieces are writing too. When the `atris` command is there, run `atris slop detect <canvas>/index.html` and fix what it lists.
 
