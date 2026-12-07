@@ -60,6 +60,16 @@ test('a covered source selects its own tests while the inline phone page selects
   for (const file of phone) assert.ok(view.files.includes(file), file + ' missing from phone coverage');
 });
 
+test('a changed split part selects its unsplit parent', t => {
+  const root = fixture(t);
+  write(root, 'test/big.test.js', "console.log('executed test/big.test.js');\n");
+  write(root, 'test/big.part-2.test.js', "require('./big.test.js');\n");
+  const planned = plan(root, ['test/big.part-2.test.js']);
+  assert.equal(planned.full, false, planned.reason);
+  assert.ok(planned.files.includes('test/big.test.js'), planned.files.join(', '));
+  assert.equal(planned.files.includes('test/big.part-2.test.js'), false);
+});
+
 test('a command exporting a shared helper keeps the tests of the library that uses it', t => {
   const root = fixture(t);
   write(root, 'commands/caretaker.js', 'exports.checked = () => true;\n');

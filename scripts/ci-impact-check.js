@@ -24,6 +24,10 @@ function plan(root, changedPaths) {
   const files = [...new Set(changedPaths)].sort();
   const candidates = new Set(shards.discover(root));
   if (GUARDS.some(file => !candidates.has(file))) return full('a permanent test is missing');
+  const runnable = (file) => {
+    const parent = shards.splitParent(file);
+    return parent && candidates.has(parent) ? parent : file;
+  };
   const picked = new Set(GUARDS);
   const sources = [];
   const changedTests = [];
@@ -31,8 +35,9 @@ function plan(root, changedPaths) {
     if (DOCS.test(file)) continue;
     if (SHARED.test(file) || SENSITIVE.test(file) || DISPATCHERS.has(file)) return full(`shared infrastructure or a sensitive file changed: ${file}`);
     if (candidates.has(file) && TEST.test(path.basename(file))) {
-      picked.add(file);
-      changedTests.push(file);
+      const target = runnable(file);
+      picked.add(target);
+      changedTests.push(target);
       continue;
     }
     if (!SOURCES.test(file) || !fs.existsSync(path.join(root, file))) return full(`no focused coverage rule for ${file}`);
@@ -86,7 +91,7 @@ function plan(root, changedPaths) {
     full: false,
     reason: sources.length ? `changed tests and suites covering ${sources.join(', ')}`
       : picked.size > GUARDS.length ? 'changed tests and permanent checks' : 'documentation or an empty change; permanent checks',
-    files: [...picked].sort(),
+    files: [...new Set([...picked].map(runnable))].sort(),
   };
 }
 
