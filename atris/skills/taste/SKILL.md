@@ -1,7 +1,7 @@
 ---
 name: taste
 description: How an agent finds and keeps the taste of the people it works for. Use before making copy, pages, buttons, decks or anything a person will see. Also use it whenever someone corrects how something looks or reads.
-version: 2.0.0
+version: 2.1.0
 tags:
   - taste
   - design
@@ -16,6 +16,7 @@ Taste is how the people you work for like things to look and read. It is persona
 
 1. `atris/taste/TASTE.md` in this project, if it exists. It holds this project's brand and voice.
 2. `~/.atris/taste/TASTE.md` in the person's home folder, if it exists. It holds their own taste across all their projects.
+3. A `canvases` folder beside either file, if it exists. Each canvas is one look in real code that you can build from. The taste files win where a canvas disagrees with them.
 
 When the two disagree, the project file wins for work in that project. When neither exists, use the general rules in [principles.md](principles.md) and ask before you guess at a brand.
 
@@ -33,6 +34,7 @@ Open [notes.md](notes.md) when you write a taste file, add a line or start a new
 
 - [principles.md](principles.md): general rules that hold for most readers, for when no taste file exists.
 - [notes.md](notes.md): the shape of a taste list, a taste note and a recorded correction.
+- [../extract-taste/SKILL.md](../extract-taste/SKILL.md): how to build from a canvas and how to make one from a site, image, video or app.
 - [../design/SKILL.md](../design/SKILL.md): the full visual rules. Taste says what people like; design says how to build it.
 - [../../policies/ANTISLOP.md](../../policies/ANTISLOP.md): the tells that make work read as generated.
 - [../../policies/publishing.md](../../policies/publishing.md): the rules for anything the public sees, from captions to descriptions.
