@@ -584,6 +584,17 @@ test('a git URL rewrite for network access does not hide the workspace origin', 
   }
 });
 
+test('an included local git config still supplies the workspace origin', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-include-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl = git@github.com:acme/widgets.git\n');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), `\n[include]\n\tpath = ${included}\n`);
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
 test('a branch is matched by one whole row id and only that job\'s: a short word, a second id, or the same id twice match nothing', () => {
   const { branchNamesJob } = held();
   const id = '01K8X3M2Q4ABCDEFGHJKMNPQRS';

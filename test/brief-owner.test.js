@@ -281,6 +281,17 @@ async function withEnv(env, fn) {
   }
 }
 
+async function withGitConfig(ws, text, fn) {
+  const file = path.join(ws, '.git', 'config');
+  const saved = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, text);
+  try {
+    return await fn();
+  } finally {
+    fs.writeFileSync(file, saved);
+  }
+}
+
 async function captured(fn) {
   const originalLog = console.log;
   let out = '';
@@ -2830,6 +2841,22 @@ test('a git URL rewrite for network access does not hide a landed commit link', 
     const { buildOwnerBrief } = require('../lib/owner-brief');
     return buildOwnerBrief(scn.ws, { now: NOW });
   });
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
+test('an included local git config still supplies a landed commit link', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-include-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl = git@github.com:acme/widgets.git\n');
+  const data = await withGitConfig(scn.ws, `[include]\n\tpath = ${included}\n`, () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
   assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
 });
 
