@@ -1,0 +1,8292 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+// Self-contained focused regression files run together here. Each block is one
+// former one-file regression: same assertions, without a Node process per file.
+
+// ---- test/agents--mission-label.test.js ----
+{
+const { missionLabel } = require('../commands/agents');
+
+test('missionLabel formats the objective with its number and four meaningful words', () => {
+  assert.strictEqual(missionLabel({
+    n: 7,
+    objective: 'Please fix the broken login screen before release',
+    slug: 'ignored-slug',
+    id: 'ignored-id',
+  }), '#7 fix broken login screen');
+  assert.strictEqual(missionLabel({ objective: 'Repair LOGIN, and retry!' }), 'repair login retry');
+});
+
+test('missionLabel falls back from an empty objective to the slug and then the id', () => {
+  assert.strictEqual(missionLabel({
+    objective: '', slug: 'repair-login-screen', id: 'ignored-id',
+  }), 'repair login screen');
+  assert.strictEqual(missionLabel({ objective: '', slug: '', id: 'mission-42' }), 'mission 42');
+});
+
+test('missionLabel handles missing missions and records with no meaningful words', () => {
+  assert.strictEqual(missionLabel(null), null);
+  assert.strictEqual(missionLabel(undefined), null);
+  assert.strictEqual(missionLabel({}), 'unknown');
+  assert.strictEqual(missionLabel({ n: 3, objective: 'the and to' }), '#3');
+  assert.strictEqual(missionLabel({
+    objective: '!!!', id: 'mission-abcdefgh',
+  }), 'abcdefgh');
+});
+}
+
+// ---- test/api-key--list-keys.test.js ----
+{
+const { listKeys } = require('../commands/api-key');
+
+test('listKeys formats wrapped keys in order with exact spacing', () => {
+  assert.strictEqual(listKeys({ keys: [
+    { id: 'key-1', name: 'build', api_key: 'ak_first' },
+    { id: 'key-2', name: 'deploy', api_key_prefix: 'ak_second' },
+    { id: 'key-3', name: 'local' },
+  ] }), 'key-1  build  ak_first\nkey-2  deploy  ak_second\nkey-3  local');
+});
+
+test('listKeys accepts a bare array and falls back to legacy fields and labels', () => {
+  assert.strictEqual(listKeys([
+    { agent_id: 'agent-1', label: 'legacy', api_key_prefix: 'ak_legacy' },
+    { agent_id: 'agent-2', agent_name: 'worker' },
+    { id: 'key-3' },
+    {},
+  ]), 'agent-1  legacy  ak_legacy\nagent-2  worker\nkey-3  api key\n  api key');
+});
+
+test('listKeys prefers primary fields over legacy aliases', () => {
+  assert.strictEqual(listKeys({ keys: [{
+    id: 'primary', agent_id: 'legacy',
+    name: 'chosen', label: 'alternate', agent_name: 'old',
+    api_key: 'ak_primary', api_key_prefix: 'ak_alternate',
+  }] }), 'primary  chosen  ak_primary');
+  assert.strictEqual(listKeys([{ id: '', name: '', api_key: '',
+    agent_id: 'fallback', label: 'backup', api_key_prefix: 'ak_backup',
+  }]), 'fallback  backup  ak_backup');
+});
+
+test('listKeys returns the empty message for missing, empty, or unsupported input', () => {
+  assert.strictEqual(listKeys(), 'no api keys yet.');
+  for (const input of [null, {}, [], { keys: [] }, { keys: {} },
+    { keys: 'invalid' }, 'invalid', 0, false]) {
+    assert.strictEqual(listKeys(input), 'no api keys yet.');
+  }
+});
+}
+
+// ---- test/apply-gate--apply-slug.test.js ----
+{
+const { applySlug } = require('../lib/apply-gate');
+
+test('applySlug lowercases text and collapses separators', () => {
+  assert.strictEqual(applySlug('  Apply THIS: release_42 / notes!  '), 'apply-this-release-42-notes');
+  assert.strictEqual(applySlug('already-a-slug-123'), 'already-a-slug-123');
+});
+
+test('applySlug limits normalized output to 48 characters', () => {
+  assert.strictEqual(applySlug('A'.repeat(60)), 'a'.repeat(48));
+  assert.strictEqual(applySlug('A'.repeat(47) + ' B'), 'a'.repeat(47) + '-');
+  assert.strictEqual(applySlug('A'.repeat(48)), 'a'.repeat(48));
+});
+
+test('applySlug falls back to query when no slug characters remain', () => {
+  for (const input of [undefined, null, '', '   ', '!!!___---', '你好']) {
+    assert.strictEqual(applySlug(input), 'query');
+  }
+});
+
+test('applySlug coerces truthy non-string values before normalization', () => {
+  assert.strictEqual(applySlug(12345), '12345');
+  assert.strictEqual(applySlug(true), 'true');
+  assert.strictEqual(applySlug(0), 'query');
+});
+}
+
+// ---- test/auto-accept-certified--denied-tag-of.test.js ----
+{
+const { deniedTagOf } = require('../lib/auto-accept-certified');
+
+test('deniedTagOf returns each protected tag and normalizes case and whitespace', () => {
+  for (const tag of ['billing', 'money', 'payments', 'deploy', 'feedback', 'security', 'customer', 'external']) {
+    assert.strictEqual(deniedTagOf({ tag }), tag);
+    assert.strictEqual(deniedTagOf({ tag: `  ${tag.toUpperCase()}\t` }), tag);
+  }
+});
+
+test('deniedTagOf matches separated words and a trailing plural s', () => {
+  assert.strictEqual(deniedTagOf({ tag: 'infra-deploys' }), 'deploy');
+  assert.strictEqual(deniedTagOf({ tag: 'support_customers' }), 'customer');
+  assert.strictEqual(deniedTagOf({ tag: 'ui/payments:review' }), 'payments');
+  assert.strictEqual(deniedTagOf({ tag: 'payment' }), 'payments');
+  // Multiple matches follow the protected-tag order, rather than text order.
+  assert.strictEqual(deniedTagOf({ tag: 'external-deploy-billing' }), 'billing');
+});
+
+test('deniedTagOf rejects partial words and does not strip multiple plural suffixes', () => {
+  for (const tag of ['deployment', 'prebilling', 'security2', 'deployss', 'docs']) {
+    assert.strictEqual(deniedTagOf({ tag }), null, tag);
+  }
+});
+
+test('deniedTagOf returns null for absent or empty tags', () => {
+  for (const task of [undefined, null, {}, { tag: undefined }, { tag: null }, { tag: '' }, { tag: ' \t\n' }]) {
+    assert.strictEqual(deniedTagOf(task), null);
+  }
+  assert.strictEqual(deniedTagOf({ title: 'billing', metadata: { tag: 'deploy' } }), null);
+});
+}
+
+// ---- test/auto-accept-certified--is-agent-certified.test.js ----
+{
+const { isAgentCertified, AGENT_CERTIFICATION_REVIEW_PASSES } = require('../lib/auto-accept-certified');
+
+test('certification bar is two review passes', () => {
+  assert.strictEqual(AGENT_CERTIFICATION_REVIEW_PASSES, 2);
+});
+
+test('an empty task is not certified', () => {
+  assert.strictEqual(isAgentCertified({}), false);
+  assert.strictEqual(isAgentCertified({ metadata: null, review: null }), false);
+  assert.strictEqual(isAgentCertified({ metadata: {}, review: {} }), false);
+});
+
+test('metadata.agent_certified true certifies', () => {
+  assert.strictEqual(isAgentCertified({ metadata: { agent_certified: true } }), true);
+});
+
+test('review.agent_certified true certifies', () => {
+  assert.strictEqual(isAgentCertified({ review: { agent_certified: true } }), true);
+});
+
+test('agent_certified must be the boolean true, not a truthy lookalike', () => {
+  assert.strictEqual(isAgentCertified({ metadata: { agent_certified: 'true' } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_certified: 1 } }), false);
+  assert.strictEqual(isAgentCertified({ review: { agent_certified: 'yes' } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_certified: false } }), false);
+});
+
+test('either flag is enough when the other says no', () => {
+  assert.strictEqual(
+    isAgentCertified({ metadata: { agent_certified: false }, review: { agent_certified: true } }),
+    true,
+  );
+  assert.strictEqual(
+    isAgentCertified({ metadata: { agent_certified: true }, review: { agent_certified: false } }),
+    true,
+  );
+});
+
+test('handoff.native_goal_status agent_certified certifies', () => {
+  const task = { review: { handoff: { native_goal_status: 'agent_certified' } } };
+  assert.strictEqual(isAgentCertified(task), true);
+});
+
+test('other handoff statuses and malformed handoffs do not certify', () => {
+  assert.strictEqual(isAgentCertified({ review: { handoff: { native_goal_status: 'in_progress' } } }), false);
+  assert.strictEqual(isAgentCertified({ review: { handoff: { native_goal_status: 'AGENT_CERTIFIED' } } }), false);
+  assert.strictEqual(isAgentCertified({ review: { handoff: {} } }), false);
+  assert.strictEqual(isAgentCertified({ review: { handoff: null } }), false);
+  assert.strictEqual(isAgentCertified({ review: { handoff: 'agent_certified' } }), false);
+  assert.strictEqual(isAgentCertified({ review: { handoff: ['agent_certified'] } }), false);
+});
+
+test('two review passes certify, one does not', () => {
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: 1 } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: 2 } }), true);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: 7 } }), true);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: 0 } }), false);
+});
+
+test('review pass count falls back to the review block', () => {
+  assert.strictEqual(isAgentCertified({ review: { agent_review_pass_count: 2 } }), true);
+  assert.strictEqual(isAgentCertified({ review: { agent_review_pass_count: 1 } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: null }, review: { agent_review_pass_count: 3 } }), true);
+});
+
+test('metadata pass count wins over the review block, even when it is zero', () => {
+  const task = { metadata: { agent_review_pass_count: 0 }, review: { agent_review_pass_count: 5 } };
+  assert.strictEqual(isAgentCertified(task), false);
+  const high = { metadata: { agent_review_pass_count: 4 }, review: { agent_review_pass_count: 0 } };
+  assert.strictEqual(isAgentCertified(high), true);
+});
+
+test('pass counts are coerced as numbers and junk counts as zero', () => {
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: '2' } }), true);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: '1' } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: 'many' } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: NaN } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: Infinity } }), false);
+  assert.strictEqual(isAgentCertified({ metadata: { agent_review_pass_count: -3 } }), false);
+});
+
+test('a task with no certification signals but unrelated fields stays uncertified', () => {
+  const task = {
+    id: 'task-1',
+    status: 'review',
+    metadata: { verify: 'npm test', latest_agent_proof: 'ran the suite' },
+    review: { approval_status: 'pending', proof: 'looks good' },
+  };
+  assert.strictEqual(isAgentCertified(task), false);
+});
+
+test('a missing task throws instead of quietly returning false', () => {
+  assert.throws(() => isAgentCertified(undefined), TypeError);
+  assert.throws(() => isAgentCertified(null), TypeError);
+});
+}
+
+// ---- test/auto-accept-certified--verify-runnability.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { verifyRunnability } = require('../lib/auto-accept-certified');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'verify-runnability-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('allowed commands and chains return null without executing them', (t) => {
+  const root = workspace(t);
+  const marker = path.join(root, 'executed');
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts', 'check.js'),
+    "require('node:fs').writeFileSync('executed', 'ran');\n");
+
+  for (const verify of [
+    'node scripts/check.js',
+    '  node --check scripts/check.js  ',
+    'node --check scripts/check.js && node --test test/example.test.js',
+    'node --test --test-name-pattern "normal case|edge case" test/example.test.js',
+  ]) {
+    assert.strictEqual(verifyRunnability({ workspace_root: root, metadata: { verify } }), null, verify);
+  }
+  assert.strictEqual(fs.existsSync(marker), false);
+});
+
+test('absent, empty, and whitespace-only metadata commands report no command', (t) => {
+  const root = workspace(t);
+  for (const metadata of [undefined, null, {}, { verify: '' }, { verify: ' \t\n ' }]) {
+    assert.strictEqual(verifyRunnability({ workspace_root: root, metadata }), 'no_verify_command');
+  }
+});
+
+test('unsafe commands and malformed chains are rejected', (t) => {
+  const root = workspace(t);
+  for (const verify of [
+    'echo hello',
+    'node --check ../outside.js',
+    'node --check scripts/check.js | cat',
+    'node --check scripts/check.js &&',
+    'node --test --test-name-pattern',
+  ]) {
+    assert.strictEqual(verifyRunnability({ workspace_root: root, metadata: { verify } }),
+      'verify_command_not_allowed', verify);
+  }
+});
+
+test('rewritten commands distinguish missing files from files present in the workspace', (t) => {
+  const root = workspace(t);
+  const task = {
+    workspace_root: root,
+    metadata: { verify: `cd ${root} && node --check scripts/check.js` },
+  };
+  assert.strictEqual(verifyRunnability(task), 'verify_only_on_agent_branch');
+
+  fs.mkdirSync(path.join(root, 'scripts'));
+  // Invalid JavaScript is still runnable: this function checks paths, not syntax.
+  fs.writeFileSync(path.join(root, 'scripts', 'check.js'), 'invalid javascript {');
+  assert.strictEqual(verifyRunnability(task), null);
+
+  task.metadata.verify = `cd ${root}/nested && node --check check.js`;
+  assert.strictEqual(verifyRunnability(task), 'verify_only_on_agent_branch');
+  fs.mkdirSync(path.join(root, 'nested'));
+  fs.writeFileSync(path.join(root, 'nested', 'check.js'), '');
+  assert.strictEqual(verifyRunnability(task), null);
+});
+}
+
+// ---- test/autoland--dejargon.test.js ----
+{
+const { dejargon } = require('../lib/autoland');
+
+test('dejargon turns flags, snake_case and camelCase into plain words', () => {
+  assert.strictEqual(dejargon('run it with --dry-run'), 'run it with dry run');
+  assert.strictEqual(dejargon('the mission_ready queue is stuck'), 'the mission ready queue is stuck');
+  assert.strictEqual(dejargon('fix mergeConflict handling'), 'fix merge Conflict handling');
+  assert.strictEqual(dejargon('MAX_RETRY_COUNT was too low'), 'MAX RETRY COUNT was too low');
+  assert.strictEqual(dejargon('parseHTTPResponse2 failed'), 'parse HTTPResponse2 failed');
+});
+
+test('dejargon leaves already plain text alone', () => {
+  assert.strictEqual(dejargon('Landing is faster now because checks run once.'), 'Landing is faster now because checks run once.');
+  assert.strictEqual(dejargon('a -- b and a - b'), 'a -- b and a - b');
+});
+
+test('dejargon strips CLI ticket ids unless preserveTickets is exactly true', () => {
+  assert.strictEqual(dejargon('CLI-1234 add a retry'), 'add a retry');
+  assert.strictEqual(dejargon('add a retry (CLI-77) today'), 'add a retry today');
+  assert.strictEqual(dejargon('CLI-1234 add a retry', { preserveTickets: true }), 'CLI-1234 add a retry');
+  assert.strictEqual(dejargon('CLI-1234 add a retry', { preserveTickets: 'true' }), 'add a retry');
+  assert.strictEqual(dejargon('CLI-1234 add a retry', { preserveTickets: false }), 'add a retry');
+  assert.strictEqual(dejargon('CLI-1234 add a retry', {}), 'add a retry');
+});
+
+test('dejargon only strips ids shaped like CLI-digits', () => {
+  assert.strictEqual(dejargon('BCK-1234 stays'), 'BCK-1234 stays');
+  assert.strictEqual(dejargon('CLI-abc stays'), 'CLI-abc stays');
+});
+
+test('dejargon collapses whitespace and trims the ends', () => {
+  assert.strictEqual(dejargon('   too   many \t spaces\n here  '), 'too many spaces here');
+  assert.strictEqual(dejargon('first line\nsecond_line'), 'first line second line');
+});
+
+test('dejargon returns an empty string for empty and missing input', () => {
+  assert.strictEqual(dejargon(''), '');
+  assert.strictEqual(dejargon('   '), '');
+  assert.strictEqual(dejargon(), '');
+  assert.strictEqual(dejargon(null), '');
+  assert.strictEqual(dejargon(undefined), '');
+  assert.strictEqual(dejargon('CLI-5'), '');
+});
+
+test('dejargon turns non-string input into text instead of throwing', () => {
+  assert.strictEqual(dejargon(42), '42');
+  assert.strictEqual(dejargon(['a_b', 'cD']), 'a b,c D');
+  assert.strictEqual(dejargon(0), '');
+});
+
+test('dejargon is stable when run twice', () => {
+  const once = dejargon('CLI-9 ship --force-push for mission_ready checkMerge');
+  assert.strictEqual(once, 'ship force push for mission ready check Merge');
+  assert.strictEqual(dejargon(once), once);
+});
+}
+
+// ---- test/autoland--digest-line.test.js ----
+{
+const { digestLine } = require('../lib/autoland');
+
+// digestLine only formats its argument: no files, environment, or dates are used.
+test('prefers the result and keeps only its first sentence', () => {
+  assert.strictEqual(digestLine({
+    result: 'Completed: Reports load faster so users save time. More detail follows.',
+    happened: 'Search is simpler because filters are clearer.',
+    title: 'Exports are safer because checks catch errors.',
+  }), 'reports load faster so users save time');
+});
+
+test('uses a clear landing sentence when the result contains jargon', () => {
+  assert.strictEqual(digestLine({
+    result: 'Updated cache_state for all users.',
+    happened: 'COMPLETED: Reports load faster so users save time. Extra detail.',
+    title: 'Exports are safer because checks catch errors.',
+  }), 'reports load faster so users save time');
+});
+
+test('falls back from a short result and clarifies the mission title', () => {
+  assert.strictEqual(digestLine({
+    result: 'Done.',
+    happened: 'Reports load faster so users save time.',
+  }), 'reports load faster so users save time');
+  assert.strictEqual(digestLine({
+    result: 'Done.',
+    happened: 'Updated cache_state successfully.',
+    title: 'Mission XP: Safer cache_state checks prevent errors.',
+  }), 'safer cache state checks prevent errors');
+});
+
+test('returns an empty line for missing or unexplained content', () => {
+  assert.strictEqual(digestLine({}), '');
+  assert.strictEqual(digestLine({ result: '', happened: '', title: '' }), '');
+  assert.strictEqual(digestLine({ title: 'Update reports' }), '');
+});
+
+test('closes a long result at a clause within the length budget', () => {
+  assert.strictEqual(digestLine({
+    result: `Reports load faster so users save time when reviewing the full history of their purchases, ${'with detailed records '.repeat(10)}`,
+  }), 'reports load faster so users save time when reviewing the full history of their purchases');
+});
+}
+
+// ---- test/autoland--has-agent-jargon.test.js ----
+{
+const { hasAgentJargon } = require('../lib/autoland');
+
+test('hasAgentJargon detects each supported jargon form in a sentence', () => {
+  for (const text of [
+    'The agent_certified result is ready.',
+    'Read the landingResult now.',
+    'Run with --dry-run first.',
+    'The work belongs to CLI-123.',
+    'Version v2_result is ready.',
+  ]) {
+    assert.strictEqual(hasAgentJargon(text), true, text);
+    // Repeated calls must not retain a regular expression cursor.
+    assert.strictEqual(hasAgentJargon(text), true, text);
+  }
+});
+
+test('hasAgentJargon accepts plain language and respects token boundaries and case', () => {
+  for (const text of [
+    'People can review the result faster because the summary is clearer.',
+    'A well-written result saves time.',
+    'CLI tools help people.',
+    'cli-123',
+    'XCLI-1234Y',
+    'UPPER_CASE',
+    'word_',
+    '--123',
+  ]) {
+    assert.strictEqual(hasAgentJargon(text), false, text);
+  }
+  assert.strictEqual(hasAgentJargon('(CLI-123)'), true);
+  assert.strictEqual(hasAgentJargon('plain words'), false);
+});
+
+test('hasAgentJargon handles empty and coerced inputs', () => {
+  for (const value of [undefined, null, '', '   \n\t', false, 0, 123]) {
+    assert.strictEqual(hasAgentJargon(value), false);
+  }
+  assert.strictEqual(hasAgentJargon({ toString: () => 'agent_result' }), true);
+  assert.throws(() => hasAgentJargon(Object.create(null)), TypeError);
+});
+}
+
+// ---- test/autoland--heartbeat-liveness.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { heartbeatLiveness } = require('../lib/autoland');
+
+// Liveness asks the scheduler. A saved flag in the policy file is ignored:
+// it said "installed" for jobs someone had deleted. Every runner here is a
+// fake; the real crontab and launchctl are never asked.
+function runner(table) {
+  return (cmd) => {
+    if (cmd !== 'crontab') throw new Error(`unexpected ${cmd}`);
+    if (table === null) return { status: 1, stdout: '', stderr: 'crontab: permission denied' };
+    return { status: 0, stdout: table, stderr: '' };
+  };
+}
+
+const root = '/tmp/some-project';
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-liveness-'));
+test.after(() => fs.rmSync(home, { recursive: true, force: true }));
+const on = (platform, table) => ({ platform, homeDir: home, uid: 501, spawn: runner(table) });
+
+test('heartbeatLiveness reports a live crontab line as installed and its absence as not installed', () => {
+  assert.strictEqual(heartbeatLiveness(root, on('linux', '14 * * * * tick # ATRIS_AUTOLAND_SOME_PROJECT\n')), true);
+  assert.strictEqual(heartbeatLiveness(root, on('linux', '0 5 * * * other\n')), false);
+  assert.strictEqual(heartbeatLiveness(root, on('darwin', '0 5 * * * other\n')), false);
+});
+
+test('heartbeatLiveness returns unknown when the crontab cannot be read', () => {
+  assert.strictEqual(heartbeatLiveness(root, on('linux', null)), null);
+  assert.strictEqual(heartbeatLiveness(root, on('darwin', null)), null);
+});
+
+test('heartbeatLiveness does not count commented or look-alike lines', () => {
+  assert.strictEqual(heartbeatLiveness(root, on('linux', '# 14 * * * * tick # ATRIS_AUTOLAND_SOME_PROJECT\n')), false);
+  assert.strictEqual(heartbeatLiveness(root, on('linux', '14 * * * * tick # ATRIS_AUTOLAND_SOME_PROJECT_TWO\n')), false);
+});
+}
+
+// ---- test/brief-ledger--mirror-brief-record.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { mirrorBriefRecord } = require('../lib/brief-ledger');
+
+function temporaryRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mirror-brief-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('mirrorBriefRecord creates the ledger and appends unchanged JSON records', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, '.atris', 'state', 'briefs.jsonl');
+  const first = {
+    brief_id: 'brief-fixed',
+    ts: '2024-01-02T03:04:05.000Z',
+    prompt_text: 'first line\nsecond line with "quotes"',
+    context: { worktree: root, base_ref: 'main' },
+    outcome: null,
+  };
+  const second = { ...first, outcome: { result: 'pass', ts: '2024-01-02T04:04:05.000Z' } };
+
+  assert.strictEqual(mirrorBriefRecord(root, first), true);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), `${JSON.stringify(first)}\n`);
+  assert.strictEqual(mirrorBriefRecord(root, second), true);
+  const contents = fs.readFileSync(file, 'utf8');
+  assert.strictEqual(contents, `${JSON.stringify(first)}\n${JSON.stringify(second)}\n`);
+  assert.deepStrictEqual(contents.trimEnd().split('\n').map(JSON.parse), [first, second]);
+});
+
+test('mirrorBriefRecord trims the destination and accepts an empty record', (t) => {
+  const root = temporaryRoot(t);
+
+  assert.strictEqual(mirrorBriefRecord(`  ${root}\n`, {}), true);
+  assert.strictEqual(fs.readFileSync(path.join(root, '.atris', 'state', 'briefs.jsonl'), 'utf8'), '{}\n');
+});
+
+test('mirrorBriefRecord returns false for empty or nonexistent destinations', (t) => {
+  const root = temporaryRoot(t);
+  const missing = path.join(root, 'missing');
+
+  for (const destination of [undefined, null, '', ' \t\n', missing]) {
+    assert.strictEqual(mirrorBriefRecord(destination, {}), false);
+  }
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('mirrorBriefRecord returns false when a file blocks ledger creation', (t) => {
+  const root = temporaryRoot(t);
+  const blocker = path.join(root, '.atris');
+  fs.writeFileSync(blocker, 'keep this file', 'utf8');
+
+  assert.strictEqual(mirrorBriefRecord(root, { brief_id: 'blocked' }), false);
+  assert.strictEqual(fs.readFileSync(blocker, 'utf8'), 'keep this file');
+  assert.deepStrictEqual(fs.readdirSync(root), ['.atris']);
+});
+}
+
+// ---- test/brief-ledger--worktree-base-ref.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { worktreeBaseRef } = require('../lib/brief-ledger');
+
+function temporaryWorktree(t, sidecar) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brief-base-ref-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.atris'));
+  fs.writeFileSync(path.join(root, '.atris', 'agent-worktree.json'), JSON.stringify(sidecar));
+  return root;
+}
+
+// These inputs return before Git is invoked, so no host Git configuration,
+// repository discovery, HOME, or environment settings affect the results.
+test('worktreeBaseRef prefers sidecar base over checkout_base and fallback', (t) => {
+  const root = temporaryWorktree(t, {
+    base: 'origin/main',
+    checkout_base: 'origin/other',
+  });
+
+  assert.strictEqual(worktreeBaseRef(root, 'fallback'), 'origin/main');
+  assert.strictEqual(worktreeBaseRef(`  ${root}  `), 'origin/main');
+});
+
+test('worktreeBaseRef uses checkout_base when base is empty', (t) => {
+  const root = temporaryWorktree(t, { base: '', checkout_base: 'release/stable' });
+
+  assert.strictEqual(worktreeBaseRef(root, 'fallback'), 'release/stable');
+});
+
+test('worktreeBaseRef converts a truthy sidecar base to a string', (t) => {
+  const root = temporaryWorktree(t, { base: 42, checkout_base: 'ignored' });
+
+  assert.strictEqual(worktreeBaseRef(root), '42');
+});
+
+test('worktreeBaseRef returns fallback or empty string for missing input and paths', (t) => {
+  const root = temporaryWorktree(t, { base: 'unused' });
+  const missing = path.join(root, 'does-not-exist');
+
+  assert.strictEqual(worktreeBaseRef(), '');
+  assert.strictEqual(worktreeBaseRef(null, 'fallback'), 'fallback');
+  assert.strictEqual(worktreeBaseRef('   ', 'fallback'), 'fallback');
+  assert.strictEqual(worktreeBaseRef(missing, 'fallback'), 'fallback');
+  assert.strictEqual(worktreeBaseRef(missing), '');
+});
+}
+
+// ---- test/business-target--business-or-say.test.js ----
+{
+const { businessOrSay } = require('../lib/business-target');
+
+test('businessOrSay trims an explicit business and skips folder lookup', () => {
+  const errors = [];
+  const result = businessOrSay({ business: '  sample-shop  ' }, {
+    findBusiness() { assert.fail('explicit business must skip folder lookup'); }
+  }, message => errors.push(message));
+
+  assert.deepStrictEqual(result, { id: 'sample-shop', name: 'sample-shop' });
+  assert.deepStrictEqual(errors, []);
+});
+
+test('businessOrSay returns a discovered business with a fallback for an empty name', () => {
+  for (const name of ['Sample Shop', '']) {
+    const errors = [];
+    const result = businessOrSay({}, {
+      cwd: 'injected-folder',
+      findBusiness(cwd) {
+        assert.strictEqual(cwd, 'injected-folder');
+        return { businessId: 'sample-shop', name };
+      }
+    }, message => errors.push(message));
+
+    assert.deepStrictEqual(result, {
+      id: 'sample-shop', name: name || 'this business'
+    });
+    assert.deepStrictEqual(errors, []);
+  }
+});
+
+test('businessOrSay reports a missing business and returns null', () => {
+  for (const found of [null, {}, { name: 'No identifier' }]) {
+    const errors = [];
+    const result = businessOrSay({}, {
+      cwd: 'injected-folder',
+      findBusiness() { return found; }
+    }, message => errors.push(message));
+
+    assert.strictEqual(result, null);
+    assert.deepStrictEqual(errors, [
+      'no business here. run this inside a business folder, or add --business <slug>'
+    ]);
+  }
+});
+
+test('businessOrSay rejects empty or non-string explicit businesses without falling back', () => {
+  for (const business of ['', ' \t ', true, null, undefined, 42]) {
+    const errors = [];
+    const result = businessOrSay({ business }, {
+      findBusiness() { assert.fail('invalid explicit business must skip folder lookup'); }
+    }, message => errors.push(message));
+
+    assert.strictEqual(result, null);
+    assert.deepStrictEqual(errors, ['--business needs a business slug or id']);
+  }
+});
+}
+
+// ---- test/business-target--login-token.test.js ----
+{
+const { loginToken } = require('../lib/business-target');
+
+test('loginToken returns an explicit token without requesting credentials', async () => {
+  const token = await loginToken({
+    token: 'explicit-token',
+    ensureCredentials() {
+      assert.fail('explicit token must bypass credential lookup');
+    },
+  });
+  assert.strictEqual(token, 'explicit-token');
+});
+
+test('loginToken resolves credentials when the explicit token is empty', async () => {
+  let calls = 0;
+  const token = await loginToken({
+    token: '',
+    async ensureCredentials() {
+      calls += 1;
+      return { credentials: { token: 'credential-token' } };
+    },
+  });
+  assert.strictEqual(token, 'credential-token');
+  assert.strictEqual(calls, 1);
+});
+
+test('loginToken returns an empty string for missing or failed credentials', async () => {
+  const results = [
+    null,
+    undefined,
+    {},
+    { credentials: null },
+    { credentials: {} },
+    { credentials: { token: '' } },
+    { error: 'login failed', credentials: { token: 'must-not-be-used' } },
+  ];
+  for (const result of results) {
+    assert.strictEqual(await loginToken({ ensureCredentials: () => result }), '');
+  }
+});
+
+test('loginToken propagates credential lookup failures', async () => {
+  const failure = new Error('credential lookup failed');
+  await assert.rejects(
+    loginToken({ ensureCredentials: async () => { throw failure; } }),
+    (error) => error === failure,
+  );
+});
+}
+
+// ---- test/campaign-lanes--lane-question.test.js ----
+{
+// The question a campaign shows a person when a mission touches a protected lane.
+// laneQuestion is pure string work: no files, no env, no clock, so these tests
+// only compare its output to fixed expected strings.
+
+const { laneQuestion } = require('../lib/campaign-lanes');
+
+const ELLIPSIS = '…';
+
+// The fixed sentence frame around the quoted objective.
+const frame = (member, lane, quoted) =>
+  `${member}'s mission touches ${lane}: "${quoted}". Missions that touch ${lane} wait for you. Let this campaign work on ${lane}? Answer yes to allow it.`;
+
+test('a normal objective is quoted in the fixed question frame', () => {
+  const q = laneQuestion('billing', 'Ada', 'Raise prices by 5%');
+  assert.equal(q, frame('Ada', 'billing', 'Raise prices by 5%'));
+  assert.equal(q, `Ada's mission touches billing: "Raise prices by 5%". Missions that touch billing wait for you. Let this campaign work on billing? Answer yes to allow it.`);
+});
+
+test('line breaks and runs of spaces collapse to single spaces before quoting', () => {
+  const q = laneQuestion('security', 'Ops', '  Rotate\n\nthe   keys \t now  ');
+  assert.equal(q, frame('Ops', 'security', 'Rotate the keys now'));
+});
+
+test('an objective of exactly 140 characters is quoted whole', () => {
+  const objective = 'b'.repeat(140);
+  const q = laneQuestion('deploys', 'Ops', objective);
+  assert.equal(q, frame('Ops', 'deploys', objective));
+  assert.ok(!q.includes(ELLIPSIS));
+});
+
+test('an objective of 141 characters is cut to 139 characters plus an ellipsis', () => {
+  const q = laneQuestion('customers', 'Ada', 'a'.repeat(141));
+  assert.equal(q, frame('Ada', 'customers', `${'a'.repeat(139)}${ELLIPSIS}`));
+});
+
+test('length is measured after whitespace collapses, so padding alone does not truncate', () => {
+  // Raw length is over 140, but the collapsed objective is just "a b".
+  const q = laneQuestion('billing', 'Ada', `a${' '.repeat(200)}b`);
+  assert.equal(q, frame('Ada', 'billing', 'a b'));
+  assert.ok(!q.includes(ELLIPSIS));
+});
+
+test('an empty, blank, null, or missing objective gives an empty quote, not a crash', () => {
+  assert.equal(laneQuestion('deploys', 'Ops', ''), frame('Ops', 'deploys', ''));
+  assert.equal(laneQuestion('deploys', 'Ops', '   \n\t '), frame('Ops', 'deploys', ''));
+  assert.equal(laneQuestion('deploys', 'Ops', null), frame('Ops', 'deploys', ''));
+  assert.equal(laneQuestion('deploys', 'Ops'), frame('Ops', 'deploys', ''));
+});
+}
+
+// ---- test/campaign-loop--reading-key.test.js ----
+{
+const { readingKey } = require('../lib/campaign-loop');
+
+test('readingKey builds a stable key for a normal judge reading', () => {
+  const key = readingKey(true, 0.5, 'halfway there');
+  assert.strictEqual(key, JSON.stringify([true, 0.5, 'halfway there']));
+  // Same inputs always produce the same key, so a repeated reading is detected.
+  assert.strictEqual(key, readingKey(true, 0.5, 'halfway there'));
+});
+
+test('readingKey changes when pass state, reading, or summary differs', () => {
+  const base = readingKey(true, 0.5, 'same words');
+  assert.notStrictEqual(readingKey(false, 0.5, 'same words'), base);
+  assert.notStrictEqual(readingKey(true, 0.6, 'same words'), base);
+  assert.notStrictEqual(readingKey(true, 0.5, 'other words'), base);
+});
+
+test('readingKey normalizes non-boolean, non-number, and empty inputs', () => {
+  // A truthy non-boolean passed flag collapses to true.
+  assert.strictEqual(readingKey(1, 3, 'ok'), readingKey(true, 3, 'ok'));
+  // A non-number reading is stored as null, not coerced.
+  assert.strictEqual(readingKey(true, '0.5', 'ok'), JSON.stringify([true, null, 'ok']));
+  assert.strictEqual(readingKey(true, undefined, 'ok'), JSON.stringify([true, null, 'ok']));
+  // Empty or missing summary is stored as null.
+  assert.strictEqual(readingKey(false, 2, ''), JSON.stringify([false, 2, null]));
+  assert.strictEqual(readingKey(false, 2, null), readingKey(false, 2, ''));
+});
+}
+
+// ---- test/campaign-protect--protect-file.test.js ----
+{
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { protectFile, saveProtect, readProtect } = require('../lib/campaign-protect');
+
+test('protectFile puts protect.json under campaigns/<id> inside the home folder', () => {
+  const home = path.join(os.tmpdir(), 'atris-protect-home');
+  const file = protectFile(home, 'cmp-123');
+  assert.strictEqual(file, path.join(home, 'campaigns', 'cmp-123', 'protect.json'));
+  assert.strictEqual(path.basename(file), 'protect.json');
+  assert.strictEqual(path.basename(path.dirname(file)), 'cmp-123');
+});
+
+test('protectFile gives each campaign its own file and is stable across calls', () => {
+  const home = path.join(os.tmpdir(), 'atris-protect-home');
+  const a = protectFile(home, 'alpha');
+  const b = protectFile(home, 'beta');
+  assert.notStrictEqual(a, b);
+  assert.strictEqual(a, protectFile(home, 'alpha'));
+  assert.strictEqual(path.dirname(path.dirname(a)), path.dirname(path.dirname(b)));
+});
+
+test('protectFile does not touch the disk: nothing is created by asking for the path', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-protect-file-'));
+  try {
+    const file = protectFile(home, 'cmp-untouched');
+    assert.strictEqual(fs.existsSync(file), false);
+    assert.strictEqual(fs.existsSync(path.join(home, 'campaigns')), false);
+    assert.deepStrictEqual(fs.readdirSync(home), []);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('protectFile returns exactly the path saveProtect writes and readProtect reads', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-protect-file-'));
+  try {
+    const plan = { paths: ['judge/questions.md'], base_commit: 'abc123' };
+    const written = saveProtect(home, 'cmp-roundtrip', plan);
+    assert.strictEqual(written, protectFile(home, 'cmp-roundtrip'));
+    assert.strictEqual(fs.existsSync(protectFile(home, 'cmp-roundtrip')), true);
+    assert.deepStrictEqual(readProtect(home, 'cmp-roundtrip'), plan);
+    assert.strictEqual(readProtect(home, 'cmp-other'), null);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('protectFile with an empty campaign id skips the id folder instead of failing', () => {
+  const home = path.join(os.tmpdir(), 'atris-protect-home');
+  assert.strictEqual(protectFile(home, ''), path.join(home, 'campaigns', 'protect.json'));
+});
+
+test('protectFile with a relative home keeps the path relative', () => {
+  const file = protectFile('state', 'cmp-1');
+  assert.strictEqual(file, path.join('state', 'campaigns', 'cmp-1', 'protect.json'));
+  assert.strictEqual(path.isAbsolute(file), false);
+});
+
+test('protectFile throws a TypeError when home or the campaign id is missing', () => {
+  const home = path.join(os.tmpdir(), 'atris-protect-home');
+  assert.throws(() => protectFile(undefined, 'cmp-1'), TypeError);
+  assert.throws(() => protectFile(home, undefined), TypeError);
+  assert.throws(() => protectFile(home, null), TypeError);
+  assert.throws(() => protectFile(home, 42), TypeError);
+});
+}
+
+// ---- test/campaign-protect--save-protect.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { saveProtect } = require('../lib/campaign-protect');
+
+function temporaryHome(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-save-protect-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+test('saveProtect creates campaign directories and writes only the protection fields', (t) => {
+  const home = temporaryHome(t);
+  const plan = {
+    paths: ['judge/questions.json', 'a file with spaces.txt'],
+    base_commit: '0123456789abcdef0123456789abcdef01234567',
+    ignored: 'not persisted',
+  };
+
+  const file = saveProtect(home, 'example-campaign', plan);
+
+  assert.strictEqual(file, path.join(home, 'campaigns', 'example-campaign', 'protect.json'));
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify({
+    paths: plan.paths,
+    base_commit: plan.base_commit,
+  }, null, 2) + '\n');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+    paths: plan.paths,
+    base_commit: plan.base_commit,
+  });
+});
+
+test('saveProtect replaces existing contents with an empty protection plan', (t) => {
+  const home = temporaryHome(t);
+  const file = saveProtect(home, 'example-campaign', {
+    paths: ['previous.txt'],
+    base_commit: 'previous-commit',
+  });
+
+  const replaced = saveProtect(home, 'example-campaign', { paths: [], base_commit: null });
+
+  assert.strictEqual(replaced, file);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '{\n  "paths": [],\n  "base_commit": null\n}\n');
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {
+    paths: [],
+    base_commit: null,
+  });
+});
+
+test('saveProtect reports a filesystem error when the campaigns directory is blocked', (t) => {
+  const home = temporaryHome(t);
+  const blocker = path.join(home, 'campaigns');
+  fs.writeFileSync(blocker, 'existing file');
+
+  assert.throws(() => saveProtect(home, 'example-campaign', {
+    paths: ['judge.json'],
+    base_commit: 'fixed-commit',
+  }), (error) => error.code === 'ENOTDIR' || error.code === 'EEXIST');
+  assert.strictEqual(fs.readFileSync(blocker, 'utf8'), 'existing file');
+});
+}
+
+// ---- test/campaign-reading--confirmed-reading.test.js ----
+{
+const { confirmedReading } = require('../lib/campaign-reading');
+
+test('two passing runs return the fresh result with combined seconds', async () => {
+  const first = { passed: true, seconds: 1.25, summary: 'first pass', reading: 0.8 };
+  const second = { passed: true, seconds: 2.5, summary: 'fresh pass', reading: 1, output_tail: 'all passed' };
+  const results = [first, second];
+  let calls = 0;
+
+  const actual = await confirmedReading(async () => results[calls++]);
+
+  assert.strictEqual(calls, 2);
+  assert.deepStrictEqual(actual, { ...second, seconds: 3.75 });
+  assert.strictEqual(first.seconds, 1.25);
+  assert.strictEqual(second.seconds, 2.5);
+});
+
+test('an initial failure is returned unchanged without another run', async () => {
+  const failure = { passed: false, seconds: 3, summary: 'failed', exit: 1 };
+  let calls = 0;
+
+  const actual = await confirmedReading(async () => {
+    calls++;
+    return failure;
+  });
+
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(actual, failure);
+});
+
+test('a fresh failure uses its summary, last output line, or exit code', async () => {
+  const cases = [
+    { result: { summary: 'explicit failure', output_tail: 'other output', exit: 1 }, said: 'explicit failure' },
+    { result: { summary: '', output_tail: 'earlier line\n  final failure  \n\n', exit: 2 }, said: 'final failure' },
+    { result: { output_tail: '\n  \n', exit: 7 }, said: 'exit 7' },
+  ];
+
+  for (const { result, said } of cases) {
+    const second = { ...result, passed: false, seconds: 2, reading: 0.25 };
+    let calls = 0;
+    const actual = await confirmedReading(async () => ++calls === 1
+      ? { passed: true, seconds: 1 }
+      : second);
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(actual, {
+      ...second,
+      seconds: 3,
+      summary: `passed once, then failed a fresh run: ${said}`,
+    });
+    assert.strictEqual(second.summary, result.summary);
+  }
+});
+
+test('missing or nonnumeric seconds count as zero and numeric strings are added', async () => {
+  for (const [firstSeconds, secondSeconds, expected] of [
+    [undefined, undefined, 0],
+    ['invalid', 2, 2],
+    ['1.5', '2.25', 3.75],
+  ]) {
+    let calls = 0;
+    const actual = await confirmedReading(async () => ({
+      passed: true,
+      seconds: ++calls === 1 ? firstSeconds : secondSeconds,
+    }));
+
+    assert.strictEqual(calls, 2);
+    assert.deepStrictEqual(actual, { passed: true, seconds: expected });
+  }
+});
+
+test('runner errors propagate from either run without extra calls', async () => {
+  for (const failingCall of [1, 2]) {
+    const error = new Error('judge could not run');
+    let calls = 0;
+
+    await assert.rejects(confirmedReading(async () => {
+      if (++calls === failingCall) throw error;
+      return { passed: true, seconds: 1 };
+    }), (actual) => actual === error);
+
+    assert.strictEqual(calls, failingCall);
+  }
+});
+}
+
+// ---- test/campaign-rsi--format-next-campaigns.test.js ----
+{
+const { formatNextCampaigns } = require('../lib/campaign-rsi');
+
+const NONE_OPEN = 'next campaigns: none open (all campaigns done or paused)';
+
+test('formatNextCampaigns prints a header count and one indented line per campaign, in the order given', () => {
+  const list = [
+    { id: 'camp-a', state: 'open', reading: 0.25, recommendation: 'bench bo; route next mission to cy (81 ovr)' },
+    { id: 'camp-b', state: 'open', reading: 0.75, recommendation: 'run next round with ada (72 ovr)' },
+  ];
+
+  assert.strictEqual(
+    formatNextCampaigns(list),
+    [
+      'next campaigns: 2 open',
+      '  camp-a (open · reading 0.25) -> bench bo; route next mission to cy (81 ovr)',
+      '  camp-b (open · reading 0.75) -> run next round with ada (72 ovr)',
+    ].join('\n'),
+  );
+});
+
+test('formatNextCampaigns keeps a zero reading visible and handles a single campaign', () => {
+  const list = [
+    { id: 'camp-solo', state: 'open', reading: 0, recommendation: 'add seat cy (top ovr) to replace cold lineup' },
+  ];
+
+  assert.strictEqual(
+    formatNextCampaigns(list),
+    [
+      'next campaigns: 1 open',
+      '  camp-solo (open · reading 0) -> add seat cy (top ovr) to replace cold lineup',
+    ].join('\n'),
+  );
+});
+
+test('formatNextCampaigns returns the none-open line for empty or non-list input', () => {
+  assert.strictEqual(formatNextCampaigns([]), NONE_OPEN);
+  assert.strictEqual(formatNextCampaigns(null), NONE_OPEN);
+  assert.strictEqual(formatNextCampaigns(undefined), NONE_OPEN);
+  assert.strictEqual(formatNextCampaigns({}), NONE_OPEN);
+  assert.strictEqual(formatNextCampaigns('camp-a'), NONE_OPEN);
+});
+}
+
+// ---- test/campaign-schedule--default-steps.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const schedule = require('../lib/campaign-schedule');
+
+const { DEFAULT_STEPS, describe, parseEvery, readSchedule, saveSchedule } = schedule;
+
+// Fixed instant on a whole minute, so interval slots never depend on the clock or time zone.
+const NOW = Date.UTC(2026, 0, 5, 12, 0, 0);
+const MIN = 60 * 1000;
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-default-steps-'));
+test.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+function saveWith(campaignId, extra = {}) {
+  const parsed = parseEvery('30m');
+  return saveSchedule(home, campaignId, { every: parsed.every, rule: parsed.rule, by: 'human:test', now: NOW, ...extra });
+}
+
+test('DEFAULT_STEPS is a constant positive whole number exported by the module', () => {
+  assert.ok(Object.keys(schedule).includes('DEFAULT_STEPS'));
+  assert.strictEqual(typeof DEFAULT_STEPS, 'number');
+  assert.strictEqual(DEFAULT_STEPS, 4);
+  assert.ok(Number.isInteger(DEFAULT_STEPS) && DEFAULT_STEPS > 0);
+  // It is a value to read, not a function to call.
+  assert.throws(() => DEFAULT_STEPS(), TypeError);
+});
+
+test('saveSchedule falls back to DEFAULT_STEPS and the value survives a round trip to disk', () => {
+  const saved = saveWith('default-steps-omitted');
+  assert.strictEqual(saved.steps, DEFAULT_STEPS);
+  assert.strictEqual(saved.next_at, NOW + 30 * MIN);
+
+  const onDisk = readSchedule(home, 'default-steps-omitted');
+  assert.strictEqual(onDisk.steps, DEFAULT_STEPS);
+  assert.strictEqual(onDisk.campaign_id, 'default-steps-omitted');
+  assert.strictEqual(onDisk.approved_at, new Date(NOW).toISOString());
+});
+
+test('an explicit steps value beats the default, and an explicit undefined still gets it', () => {
+  assert.strictEqual(saveWith('default-steps-two', { steps: 2 }).steps, 2);
+  assert.strictEqual(saveWith('default-steps-one', { steps: 1 }).steps, 1);
+  assert.strictEqual(saveWith('default-steps-undefined', { steps: undefined }).steps, DEFAULT_STEPS);
+  assert.strictEqual(readSchedule(home, 'default-steps-two').steps, 2);
+});
+
+test('describe words the default step count in the plural', () => {
+  const text = describe(saveWith('default-steps-describe'));
+  assert.ok(text.startsWith(`30m, up to ${DEFAULT_STEPS} steps each time; next `), text);
+
+  const single = describe(saveWith('default-steps-describe-one', { steps: 1 }));
+  assert.ok(single.startsWith('30m, up to 1 step each time; next '), single);
+});
+
+test('nothing is saved for an unknown campaign, so there is no default to read back', () => {
+  assert.strictEqual(readSchedule(home, 'default-steps-never-saved'), null);
+  assert.strictEqual(readSchedule('', 'default-steps-never-saved'), null);
+});
+}
+
+// ---- test/campaign-schedule--when-text.test.js ----
+{
+const { whenText } = require('../lib/campaign-schedule');
+
+const MIN = 60 * 1000;
+
+// whenText renders local time, so expected values are rebuilt from Date the
+// same way at runtime. That keeps every assert true in any timezone the
+// checker runs this file in.
+function expectedText(ms) {
+  const at = new Date(ms);
+  const day = at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${day} ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+}
+
+test('whenText renders a fixed timestamp as "<day> HH:MM"', () => {
+  const ms = Date.UTC(2026, 9, 23, 18, 30); // fixed point in time, no clock reads
+  const out = whenText(ms);
+  assert.strictEqual(out, expectedText(ms));
+  assert.match(out, / \d{2}:\d{2}$/);
+});
+
+test('whenText zero-pads single-digit hours and minutes', () => {
+  // Scan one fixed day minute by minute until local time has a one-digit hour
+  // and minute; guaranteed to exist (e.g. 01:01) in every timezone.
+  const base = Date.UTC(2026, 0, 5, 12, 0);
+  let ms = null;
+  for (let i = 0; i < 24 * 60; i++) {
+    const candidate = base + i * MIN;
+    const at = new Date(candidate);
+    if (at.getHours() < 10 && at.getMinutes() < 10) { ms = candidate; break; }
+  }
+  assert.notStrictEqual(ms, null, 'expected a single-digit local time in one day');
+
+  const out = whenText(ms);
+  const at = new Date(ms);
+  const time = `0${at.getHours()}:0${at.getMinutes()}`;
+  assert.ok(out.endsWith(` ${time}`), `expected "${out}" to end with " ${time}"`);
+  assert.strictEqual(out, expectedText(ms));
+});
+
+test('whenText returns a "Invalid Date NaN:NaN" style string for bad input instead of throwing', () => {
+  for (const bad of [undefined, NaN, 'not a number']) {
+    const out = whenText(bad);
+    assert.strictEqual(typeof out, 'string');
+    assert.match(out, /NaN:NaN$/, `expected NaN time for input ${String(bad)}`);
+  }
+});
+}
+
+// ---- test/campaign-schema--is-human-actor.test.js ----
+{
+const { isHumanActor } = require('../lib/campaign-schema');
+
+test('recognizes human actors and rejects other actor prefixes', () => {
+  assert.strictEqual(isHumanActor('human:alice'), true);
+  assert.strictEqual(isHumanActor('human:bob@example.com'), true);
+  assert.strictEqual(isHumanActor('agent:alice'), false);
+  assert.strictEqual(isHumanActor('member:alice'), false);
+});
+
+test('matches the exact prefix without trimming or requiring a suffix', () => {
+  assert.strictEqual(isHumanActor('human:'), true);
+  assert.strictEqual(isHumanActor('human:agent:alice'), true);
+  for (const actor of ['human', 'Human:alice', 'HUMAN:alice', ' human:alice', 'agent:human:alice']) {
+    assert.strictEqual(isHumanActor(actor), false, JSON.stringify(actor));
+  }
+});
+
+test('returns false for empty and non-string inputs without coercing them', () => {
+  assert.strictEqual(isHumanActor(), false);
+  for (const actor of ['', '   ', null, undefined, false, true, 0, 42, [], ['human:alice'], {}, Symbol('human:alice')]) {
+    assert.strictEqual(isHumanActor(actor), false);
+  }
+  assert.strictEqual(isHumanActor({
+    toString() { throw new Error('must not coerce actor'); },
+    startsWith() { throw new Error('must not call non-string methods'); },
+  }), false);
+});
+}
+
+// ---- test/campaign-sync--cloud-run-status.test.js ----
+{
+const { cloudRunStatus } = require('../lib/campaign-sync');
+
+// Inject both helpers in every call: no login files, environment, or network.
+test('cloudRunStatus returns run data and sends an authenticated GET', async () => {
+  const data = { status: 'running', campaign_id: 'campaign-one' };
+  const calls = [];
+  const result = await cloudRunStatus('campaign-one', {
+    loadCredentials: () => ({ token: '  test-token  ' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data };
+    },
+  });
+
+  assert.deepStrictEqual(result, { ok: true, data });
+  assert.deepStrictEqual(calls, [[
+    '/campaigns/campaign-one/cloud-run',
+    { method: 'GET', token: 'test-token', retries: 0, timeoutMs: 15000 },
+  ]]);
+});
+
+test('cloudRunStatus encodes reserved characters and defaults missing data to an object', async () => {
+  const calls = [];
+  const result = await cloudRunStatus('a/b ?#%', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async (route) => {
+      calls.push(route);
+      return { ok: true };
+    },
+  });
+
+  assert.deepStrictEqual(result, { ok: true, data: {} });
+  assert.deepStrictEqual(calls, ['/campaigns/a%2Fb%20%3F%23%25/cloud-run']);
+});
+
+test('cloudRunStatus rejects absent, blank, or unreadable credentials without requesting', async () => {
+  for (const loadCredentials of [
+    () => null,
+    () => ({}),
+    () => ({ token: ' \t ' }),
+    () => { throw new Error('unreadable login'); },
+  ]) {
+    let requested = false;
+    const result = await cloudRunStatus('campaign-one', {
+      loadCredentials,
+      apiRequestJson: async () => { requested = true; return { ok: true }; },
+    });
+
+    assert.deepStrictEqual(result, {
+      ok: false, status: 401, error: 'not logged in to Atris. run: atris login',
+    });
+    assert.strictEqual(requested, false);
+  }
+});
+
+test('cloudRunStatus reports empty responses and cloud errors in plain words', async () => {
+  const cases = [
+    [undefined, 0, 'could not reach the Atris cloud'],
+    [{ ok: false, status: 0, error: 'offline' }, 0, 'could not reach the Atris cloud (offline)'],
+    [{ ok: false, status: 401, data: { error: 'internal detail' } }, 401,
+      'the Atris cloud did not accept your login. run: atris login'],
+    [{ ok: false, status: 404 }, 404,
+      'the Atris cloud does not run campaigns on computers yet (404). Try again after the next backend deploy'],
+    [{ ok: false, status: 404, data: { error: 'campaign not found' } }, 404, 'campaign not found'],
+    [{ ok: false, status: 409, data: { detail: 'already running' } }, 409, 'already running'],
+    [{ ok: false, status: 503 }, 503, 'the Atris cloud answered 503'],
+  ];
+
+  for (const [response, status, error] of cases) {
+    const result = await cloudRunStatus('campaign-one', {
+      loadCredentials: () => ({ token: 'test-token' }),
+      apiRequestJson: async () => response,
+    });
+    assert.deepStrictEqual(result, { ok: false, status, error });
+  }
+});
+}
+
+// ---- test/campaign-sync--take-campaign-token.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { takeCampaignToken } = require('../lib/campaign-sync');
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-token-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return path.join(dir, 'token.json');
+}
+
+test('reads a token file, trims whitespace, and consumes only its environment entry', (t) => {
+  const file = fixture(t);
+  fs.writeFileSync(file, JSON.stringify({ campaign_id: 'cmp-example', token: '  secret-token\n' }));
+  const env = { ATRIS_CAMPAIGN_TOKEN_FILE: `  ${file}\n`, OTHER: 'preserved' };
+
+  assert.deepStrictEqual(takeCampaignToken(env), { campaign_id: 'cmp-example', token: 'secret-token' });
+  assert.deepStrictEqual(env, { OTHER: 'preserved' });
+  assert.strictEqual(takeCampaignToken(env), null);
+  assert.strictEqual(fs.existsSync(file), true);
+});
+
+test('returns null when no token file is supplied', () => {
+  assert.strictEqual(takeCampaignToken({}), null);
+  assert.strictEqual(takeCampaignToken(null), null);
+  assert.strictEqual(takeCampaignToken({ ATRIS_CAMPAIGN_TOKEN_FILE: undefined }), null);
+});
+
+test('returns a plain error and consumes the entry for missing or malformed files', (t) => {
+  const file = fixture(t);
+  for (const content of [undefined, '{broken json']) {
+    if (content !== undefined) fs.writeFileSync(file, content);
+    const env = { ATRIS_CAMPAIGN_TOKEN_FILE: file };
+    assert.deepStrictEqual(takeCampaignToken(env), {
+      error: `the campaign token file ${file} could not be read`,
+    });
+    assert.deepStrictEqual(env, {});
+    assert.strictEqual(takeCampaignToken(env), null);
+  }
+});
+
+test('rejects empty tokens, non-string tokens, and invalid campaign ids', (t) => {
+  const file = fixture(t);
+  for (const body of [
+    null,
+    {},
+    { campaign_id: 'cmp-example', token: ' \n' },
+    { campaign_id: 'cmp-example', token: 123 },
+    { campaign_id: 'invalid', token: 'secret' },
+    { campaign_id: 'cmp-', token: 'secret' },
+    { campaign_id: 'cmp-UPPER', token: 'secret' },
+  ]) {
+    fs.writeFileSync(file, JSON.stringify(body));
+    const env = { ATRIS_CAMPAIGN_TOKEN_FILE: file };
+    assert.deepStrictEqual(takeCampaignToken(env), {
+      error: `the campaign token file ${file} could not be read`,
+    });
+    assert.deepStrictEqual(env, {});
+  }
+});
+}
+
+// ---- test/clarity--is-empty-profile.test.js ----
+{
+const { isEmptyProfile } = require('../lib/clarity');
+
+test('each recognized answer makes a profile nonempty', () => {
+  for (const key of ['focus', 'voice', 'cadence', 'done', 'leash']) {
+    assert.strictEqual(isEmptyProfile({ [key]: 'an answer' }), false, key);
+  }
+  assert.strictEqual(isEmptyProfile({ focus: 'build tools', voice: 'plain' }), false);
+});
+
+test('missing profiles and profiles without answers are empty', () => {
+  assert.strictEqual(isEmptyProfile(), true);
+  assert.strictEqual(isEmptyProfile(null), true);
+  assert.strictEqual(isEmptyProfile({}), true);
+  assert.strictEqual(isEmptyProfile({ updated_at: '2025-01-01', unrelated: 'answer' }), true);
+  assert.strictEqual(isEmptyProfile({
+    focus: '', voice: false, cadence: 0, done: null, leash: undefined,
+  }), true);
+});
+
+test('answer detection uses truthiness without trimming or requiring strings', () => {
+  assert.strictEqual(isEmptyProfile({ focus: '   ' }), false);
+  assert.strictEqual(isEmptyProfile({ voice: true }), false);
+  assert.strictEqual(isEmptyProfile({ cadence: 1 }), false);
+  assert.strictEqual(isEmptyProfile({ focus: '', leash: 'ask first' }), false);
+});
+}
+
+// ---- test/cloud-mission--fetch-cloud-mission-checks.test.js ----
+{
+const { fetchCloudMissionChecks } = require('../lib/cloud-mission');
+
+// Both dependencies are supplied on every call, avoiding local credentials,
+// environment settings, and network requests entirely.
+test('returns mission checks and sends an authenticated GET request', async () => {
+  const data = { mission_id: 'mission-1', checks: [{ name: 'proof', passed: true }] };
+  const calls = [];
+  const result = await fetchCloudMissionChecks('mission-1', {
+    loadCredentials: () => ({ token: '  test-token \n' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data };
+    },
+  });
+
+  assert.deepStrictEqual(result, data);
+  assert.deepStrictEqual(calls, [[
+    '/mission-control/missions/mission-1',
+    { method: 'GET', token: 'test-token' },
+  ]]);
+});
+
+test('encodes reserved characters and unicode in the mission identifier', async () => {
+  let requestedPath;
+  const result = await fetchCloudMissionChecks('team/a b?x=1#é%', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async (pathname) => {
+      requestedPath = pathname;
+      return { ok: true, data: { checks: [] } };
+    },
+  });
+
+  assert.strictEqual(requestedPath, '/mission-control/missions/team%2Fa%20b%3Fx%3D1%23%C3%A9%25');
+  assert.deepStrictEqual(result, { checks: [] });
+});
+
+test('returns an empty object when a successful response has no data', async () => {
+  for (const response of [{ ok: true }, { ok: true, data: null }]) {
+    const result = await fetchCloudMissionChecks('mission-1', {
+      loadCredentials: () => ({ token: 'test-token' }),
+      apiRequestJson: async () => response,
+    });
+    assert.deepStrictEqual(result, {});
+  }
+});
+
+test('rejects missing or blank credentials before making a request', async () => {
+  let requests = 0;
+  for (const credentials of [null, {}, { token: ' \n ' }]) {
+    await assert.rejects(fetchCloudMissionChecks('mission-1', {
+      loadCredentials: () => credentials,
+      apiRequestJson: async () => {
+        requests += 1;
+        return { ok: true, data: {} };
+      },
+    }), {
+      name: 'CloudMissionError',
+      message: 'not logged in. run: atris login',
+      exitCode: 1,
+    });
+  }
+  assert.strictEqual(requests, 0);
+});
+
+test('includes backend failure details and the business agent hint', async () => {
+  await assert.rejects(fetchCloudMissionChecks('mission-1', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => ({
+      ok: false,
+      status: 403,
+      data: { detail: 'business access required' },
+    }),
+  }), {
+    name: 'CloudMissionError',
+    message: 'cloud mission request failed (403): business access required\ntry: --agent <id of a business-attached agent>',
+    exitCode: 1,
+    status: 403,
+    detail: 'business access required',
+  });
+});
+
+test('rejects an absent response with a structured request error', async () => {
+  await assert.rejects(fetchCloudMissionChecks('mission-1', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => undefined,
+  }), {
+    name: 'CloudMissionError',
+    message: 'cloud mission request failed',
+    exitCode: 1,
+    status: 0,
+    detail: '',
+  });
+});
+}
+
+// ---- test/cloud-mission--fetch-cloud-mission-status.test.js ----
+{
+const { fetchCloudMissionStatus } = require('../lib/cloud-mission');
+
+// Inject both boundaries so no credentials, environment, clock, or network are used.
+test('returns the mission payload and sends an authenticated GET', async () => {
+  const mission = {
+    task_id: 'task-123', status: 'completed', lane: 'fast',
+    result: { summary: 'finished' },
+  };
+  const calls = [];
+  const result = await fetchCloudMissionStatus('task-123', {
+    loadCredentials: () => ({ token: '  test-token  ' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data: mission };
+    },
+  });
+  assert.strictEqual(result, mission);
+  assert.deepStrictEqual(calls, [[
+    '/atris2/missions/task-123', { method: 'GET', token: 'test-token' },
+  ]]);
+});
+
+test('encodes reserved characters and Unicode in the task identifier', async () => {
+  const mission = { task_id: 'a/b ?#%é', status: 'running' };
+  let requestedPath;
+  const result = await fetchCloudMissionStatus(mission.task_id, {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async (pathname) => {
+      requestedPath = pathname;
+      return { ok: true, data: mission };
+    },
+  });
+  assert.strictEqual(requestedPath, '/atris2/missions/a%2Fb%20%3F%23%25%C3%A9');
+  assert.deepStrictEqual(result, mission);
+});
+
+test('rejects missing credentials before requesting a mission', async () => {
+  for (const credentials of [null, {}, { token: '   ' }]) {
+    let requested = false;
+    await assert.rejects(fetchCloudMissionStatus('task-123', {
+      loadCredentials: () => credentials,
+      apiRequestJson: async () => { requested = true; },
+    }), {
+      name: 'CloudMissionError',
+      message: 'not logged in. run: atris login',
+      exitCode: 1,
+    });
+    assert.strictEqual(requested, false);
+  }
+});
+
+test('rejects successful responses with empty or incomplete mission data', async () => {
+  for (const data of [undefined, null, {}, { task_id: 'task-123' },
+    { status: 'running' }, { task_id: '', status: 'running' },
+    { task_id: 'task-123', status: '' }]) {
+    await assert.rejects(fetchCloudMissionStatus('task-123', {
+      loadCredentials: () => ({ token: 'test-token' }),
+      apiRequestJson: async () => ({ ok: true, data }),
+    }), {
+      name: 'CloudMissionError',
+      message: 'cloud mission response did not include task_id and status',
+      exitCode: 1,
+    });
+  }
+});
+
+test('reports backend failures and gives the business attachment hint', async () => {
+  await assert.rejects(fetchCloudMissionStatus('task-123', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => ({
+      ok: false, status: 403, data: { detail: 'business required' },
+    }),
+  }), {
+    name: 'CloudMissionError', exitCode: 1, status: 403,
+    detail: 'business required',
+    message: 'cloud mission request failed (403): business required\ntry: --agent <id of a business-attached agent>',
+  });
+});
+
+test('reports an absent response with default error details', async () => {
+  await assert.rejects(fetchCloudMissionStatus('task-123', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => undefined,
+  }), {
+    name: 'CloudMissionError', message: 'cloud mission request failed',
+    exitCode: 1, status: 0, detail: '',
+  });
+});
+}
+
+// ---- test/cloud-mission--fetch-current-cloud-mission.test.js ----
+{
+const { fetchCurrentCloudMission } = require('../lib/cloud-mission');
+
+// Inject both external boundaries so no credentials, environment, or network
+// are consulted. The function's validation and error handling run unchanged.
+function dependencies(response) {
+  return {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => response,
+  };
+}
+
+test('fetches the current mission with a trimmed token and preserves its payload', async () => {
+  const data = { mission_id: 'mission-1', status: 'running', summary: 'in progress' };
+  const calls = [];
+  const result = await fetchCurrentCloudMission({
+    loadCredentials: () => ({ token: '  test-token \n' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data };
+    },
+  });
+
+  assert.strictEqual(result, data);
+  assert.deepStrictEqual(calls, [
+    ['/atris2/missions/current', { method: 'GET', token: 'test-token' }],
+  ]);
+});
+
+test('accepts each supported alternate mission response shape', async () => {
+  for (const data of [
+    { task_id: 'task-1' },
+    { id: 'mission-1' },
+    { mission: { id: 'mission-1' } },
+    { card: { title: 'current mission' } },
+  ]) {
+    assert.strictEqual(
+      await fetchCurrentCloudMission(dependencies({ ok: true, data })),
+      data,
+    );
+  }
+});
+
+test('rejects successful responses that contain no mission', async () => {
+  for (const data of [undefined, null, {}, { status: 'running' },
+    { mission_id: '', task_id: null, id: 0, mission: false, card: null }]) {
+    await assert.rejects(
+      fetchCurrentCloudMission(dependencies({ ok: true, data })),
+      {
+        name: 'CloudMissionError',
+        message: 'current cloud mission response did not include a mission',
+        exitCode: 1,
+      },
+    );
+  }
+});
+
+test('rejects missing credentials before attempting a request', async () => {
+  let requests = 0;
+  for (const credentials of [undefined, null, {}, { token: ' \n ' }]) {
+    await assert.rejects(fetchCurrentCloudMission({
+      loadCredentials: () => credentials,
+      apiRequestJson: async () => { requests += 1; },
+    }), {
+      name: 'CloudMissionError',
+      message: 'not logged in. run: atris login',
+      exitCode: 1,
+    });
+  }
+  assert.strictEqual(requests, 0);
+});
+
+test('reports backend errors with status, detail, and business guidance', async () => {
+  await assert.rejects(fetchCurrentCloudMission(dependencies({
+    ok: false,
+    status: 403,
+    data: { detail: 'business required' },
+  })), {
+    name: 'CloudMissionError',
+    message: 'cloud mission request failed (403): business required\ntry: --agent <id of a business-attached agent>',
+    exitCode: 1,
+    status: 403,
+    detail: 'business required',
+  });
+});
+
+test('reports an absent response as a request failure', async () => {
+  await assert.rejects(fetchCurrentCloudMission(dependencies(undefined)), {
+    name: 'CloudMissionError',
+    message: 'cloud mission request failed',
+    exitCode: 1,
+    status: 0,
+    detail: '',
+  });
+});
+}
+
+// ---- test/cloud-mission--update-cloud-mission.test.js ----
+{
+const { updateCloudMission } = require('../lib/cloud-mission');
+
+// Always inject both dependencies: no local credentials, environment, or network.
+test('updateCloudMission posts the action and body and returns response data', async () => {
+  const body = { reason: 'requirements changed', budget_usd: 0 };
+  const data = { task_id: 'mission-1', status: 'cancelled' };
+  const calls = [];
+  const result = await updateCloudMission('mission-1', 'cancel', body, {
+    loadCredentials: () => ({ token: '  test-token  ' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data };
+    },
+  });
+
+  assert.deepStrictEqual(calls, [[
+    '/mission-control/missions/mission-1/cancel',
+    { method: 'POST', token: 'test-token', body },
+  ]]);
+  assert.strictEqual(result, data);
+});
+
+test('updateCloudMission encodes reserved characters in the mission id', async () => {
+  const calls = [];
+  const result = await updateCloudMission('a/b ?#%雪', 'pause', undefined, {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async (...args) => {
+      calls.push(args);
+      return { ok: true, data: { status: 'paused' } };
+    },
+  });
+
+  assert.deepStrictEqual(calls, [[
+    '/mission-control/missions/a%2Fb%20%3F%23%25%E9%9B%AA/pause',
+    { method: 'POST', token: 'test-token', body: {} },
+  ]]);
+  assert.deepStrictEqual(result, { status: 'paused' });
+});
+
+test('updateCloudMission returns an empty object for successful responses without data', async () => {
+  for (const response of [{ ok: true }, { ok: true, data: null }]) {
+    const result = await updateCloudMission('mission-1', 'resume', {}, {
+      loadCredentials: () => ({ token: 'test-token' }),
+      apiRequestJson: async () => response,
+    });
+    assert.deepStrictEqual(result, {});
+  }
+});
+
+test('updateCloudMission rejects missing or blank credentials before requesting', async () => {
+  for (const credentials of [null, {}, { token: '   ' }]) {
+    let requested = false;
+    await assert.rejects(updateCloudMission('mission-1', 'pause', {}, {
+      loadCredentials: () => credentials,
+      apiRequestJson: async () => {
+        requested = true;
+        return { ok: true, data: {} };
+      },
+    }), {
+      name: 'CloudMissionError',
+      message: 'not logged in. run: atris login',
+      exitCode: 1,
+    });
+    assert.strictEqual(requested, false);
+  }
+});
+
+test('updateCloudMission exposes request failure details and handles an absent response', async () => {
+  for (const [response, expected] of [
+    [{ ok: false, status: 403, data: { detail: 'business required' } }, {
+      message: 'cloud mission request failed (403): business required\ntry: --agent <id of a business-attached agent>',
+      status: 403,
+      detail: 'business required',
+    }],
+    [undefined, { message: 'cloud mission request failed', status: 0, detail: '' }],
+  ]) {
+    await assert.rejects(updateCloudMission('mission-1', 'resume', {}, {
+      loadCredentials: () => ({ token: 'test-token' }),
+      apiRequestJson: async () => response,
+    }), { name: 'CloudMissionError', exitCode: 1, ...expected });
+  }
+});
+}
+
+// ---- test/daily-log--note-title.test.js ----
+{
+const { noteTitle } = require('../lib/daily-log');
+
+test('maps each escalation keyword to its journal title', () => {
+  assert.equal(noteTitle('decision: keep the master log curated'), 'Task decision');
+  assert.equal(noteTitle('decided: ship it friday'), 'Task decision');
+  assert.equal(noteTitle('handoff: cursor owns the wiki pass'), 'Task handoff');
+  assert.equal(noteTitle('shipped: v3.1.2'), 'Task shipped');
+  assert.equal(noteTitle('launched: snowpine site'), 'Task shipped');
+  assert.equal(noteTitle('landed: reply gate merge'), 'Task shipped');
+  assert.equal(noteTitle('blocked: waiting on credentials'), 'Task blocked');
+  assert.equal(noteTitle('milestone: 100 receipts'), 'Task milestone');
+});
+
+test('keyword match is case-insensitive and allows a dash or colon', () => {
+  assert.equal(noteTitle('DECISION: uppercase'), 'Task decision');
+  assert.equal(noteTitle('Blocked - dash separator'), 'Task blocked');
+  assert.equal(noteTitle('  handoff : padded spaces'), 'Task handoff');
+});
+
+test('notes without a leading keyword fall back to Task update', () => {
+  assert.equal(noteTitle('a plain work note'), 'Task update');
+  assert.equal(noteTitle('the decision: keyword not at start'), 'Task update');
+  assert.equal(noteTitle('ship: only full listed words count'), 'Task update');
+});
+
+test('keyword alone without a separator falls back to Task update', () => {
+  assert.equal(noteTitle('decision'), 'Task update');
+  assert.equal(noteTitle('blocked on prod'), 'Task update');
+});
+
+test('empty and non-string input falls back to Task update', () => {
+  assert.equal(noteTitle(''), 'Task update');
+  assert.equal(noteTitle('   '), 'Task update');
+  assert.equal(noteTitle(null), 'Task update');
+  assert.equal(noteTitle(undefined), 'Task update');
+  assert.equal(noteTitle(42), 'Task update');
+});
+}
+
+// ---- test/developer-api--is-not-found.test.js ----
+{
+const { isNotFound } = require('../lib/developer-api');
+
+test('isNotFound recognizes numeric and numeric-string 404 statuses', () => {
+  assert.strictEqual(isNotFound({ status: 404 }), true);
+  assert.strictEqual(isNotFound({ status: '404' }), true);
+  assert.strictEqual(isNotFound({ status: ' 404 ' }), true);
+});
+
+test('isNotFound rejects successful, other error, and malformed statuses', () => {
+  for (const status of [200, 403, 500, 404.5, '404 not found', '', null, undefined, NaN]) {
+    assert.strictEqual(isNotFound({ status }), false);
+  }
+  assert.strictEqual(isNotFound({ statusCode: 404 }), false);
+});
+
+test('isNotFound returns false for missing and empty results', () => {
+  assert.strictEqual(isNotFound(), false);
+  assert.strictEqual(isNotFound(null), false);
+  assert.strictEqual(isNotFound({}), false);
+  assert.strictEqual(isNotFound(false), false);
+  assert.strictEqual(isNotFound(''), false);
+});
+}
+
+// ---- test/developer-api--one-line.test.js ----
+{
+const { oneLine } = require('../lib/developer-api');
+
+test('oneLine trims text and collapses whitespace', () => {
+  assert.strictEqual(oneLine('  request\n\twas   rejected\r\n'), 'request was rejected');
+  assert.strictEqual(oneLine('ready'), 'ready');
+  assert.strictEqual(oneLine(0), '0');
+  assert.strictEqual(oneLine(false), 'false');
+});
+
+test('oneLine extracts nested details with detail before error before message', () => {
+  assert.strictEqual(oneLine({ detail: ' first\nreason ', error: 'second', message: 'third' }), 'first reason');
+  assert.strictEqual(oneLine({ error: { message: ' nested\terror ' }, message: 'outer' }), 'nested error');
+  assert.strictEqual(oneLine({ detail: '', error: '', message: ' message\nonly ' }), 'message only');
+});
+
+test('oneLine serializes objects without an error detail', () => {
+  assert.strictEqual(oneLine({ status: 400, retry: false }), '{"status":400,"retry":false}');
+  assert.strictEqual(oneLine({}), '{}');
+  assert.strictEqual(oneLine([]), '[]');
+});
+
+test('oneLine supplies a fallback for empty input and serialization errors', () => {
+  for (const value of [undefined, null, '', ' \n\t\r ']) {
+    assert.strictEqual(oneLine(value), 'request failed');
+  }
+
+  const circular = {};
+  circular.self = circular;
+  assert.strictEqual(oneLine(circular), 'request failed');
+  assert.strictEqual(oneLine({ toJSON() { throw new Error('cannot serialize'); } }), 'request failed');
+});
+}
+
+// ---- test/developer-api--token-from.test.js ----
+{
+const { tokenFrom } = require('../lib/developer-api');
+
+test('tokenFrom returns the token from a creds object', () => {
+  assert.strictEqual(tokenFrom({ token: 'abc123' }), 'abc123');
+});
+
+test('tokenFrom trims whitespace around the token', () => {
+  assert.strictEqual(tokenFrom({ token: '  abc123  ' }), 'abc123');
+});
+
+test('tokenFrom returns empty string when creds are missing or not an object', () => {
+  assert.strictEqual(tokenFrom(null), '');
+  assert.strictEqual(tokenFrom(undefined), '');
+  assert.strictEqual(tokenFrom('abc123'), '');
+  assert.strictEqual(tokenFrom(42), '');
+});
+
+test('tokenFrom returns empty string when token is not a usable string', () => {
+  assert.strictEqual(tokenFrom({}), '');
+  assert.strictEqual(tokenFrom({ token: 123 }), '');
+  assert.strictEqual(tokenFrom({ token: null }), '');
+  assert.strictEqual(tokenFrom({ token: '   ' }), '');
+});
+}
+
+// ---- test/engine-registry--cooling-view.test.js ----
+{
+// coolingView turns a benched engine into the one line the roster and engine
+// views print. It reads the clock in local time, so each test builds its
+// cooling_until from local-time parts. The printed hh:mm then matches in any
+// time zone, and no test reads today's date.
+
+const { coolingView } = require('../lib/engine-registry');
+
+test('prints the local hh:mm of cooling_until with the recorded reason', () => {
+  const until = new Date(2026, 0, 15, 14, 32).toISOString();
+  const view = coolingView({ health: { status: 'cooling', cooling_until: until, cooling_reason: 'connection dropped' } });
+  assert.deepEqual(view, {
+    until,
+    reason: 'connection dropped',
+    text: 'cooling until 14:32 (connection dropped)',
+  });
+});
+
+test('pads single-digit hours and minutes to two digits', () => {
+  const until = new Date(2026, 0, 15, 9, 5).toISOString();
+  const view = coolingView({ health: { status: 'cooling', cooling_until: until } });
+  assert.equal(view.text, 'cooling until 09:05 (stalled)');
+  assert.equal(view.reason, 'stalled');
+  assert.equal(view.until, until);
+});
+
+test('an engine with no cooling_until prints "later" and a null until', () => {
+  const view = coolingView({ health: { status: 'cooling', cooling_reason: 'stalled' } });
+  assert.equal(view.until, null);
+  assert.equal(view.text, 'cooling until later (stalled)');
+});
+
+test('a missing engine or health block does not throw and falls back to the defaults', () => {
+  assert.deepEqual(coolingView(null), { until: null, reason: 'stalled', text: 'cooling until later (stalled)' });
+  assert.deepEqual(coolingView(undefined), { until: null, reason: 'stalled', text: 'cooling until later (stalled)' });
+  assert.deepEqual(coolingView({}), { until: null, reason: 'stalled', text: 'cooling until later (stalled)' });
+});
+
+test('a blank cooling_reason falls back to stalled', () => {
+  const until = new Date(2026, 0, 15, 8, 0).toISOString();
+  const view = coolingView({ health: { status: 'cooling', cooling_until: until, cooling_reason: '' } });
+  assert.equal(view.reason, 'stalled');
+  assert.equal(view.text, 'cooling until 08:00 (stalled)');
+});
+}
+
+// ---- test/engine-registry--custom-roster-job-keys.test.js ----
+{
+const { customRosterJobKeys } = require('../lib/engine-registry');
+
+test('custom job keys stay in saved order and built-in jobs stay out', () => {
+  const roster = {
+    executor: { engine: 'claude', like: 'build' },
+    'small-build': { engine: 'codex', like: 'build', model: 'gpt' },
+    navigator: { engine: 'cursor' },
+    'deep-review': { engine: 'grok', like: 'review' },
+    notes: 'not a pick',
+    validator: { engine: 'claude' },
+    'search-pass': { engine: 'fable', like: 'search' },
+  };
+  const before = JSON.parse(JSON.stringify(roster));
+
+  assert.deepStrictEqual(customRosterJobKeys(roster), ['small-build', 'deep-review', 'search-pass']);
+  assert.deepStrictEqual(roster, before);
+});
+
+test('only real picks count, and number-like keys come out in number order', () => {
+  const quiet = Symbol('quiet');
+  const roster = {
+    'small-build': { engine: 'codex' },
+    10: { engine: 'claude' },
+    2: { engine: 'grok' },
+    spare: 'claude',
+    list: [{ engine: 'codex' }],
+    blank: { engine: '' },
+    zero: { engine: 0 },
+    none: { model: 'opus' },
+    missing: null,
+    executor: { engine: 'claude' },
+    'executor-extra': { engine: 'cursor', like: 'build' },
+    [quiet]: { engine: 'fable' },
+  };
+
+  assert.deepStrictEqual(customRosterJobKeys(roster), ['2', '10', 'small-build', 'executor-extra']);
+  assert.deepStrictEqual(customRosterJobKeys([{ engine: 'codex' }, { engine: 'grok' }]), ['0', '1']);
+});
+
+test('empty, missing, and non-roster values return no keys', () => {
+  assert.deepStrictEqual(customRosterJobKeys(undefined), []);
+  assert.deepStrictEqual(customRosterJobKeys(null), []);
+  assert.deepStrictEqual(customRosterJobKeys({}), []);
+  assert.deepStrictEqual(customRosterJobKeys(''), []);
+  assert.deepStrictEqual(customRosterJobKeys(0), []);
+  assert.deepStrictEqual(customRosterJobKeys('ab'), []);
+  assert.deepStrictEqual(customRosterJobKeys({
+    navigator: { engine: 'cursor' },
+    executor: { engine: 'claude' },
+    validator: { engine: 'grok' },
+  }), []);
+});
+}
+
+// ---- test/engine-registry--is-claude-family-model.test.js ----
+{
+const { isClaudeFamilyModel } = require('../lib/engine-registry');
+
+test('recognizes Claude family engines, aliases, and model names', () => {
+  for (const model of [
+    'claude', 'fable', 'haiku', 'opus', 'sonnet', 'opusplan', 'default',
+    'opus 5.5', 'claude-sonnet-5-5', 'claude code opus',
+  ]) {
+    assert.strictEqual(isClaudeFamilyModel(model), true, model);
+  }
+});
+
+test('handles whitespace, case, and long context suffixes', () => {
+  for (const model of ['  OPUS  ', '  Claude   Code   sonnet  ', 'default[1m]', 'opus 5.5 [1m]']) {
+    assert.strictEqual(isClaudeFamilyModel(model), true, model);
+  }
+});
+
+test('rejects other engines even when their model name mentions Claude', () => {
+  for (const model of [
+    'codex', 'gpt-5.2', 'grok 4.7', 'gemini-3.8-flash',
+    'opencode claude-opus-5-5', 'agy claude-opus-5-5-high',
+  ]) {
+    assert.strictEqual(isClaudeFamilyModel(model), false, model);
+  }
+});
+
+test('returns false for empty and unrecognized inputs', () => {
+  assert.strictEqual(isClaudeFamilyModel(), false);
+  for (const model of [undefined, null, '', ' \t\n ', '[1m]', 'unknown-model', 'claude nonsense']) {
+    assert.strictEqual(isClaudeFamilyModel(model), false, String(model));
+  }
+});
+}
+
+// ---- test/engine-registry--job-takes-any-engine.test.js ----
+{
+const { jobTakesAnyEngine } = require('../lib/engine-registry');
+
+test('notes accepts any engine while ordinary and unknown jobs do not', () => {
+  assert.strictEqual(jobTakesAnyEngine('notes'), true);
+  for (const key of ['search', 'build', 'review', 'navigator', 'executor', 'validator', 'small-build', 'unknown-job']) {
+    assert.strictEqual(jobTakesAnyEngine(key), false, key);
+  }
+});
+
+test('job keys require exact spelling without trimming or case normalization', () => {
+  for (const key of ['Notes', 'NOTES', ' notes', 'notes ', 'notes\n', 'note']) {
+    assert.strictEqual(jobTakesAnyEngine(key), false, JSON.stringify(key));
+  }
+});
+
+test('missing and empty inputs do not accept any engine', () => {
+  assert.strictEqual(jobTakesAnyEngine(), false);
+  for (const key of [undefined, null, '', false, 0, NaN]) {
+    assert.strictEqual(jobTakesAnyEngine(key), false, String(key));
+  }
+});
+
+test('inherited object property names are not registered jobs', () => {
+  for (const key of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf']) {
+    assert.strictEqual(jobTakesAnyEngine(key), false, key);
+  }
+});
+}
+
+// ---- test/engine-registry--roster-choice-for-pick.test.js ----
+{
+const { rosterChoiceForPick } = require('../lib/engine-registry');
+
+// These calls use only in-memory policy, ready health, and an explicit date.
+// They never load saved rosters, probe installed tools, or read environment settings.
+const now = new Date('2026-06-15T12:00:00.000Z');
+const options = { key: 'executor', label: 'build', source: 'project', now };
+
+function registry() {
+  return {
+    engines: ['codex', 'claude'].map((id) => ({
+      id, roles: ['executor'], health: { status: 'ready' },
+    })),
+  };
+}
+
+test('chooses the lead and preserves independent worker pins in team order', () => {
+  const engines = registry();
+  const pick = {
+    engine: 'codex',
+    workers: [
+      { engine: 'codex', never_expires: true, effort: 'high', max_seconds: 120, prep: 'search' },
+      { engine: 'claude', never_expires: true, effort: 'low', max_seconds: 45 },
+    ],
+  };
+  const choice = rosterChoiceForPick(pick, 'executor', engines, options);
+
+  assert.deepStrictEqual(choice.team, [
+    { ...engines.engines[0], roster_effort: 'high', roster_max_seconds: 120, roster_prep: 'search' },
+    { ...engines.engines[1], roster_effort: 'low', roster_max_seconds: 45 },
+  ]);
+  assert.strictEqual(choice.engine, choice.team[0]);
+  assert.strictEqual(choice.backup, engines.engines[1]);
+  assert.strictEqual(choice.lead_index, 0);
+  assert.strictEqual(choice.pick, pick);
+  assert.strictEqual(choice.source, 'project');
+  assert.strictEqual(choice.job, 'build');
+  assert.strictEqual(choice.reason, 'roster pick for build: codex');
+  assert.deepStrictEqual(choice.walk.map((step) => step.skip), ['', '']);
+  assert.strictEqual(engines.engines[0].roster_effort, undefined);
+  assert.strictEqual(engines.engines[1].roster_max_seconds, undefined);
+});
+
+test('an expired lead falls back to the legacy backup without inheriting its effort', () => {
+  const engines = registry();
+  const choice = rosterChoiceForPick({
+    engine: 'codex', until: '2026-06-13', effort: 'high',
+    backup: 'claude', backup_effort: 'low', max_seconds: 90,
+  }, 'executor', engines, options);
+
+  assert.deepStrictEqual(choice.engine, {
+    ...engines.engines[1], roster_effort: 'low', roster_max_seconds: 90,
+  });
+  assert.deepStrictEqual(choice.team, [choice.engine]);
+  assert.strictEqual(choice.lead_index, 1);
+  assert.strictEqual(choice.backup, null);
+  assert.deepStrictEqual(choice.walk.map((step) => step.skip), ['expired', '']);
+  assert.strictEqual(choice.reason, 'roster pick for build expired, using backup: claude');
+});
+
+test('returns null for empty picks, mismatched job kinds, or no usable workers', () => {
+  const engines = registry();
+  for (const pick of [null, undefined, {}, { engine: 'codex', workers: [] }]) {
+    assert.strictEqual(rosterChoiceForPick(pick, 'executor', engines, options), null);
+  }
+  assert.strictEqual(rosterChoiceForPick({
+    engine: 'codex', never_expires: true, like: 'search',
+  }, 'executor', engines, { ...options, key: 'custom-job' }), null);
+  assert.strictEqual(rosterChoiceForPick({
+    engine: 'codex',
+    workers: [
+      { engine: 'codex', error: 'invalid worker line' },
+      { engine: 'claude', until: '2026-06-13' },
+    ],
+  }, 'executor', engines, options), null);
+  assert.strictEqual(rosterChoiceForPick({
+    engine: 'codex', never_expires: true,
+  }, 'executor', { engines: [] }, options), null);
+});
+}
+
+// ---- test/engine-registry--roster-job-label.test.js ----
+{
+const { rosterJobLabel } = require('../lib/engine-registry');
+
+test('rosterJobLabel translates built-in role keys into job names', () => {
+  assert.strictEqual(rosterJobLabel('navigator'), 'search');
+  assert.strictEqual(rosterJobLabel('executor'), 'build');
+  assert.strictEqual(rosterJobLabel('validator'), 'review');
+});
+
+test('rosterJobLabel displays custom keys with every hyphen replaced', () => {
+  assert.strictEqual(rosterJobLabel('small-build'), 'small build');
+  assert.strictEqual(rosterJobLabel('deep-code-review'), 'deep code review');
+  assert.strictEqual(rosterJobLabel('notes'), 'notes');
+  assert.strictEqual(rosterJobLabel('two--parts'), 'two  parts');
+  assert.strictEqual(rosterJobLabel('Navigator'), 'Navigator');
+});
+
+test('rosterJobLabel returns an empty label for absent or empty keys', () => {
+  assert.strictEqual(rosterJobLabel(), '');
+  assert.strictEqual(rosterJobLabel(undefined), '');
+  assert.strictEqual(rosterJobLabel(null), '');
+  assert.strictEqual(rosterJobLabel(''), '');
+});
+}
+
+// ---- test/engine-resource--agent-start-line-text.test.js ----
+{
+const { agentStartLineText } = require('../lib/engine-resource');
+
+test('a startup hit with a fix names the file, the line, and the guarded change', () => {
+  const text = agentStartLineText({
+    file: '~/.zshrc',
+    line: 1,
+    fix: '[ -S "$SSH_AUTH_SOCK" ] || eval "$(ssh-agent -s)"',
+  });
+  assert.strictEqual(
+    text,
+    'likely source: ~/.zshrc line 1 starts a new ssh-agent in every shell that reads it; to start one only when none is reachable, change it to: [ -S "$SSH_AUTH_SOCK" ] || eval "$(ssh-agent -s)"',
+  );
+});
+
+test('a startup hit with no fix names only the source line', () => {
+  const text = agentStartLineText({ file: '~/.zprofile', line: 40 });
+  assert.strictEqual(
+    text,
+    'likely source: ~/.zprofile line 40 starts a new ssh-agent in every shell that reads it',
+  );
+});
+
+test('an empty fix is left off, and a missing argument throws', () => {
+  assert.strictEqual(
+    agentStartLineText({ file: '', line: 0, fix: '' }),
+    'likely source:  line 0 starts a new ssh-agent in every shell that reads it',
+  );
+  assert.throws(() => agentStartLineText(), TypeError);
+});
+}
+
+// ---- test/feedback-triage--render-feedback-triage-brief.test.js ----
+{
+const { renderFeedbackTriageBrief } = require('../lib/feedback-triage');
+
+function brief(overrides = {}) {
+  return {
+    feedback_id: 'feedback-example',
+    workspace: 'example-workspace',
+    verify_command: 'node --test test/example.test.js',
+    steps_to_reproduce: ['Open the feedback view.', 'Submit a report.'],
+    verdict_contract: {
+      'cannot reproduce': 'The reported steps pass.',
+      reproduced: 'The reported action fails.',
+      'already fixed on master': 'The same steps pass on master.',
+      extra: 'This must not appear.',
+    },
+    ...overrides,
+  };
+}
+
+test('renders the complete brief with numbered steps and contracts in canonical order', () => {
+  const input = brief();
+  const before = JSON.stringify(input);
+
+  assert.strictEqual(renderFeedbackTriageBrief(input), [
+    'feedback triage feedback-example',
+    'workspace: example-workspace',
+    'verify: node --test test/example.test.js',
+    '',
+    'steps to reproduce:',
+    '1. Open the feedback view.',
+    '2. Submit a report.',
+    '',
+    'verdict contract:',
+    '- reproduced: The reported action fails.',
+    '- already fixed on master: The same steps pass on master.',
+    '- cannot reproduce: The reported steps pass.',
+  ].join('\n'));
+  assert.strictEqual(JSON.stringify(input), before);
+});
+
+test('renders an empty step list without inventing steps or losing section spacing', () => {
+  const output = renderFeedbackTriageBrief(brief({ steps_to_reproduce: [] }));
+
+  assert.strictEqual(output, [
+    'feedback triage feedback-example',
+    'workspace: example-workspace',
+    'verify: node --test test/example.test.js',
+    '',
+    'steps to reproduce:',
+    '',
+    'verdict contract:',
+    '- reproduced: The reported action fails.',
+    '- already fixed on master: The same steps pass on master.',
+    '- cannot reproduce: The reported steps pass.',
+  ].join('\n'));
+});
+
+test('preserves punctuation, unicode, and command text in supplied values', () => {
+  const output = renderFeedbackTriageBrief(brief({
+    feedback_id: 'report: café',
+    workspace: 'workspace with spaces',
+    verify_command: 'npm test -- --flag=value',
+    steps_to_reproduce: ['Keep  two spaces: café & <text>.'],
+  }));
+
+  assert.ok(output.startsWith('feedback triage report: café\nworkspace: workspace with spaces\nverify: npm test -- --flag=value\n'));
+  assert.ok(output.includes('\n1. Keep  two spaces: café & <text>.\n'));
+});
+
+test('rejects a brief whose required step list is missing', () => {
+  const input = brief();
+  delete input.steps_to_reproduce;
+
+  assert.throws(() => renderFeedbackTriageBrief(input), TypeError);
+});
+}
+
+// ---- test/first-minute--first-talk-json.test.js ----
+{
+const { firstTalkJson } = require('../lib/first-minute');
+
+// This function and its command-formatting helpers use only their arguments.
+// No home, filesystem, environment, git, or clock fixtures are needed.
+test('firstTalkJson describes a newly claimed starter and its next action', () => {
+  const starter = { display_id: 'T42', title: 'Build a garden planner' };
+
+  assert.deepStrictEqual(firstTalkJson({ starter, person: 'alex' }), {
+    schema: 'atris.one_lap.v1',
+    ok: true,
+    status: 'started',
+    next_action: 'atris "add a test for the claimed task"',
+    task: { display_id: 'T42', title: 'Build a garden planner' },
+  });
+  assert.deepStrictEqual(starter, {
+    display_id: 'T42', title: 'Build a garden planner',
+  });
+});
+
+test('firstTalkJson respects open and review starter statuses', () => {
+  for (const [status, person, command] of [
+    ['open', 'alex', 'atris task claim T42 --as alex'],
+    ['open', '', 'atris task claim T42 --as operator'],
+    ['review', 'alex', 'atris task accept T42'],
+  ]) {
+    assert.deepStrictEqual(firstTalkJson({
+      starter: { display_id: 'T42', title: 'Garden planner', status },
+      person,
+    }), {
+      schema: 'atris.one_lap.v1',
+      ok: true,
+      status: 'started',
+      next_action: command,
+      task: { display_id: 'T42', title: 'Garden planner' },
+    });
+  }
+});
+
+test('firstTalkJson without an identifier normalizes the title for a new task', () => {
+  assert.deepStrictEqual(firstTalkJson({
+    starter: { title: '  Build\n a   garden planner?!  ', status: 'review' },
+    folder: 'garden',
+  }), {
+    schema: 'atris.one_lap.v1',
+    ok: true,
+    status: 'started',
+    next_action: 'atris task new "Build a garden planner"',
+    task: null,
+  });
+});
+
+test('firstTalkJson handles empty input and falls back to the folder', () => {
+  const empty = {
+    schema: 'atris.one_lap.v1',
+    ok: true,
+    status: 'started',
+    next_action: 'atris task new "this folder"',
+    task: null,
+  };
+  assert.deepStrictEqual(firstTalkJson(), empty);
+  assert.deepStrictEqual(firstTalkJson({}), empty);
+  assert.deepStrictEqual(firstTalkJson({ starter: null, folder: '' }), empty);
+  assert.deepStrictEqual(firstTalkJson({
+    starter: { display_id: '', title: ' \n ' }, folder: 'garden',
+  }), { ...empty, next_action: 'atris task new "garden"' });
+});
+}
+
+// ---- test/first-minute--human-starter-task.test.js ----
+{
+// humanStarterTask picks the onboarding task a person is working on. It takes
+// only the task list, so the tests pass fixed timestamps and never touch the
+// clock, the filesystem, or the environment.
+
+const { humanStarterTask } = require('../lib/first-minute');
+
+const starterBySource = (fields) => ({
+  metadata: { source: 'context_gatherer' },
+  ...fields,
+});
+
+const starterByTag = (fields) => ({
+  tag: 'onboarding',
+  ...fields,
+});
+
+test('picks the newest starter task the person claimed', () => {
+  const older = starterBySource({ id: 'older', status: 'claimed', claimed_by: 'maya', updated_at: 1000 });
+  const newest = starterByTag({ id: 'newest', status: 'review', claimed_by: 'maya', updated_at: 3000 });
+  const otherPerson = starterBySource({ id: 'other', status: 'claimed', claimed_by: 'sam', updated_at: 5000 });
+  const notStarter = { id: 'seed', metadata: { source: 'init_seed' }, status: 'claimed', claimed_by: 'maya', updated_at: 9000 };
+  const wrongStatus = starterBySource({ id: 'done', status: 'done', claimed_by: 'maya', updated_at: 8000 });
+
+  const picked = humanStarterTask([older, otherPerson, notStarter, wrongStatus, newest], 'maya');
+
+  assert.strictEqual(picked, newest);
+  assert.strictEqual(picked.id, 'newest');
+});
+
+test('falls back to the newest starter in the list when the person has none', () => {
+  const maya = starterBySource({ id: 'maya', status: 'claimed', claimed_by: 'maya', updated_at: 1000 });
+  const sam = starterBySource({ id: 'sam', status: 'claimed', claimed_by: 'sam', updated_at: 5000 });
+  const tasks = [maya, sam];
+
+  assert.strictEqual(humanStarterTask(tasks, 'nobody').id, 'sam');
+  assert.strictEqual(humanStarterTask(tasks, '').id, 'sam');
+  assert.strictEqual(humanStarterTask(tasks).id, 'sam');
+});
+
+test('returns null for empty, missing, or non-list input', () => {
+  assert.strictEqual(humanStarterTask([]), null);
+  assert.strictEqual(humanStarterTask([], 'maya'), null);
+  assert.strictEqual(humanStarterTask(undefined, 'maya'), null);
+  assert.strictEqual(humanStarterTask(null, 'maya'), null);
+  assert.strictEqual(humanStarterTask('not a list', 'maya'), null);
+});
+
+test('returns null when no task is a starter, even if it is claimed by the person', () => {
+  const seed = { id: 'seed', metadata: { source: 'init_seed' }, status: 'claimed', claimed_by: 'maya', updated_at: 1000 };
+  const plain = { id: 'plain', status: 'claimed', claimed_by: 'maya', updated_at: 2000 };
+
+  assert.strictEqual(humanStarterTask([seed, plain], 'maya'), null);
+});
+
+test('the statuses option replaces the default claimed and review list', () => {
+  const done = starterBySource({ id: 'done', status: 'done', claimed_by: 'maya', updated_at: 4000 });
+  const claimed = starterBySource({ id: 'claimed', status: 'claimed', claimed_by: 'maya', updated_at: 6000 });
+
+  assert.strictEqual(humanStarterTask([done, claimed], 'maya').id, 'claimed');
+  assert.strictEqual(humanStarterTask([done, claimed], 'maya', { statuses: ['done'] }).id, 'done');
+  assert.strictEqual(humanStarterTask([done], 'maya', { statuses: [] }), null);
+});
+
+test('trims the person name before matching claimed_by', () => {
+  const maya = starterBySource({ id: 'maya', status: 'claimed', claimed_by: 'maya', updated_at: 1000 });
+  const sam = starterBySource({ id: 'sam', status: 'claimed', claimed_by: 'sam', updated_at: 5000 });
+
+  assert.strictEqual(humanStarterTask([maya, sam], '  maya  ').id, 'maya');
+});
+
+test('ranks by created_at when updated_at is missing', () => {
+  const early = starterBySource({ id: 'early', status: 'claimed', claimed_by: 'maya', created_at: 100 });
+  const late = starterBySource({ id: 'late', status: 'claimed', claimed_by: 'maya', created_at: 200 });
+
+  assert.strictEqual(humanStarterTask([late, early], 'maya').id, 'late');
+});
+
+test('does not reorder the caller array', () => {
+  const first = starterBySource({ id: 'first', status: 'claimed', claimed_by: 'maya', updated_at: 1000 });
+  const second = starterBySource({ id: 'second', status: 'claimed', claimed_by: 'maya', updated_at: 2000 });
+  const tasks = [first, second];
+
+  assert.strictEqual(humanStarterTask(tasks, 'maya').id, 'second');
+  assert.deepStrictEqual(tasks.map((task) => task.id), ['first', 'second']);
+});
+}
+
+// ---- test/first-minute--is-certified-review.test.js ----
+{
+const { isCertifiedReview } = require('../lib/first-minute');
+
+test('explicit boolean certification in either source certifies a review', () => {
+  assert.strictEqual(isCertifiedReview({ review: { agent_certified: true } }), true);
+  assert.strictEqual(isCertifiedReview({ metadata: { agent_certified: true } }), true);
+  assert.strictEqual(isCertifiedReview({
+    review: { agent_certified: false, agent_review_pass_count: 1 },
+    metadata: { agent_certified: true },
+  }), true);
+  assert.strictEqual(isCertifiedReview({ review: { agent_certified: 'true' } }), false);
+  assert.strictEqual(isCertifiedReview({ metadata: { agent_certified: 1 } }), false);
+});
+
+test('two review passes are sufficient, including numeric strings and metadata', () => {
+  for (const source of ['review', 'metadata']) {
+    for (const count of [0, 1, -1]) {
+      assert.strictEqual(isCertifiedReview({ [source]: { agent_review_pass_count: count } }), false);
+    }
+    for (const count of [2, 3, '2']) {
+      assert.strictEqual(isCertifiedReview({ [source]: { agent_review_pass_count: count } }), true);
+    }
+  }
+});
+
+test('a truthy review count takes precedence while zero falls back to metadata', () => {
+  assert.strictEqual(isCertifiedReview({
+    review: { agent_review_pass_count: 1 },
+    metadata: { agent_review_pass_count: 3 },
+  }), false);
+  assert.strictEqual(isCertifiedReview({
+    review: { agent_review_pass_count: 0 },
+    metadata: { agent_review_pass_count: 2 },
+  }), true);
+  assert.strictEqual(isCertifiedReview({
+    review: { agent_review_pass_count: '0' },
+    metadata: { agent_review_pass_count: 2 },
+  }), false);
+});
+
+test('missing or empty review data is uncertified', () => {
+  assert.strictEqual(isCertifiedReview(), false);
+  for (const task of [null, {}, { review: {} }, { metadata: {} }, { review: null, metadata: null }]) {
+    assert.strictEqual(isCertifiedReview(task), false);
+  }
+});
+
+test('invalid numeric counts are uncertified unless explicitly certified', () => {
+  assert.strictEqual(isCertifiedReview({ review: { agent_review_pass_count: 'invalid' } }), false);
+  assert.strictEqual(isCertifiedReview({ metadata: { agent_review_pass_count: 'invalid' } }), false);
+  assert.strictEqual(isCertifiedReview({
+    review: { agent_review_pass_count: 'invalid' },
+    metadata: { agent_certified: true },
+  }), true);
+});
+}
+
+// ---- test/first-minute--is-fresh-workspace.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { isFreshWorkspace } = require('../lib/first-minute');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'first-minute-fresh-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('an empty folder is fresh until an atris directory exists', (t) => {
+  const root = workspace(t);
+  assert.strictEqual(isFreshWorkspace(root), true);
+
+  fs.mkdirSync(path.join(root, 'atris'));
+  assert.strictEqual(isFreshWorkspace(root), false);
+});
+
+test('ordinary project files and a hidden .atris directory still count as fresh', (t) => {
+  const root = workspace(t);
+  fs.writeFileSync(path.join(root, 'README.md'), '# Example project\n');
+  fs.mkdirSync(path.join(root, '.atris'));
+  assert.strictEqual(isFreshWorkspace(root), true);
+});
+
+test('a file named atris also makes the workspace non-fresh', (t) => {
+  const root = workspace(t);
+  fs.writeFileSync(path.join(root, 'atris'), '');
+  assert.strictEqual(isFreshWorkspace(root), false);
+});
+
+test('a missing root is fresh and the check does not create it', (t) => {
+  const root = path.join(workspace(t), 'missing');
+  assert.strictEqual(isFreshWorkspace(root), true);
+  assert.strictEqual(fs.existsSync(root), false);
+});
+}
+
+// ---- test/first-minute--list-user-visible-work.test.js ----
+{
+require('./helpers/clean-temp');
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { listUserVisibleWork } = require('../lib/first-minute');
+
+function makeRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-first-minute-'));
+}
+
+test('listUserVisibleWork returns visible files and non-empty dirs sorted', () => {
+  const root = makeRoot();
+  fs.writeFileSync(path.join(root, 'zeta.txt'), 'z');
+  fs.writeFileSync(path.join(root, 'alpha.md'), 'a');
+  fs.mkdirSync(path.join(root, 'middle-dir'));
+  fs.writeFileSync(path.join(root, 'middle-dir', 'inner.js'), 'x');
+
+  const result = listUserVisibleWork(root);
+
+  assert.deepStrictEqual(result, ['alpha.md', 'middle-dir', 'zeta.txt']);
+});
+
+test('listUserVisibleWork hides dotfiles, task db files, and empty dirs', () => {
+  const root = makeRoot();
+  fs.writeFileSync(path.join(root, '.hidden'), 'h');
+  fs.writeFileSync(path.join(root, '.atris-later'), 'l');
+  fs.writeFileSync(path.join(root, 'tasks.db'), 'd');
+  fs.writeFileSync(path.join(root, 'tasks.db-wal'), 'w');
+  fs.writeFileSync(path.join(root, 'tasks.db-shm'), 's');
+  fs.mkdirSync(path.join(root, '.config'));
+  fs.writeFileSync(path.join(root, '.config', 'x'), 'x');
+  fs.mkdirSync(path.join(root, 'empty-dir'));
+  fs.mkdirSync(path.join(root, 'only-hidden'));
+  fs.writeFileSync(path.join(root, 'only-hidden', '.secret'), 's');
+  fs.writeFileSync(path.join(root, 'real.txt'), 'r');
+
+  const result = listUserVisibleWork(root);
+
+  assert.deepStrictEqual(result, ['real.txt']);
+});
+
+test('listUserVisibleWork returns empty array for missing or empty roots', () => {
+  const missing = path.join(makeRoot(), 'does-not-exist');
+  assert.deepStrictEqual(listUserVisibleWork(missing), []);
+
+  const empty = makeRoot();
+  assert.deepStrictEqual(listUserVisibleWork(empty), []);
+});
+}
+
+// ---- test/first-minute--spoken-later-note.test.js ----
+{
+const { spokenLaterNote } = require('../lib/first-minute');
+
+test('spokenLaterNote normalizes whitespace and removes trailing punctuation', () => {
+  assert.strictEqual(
+    spokenLaterNote('  Finish\t the checkout\nflow, then review it.!?;:  '),
+    'Finish the checkout flow, then review it',
+  );
+  assert.strictEqual(spokenLaterNote('Keep the API-name (v2)'), 'Keep the API-name (v2)');
+});
+
+test('spokenLaterNote returns an empty string for missing or blank notes', () => {
+  for (const value of [undefined, null, '', ' \t\r\n ', false, 0, '!?;:,']) {
+    assert.strictEqual(spokenLaterNote(value), '', `input: ${String(value)}`);
+  }
+});
+
+test('spokenLaterNote preserves existing ellipses', () => {
+  assert.strictEqual(spokenLaterNote('  Pick this up later...  '), 'Pick this up later...');
+});
+
+test('spokenLaterNote clips long notes at a word boundary', () => {
+  const prefix = 'a'.repeat(60);
+  assert.strictEqual(
+    spokenLaterNote(`${prefix} finish the checkout tomorrow`),
+    `${prefix} finish...`,
+  );
+});
+
+test('spokenLaterNote respects the length limit even without word boundaries', () => {
+  assert.strictEqual(spokenLaterNote('x'.repeat(72)), 'x'.repeat(72));
+  assert.strictEqual(spokenLaterNote('x'.repeat(73)), `${'x'.repeat(69)}...`);
+});
+}
+
+// ---- test/first-minute--task-started-at.test.js ----
+{
+const { taskStartedAt } = require('../lib/first-minute');
+
+// Fixed instants, built with Date.UTC so no clock or local time zone is read.
+const CREATED = Date.UTC(2026, 9, 1, 9, 0, 0);
+const CLAIMED = Date.UTC(2026, 9, 2, 15, 30, 0);
+
+test('taskStartedAt prefers claimed_at over created_at when both are numbers', () => {
+  const task = { created_at: CREATED, claimed_at: CLAIMED };
+  assert.strictEqual(taskStartedAt(task), CLAIMED);
+});
+
+test('taskStartedAt falls back to created_at when claimed_at is missing, null, or empty', () => {
+  assert.strictEqual(taskStartedAt({ created_at: CREATED }), CREATED);
+  assert.strictEqual(taskStartedAt({ created_at: CREATED, claimed_at: null }), CREATED);
+  assert.strictEqual(taskStartedAt({ created_at: CREATED, claimed_at: '' }), CREATED);
+});
+
+test('taskStartedAt reads ISO strings with a Z suffix as UTC milliseconds', () => {
+  const task = {
+    created_at: '2026-10-01T09:00:00Z',
+    claimed_at: '2026-10-02T15:30:00.000Z',
+  };
+  assert.strictEqual(taskStartedAt(task), CLAIMED);
+  assert.strictEqual(taskStartedAt({ created_at: '2026-10-01T09:00:00Z' }), CREATED);
+});
+
+test('taskStartedAt treats a numeric string as milliseconds', () => {
+  assert.strictEqual(taskStartedAt({ claimed_at: String(CLAIMED) }), CLAIMED);
+});
+
+test('taskStartedAt treats a zero claimed_at as unset and uses created_at', () => {
+  assert.strictEqual(taskStartedAt({ claimed_at: 0, created_at: CREATED }), CREATED);
+});
+
+test('taskStartedAt falls back to created_at when claimed_at cannot be parsed', () => {
+  const task = { claimed_at: 'not a date', created_at: CREATED };
+  assert.strictEqual(taskStartedAt(task), CREATED);
+});
+
+test('taskStartedAt returns 0 for a missing task or a task with no usable timestamps', () => {
+  assert.strictEqual(taskStartedAt(null), 0);
+  assert.strictEqual(taskStartedAt(undefined), 0);
+  assert.strictEqual(taskStartedAt({}), 0);
+  assert.strictEqual(taskStartedAt({ claimed_at: 'not a date', created_at: 'also not' }), 0);
+});
+}
+
+// ---- test/functional-owner--list-workspace-member-slugs.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { listWorkspaceMemberSlugs } = require('../lib/functional-owner');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'functional-owner-slugs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function addMember(root, name, contents = '# Member\n') {
+  const directory = path.join(root, 'atris', 'team', name);
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(directory, 'MEMBER.md'), contents);
+}
+
+test('lists member folders and excludes templates, files, and folders without MEMBER.md', (t) => {
+  const root = workspace(t);
+  addMember(root, 'architect');
+  addMember(root, 'validator');
+  addMember(root, '_template');
+  const team = path.join(root, 'atris', 'team');
+  fs.mkdirSync(path.join(team, 'unfinished'));
+  fs.mkdirSync(path.join(team, 'lowercase-card'));
+  fs.writeFileSync(path.join(team, 'lowercase-card', 'member.txt'), '# Member\n');
+  fs.writeFileSync(path.join(team, 'README.md'), '# Team\n');
+
+  const result = listWorkspaceMemberSlugs(root);
+  assert.ok(result instanceof Set);
+  assert.deepStrictEqual(result, new Set(['architect', 'validator']));
+});
+
+test('normalizes folder names, deduplicates slugs, and includes parked members', (t) => {
+  const root = workspace(t);
+  addMember(root, ' Task Planner! ');
+  addMember(root, 'task_planner');
+  addMember(root, 'Wiki...Miner');
+  addMember(root, 'researcher', '---\nstatus: parked\n---\n');
+
+  assert.deepStrictEqual(
+    listWorkspaceMemberSlugs(root),
+    new Set(['task-planner', 'wiki-miner', 'researcher'])
+  );
+});
+
+test('returns an empty set for missing, empty, or non-directory team paths', (t) => {
+  const root = workspace(t);
+  assert.deepStrictEqual(listWorkspaceMemberSlugs(root), new Set());
+
+  const team = path.join(root, 'atris', 'team');
+  fs.mkdirSync(team, { recursive: true });
+  assert.deepStrictEqual(listWorkspaceMemberSlugs(root), new Set());
+
+  fs.rmdirSync(team);
+  fs.writeFileSync(team, 'not a directory\n');
+  assert.deepStrictEqual(listWorkspaceMemberSlugs(root), new Set());
+});
+}
+
+// ---- test/functional-owner--normalize-owner-slug.test.js ----
+{
+const { normalizeOwnerSlug } = require('../lib/functional-owner');
+
+test('normalizes owner names and preserves existing slugs', () => {
+  assert.strictEqual(normalizeOwnerSlug('  Task Planner  '), 'task-planner');
+  assert.strictEqual(normalizeOwnerSlug('mission-lead'), 'mission-lead');
+  assert.strictEqual(normalizeOwnerSlug('Owner 42'), 'owner-42');
+});
+
+test('collapses punctuation and whitespace and removes boundary separators', () => {
+  assert.strictEqual(normalizeOwnerSlug('__Wiki...MINER / Team--2!!'), 'wiki-miner-team-2');
+  assert.strictEqual(normalizeOwnerSlug('\tSignal\nScout\r\n'), 'signal-scout');
+  assert.strictEqual(normalizeOwnerSlug('caf\u00e9 owner'), 'caf-owner');
+});
+
+test('returns an empty slug for missing, falsy, or separator-only input', () => {
+  for (const value of [undefined, null, '', false, 0, NaN, ' \t\n ', '___!!!', '\u65e5\u672c']) {
+    assert.strictEqual(normalizeOwnerSlug(value), '');
+  }
+  assert.strictEqual(normalizeOwnerSlug(), '');
+});
+
+test('converts truthy non-string input before normalization', () => {
+  assert.strictEqual(normalizeOwnerSlug(123), '123');
+  assert.strictEqual(normalizeOwnerSlug(true), 'true');
+});
+}
+
+// ---- test/gm-bet--mission-objective.test.js ----
+{
+const { missionObjective } = require('../lib/gm-bet');
+
+const yesRule = 'rule: a step marked "your yes" is locked until the owner says yes: publishing, pushing tags, releases, posting, sending, and merging to master are held by the guard on your PATH. when you reach that step, run the command once; it is held, and the owner gets a yes card. do the other steps, wait for the ping from gm-phone that says yes, then run it again. never work around the guard.';
+
+function bet(overrides = {}) {
+  return {
+    title: 'Write the setup guide...  ',
+    why_now: 'New users need a first step.',
+    expect: 'ten completed setups',
+    metric_source: 'setup reports',
+    check_date: '2030-06-15',
+    steps: [],
+    ...overrides,
+  };
+}
+
+test('formats the objective, numbered steps, approval, details, and check', () => {
+  const result = missionObjective(bet({
+    steps: [
+      { who: 'team', member: 'writer', text: 'Draft the guide', detail: 'Include one example' },
+      { who: 'team', text: 'Check the example' },
+      { who: 'you', member: 'publisher', text: 'Publish the guide' },
+    ],
+    verify: 'node --test test/guide.test.js',
+  }));
+
+  assert.strictEqual(result, [
+    'Write the setup guide.',
+    'why now: New users need a first step.',
+    'we expect ten completed setups, read from setup reports on 2030-06-15.',
+    'steps: 1. [writer] Draft the guide (Include one example) 2. [team] Check the example 3. [your yes] Publish the guide',
+    'done means this check passes: node --test test/guide.test.js',
+    yesRule,
+  ].join(' '));
+});
+
+test('chains handoffs only when a team step changes the assigned member', () => {
+  const input = bet({ steps: [
+    { who: 'team', member: 'writer', text: 'Draft' },
+    { who: 'you', member: 'owner', text: 'Approve' },
+    { who: 'team', text: 'Check spelling' },
+    { who: 'team', member: 'editor', text: 'Edit' },
+    { who: 'team', member: 'editor', text: 'Proofread' },
+    { who: 'team', member: 'writer', text: 'Revise' },
+  ] });
+  const expected = 'handoffs: you are writer; do your steps, then pass each step that belongs to another member with atris member handoff writer editor "[idea-7] Edit", then atris member handoff editor writer "[idea-7] Revise".';
+
+  assert.ok(missionObjective(input, { owner: 'writer', betId: 'idea-7' }).includes(expected));
+  assert.ok(missionObjective(input, { owner: 'writer' }).includes(
+    'atris member handoff writer editor "Edit", then atris member handoff editor writer "Revise".',
+  ));
+  assert.ok(!missionObjective(input).includes('handoffs:'));
+});
+
+test('empty steps omit optional handoffs and verification but retain the approval rule', () => {
+  assert.strictEqual(missionObjective(bet(), { owner: 'writer' }), [
+    'Write the setup guide.',
+    'why now: New users need a first step.',
+    'we expect ten completed setups, read from setup reports on 2030-06-15.',
+    'steps: ',
+    yesRule,
+  ].join(' '));
+});
+
+test('missing steps are rejected rather than producing an incomplete objective', () => {
+  assert.throws(() => missionObjective(bet({ steps: undefined })), TypeError);
+});
+}
+
+// ---- test/gm-season--replay-rows.test.js ----
+{
+const { replayRows } = require('../lib/gm-season');
+
+// replayRows is pure: plays in, row keys out. No clock, no disk, no env.
+function play(member, club = undefined) {
+  return club === undefined ? { member, kind: 'landed' } : { member, club, kind: 'landed' };
+}
+
+test('replayRows ranks members by play count, ties by name, and ignores input order', () => {
+  const plays = [
+    play('dee'),
+    play('bo'),
+    play('ana'),
+    play('cy'),
+    play('ana'),
+    play('bo'),
+    play('ana'),
+    play('cy'),
+  ];
+  assert.deepStrictEqual(replayRows(plays), ['ana', 'bo', 'cy', 'dee']);
+  assert.deepStrictEqual(replayRows(plays.slice().reverse()), ['ana', 'bo', 'cy', 'dee']);
+});
+
+test('replayRows caps the rows at limit, and at ten by default', () => {
+  const plays = [play('ana'), play('ana'), play('bo'), play('cy')];
+  assert.deepStrictEqual(replayRows(plays, { limit: 2 }), ['ana', 'bo']);
+  assert.deepStrictEqual(replayRows(plays, { limit: 0 }), []);
+
+  const twelve = Array.from({ length: 12 }, (_, i) => play(`m${String(i).padStart(2, '0')}`));
+  const defaultRows = replayRows(twelve);
+  assert.equal(defaultRows.length, 10);
+  assert.deepStrictEqual(defaultRows, Array.from({ length: 10 }, (_, i) => `m${String(i).padStart(2, '0')}`));
+});
+
+test('replayRows keys by club in league mode, labels missing clubs "?", and skips missing members', () => {
+  const plays = [
+    play('ana', 'alpha'),
+    play('bo', 'alpha'),
+    play('ana', 'beta'),
+    play('cy'),
+  ];
+  assert.deepStrictEqual(replayRows(plays, { byClub: true }), ['alpha', '?', 'beta']);
+
+  const noMember = [play(''), play(null), play('ana')];
+  assert.deepStrictEqual(replayRows(noMember), ['ana']);
+});
+
+test('replayRows returns no rows for empty input', () => {
+  assert.deepStrictEqual(replayRows(), []);
+  assert.deepStrictEqual(replayRows([]), []);
+  assert.deepStrictEqual(replayRows([], { byClub: true }), []);
+});
+}
+
+// ---- test/gm-target--load-claim-history.test.js ----
+{
+const { DatabaseSync } = require('node:sqlite');
+const { loadClaimHistory } = require('../lib/gm-target');
+
+// No filesystem or home-directory access: each test owns an in-memory database.
+function database(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE tasks (id TEXT PRIMARY KEY, workspace_root TEXT, status TEXT);
+    CREATE TABLE task_events (
+      task_id TEXT, workspace_root TEXT, event_type TEXT,
+      actor TEXT, created_at INTEGER, version INTEGER
+    );
+  `);
+  return db;
+}
+
+function event(db, task, workspace, type, actor, at, version) {
+  db.prepare('INSERT INTO task_events VALUES (?, ?, ?, ?, ?, ?)')
+    .run(task, workspace, type, actor, at, version);
+  return Object.assign(Object.create(null), {
+    task_id: task, event_type: type, actor, created_at: at, version,
+  });
+}
+
+test('loads full histories for recent workspace tasks in task and version order', t => {
+  const db = database(t);
+  const since = Date.parse('2025-01-15T00:00:00Z');
+  const later = event(db, 'b', 'workspace', 'completed', 'bea', since + 1, 2);
+  const first = event(db, 'a', 'workspace', 'claimed', 'ada', since - 100, 1);
+  const boundary = event(db, 'a', 'workspace', 'proof_ready', 'ada', since, 2);
+  const earlier = event(db, 'b', 'workspace', 'claimed', 'bea', since - 200, 1);
+  event(db, 'old', 'workspace', 'claimed', 'old', since - 1, 1);
+  event(db, 'foreign', 'elsewhere', 'claimed', 'other', since + 1, 1);
+
+  const history = loadClaimHistory(db, 'workspace', since);
+  assert.ok(history instanceof Map);
+  assert.deepStrictEqual([...history], [
+    ['a', [first, boundary]],
+    ['b', [earlier, later]],
+  ]);
+});
+
+test('includes old currently claimed tasks and does not duplicate recent claims', t => {
+  const db = database(t);
+  const since = Date.parse('2025-01-15T00:00:00Z');
+  const insert = db.prepare('INSERT INTO tasks VALUES (?, ?, ?)');
+  insert.run('old', 'workspace', 'claimed');
+  insert.run('recent', 'workspace', 'claimed');
+  insert.run('released', 'workspace', 'open');
+  insert.run('foreign', 'elsewhere', 'claimed');
+  const old = event(db, 'old', 'workspace', 'claimed', null, since - 100, 1);
+  const recent = event(db, 'recent', 'workspace', 'claimed', 'ada', since, 1);
+  event(db, 'released', 'workspace', 'claim_released', 'bea', since - 1, 1);
+  event(db, 'foreign', 'elsewhere', 'claimed', 'other', since - 1, 1);
+
+  assert.deepStrictEqual([...loadClaimHistory(db, 'workspace', since)], [
+    ['old', [old]],
+    ['recent', [recent]],
+  ]);
+});
+
+test('returns an empty map when no histories match', t => {
+  const db = database(t);
+  const since = Date.parse('2025-01-15T00:00:00Z');
+  assert.deepStrictEqual(loadClaimHistory(db, 'workspace', since), new Map());
+  event(db, 'foreign', 'elsewhere', 'claimed', 'other', since, 1);
+  assert.deepStrictEqual(loadClaimHistory(db, 'workspace', since), new Map());
+});
+
+test('propagates database query errors', t => {
+  const db = database(t);
+  db.exec('DROP TABLE task_events');
+  assert.throws(() => loadClaimHistory(db, 'workspace', 0), /no such table: task_events/);
+});
+}
+
+// ---- test/gm-target--week-key.test.js ----
+{
+const { weekKey } = require('../lib/gm-target');
+
+// Every date is built from local parts so the expected key is the same in any
+// time zone: weekKey reads the local calendar, and so do these.
+const local = (y, m, d, h = 12, min = 0, s = 0, ms = 0) => new Date(y, m - 1, d, h, min, s, ms).getTime();
+
+test('weekKey gives the local monday date for any day in that week', () => {
+  // Monday 2026-10-19 through Sunday 2026-10-25 all belong to the week of the 19th.
+  for (let day = 19; day <= 25; day += 1) {
+    assert.strictEqual(weekKey(local(2026, 10, day)), '2026-10-19', `oct ${day}`);
+  }
+  // A Monday maps to itself, a Wednesday to the Monday before it.
+  assert.strictEqual(weekKey(local(2026, 10, 19)), '2026-10-19');
+  assert.strictEqual(weekKey(local(2026, 10, 21)), '2026-10-19');
+});
+
+test('weekKey rolls over at monday local midnight, not at sunday', () => {
+  assert.strictEqual(weekKey(local(2026, 10, 19, 0, 0, 0, 0)), '2026-10-19');
+  assert.strictEqual(weekKey(local(2026, 10, 19, 0, 0, 0, 0) - 1), '2026-10-12');
+  assert.strictEqual(weekKey(local(2026, 10, 25, 23, 59, 59, 999)), '2026-10-19');
+  assert.strictEqual(weekKey(local(2026, 10, 26, 0, 0, 0, 0)), '2026-10-26');
+});
+
+test('weekKey crosses month, year, and leap-day boundaries', () => {
+  // Sunday 2026-11-01 still counts toward the week that began 2026-10-26.
+  assert.strictEqual(weekKey(local(2026, 11, 1)), '2026-10-26');
+  // Thursday 2026-01-01 belongs to the week that began Monday 2025-12-29.
+  assert.strictEqual(weekKey(local(2026, 1, 1)), '2025-12-29');
+  // Thursday 2024-02-29 (leap day) belongs to the week of Monday 2024-02-26.
+  assert.strictEqual(weekKey(local(2024, 2, 29)), '2024-02-26');
+  // Monday 2024-03-04 is the first day of the next week.
+  assert.strictEqual(weekKey(local(2024, 3, 4)), '2024-03-04');
+});
+
+test('weekKey stays on the right monday across daylight saving changes', () => {
+  // US clocks moved on 2026-03-08 and 2026-11-01; by-date math must not slip a day.
+  assert.strictEqual(weekKey(local(2026, 3, 8)), '2026-03-02');
+  assert.strictEqual(weekKey(local(2026, 3, 9)), '2026-03-09');
+  assert.strictEqual(weekKey(local(2026, 11, 2)), '2026-11-02');
+  assert.strictEqual(weekKey(local(2026, 11, 1, 23, 30)), '2026-10-26');
+});
+
+test('weekKey always returns a zero-padded YYYY-MM-DD string that sorts by week', () => {
+  const key = weekKey(local(2026, 1, 7));
+  assert.strictEqual(key, '2026-01-05');
+  assert.match(key, /^\d{4}-\d{2}-\d{2}$/);
+
+  const keys = [local(2026, 1, 1), local(2025, 12, 20), local(2026, 10, 21), local(2026, 2, 3)].map(weekKey);
+  assert.deepStrictEqual(keys, ['2025-12-29', '2025-12-15', '2026-10-19', '2026-02-02']);
+  assert.deepStrictEqual([...keys].sort(), ['2025-12-15', '2025-12-29', '2026-02-02', '2026-10-19']);
+});
+
+test('weekKey gives the same key for two moments in one week and different keys across weeks', () => {
+  assert.strictEqual(weekKey(local(2026, 10, 20, 1)), weekKey(local(2026, 10, 24, 23)));
+  assert.notStrictEqual(weekKey(local(2026, 10, 25, 23)), weekKey(local(2026, 10, 26, 1)));
+});
+
+test('weekKey on an unusable moment never yields a valid week key', () => {
+  for (const bad of [NaN, 'not a date', {}]) {
+    assert.doesNotMatch(weekKey(bad), /^\d{4}-\d{2}-\d{2}$/, String(bad));
+  }
+});
+}
+
+// ---- test/hire--render-hire.test.js ----
+{
+const { renderHire } = require('../commands/hire');
+
+// Fixed clock: every relative time in the output is computed from this, never from the real one.
+const NOW = Date.parse('2026-10-23T23:00:00Z');
+const CHECK_IN = 'Check in each morning: atris hires';
+
+test('renderHire lays out a new hire with every field', () => {
+  const out = renderHire({
+    created: true,
+    member: { name: 'Maya', job: 'grow the newsletter' },
+    inbox: { address: 'maya@example.test' },
+    allowance: { monthly_usd: 50, note: 'Resets on the 1st.' },
+    schedule: { label: 'nightly at 2 AM', enabled: true },
+    next_run_at: '2026-10-24T02:00:00Z',
+    outreach: { requested: true, note: 'Uses a normal inbox for now.' },
+  }, NOW);
+
+  assert.strictEqual(out, [
+    'Hired Maya.',
+    'Job: grow the newsletter',
+    'Inbox: maya@example.test',
+    'Allowance: $50 a month. You still approve every purchase.',
+    '  Resets on the 1st.',
+    'Works nightly at 2 AM. First run in 3 h.',
+    'Outreach: Uses a normal inbox for now.',
+    '',
+    CHECK_IN,
+  ].join('\n'));
+});
+
+test('renderHire says so when the hire already existed, and respects a paused schedule', () => {
+  const out = renderHire({
+    created: false,
+    member: { name: 'Leo' },
+    allowance: { monthly_usd: 0 },
+    schedule: { label: 'hourly', enabled: false },
+    next_run_at: '2026-10-24T02:00:00Z',
+  }, NOW);
+
+  assert.strictEqual(out, [
+    'Leo was already hired. Same hire, nothing duplicated.',
+    'Allowance: none. It cannot ask to spend money.',
+    'Works hourly. Asleep right now.',
+    '',
+    CHECK_IN,
+  ].join('\n'));
+  assert.doesNotMatch(out, /First run/);
+  assert.doesNotMatch(out, /Inbox:/);
+  assert.doesNotMatch(out, /Outreach:/);
+});
+
+test('renderHire clips a long job to 200 characters and formats cents', () => {
+  const out = renderHire({
+    created: true,
+    member: { name: 'Sam', job: 'a'.repeat(250) },
+    allowance: { monthly_usd: 12.5 },
+  }, NOW);
+  const lines = out.split('\n');
+
+  assert.strictEqual(lines[1], `Job: ${'a'.repeat(199)}…`);
+  assert.strictEqual(lines[1].length, 'Job: '.length + 200);
+  assert.strictEqual(lines[2], 'Allowance: $12.50 a month. You still approve every purchase.');
+  assert.strictEqual(lines[3], 'Works on its schedule.');
+  assert.strictEqual(lines[lines.length - 1], CHECK_IN);
+});
+
+test('renderHire still returns a full check-in when given no data', () => {
+  const out = renderHire();
+
+  assert.strictEqual(typeof out, 'string');
+  assert.match(out, /Allowance: none\. It cannot ask to spend money\./);
+  assert.match(out, /Works on its schedule\./);
+  assert.strictEqual(out.split('\n').pop(), CHECK_IN);
+});
+}
+
+// ---- test/inspect-fields--inspect-text-lines.test.js ----
+{
+const { inspectTextLines } = require('../lib/inspect-fields');
+
+test('one field returns its value without a field label', () => {
+  assert.deepStrictEqual(inspectTextLines(['status'], { status: 'active' }), ['active']);
+  assert.deepStrictEqual(inspectTextLines(['title'], { title: '' }), ['']);
+});
+
+test('multiple fields retain requested order and format scalar values', () => {
+  assert.deepStrictEqual(
+    inspectTextLines(['title', 'enabled', 'count', 'missing', 'empty'], {
+      count: 0,
+      enabled: false,
+      title: 'inspect this task',
+      empty: null,
+    }),
+    ['title: inspect this task', 'enabled: false', 'count: 0', 'missing: null', 'empty: null']
+  );
+});
+
+test('special fields render acknowledgement, pings, runner, and review', () => {
+  assert.deepStrictEqual(
+    inspectTextLines(['ack', 'pings', 'runner', 'review'], {
+      ack: { acknowledged: true, status: 'ready', acknowledged_at: '2026-01-02T03:04:05Z' },
+      pings: { pending: 1, total: 3 },
+      runner: { runner: 'manual', model: 'example-model' },
+      review: { approved: false },
+    }),
+    [
+      'ack: ready @ 2026-01-02T03:04:05Z',
+      'pings: 1 pending / 3 total',
+      'runner: manual (example-model)',
+      'review: {"approved":false}',
+    ]
+  );
+  assert.deepStrictEqual(inspectTextLines(['ack'], { ack: { acknowledged: true } }), ['acknowledged']);
+  assert.deepStrictEqual(inspectTextLines(['pings'], { pings: { pending: 2, total: 2 } }), ['2']);
+  assert.deepStrictEqual(inspectTextLines(['runner'], { runner: {} }), ['manual']);
+});
+
+test('empty fields and missing values have explicit empty or fallback output', () => {
+  assert.deepStrictEqual(inspectTextLines([], {}), []);
+  assert.deepStrictEqual(inspectTextLines(['status'], {}), ['null']);
+  assert.deepStrictEqual(inspectTextLines(['ack', 'pings'], {}), ['ack: unacknowledged', 'pings: 0']);
+});
+}
+
+// ---- test/inspect-fields--strip-inspect-args.test.js ----
+{
+const { stripInspectArgs } = require('../lib/inspect-fields');
+
+test('removes inspect flags and field lists while preserving remaining arguments', () => {
+  const args = ['--json', 'task-ref', '--fields', 'status,title', '--verbose', 'extra'];
+  const original = args.slice();
+
+  assert.deepStrictEqual(stripInspectArgs(args), ['task-ref', '--verbose', 'extra']);
+  assert.deepStrictEqual(args, original);
+});
+
+test('removes repeated inspect flags wherever they appear', () => {
+  assert.deepStrictEqual(
+    stripInspectArgs(['--fields', 'status', 'ref', '--json', '--fields', 'title', '--json']),
+    ['ref']
+  );
+});
+
+test('supports a custom field flag and preserves the default flag', () => {
+  assert.deepStrictEqual(
+    stripInspectArgs(['--select', 'status', '--fields', 'title', 'ref', '--json'], {
+      flagName: '--select',
+    }),
+    ['--fields', 'title', 'ref']
+  );
+});
+
+test('returns an empty array for empty input or only inspect arguments', () => {
+  assert.deepStrictEqual(stripInspectArgs([]), []);
+  assert.deepStrictEqual(stripInspectArgs(['--json', '--fields', 'status']), []);
+  assert.deepStrictEqual(stripInspectArgs(['--fields']), []);
+});
+
+test('preserves unrelated values and matches flag names exactly', () => {
+  assert.deepStrictEqual(
+    stripInspectArgs(['--json=true', '--fields=status', '--JSON', 0, null, false]),
+    ['--json=true', '--fields=status', '--JSON', 0, null, false]
+  );
+});
+}
+
+// ---- test/known-commands--suggest-commands.test.js ----
+{
+const { suggestCommands } = require('../lib/known-commands');
+
+test('suggests a command for a transposed typo and normalizes input', () => {
+  assert.deepStrictEqual(suggestCommands('taks'), ['task']);
+  assert.deepStrictEqual(suggestCommands('  TAKS  '), ['task']);
+  assert.deepStrictEqual(suggestCommands('task'), ['task']);
+});
+
+test('context aliases return the primary suggestion before extras without duplicates', () => {
+  assert.deepStrictEqual(suggestCommands('context'), ['activate', 'status']);
+  assert.deepStrictEqual(suggestCommands('  CTX  '), ['activate', 'status']);
+});
+
+test('context suggestions respect the supplied command list', () => {
+  assert.deepStrictEqual(suggestCommands('context', ['status']), ['status']);
+  assert.deepStrictEqual(suggestCommands('ctx', ['activate']), ['activate']);
+  assert.deepStrictEqual(suggestCommands('context', []), []);
+});
+
+test('custom candidates exclude private commands and break equal-distance ties by order', () => {
+  assert.deepStrictEqual(suggestCommands('_task', ['_task']), []);
+  assert.deepStrictEqual(suggestCommands('cat', ['bat', 'car']), ['bat']);
+  assert.deepStrictEqual(suggestCommands('cat', ['car', 'bat']), ['car']);
+});
+
+test('empty, non-string, and unrelated inputs return no suggestions', () => {
+  for (const input of [undefined, null, '', '   ', false, 123, {}, []]) {
+    assert.deepStrictEqual(suggestCommands(input), []);
+  }
+  assert.deepStrictEqual(suggestCommands('zzzzzzzzzzzz'), []);
+  assert.deepStrictEqual(suggestCommands('task', []), []);
+});
+}
+
+// ---- test/loop-doctor--latest-mission-records.test.js ----
+{
+const { latestMissionRecords } = require('../lib/loop-doctor');
+
+test('keeps the last row for each mission id, in first-seen order', () => {
+  const rows = [
+    { id: 'a', status: 'running' },
+    { id: 'b', status: 'running' },
+    { id: 'a', status: 'completed' },
+  ];
+  const out = latestMissionRecords(rows);
+  assert.deepStrictEqual(out, [
+    { id: 'a', status: 'completed' },
+    { id: 'b', status: 'running' },
+  ]);
+  assert.strictEqual(out[0], rows[2]);
+  assert.strictEqual(out[1], rows[1]);
+});
+
+test('unwraps rows that carry the mission under a mission key', () => {
+  const inner = { id: 'm1', status: 'paused' };
+  const out = latestMissionRecords([{ ts: '2026-01-01T00:00:00Z', mission: inner }]);
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0], inner);
+});
+
+test('a later wrapped row replaces an earlier flat row with the same id', () => {
+  const out = latestMissionRecords([
+    { id: 'm1', status: 'running' },
+    { mission: { id: 'm1', status: 'stopped' } },
+  ]);
+  assert.deepStrictEqual(out, [{ id: 'm1', status: 'stopped' }]);
+});
+
+test('falls back to row.mission_id when the mission has no id', () => {
+  const out = latestMissionRecords([
+    { mission_id: 'm9', mission: { status: 'running' } },
+    { mission_id: 'm9', mission: { status: 'done' } },
+  ]);
+  assert.deepStrictEqual(out, [{ status: 'done' }]);
+});
+
+test('stringifies numeric ids so 7 and "7" are the same mission', () => {
+  const out = latestMissionRecords([
+    { id: 7, status: 'running' },
+    { id: '7', status: 'done' },
+  ]);
+  assert.deepStrictEqual(out, [{ id: '7', status: 'done' }]);
+});
+
+test('rows without any id are kept separately, keyed by their position', () => {
+  const out = latestMissionRecords([
+    { status: 'one' },
+    { status: 'two' },
+  ]);
+  assert.deepStrictEqual(out, [{ status: 'one' }, { status: 'two' }]);
+});
+
+test('skips null and non-object rows', () => {
+  const out = latestMissionRecords([
+    null,
+    undefined,
+    'text',
+    42,
+    { id: 'keep', status: 'running' },
+    { status: 'no-id' },
+  ]);
+  assert.deepStrictEqual(out, [
+    { id: 'keep', status: 'running' },
+    { status: 'no-id' },
+  ]);
+});
+
+test('a non-object mission value is ignored and the row itself is used', () => {
+  const row = { id: 'm2', mission: 'not-an-object', status: 'running' };
+  const out = latestMissionRecords([row]);
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0], row);
+});
+
+test('empty input gives an empty list', () => {
+  assert.deepStrictEqual(latestMissionRecords([]), []);
+});
+
+test('input that is not an array throws instead of returning a list', () => {
+  assert.throws(() => latestMissionRecords(undefined), TypeError);
+  assert.throws(() => latestMissionRecords(null), TypeError);
+});
+}
+
+// ---- test/manifest--filter-sync-files.test.js ----
+{
+// filterSyncFiles drops paths that sync must never touch: anything under a
+// skipped directory such as node_modules, .atris, or .git. It is pure: no
+// filesystem, no environment, no clock. These tests only pass plain objects in.
+
+const { filterSyncFiles } = require('../lib/manifest');
+
+const entry = (hash, size = 1) => ({ hash, size });
+
+test('drops files under ignored directories and keeps ordinary paths', () => {
+  const input = {
+    '/notes.md': entry('a'),
+    '/docs/guide.md': entry('b'),
+    '/node_modules/left-pad/index.js': entry('c'),
+    '/.atris/state.json': entry('d'),
+    '/.git/HEAD': entry('e'),
+    '/src/tmp/scratch.txt': entry('f'),
+    '/Library/Preferences/app.plist': entry('g'),
+  };
+
+  const out = filterSyncFiles(input);
+
+  assert.deepStrictEqual(out, {
+    '/notes.md': entry('a'),
+    '/docs/guide.md': entry('b'),
+  });
+});
+
+test('keeps .github and top-level dotfiles, but drops files in nested dot directories', () => {
+  const input = {
+    '/.github/workflows/ci.yml': entry('ci'),
+    '/.env.example': entry('env'),
+    '/src/.hidden/secret.js': entry('hidden'),
+    '/.claude/settings.json': entry('claude'),
+  };
+
+  const out = filterSyncFiles(input);
+
+  assert.deepStrictEqual(Object.keys(out).sort(), [
+    '/.env.example',
+    '/.github/workflows/ci.yml',
+  ]);
+});
+
+test('treats Windows-style backslash paths the same as slash paths', () => {
+  const input = {
+    'docs\\readme.md': entry('ok'),
+    '\\node_modules\\pkg\\index.js': entry('skip-1'),
+    '\\.atris\\state.json': entry('skip-2'),
+  };
+
+  const out = filterSyncFiles(input);
+
+  assert.deepStrictEqual(out, { 'docs\\readme.md': entry('ok') });
+});
+
+test('returns an empty object for missing, null, or empty input', () => {
+  assert.deepStrictEqual(filterSyncFiles(), {});
+  assert.deepStrictEqual(filterSyncFiles(undefined), {});
+  assert.deepStrictEqual(filterSyncFiles(null), {});
+  assert.deepStrictEqual(filterSyncFiles({}), {});
+});
+
+test('does not mutate the input and passes each kept entry through unchanged', () => {
+  const kept = entry('keep', 42);
+  const input = {
+    '/keep.md': kept,
+    '/node_modules/drop.js': entry('drop'),
+  };
+  const before = JSON.stringify(input);
+
+  const out = filterSyncFiles(input);
+
+  assert.equal(JSON.stringify(input), before, 'input object was changed');
+  assert.ok(Object.keys(input).includes('/node_modules/drop.js'));
+  assert.strictEqual(out['/keep.md'], kept, 'kept entry should be the same object');
+  assert.notStrictEqual(out, input, 'should return a new object');
+});
+}
+
+// ---- test/map-refs--existing-map-docs.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { existingMapDocs } = require('../lib/map-refs');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-existing-map-docs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('returns both existing map documents in canonical order, ignoring other files', t => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'atris', 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris', 'refs', 'MAP-NOTES.md'), 'notes');
+  fs.writeFileSync(path.join(root, 'atris', 'MAP.md'), 'map');
+  fs.writeFileSync(path.join(root, 'atris', 'OTHER.md'), 'other');
+
+  assert.deepStrictEqual(existingMapDocs(root), ['atris/MAP.md', 'atris/refs/MAP-NOTES.md']);
+});
+
+test('returns only regular files and notices documents added or removed between calls', t => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'atris', 'MAP.md'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'atris', 'refs'));
+  const notes = path.join(root, 'atris', 'refs', 'MAP-NOTES.md');
+  fs.writeFileSync(notes, '');
+
+  assert.deepStrictEqual(existingMapDocs(root), ['atris/refs/MAP-NOTES.md']);
+  fs.rmdirSync(path.join(root, 'atris', 'MAP.md'));
+  fs.writeFileSync(path.join(root, 'atris', 'MAP.md'), '');
+  fs.unlinkSync(notes);
+  assert.deepStrictEqual(existingMapDocs(root), ['atris/MAP.md']);
+});
+
+test('returns an empty array for missing documents and missing roots', t => {
+  const root = fixture(t);
+
+  assert.deepStrictEqual(existingMapDocs(root), []);
+  assert.deepStrictEqual(existingMapDocs(path.join(root, 'missing')), []);
+});
+
+test('returns an empty array when a parent component is a file', t => {
+  const root = fixture(t);
+  fs.writeFileSync(path.join(root, 'atris'), 'not a directory');
+
+  assert.deepStrictEqual(existingMapDocs(root), []);
+});
+}
+
+// ---- test/member-autoland--code-status.test.js ----
+{
+const { codeStatus } = require('../lib/member-autoland');
+
+test('keeps real changes and drops atris bookkeeping files', () => {
+  const state = {
+    status: [
+      ' M lib/member-autoland.js',
+      '?? src/new-file.js',
+      '?? .atris/state/tasks.projection.json',
+      '?? atris/runs/run-1/receipt.md',
+      '?? atris/status/now.json',
+      '?? atris/logs/journal.jsonl',
+      '?? atris/team/max/logs/2026-01-01.md',
+    ].join('\n'),
+  };
+  assert.equal(codeStatus(state), ' M lib/member-autoland.js\n?? src/new-file.js');
+});
+
+test('a tracked edit under a bookkeeping path still counts as a code change', () => {
+  // Only '?? ' untracked lines are bookkeeping; a modified tracked file in
+  // atris/logs is real state the caller must see.
+  const state = { status: ' M atris/logs/journal.jsonl\n?? .atris/state/x.json' };
+  assert.equal(codeStatus(state), ' M atris/logs/journal.jsonl');
+});
+
+test('a nested untracked team path is not bookkeeping', () => {
+  // atris/team/<one segment>/logs/ is filtered; anything deeper is kept.
+  const state = { status: '?? atris/team/max/logs/day.md\n?? atris/team/a/b/logs/day.md' };
+  assert.equal(codeStatus(state), '?? atris/team/a/b/logs/day.md');
+});
+
+test('returns empty string when only bookkeeping or nothing is left', () => {
+  assert.equal(codeStatus({ status: '?? .atris/state/x\n?? atris/logs/y' }), '');
+  assert.equal(codeStatus({ status: '' }), '');
+});
+
+test('returns null when the state or its status is missing', () => {
+  assert.equal(codeStatus(null), null);
+  assert.equal(codeStatus(undefined), null);
+  assert.equal(codeStatus({}), null);
+  assert.equal(codeStatus({ status: null }), null);
+});
+}
+
+// ---- test/member-export--agent-name.test.js ----
+{
+// agentName turns a member folder name into one form both Claude Code and
+// Codex accept: lowercase letters, digits, and hyphens.
+
+const { agentName } = require('../lib/member-export');
+
+test('a normal member slug becomes a lowercase hyphenated agent name', () => {
+  assert.strictEqual(agentName('validator'), 'validator');
+  assert.strictEqual(agentName('Chief-Of-Staff'), 'chief-of-staff');
+  assert.strictEqual(agentName('Reviewer_One'), 'reviewer-one');
+  assert.strictEqual(agentName('Scout.Lead'), 'scout-lead');
+});
+
+test('punctuation, spaces, and repeated separators collapse, and real hyphens stay', () => {
+  assert.strictEqual(agentName('  Hello World!! '), 'hello-world');
+  assert.strictEqual(agentName('foo___bar'), 'foo-bar');
+  assert.strictEqual(agentName('---already---'), 'already');
+  assert.strictEqual(agentName('A--B'), 'a--b');
+  assert.strictEqual(agentName('Agent 007'), 'agent-007');
+  assert.strictEqual(agentName('Émile'), 'mile');
+});
+
+test('an empty or symbol-only name falls back to member', () => {
+  assert.strictEqual(agentName(''), 'member');
+  assert.strictEqual(agentName('   '), 'member');
+  assert.strictEqual(agentName('---'), 'member');
+  assert.strictEqual(agentName('!!!'), 'member');
+  assert.strictEqual(agentName(null), 'null');
+  assert.strictEqual(agentName(undefined), 'undefined');
+});
+}
+
+// ---- test/member-park--is-parked-frontmatter.test.js ----
+{
+const { isParkedFrontmatter } = require('../lib/member-park');
+
+test('recognizes parked status and rejects other statuses', () => {
+  assert.strictEqual(isParkedFrontmatter({ status: 'parked' }), true);
+  assert.strictEqual(isParkedFrontmatter({ status: 'active' }), false);
+  assert.strictEqual(isParkedFrontmatter({ status: 'unparked' }), false);
+  assert.strictEqual(isParkedFrontmatter({ status: 'parked temporarily' }), false);
+});
+
+test('ignores surrounding whitespace and letter case', () => {
+  assert.strictEqual(isParkedFrontmatter({ status: ' \tPaRkEd\r\n' }), true);
+  assert.strictEqual(isParkedFrontmatter({ status: 'par ked' }), false);
+});
+
+test('returns false for missing or empty frontmatter and status', () => {
+  for (const frontmatter of [undefined, null, {}, { status: undefined },
+    { status: null }, { status: '' }, { status: ' \t\n' }]) {
+    assert.strictEqual(isParkedFrontmatter(frontmatter), false);
+  }
+});
+
+test('handles non-string status values through string conversion', () => {
+  assert.strictEqual(isParkedFrontmatter({ status: false }), false);
+  assert.strictEqual(isParkedFrontmatter({ status: 0 }), false);
+  assert.strictEqual(isParkedFrontmatter({ status: 42 }), false);
+  assert.strictEqual(isParkedFrontmatter({ status: ['parked'] }), true);
+});
+}
+
+// ---- test/member-park--is-parked-text.test.js ----
+{
+const { isParkedText } = require('../lib/member-park');
+
+function card(lines) {
+  return ['---', ...lines, '---', '', '# member', ''].join('\n');
+}
+
+test('a card with status parked is parked, and any other status is not', () => {
+  assert.strictEqual(isParkedText(card(['name: ada', 'status: parked'])), true);
+  assert.strictEqual(isParkedText(card(['name: ada', 'status: active'])), false);
+  assert.strictEqual(isParkedText(card(['name: ada', 'role: builder'])), false);
+});
+
+test('parked still matches when the status line is quoted, cased, commented, or padded', () => {
+  assert.strictEqual(isParkedText(card(['status: "parked"'])), true);
+  assert.strictEqual(isParkedText(card(["status: 'PARKED'"])), true);
+  assert.strictEqual(isParkedText(card(['status: parked # back later'])), true);
+  assert.strictEqual(isParkedText('\uFEFF---\r\nstatus:\t" parked "\r\n---\r\n'), true);
+  assert.strictEqual(isParkedText(card(['status: parked-soon'])), false);
+  assert.strictEqual(isParkedText(card(['status: not parked'])), false);
+});
+
+test('empty or broken text is not parked', () => {
+  assert.strictEqual(isParkedText(''), false);
+  assert.strictEqual(isParkedText(null), false);
+  assert.strictEqual(isParkedText(undefined), false);
+  assert.strictEqual(isParkedText('status: parked\n'), false);
+  assert.strictEqual(isParkedText('---\nstatus: parked\n'), false);
+  assert.strictEqual(isParkedText('---\nname: ada\n---\nstatus: parked\n'), false);
+});
+}
+
+// ---- test/member-progress--new-run-token.test.js ----
+{
+const { newRunToken } = require('../lib/member-progress');
+
+test('newRunToken needs no input and returns a nonempty eight-byte hex token', () => {
+  const token = newRunToken();
+
+  assert.strictEqual(typeof token, 'string');
+  assert.notStrictEqual(token, '');
+  assert.strictEqual(token.length, 16);
+  assert.match(token, /^[0-9a-f]{16}$/);
+  assert.strictEqual(Buffer.from(token, 'hex').length, 8);
+});
+
+test('newRunToken generates fresh tokens across consecutive calls', () => {
+  const tokens = Array.from({ length: 32 }, () => newRunToken());
+
+  for (const token of tokens) {
+    assert.match(token, /^[0-9a-f]{16}$/);
+  }
+  assert.strictEqual(new Set(tokens).size, tokens.length);
+});
+}
+
+// ---- test/member-type--member-refusal-reason.test.js ----
+{
+const { memberRefusalReason } = require('../lib/member-type');
+
+test('human members receive the person refusal with their name', () => {
+  const expected = 'Sam is a person, not an AI teammate; Atris can prepare work for them but cannot act as them';
+  assert.strictEqual(memberRefusalReason('Sam', { type: 'human' }), expected);
+  assert.strictEqual(memberRefusalReason('Sam', { type: '  HuMaN  ' }), expected);
+});
+
+test('unknown types are refused with trimmed spelling preserved', () => {
+  assert.strictEqual(
+    memberRefusalReason('Robin', { type: '  Robot  ' }),
+    "Robin has type 'Robot', which is neither ai nor human, so Atris won't run it"
+  );
+  assert.strictEqual(
+    memberRefusalReason('Robin', { type: 'human-ish' }),
+    "Robin has type 'human-ish', which is neither ai nor human, so Atris won't run it"
+  );
+});
+
+test('ai and agent aliases have no refusal regardless of case or surrounding spaces', () => {
+  for (const type of ['ai', 'agent', '  AI  ', '  AgEnT  ']) {
+    assert.strictEqual(memberRefusalReason('Alex', { type }), '', type);
+  }
+});
+
+test('missing, empty, and non-string types default to runnable members', () => {
+  for (const frontmatter of [undefined, null, {}, { type: '' }, { type: ' \t\n ' },
+    { type: null }, { type: 42 }, { type: false }, { type: ['human'] }]) {
+    assert.strictEqual(memberRefusalReason('Alex', frontmatter), '');
+  }
+});
+}
+
+// ---- test/mission--freeze-mission-verifier.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { freezeMissionVerifier } = require('../commands/mission');
+
+function fixture(t, overrides = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-freeze-verifier-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mission = {
+    id: 'fixture-mission',
+    n: 1,
+    status: 'running',
+    runner: 'manual',
+    objective: 'check the local fixture',
+    verifier: 'node --test test/example.test.js',
+    created_at: '2025-01-02T03:04:05.000Z',
+    updated_at: '2025-01-02T03:04:05.000Z',
+    ...overrides,
+  };
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const ledger = path.join(state, 'missions.jsonl');
+  const original = `${JSON.stringify(mission)}\n`;
+  fs.writeFileSync(ledger, original);
+  return { root, mission, state, ledger, original };
+}
+
+function assertUnchanged(f) {
+  assert.strictEqual(fs.readFileSync(f.ledger, 'utf8'), f.original);
+  assert.deepStrictEqual(fs.readdirSync(f.state), ['missions.jsonl']);
+}
+
+test('returns an already frozen mission and trims input without appending history', (t) => {
+  const f = fixture(t);
+  assert.deepStrictEqual(freezeMissionVerifier(f.mission.id, f.mission.verifier, f.root), f.mission);
+  assert.deepStrictEqual(
+    freezeMissionVerifier(`  ${f.mission.id}  `, `\n${f.mission.verifier}  `, f.root),
+    f.mission,
+  );
+  assertUnchanged(f);
+});
+
+test('rejects a different command and releases the lock for a subsequent call', (t) => {
+  const f = fixture(t);
+  assert.throws(
+    () => freezeMissionVerifier(f.mission.id, 'node --test test/other.test.js', f.root),
+    { message: 'mission verifier is already frozen to another command' },
+  );
+  assertUnchanged(f);
+  assert.deepStrictEqual(freezeMissionVerifier(f.mission.id, f.mission.verifier, f.root), f.mission);
+  assertUnchanged(f);
+});
+
+test('rejects missing missions and terminal missions without changing their history', (t) => {
+  for (const status of ['complete', 'stopped']) {
+    const f = fixture(t, { status, next_action: `mission ${status}` });
+    assert.throws(
+      () => freezeMissionVerifier(f.mission.id, f.mission.verifier, f.root),
+      { message: `mission is already ${status}: ${f.mission.id}` },
+    );
+    assert.throws(
+      () => freezeMissionVerifier('missing', f.mission.verifier, f.root),
+      { message: 'mission not found: missing' },
+    );
+    assertUnchanged(f);
+  }
+});
+
+test('rejects empty inputs and static numeric checks before creating state', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-freeze-empty-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [id, command] of [[undefined, 'node --test'], ['  ', 'node --test'], ['fixture', ''], ['fixture', null]]) {
+    assert.throws(() => freezeMissionVerifier(id, command, root), {
+      message: 'mission verifier freeze requires mission and verifier',
+    });
+  }
+  for (const command of ['test 1 -eq 1', '[ 2 -ge 1 ]']) {
+    assert.throws(
+      () => freezeMissionVerifier('fixture', command, root),
+      /invalid mission verifier: looks like shell substitution expanded/,
+    );
+  }
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+}
+
+// ---- test/mission--mission-budget-continuation-text.test.js ----
+{
+const { missionBudgetContinuationText } = require('../commands/mission');
+
+const startedAt = '2025-01-15T12:00:00.000Z';
+const nowMs = Date.parse('2025-01-15T12:30:00.000Z');
+
+function mission(overrides = {}) {
+  return {
+    status: 'running',
+    started_at: startedAt,
+    budget_contract: {
+      policy: 'spend_full_budget',
+      requested_seconds: 3600,
+      budget_label: '1 hour',
+    },
+    ...overrides,
+  };
+}
+
+test('describes the remaining full-budget commitment for active missions', () => {
+  for (const status of ['planning', 'running', 'ready']) {
+    assert.strictEqual(
+      missionBudgetContinuationText(mission({ status }), nowMs),
+      'keep shipping bounded improvements for the remaining 30m of the 1-hour commitment',
+    );
+  }
+  assert.strictEqual(
+    missionBudgetContinuationText(mission({
+      budget_contract: {
+        policy: 'spend_full_budget',
+        requested_seconds: 3600,
+        budget_label: ' 60 MINUTES ',
+      },
+    }), nowMs),
+    'keep shipping bounded improvements for the remaining 30m of the 60-minute commitment',
+  );
+});
+
+test('a later resume restarts the budget and fractional seconds round up', () => {
+  const resumed = mission({ resumed_at: '2025-01-16T12:00:00.000Z' });
+  assert.strictEqual(
+    missionBudgetContinuationText(resumed, Date.parse('2025-01-16T12:59:59.500Z')),
+    'keep shipping bounded improvements for the remaining 1s of the 1-hour commitment',
+  );
+  assert.strictEqual(
+    missionBudgetContinuationText(resumed, Date.parse('2025-01-16T13:00:00.000Z')),
+    null,
+  );
+});
+
+test('returns no continuation for inactive, empty, invalid, or expired missions', () => {
+  for (const status of ['paused', 'stopped', 'blocked', 'complete', 'unknown', '']) {
+    assert.strictEqual(missionBudgetContinuationText(mission({ status }), nowMs), null);
+  }
+  for (const input of [undefined, null, {}, mission({ budget_contract: null }),
+    mission({ started_at: 'invalid' }),
+    mission({ budget_contract: { policy: 'finish_on_pass', requested_seconds: 3600 } }),
+    mission({ budget_contract: { policy: 'spend_full_budget', requested_seconds: -1 } })]) {
+    assert.strictEqual(missionBudgetContinuationText(input, nowMs), null);
+  }
+  assert.strictEqual(
+    missionBudgetContinuationText(mission(), Date.parse('2025-01-15T13:00:00.000Z')),
+    null,
+  );
+});
+}
+
+// ---- test/mission--mission-runner-needs-live-session.test.js ----
+{
+const { missionRunnerNeedsLiveSession } = require('../commands/mission');
+
+test('manual and codex goal runners need a live session', () => {
+  for (const runner of ['manual', 'codex_goal', 'MANUAL', 'CoDeX_GoAl']) {
+    assert.strictEqual(missionRunnerNeedsLiveSession(runner), true, runner);
+  }
+});
+
+test('other runner names do not need a live session', () => {
+  for (const runner of ['claude', 'auto', 'atris2', 'caller_session', 'current_agent', 'drill', 'unknown']) {
+    assert.strictEqual(missionRunnerNeedsLiveSession(runner), false, runner);
+  }
+});
+
+test('runner names are not trimmed before matching', () => {
+  for (const runner of [' manual', 'manual ', ' codex_goal ', ' ']) {
+    assert.strictEqual(missionRunnerNeedsLiveSession(runner), false, JSON.stringify(runner));
+  }
+});
+
+test('missing and empty runner values need a live session', () => {
+  assert.strictEqual(missionRunnerNeedsLiveSession(), true);
+  for (const runner of [undefined, null, '', false, 0]) {
+    assert.strictEqual(missionRunnerNeedsLiveSession(runner), true, String(runner));
+  }
+});
+}
+
+// ---- test/mission-protected-lane--guard-mission-on-path.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { GUARD_DIR_PREFIX, guardMissionOnPath } = require('../lib/mission-protected-lane');
+
+function makeGuardDir(t, missionJson) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), GUARD_DIR_PREFIX));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  if (missionJson !== undefined) {
+    fs.writeFileSync(path.join(dir, 'mission.json'), missionJson, 'utf8');
+  }
+  return dir;
+}
+
+function makePlainDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-test-plain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('returns the mission id from the guard directory on PATH', (t) => {
+  const guardDir = makeGuardDir(t, JSON.stringify({ mission_id: 'msn_abc123' }));
+  const plainDir = makePlainDir(t);
+  const pathValue = ['/usr/bin', guardDir, plainDir, '/bin'].join(path.delimiter);
+
+  assert.equal(guardMissionOnPath(pathValue), 'msn_abc123');
+});
+
+test('returns null when PATH has no guard directory', (t) => {
+  const plainDir = makePlainDir(t);
+  fs.writeFileSync(path.join(plainDir, 'mission.json'), JSON.stringify({ mission_id: 'msn_hidden' }), 'utf8');
+
+  assert.equal(guardMissionOnPath(['/usr/bin', plainDir].join(path.delimiter)), null);
+});
+
+test('skips a guard directory without a readable mission file and finds a later one', (t) => {
+  const emptyGuard = makeGuardDir(t);
+  const brokenGuard = makeGuardDir(t, '{not json');
+  const realGuard = makeGuardDir(t, JSON.stringify({ mission_id: 'msn_later' }));
+  const pathValue = [emptyGuard, brokenGuard, realGuard].join(path.delimiter);
+
+  assert.equal(guardMissionOnPath(pathValue), 'msn_later');
+});
+
+test('returns null when mission.json has no mission_id', (t) => {
+  const nullGuard = makeGuardDir(t, JSON.stringify({ mission_id: null }));
+  const missingGuard = makeGuardDir(t, JSON.stringify({ other: 'field' }));
+
+  assert.equal(guardMissionOnPath([nullGuard, missingGuard].join(path.delimiter)), null);
+});
+
+test('returns null for an empty PATH value', () => {
+  assert.equal(guardMissionOnPath(''), null);
+});
+}
+
+// ---- test/mission-task-gate--linked-task-refs.test.js ----
+{
+const { linkedTaskRefs } = require('../lib/mission-task-gate');
+
+test('collects linked tasks from every supported field in priority order', () => {
+  assert.deepStrictEqual(linkedTaskRefs({
+    task_ids: ['task-a', 'task-b'],
+    xp_task: { task_id: 'task-c' },
+    current_task_id: 'task-d',
+    task_id: 'task-e',
+  }), ['task-a', 'task-b', 'task-c', 'task-d', 'task-e']);
+});
+
+test('trims refs and removes duplicates while preserving first occurrence and case', () => {
+  const mission = {
+    task_ids: [' task-b ', 'task-a', 'task-b', 'TASK-A', '   '],
+    xp_task: { task_id: ' task-a ' },
+    current_task_id: ' task-c ',
+    task_id: 'task-b',
+  };
+  const original = JSON.stringify(mission);
+
+  assert.deepStrictEqual(linkedTaskRefs(mission), ['task-b', 'task-a', 'TASK-A', 'task-c']);
+  assert.strictEqual(JSON.stringify(mission), original);
+});
+
+test('converts truthy values to strings and discards falsy refs', () => {
+  assert.deepStrictEqual(linkedTaskRefs({
+    task_ids: [null, undefined, false, 0, '', 42, true, '42'],
+    xp_task: { task_id: 7 },
+  }), ['42', 'true', '7']);
+});
+
+test('handles absent missions, empty refs, and non-array task lists', () => {
+  assert.deepStrictEqual(linkedTaskRefs(), []);
+  assert.deepStrictEqual(linkedTaskRefs(null), []);
+  assert.deepStrictEqual(linkedTaskRefs({}), []);
+  assert.deepStrictEqual(linkedTaskRefs({
+    task_ids: [],
+    xp_task: null,
+    current_task_id: ' ',
+    task_id: '',
+  }), []);
+  assert.deepStrictEqual(linkedTaskRefs({
+    task_ids: 'ignored-task',
+    task_id: 'single-task',
+  }), ['single-task']);
+});
+}
+
+// ---- test/model-names--claude-long-context.test.js ----
+{
+const { CLAUDE_LONG_CONTEXT } = require('../lib/model-names');
+
+test('CLAUDE_LONG_CONTEXT matches a model name that ends with the long context tag', () => {
+  const model = 'claude-opus-5-5[1m]';
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test(model), true);
+  const match = CLAUDE_LONG_CONTEXT.exec(model);
+  assert.ok(match);
+  assert.strictEqual(match[0], '[1m]');
+  assert.strictEqual(match.index, 'claude-opus-5-5'.length);
+  assert.strictEqual(model.replace(CLAUDE_LONG_CONTEXT, ''), 'claude-opus-5-5');
+});
+
+test('CLAUDE_LONG_CONTEXT keeps a spaced tag and ignores a tag that is not the ending', () => {
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('opus 5.5 [1m]'), true);
+  assert.strictEqual('opus 5.5 [1m]'.replace(CLAUDE_LONG_CONTEXT, ''), 'opus 5.5');
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('opus\t[1m]'), true);
+  assert.strictEqual('opus\t[1m]'.replace(CLAUDE_LONG_CONTEXT, ''), 'opus');
+
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('opus [1m] extra'), false);
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('opus [1M]'), false);
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('[1m]opus'), false);
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test('opus [10m]'), false);
+
+  const doubled = 'opus [1m][1m]';
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test(doubled), true);
+  assert.strictEqual(doubled.replace(CLAUDE_LONG_CONTEXT, ''), 'opus [1m]');
+});
+
+test('CLAUDE_LONG_CONTEXT rejects an empty name and throws when the value is not text', () => {
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.test(''), false);
+  assert.strictEqual(CLAUDE_LONG_CONTEXT.exec(''), null);
+  assert.strictEqual(''.replace(CLAUDE_LONG_CONTEXT, ''), '');
+  assert.throws(
+    () => CLAUDE_LONG_CONTEXT.test(Symbol('model')),
+    { name: 'TypeError' },
+  );
+});
+}
+
+// ---- test/model-names--claude-model-spelling.test.js ----
+{
+const { CLAUDE_MODEL_SPELLING } = require('../lib/model-names');
+
+function groups(value) {
+  const match = CLAUDE_MODEL_SPELLING.exec(value);
+  assert.ok(match, `expected a match for ${JSON.stringify(value)}`);
+  return [match[1], match[2], match[3]];
+}
+
+test('CLAUDE_MODEL_SPELLING captures family, major, and minor from a normal name', () => {
+  assert.deepStrictEqual(groups('opus 5.5'), ['opus', '5', '5']);
+  assert.deepStrictEqual(groups('fable 5.1'), ['fable', '5', '1']);
+  assert.deepStrictEqual(groups('sonnet 5'), ['sonnet', '5', undefined]);
+  assert.deepStrictEqual(groups('haiku-5-5'), ['haiku', '5', '5']);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.test('opus 5.5'), true);
+
+  const again = CLAUDE_MODEL_SPELLING.exec('opus 5.5');
+  assert.deepStrictEqual([again[1], again[2], again[3]], ['opus', '5', '5']);
+});
+
+test('CLAUDE_MODEL_SPELLING still splits names with glued or repeated separators', () => {
+  assert.deepStrictEqual(groups('opus5'), ['opus', '5', undefined]);
+  assert.deepStrictEqual(groups('haiku5.5'), ['haiku', '5', '5']);
+  assert.deepStrictEqual(groups('haiku_4.5'), ['haiku', '4', '5']);
+  assert.deepStrictEqual(groups('opus-5.5'), ['opus', '5', '5']);
+  assert.deepStrictEqual(groups('opus  5.5'), ['opus', '5', '5']);
+  assert.deepStrictEqual(groups('sonnet 5..2'), ['sonnet', '5', '2']);
+  assert.deepStrictEqual(groups('fable_5-1'), ['fable', '5', '1']);
+});
+
+test('CLAUDE_MODEL_SPELLING rejects empty text and names it does not spell', () => {
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec(''), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.test(''), false);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('opus'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('OPUS 5.5'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('claude-opus-5-5'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('opus 5.5.1'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('opus 5.'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec(' opus 5.5'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.exec('opusplan'), null);
+  assert.strictEqual(CLAUDE_MODEL_SPELLING.test('default'), false);
+});
+}
+
+// ---- test/moves--current-moves.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { currentMoves } = require('../commands/moves');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'moves-current-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return {
+    root,
+    write(file, text) {
+      const target = path.join(root, file);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, text);
+    },
+  };
+}
+
+// No dream records are created: their freshness is the only clock-dependent
+// candidate path. All candidates here come from explicit workspace files.
+test('currentMoves ranks roadmap before tasks, deduplicates titles, and honors limits', (t) => {
+  const { root, write } = workspace(t);
+  write('ROADMAP.md', '# Roadmap\n\n## Open loop items\n- [ ] Ship export\n- [x] Already shipped\n\n## Later\n- [ ] Outside the queue\n');
+  write('.atris/state/tasks.projection.json', JSON.stringify({ tasks: [
+    { id: 'task-a', title: 'ship EXPORT', status: 'open' },
+    { id: 'task-b', display_id: '7', title: 'Fix preview', status: 'claimed', claimed_by: 'builder' },
+    { id: 'task-c', title: 'Closed task', status: 'done' },
+  ] }));
+  const moves = currentMoves(root);
+  assert.deepStrictEqual(moves.map(({ title, source, weight }) => ({ title, source, weight })), [
+    { title: 'Ship export', source: 'roadmap', weight: 100 },
+    { title: 'Fix preview', source: 'task', weight: 60 },
+  ]);
+  assert.strictEqual(moves[0].why, 'open item in ROADMAP.md, the goal the loop pursues');
+  assert.match(moves[0].id, /^m_[a-z0-9]+$/);
+  assert.strictEqual(moves[1].task_id, 'task-b');
+  assert.strictEqual(moves[1].ref, '7');
+  assert.strictEqual(moves[1].why, 'task in flight (claimed, builder)');
+  assert.deepStrictEqual(currentMoves(root, 1), [moves[0]]);
+  assert.deepStrictEqual(currentMoves(root, 0), []);
+});
+
+test('currentMoves suppresses decided ideas but retains a matching active task', (t) => {
+  const { root, write } = workspace(t);
+  write('ROADMAP.md', '## Open loop items\n- [ ] Keep working\n- [ ] Drop idea\n- [ ] Approved idea\n- [ ] Reviewed idea\n');
+  write('.atris/state/tasks.projection.json', JSON.stringify({ tasks: [
+    { id: 'active', title: 'Keep working', status: 'open' },
+    { id: 'reviewed', title: 'Reviewed idea', status: 'review' },
+  ] }));
+  write('.atris/state/moves.decisions.jsonl', [
+    { title: ' KEEP WORKING ', decision: 'kill' },
+    { title: 'Drop idea', decision: 'kill' },
+    { title: 'Approved idea', decision: 'approve' },
+  ].map(JSON.stringify).join('\n'));
+  const moves = currentMoves(root);
+  assert.strictEqual(moves.length, 1);
+  assert.strictEqual(moves[0].title, 'Keep working');
+  assert.strictEqual(moves[0].source, 'task');
+  assert.strictEqual(moves[0].task_id, 'active');
+});
+
+test('currentMoves returns no moves for empty or malformed workspace data', (t) => {
+  const { root, write } = workspace(t);
+  assert.deepStrictEqual(currentMoves(root), []);
+  write('.atris/state/tasks.projection.json', '{broken json');
+  write('.atris/state/missions.jsonl', 'not json\n');
+  write('.atris/state/moves.decisions.jsonl', '{\n');
+  write('ROADMAP.md', '## Open loop items\n- [x] Finished\n- [~] In flight\n');
+  assert.deepStrictEqual(currentMoves(root), []);
+});
+}
+
+// ---- test/moves--render-moves.test.js ----
+{
+const { renderMoves } = require('../commands/moves');
+
+// renderMoves is pure: it takes move objects and returns text. No fs, no env,
+// no clock, so these tests need no temp dirs or env scrubbing.
+
+test('renderMoves lists each move with its number, why, and id, then the approve/kill hints', () => {
+  const moves = [
+    { id: 'm_alpha', title: 'Write the onboarding doc', why: 'new users stall at step one' },
+    { id: 'm_beta', title: 'Fix the flaky login test', why: 'it blocks every merge' },
+  ];
+
+  const out = renderMoves(moves);
+
+  assert.strictEqual(out, [
+    '',
+    'your next moves',
+    '',
+    '  1. Write the onboarding doc',
+    '     why: new users stall at step one   id: m_alpha',
+    '',
+    '  2. Fix the flaky login test',
+    '     why: it blocks every merge   id: m_beta',
+    '',
+    '  approve:  atris moves --approve <id|N>   seed it into the loop',
+    '  kill:     atris moves --kill <id|N>      stop suggesting it',
+    '  (use the id when you act later; the numbered order can shift)',
+    '',
+  ].join('\n'));
+});
+
+test('renderMoves numbers moves from 1 in the order given and keeps each id with its own move', () => {
+  const moves = [
+    { id: 'm_one', title: 'First', why: 'why one' },
+    { id: 'm_two', title: 'Second', why: 'why two' },
+    { id: 'm_three', title: 'Third', why: 'why three' },
+  ];
+
+  const out = renderMoves(moves);
+  const lines = out.split('\n');
+
+  assert.strictEqual(lines[3], '  1. First');
+  assert.strictEqual(lines[4], '     why: why one   id: m_one');
+  assert.strictEqual(lines[6], '  2. Second');
+  assert.strictEqual(lines[7], '     why: why two   id: m_two');
+  assert.strictEqual(lines[9], '  3. Third');
+  assert.strictEqual(lines[10], '     why: why three   id: m_three');
+  assert.strictEqual(out.match(/^ {2}\d\. /gm).length, 3);
+});
+
+test('renderMoves with no moves shows the empty-queue hint instead of a list', () => {
+  const out = renderMoves([]);
+
+  assert.strictEqual(out, [
+    '',
+    'your next moves',
+    '',
+    '  nothing queued. add an item to ROADMAP.md under "## Open loop items",',
+    '  or jot an idea with `atris log`.',
+    '',
+  ].join('\n'));
+  assert.strictEqual(out.includes('id:'), false);
+  assert.strictEqual(out.includes('approve:'), false);
+});
+}
+
+// ---- test/next-moves--mark-dream-card-consumed.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { markDreamCardConsumed, moveId } = require('../lib/next-moves');
+
+const stamp = '2025-02-03T12:00:00.000Z';
+const dream = {
+  source: 'dream',
+  ts: '2025-02-02T12:00:00.000Z',
+  title: 'Make the inbox clearer',
+  move: 'Show the next useful action',
+  why: 'Reduce reading time',
+};
+const id = moveId('dream', `${dream.ts}:${dream.title}:${dream.move}`);
+
+function fixture(t, content) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-dream-consumed-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, '.atris', 'state', 'dreams.jsonl');
+  if (content !== undefined) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content, 'utf8');
+  }
+  return { root, file };
+}
+
+test('marks only the matching dream and preserves unrelated and malformed lines', (t) => {
+  const other = { ...dream, title: 'Another idea' };
+  const nonDream = { ...dream, source: 'inbox' };
+  const consumed = { ...dream, consumed_at: '2025-02-02T13:00:00.000Z', consumed_reason: 'parked' };
+  const unchanged = [JSON.stringify(other), '{broken json', 'null', JSON.stringify(nonDream), JSON.stringify(consumed)];
+  const { root, file } = fixture(t, [JSON.stringify(dream), ...unchanged].join('\n'));
+
+  assert.strictEqual(markDreamCardConsumed(root, { source: 'dream', dream_id: ` ${id} `, id: 'wrong' }, stamp, 'approved'), true);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), [
+    JSON.stringify({ ...dream, consumed_at: stamp, consumed_reason: 'approved' }),
+    ...unchanged,
+    '',
+  ].join('\n'));
+});
+
+test('uses the card id and default reason, and does not consume a dream twice', (t) => {
+  const { root, file } = fixture(t, `${JSON.stringify(dream)}\n`);
+  const card = { source: 'dream', id };
+  assert.strictEqual(markDreamCardConsumed(root, card, stamp), true);
+  const saved = fs.readFileSync(file, 'utf8');
+  assert.deepStrictEqual(JSON.parse(saved), { ...dream, consumed_at: stamp, consumed_reason: 'dealt' });
+  assert.strictEqual(markDreamCardConsumed(root, card, '2025-02-04T12:00:00.000Z', 'parked'), false);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), saved);
+});
+
+test('returns false without rewriting for invalid cards or unmatched ids', (t) => {
+  const original = `${JSON.stringify(dream)}\r\n\r\n`;
+  const { root, file } = fixture(t, original);
+  for (const card of [null, undefined, {}, { source: 'inbox', id }, { source: 'dream' }, { source: 'dream', id: 'missing' }]) {
+    assert.strictEqual(markDreamCardConsumed(root, card, stamp), false);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), original);
+  }
+});
+
+test('returns false for missing or empty dream files without creating data', (t) => {
+  const { root, file } = fixture(t);
+  const card = { source: 'dream', id };
+  assert.strictEqual(markDreamCardConsumed(root, card, stamp), false);
+  assert.strictEqual(fs.existsSync(path.join(root, '.atris')), false);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '', 'utf8');
+  assert.strictEqual(markDreamCardConsumed(root, card, stamp), false);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), '');
+});
+}
+
+// ---- test/next-moves--park-next-card.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { parkNextCard } = require('../lib/next-moves');
+
+const STAMP = '2025-04-03T12:00:00.000Z';
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'park-next-card-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return { root, file: path.join(root, '.atris', 'state', 'next_parked.jsonl') };
+}
+
+test('parks a card with its metadata and appends subsequent records', (t) => {
+  const { root, file } = fixture(t);
+  const card = {
+    id: 'card-one', label: 'Review proof', title: 'Review the saved proof',
+    source: 'mission', kind: 'mission_ready', status: 'waiting on you',
+    next_action: { type: 'mission_review_prompt' },
+  };
+  const original = JSON.parse(JSON.stringify(card));
+  const expected = {
+    id: card.id, label: card.label, title: card.title, source: card.source,
+    kind: card.kind, status: card.status, at: STAMP,
+  };
+  assert.deepStrictEqual(parkNextCard(root, card, STAMP), expected);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), `${JSON.stringify(expected)}\n`);
+  assert.deepStrictEqual(card, original);
+
+  const second = parkNextCard(root, { id: 'card-two', title: 'Another move', source: 'task' }, STAMP);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'),
+    `${JSON.stringify(expected)}\n${JSON.stringify(second)}\n`);
+});
+
+test('falls back to the title and null metadata without a dreams file', (t) => {
+  const { root, file } = fixture(t);
+  const card = { id: 'dream-missing', title: 'A thought\nwith "quotes"', label: '', source: 'dream' };
+  const expected = {
+    id: card.id, label: card.title, title: card.title, source: 'dream',
+    kind: null, status: null, at: STAMP,
+  };
+  assert.deepStrictEqual(parkNextCard(root, card, STAMP), expected);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), expected);
+  assert.strictEqual(fs.existsSync(path.join(root, '.atris', 'state', 'dreams.jsonl')), false);
+});
+
+test('consumes only the matching unconsumed dream and preserves other lines', (t) => {
+  const { root, file } = fixture(t);
+  const dreamFile = path.join(root, '.atris', 'state', 'dreams.jsonl');
+  fs.mkdirSync(path.dirname(dreamFile), { recursive: true });
+  const dream = { source: 'dream', ts: '2025-04-02T12:00:00.000Z', title: 'Try an idea', move: 'Explore it' };
+  // Reproduce the stable id from the stored dream fields, without calling another export.
+  const key = `dream:${dream.ts}:${dream.title}:${dream.move}`.trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const dreamId = `m_${(hash >>> 0).toString(36)}`;
+  const other = JSON.stringify({ ...dream, title: 'Another idea' });
+  const consumed = JSON.stringify({ ...dream, consumed_at: '2025-04-02T13:00:00.000Z', consumed_reason: 'dealt' });
+  fs.writeFileSync(dreamFile, [JSON.stringify(dream), 'invalid json', other, consumed, ''].join('\n'));
+
+  const row = parkNextCard(root, { id: 'display-id', dream_id: dreamId, title: dream.title, source: 'dream' }, STAMP);
+  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), row);
+  assert.strictEqual(fs.readFileSync(dreamFile, 'utf8'), [
+    JSON.stringify({ ...dream, consumed_at: STAMP, consumed_reason: 'parked' }),
+    'invalid json', other, consumed, '',
+  ].join('\n'));
+});
+
+test('rejects a null card without appending a parked record', (t) => {
+  const { root, file } = fixture(t);
+  assert.throws(() => parkNextCard(root, null, STAMP), TypeError);
+  assert.strictEqual(fs.existsSync(file), false);
+});
+}
+
+// ---- test/next-moves--read-handled-task-titles.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { readHandledTaskTitles } = require('../lib/next-moves');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-handled-titles-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, '.atris', 'state', 'tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  return { root, file };
+}
+
+test('reads review and done titles from the task projection in their original order', (t) => {
+  const { root, file } = fixture(t);
+  fs.writeFileSync(file, JSON.stringify({ tasks: [
+    { title: '  Ready for review  ', status: 'ReViEw' },
+    { title: 'Still open', status: 'open' },
+    { title: 'Finished task', status: 'DONE' },
+    { title: 'Being worked on', status: 'claimed' },
+    { title: 'Unknown state', status: 'blocked' },
+    { title: 'No status' },
+  ] }));
+
+  assert.deepStrictEqual(readHandledTaskTitles(root), ['Ready for review', 'Finished task']);
+});
+
+test('explicit tasks override the projection and keep duplicate titles and internal spacing', (t) => {
+  const { root, file } = fixture(t);
+  fs.writeFileSync(file, JSON.stringify({ tasks: [{ title: 'From disk', status: 'done' }] }));
+  const tasks = [
+    null, undefined, {},
+    { title: '', status: 'done' },
+    { title: ' \t\n ', status: 'review' },
+    { title: '  Keep  spacing\t ', status: 'review' },
+    { title: 'Keep  spacing', status: 'done' },
+    { title: 42, status: 'done' },
+  ];
+
+  assert.deepStrictEqual(readHandledTaskTitles(root, tasks), ['Keep  spacing', 'Keep  spacing', '42']);
+  assert.deepStrictEqual(readHandledTaskTitles(root, []), []);
+  assert.strictEqual(tasks[5].title, '  Keep  spacing\t ');
+});
+
+test('returns an empty list for absent, empty, malformed, or unusable projections', (t) => {
+  const { root, file } = fixture(t);
+  assert.deepStrictEqual(readHandledTaskTitles(root), []);
+
+  for (const content of ['', '{invalid json', 'null', '{}', '[]', '{"tasks":{}}', '{"tasks":[]}']) {
+    fs.writeFileSync(file, content);
+    assert.deepStrictEqual(readHandledTaskTitles(root), [], `projection content: ${JSON.stringify(content)}`);
+  }
+});
+}
+
+// ---- test/pack-capabilities--apply-pack-capability-grants.test.js ----
+{
+const { applyPackCapabilityGrants } = require('../lib/pack-capabilities');
+
+// These calls only transform in-memory policies: no home, environment,
+// filesystem, network, or clock-dependent paths are used.
+test('merges grants without mutating inputs and orders unique tools canonically', () => {
+  const policy = Object.freeze({
+    status: 'enforced',
+    requested: Object.freeze(['web.read']),
+    grantedCapabilities: Object.freeze(['web.read', 'pack.read']),
+    tools: Object.freeze(['Read', 'Glob', 'Grep', 'Skill', 'WebFetch', 'WebSearch']),
+  });
+  const grants = Object.freeze(['host.shell', 'pack.write', 'web.read']);
+
+  const result = applyPackCapabilityGrants(policy, grants);
+
+  assert.deepStrictEqual(result, {
+    status: 'enforced',
+    requested: ['web.read'],
+    grantedCapabilities: ['web.read', 'pack.read', 'host.shell', 'pack.write'],
+    tools: ['Read', 'Glob', 'Grep', 'Skill', 'Edit', 'Write', 'WebFetch', 'WebSearch', 'Bash'],
+    operatorEscalated: true,
+  });
+  assert.notStrictEqual(result, policy);
+  assert.notStrictEqual(result.requested, policy.requested);
+  assert.deepStrictEqual(policy.grantedCapabilities, ['web.read', 'pack.read']);
+  assert.deepStrictEqual(grants, ['host.shell', 'pack.write', 'web.read']);
+});
+
+test('explicit grants enforce a legacy policy without carrying undeclared permissions', () => {
+  const policy = { status: 'legacy', requested: [], grantedCapabilities: [], tools: [] };
+
+  assert.deepStrictEqual(applyPackCapabilityGrants(policy, ['pack.read']), {
+    status: 'enforced',
+    requested: [],
+    grantedCapabilities: ['pack.read'],
+    tools: ['Read', 'Glob', 'Grep', 'Skill'],
+    operatorEscalated: true,
+  });
+  assert.strictEqual(policy.status, 'legacy');
+});
+
+test('empty or omitted grants return the original policy unchanged', () => {
+  for (const policy of [
+    { status: 'legacy', requested: [], grantedCapabilities: [], tools: [] },
+    { status: 'enforced', requested: [], grantedCapabilities: [], tools: [] },
+  ]) {
+    assert.strictEqual(applyPackCapabilityGrants(policy), policy);
+    assert.strictEqual(applyPackCapabilityGrants(policy, []), policy);
+    assert.strictEqual(Object.hasOwn(policy, 'operatorEscalated'), false);
+  }
+});
+
+test('rejects unknown, duplicate, whitespace-padded, and non-string grants', () => {
+  const policy = { status: 'enforced', requested: [], grantedCapabilities: [], tools: [] };
+  const cases = [
+    [['unknown'], /^--grant unknown capability "unknown";/],
+    [['pack.read', 'pack.read'], /^--grant duplicate capability "pack.read"$/],
+    [[' pack.read'], /^--grant permissions entries must be non-empty strings without surrounding whitespace$/],
+    [[42], /^--grant permissions entries must be non-empty strings without surrounding whitespace$/],
+  ];
+
+  for (const [grants, message] of cases) {
+    assert.throws(() => applyPackCapabilityGrants(policy, grants), { name: 'Error', message });
+  }
+  assert.deepStrictEqual(policy, {
+    status: 'enforced', requested: [], grantedCapabilities: [], tools: [],
+  });
+});
+}
+
+// ---- test/pack-capabilities--canonical-capability-names.test.js ----
+{
+const { canonicalCapabilityNames, resolvePackCapabilityPolicy } = require('../lib/pack-capabilities');
+
+test('canonicalCapabilityNames lists the four capabilities in definition order', () => {
+  assert.deepStrictEqual(canonicalCapabilityNames(), [
+    'pack.read',
+    'pack.write',
+    'web.read',
+    'host.shell',
+  ]);
+});
+
+test('every canonical name is accepted by resolvePackCapabilityPolicy', () => {
+  for (const name of canonicalCapabilityNames()) {
+    const policy = resolvePackCapabilityPolicy([name]);
+    assert.strictEqual(policy.status, 'enforced', name);
+    assert.deepStrictEqual(policy.requested, [name]);
+  }
+});
+
+test('a name outside the canonical list is rejected with the same list in the reason', () => {
+  const policy = resolvePackCapabilityPolicy(['pack.admin']);
+  assert.strictEqual(policy.status, 'invalid');
+  assert.strictEqual(
+    policy.reason,
+    'unknown capability "pack.admin"; supported capabilities: pack.read, pack.write, web.read, host.shell',
+  );
+});
+
+test('each call returns a fresh array, so mutating one result does not change later calls', () => {
+  const first = canonicalCapabilityNames();
+  assert.notStrictEqual(first, canonicalCapabilityNames());
+  first.push('pack.admin');
+  first.length = 0;
+  assert.deepStrictEqual(canonicalCapabilityNames(), [
+    'pack.read',
+    'pack.write',
+    'web.read',
+    'host.shell',
+  ]);
+});
+}
+
+// ---- test/permission-grants--command-is-grantable.test.js ----
+{
+const { commandIsGrantable } = require('../lib/permission-grants');
+
+test('allows plain commands and trims surrounding whitespace', () => {
+  for (const command of ['git status', 'node --test test/example.test.js', '\t git status \n']) {
+    assert.deepStrictEqual(commandIsGrantable(command), { ok: true }, command);
+  }
+});
+
+test('rejects empty and missing commands', () => {
+  for (const command of ['', ' \t\r\n ', undefined, null, false, 0]) {
+    assert.deepStrictEqual(commandIsGrantable(command), {
+      ok: false,
+      reason: 'empty command',
+    });
+  }
+  assert.deepStrictEqual(commandIsGrantable(), { ok: false, reason: 'empty command' });
+});
+
+test('rejects shell metacharacters even inside quoted text', () => {
+  for (const character of [';', '&', '|', '<', '>', '`', '$', '(', ')', '{', '}',
+    '[', ']', '*', '?', '~', '\\', '\n', '\r']) {
+    const command = `echo a${character}b`;
+    assert.deepStrictEqual(commandIsGrantable(command), {
+      ok: false,
+      reason: 'shell metacharacters are never grantable',
+    }, JSON.stringify(command));
+  }
+  assert.deepStrictEqual(commandIsGrantable('echo "hello;world"'), {
+    ok: false,
+    reason: 'shell metacharacters are never grantable',
+  });
+});
+
+test('rejects commands covered by each always-ask rule', () => {
+  for (const command of [
+    'sudo git status',
+    'rm -rf build ',
+    'git push origin main --force',
+    'git reset --hard',
+    'bash -c echo',
+    'sh -c echo',
+    'zsh -c echo',
+    'node -e 1',
+    'python -c pass',
+    'python3 -c pass',
+    'chmod 755 script.js',
+    'chown user file',
+    'cat credentials.json',
+    'cat .ssh/config',
+    'cat .env',
+    'atris task accept example',
+    'atris autoland policy',
+  ]) {
+    const result = commandIsGrantable(command);
+    assert.strictEqual(result.ok, false, command);
+    assert.match(result.reason, /^never grantable: matches /, command);
+  }
+});
+
+test('word boundaries allow similar harmless command names', () => {
+  for (const command of ['sudoku solve', 'git reset --soft', 'node --version',
+    'python3 --version', 'echo chmodding', 'cat .environment']) {
+    assert.deepStrictEqual(commandIsGrantable(command), { ok: true }, command);
+  }
+});
+}
+
+// ---- test/playbook--playbook-file.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { playbookFile } = require('../commands/playbook');
+
+test('playbookFile locates the playbook below the supplied root without creating it', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-playbook-file-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  assert.strictEqual(playbookFile(root), path.join(root, '.atris', 'state', 'playbook.json'));
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+
+test('playbookFile normalizes parent segments and trailing separators', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-playbook-file-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const input = `${root}${path.sep}unused${path.sep}..${path.sep}workspace with spaces${path.sep}`;
+
+  assert.strictEqual(
+    playbookFile(input),
+    path.join(root, 'workspace with spaces', '.atris', 'state', 'playbook.json'),
+  );
+});
+
+test('playbookFile accepts an empty root as a relative path', () => {
+  assert.strictEqual(playbookFile(''), path.join('.atris', 'state', 'playbook.json'));
+});
+
+test('playbookFile rejects roots that are not strings', () => {
+  for (const root of [null, 42, {}, []]) {
+    assert.throws(() => playbookFile(root), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+});
+}
+
+// ---- test/pulse--append-scorecard.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { appendScorecard } = require('../lib/pulse');
+
+function temporaryRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pulse-append-scorecard-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('appendScorecard creates the state directory and appends rows without replacing earlier rows', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, '.atris', 'state', 'scorecards.jsonl');
+  const first = { ts: '2024-01-02T03:04:05.000Z', source: 'pulse', reward: 1 };
+  const second = { ts: '2024-01-03T03:04:05.000Z', source: 'pulse', reward: -1 };
+
+  assert.strictEqual(fs.existsSync(path.dirname(file)), false);
+  assert.strictEqual(appendScorecard(root, first), file);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify(first) + '\n');
+  assert.strictEqual(appendScorecard(root, second), file);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'),
+    JSON.stringify(first) + '\n' + JSON.stringify(second) + '\n');
+});
+
+test('appendScorecard preserves escaped text, nested values, and empty rows as separate JSON lines', (t) => {
+  const root = temporaryRoot(t);
+  const row = { what: 'line one\n"line two" \\ café', files: [], details: { ok: false, reward: 0, task: null } };
+  const file = appendScorecard(root, row);
+  appendScorecard(root, {});
+  appendScorecard(root, null);
+
+  const lines = fs.readFileSync(file, 'utf8').split('\n');
+  assert.strictEqual(lines.length, 4);
+  assert.strictEqual(lines[3], '');
+  assert.deepStrictEqual(lines.slice(0, -1).map((line) => JSON.parse(line)), [row, {}, null]);
+});
+
+test('appendScorecard rejects circular rows without corrupting existing scorecards', (t) => {
+  const root = temporaryRoot(t);
+  const row = { reward: 0 };
+  const file = appendScorecard(root, row);
+  const circular = {};
+  circular.self = circular;
+
+  assert.throws(() => appendScorecard(root, circular), TypeError);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify(row) + '\n');
+  assert.strictEqual(appendScorecard(root, {}), file);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify(row) + '\n{}\n');
+});
+}
+
+// ---- test/qr--gf-mul.test.js ----
+{
+const { gfMul } = require('../lib/qr');
+
+// GF(2^8) products under the QR polynomial x^8 + x^4 + x^3 + x^2 + 1.
+// 2 * 128 reduces to 0x1d. 0x53 * 0xca was multiplied by hand (Russian peasant).
+test('gfMul multiplies ordinary bytes in the QR field', () => {
+  assert.strictEqual(gfMul(1, 0x53), 0x53);
+  assert.strictEqual(gfMul(0x53, 1), 0x53);
+  assert.strictEqual(gfMul(2, 2), 4);
+  assert.strictEqual(gfMul(2, 0x80), 0x1d);
+  assert.strictEqual(gfMul(0x80, 2), 0x1d);
+  assert.strictEqual(gfMul(0x53, 0xca), 0x8f);
+  assert.strictEqual(gfMul(0xca, 0x53), 0x8f);
+  for (let n = 0; n < 256; n += 1) {
+    const product = gfMul(n, 0x53);
+    assert.ok(Number.isInteger(product) && product >= 0 && product <= 255);
+  }
+});
+
+test('gfMul returns zero when either factor is zero', () => {
+  assert.strictEqual(gfMul(0, 0), 0);
+  assert.strictEqual(gfMul(0, 0xff), 0);
+  assert.strictEqual(gfMul(0xff, 0), 0);
+  assert.strictEqual(gfMul(0, 1), 0);
+  assert.strictEqual(gfMul(1, 0), 0);
+});
+
+test('gfMul treats empty and non-byte inputs as a byte product', () => {
+  assert.strictEqual(gfMul(undefined, undefined), 0);
+  assert.strictEqual(gfMul(null, null), 0);
+  assert.strictEqual(gfMul(undefined, 3), 0);
+  assert.strictEqual(gfMul(3, undefined), 0);
+  assert.strictEqual(gfMul(null, 7), 0);
+  // Only the low eight bits survive: 0x101 * 1 === 1, and bit 8 of y is ignored.
+  assert.strictEqual(gfMul(0x101, 1), 1);
+  assert.strictEqual(gfMul(1, 0x101), 1);
+  assert.strictEqual(gfMul(0x1d, 0x100), 0);
+});
+}
+
+// ---- test/review-integrity--review-event-actors.test.js ----
+{
+const { reviewEventActors } = require('../lib/review-integrity');
+
+function actorNames(task) {
+  return [...reviewEventActors(task)];
+}
+
+test('reviewEventActors collects proof and review actors once, in event order', () => {
+  const task = {
+    events: [
+      { event_type: 'claimed', actor: 'ignored-claimer' },
+      { event_type: 'proof_ready', actor: ' Codex ' },
+      { event_type: 'note', actor: 'scribe' },
+      { event_type: 'reviewed', actor: 'CODEX_Review' },
+      { event_type: 'proof_ready', actor: 'codex' },
+      { event_type: 'reviewed', payload: { actor: 'Validator' } },
+      null,
+      { event_type: 'reviewed', actor: 'keeper', payload: { actor: 'someone-else' } },
+    ],
+  };
+
+  const actors = reviewEventActors(task);
+  assert.ok(actors instanceof Set);
+  assert.deepStrictEqual([...actors], ['codex', 'codex-review', 'validator', 'keeper']);
+});
+
+test('a missing actor comes from the payload, and a blank one does not', () => {
+  // event.actor is used whenever it is truthy, even if it normalizes to nothing.
+  const fromPayload = {
+    events: [
+      { event_type: 'proof_ready', actor: '', payload: { actor: 'Claude Code' } },
+      { event_type: 'reviewed', payload: { actor: '  Atris-2 Fast!! ' } },
+      { event_type: 'reviewed', actor: 42 },
+      { event_type: 'proof_ready', payload: { actor: '42' } },
+    ],
+  };
+  assert.deepStrictEqual(actorNames(fromPayload), ['claude-code', 'atris-2-fast', '42']);
+
+  const blankBlocksPayload = {
+    events: [
+      { event_type: 'reviewed', actor: '---', payload: { actor: 'validator' } },
+      { event_type: 'proof_ready', actor: '   ', payload: { actor: 'codex' } },
+    ],
+  };
+  assert.deepStrictEqual(actorNames(blankBlocksPayload), []);
+});
+
+test('reviewEventActors returns an empty set when no event qualifies', () => {
+  assert.deepStrictEqual(actorNames(null), []);
+  assert.deepStrictEqual(actorNames(undefined), []);
+  assert.deepStrictEqual(actorNames({}), []);
+  assert.deepStrictEqual(actorNames({ events: null }), []);
+  assert.deepStrictEqual(actorNames({ events: [] }), []);
+  assert.deepStrictEqual(actorNames({ events: 0 }), []);
+  assert.deepStrictEqual(actorNames({
+    events: [
+      null,
+      undefined,
+      { event_type: 'claimed', actor: 'codex' },
+      { event_type: 'reviewed', actor: '   ' },
+      { event_type: 'proof_ready' },
+      { event_type: 'reviewed', payload: { actor: '' } },
+    ],
+  }), []);
+});
+
+test('reviewEventActors throws when events cannot be walked', () => {
+  assert.throws(() => reviewEventActors({ events: { actor: 'codex' } }), TypeError);
+});
+}
+
+// ---- test/revision-metric--append-daily-summary.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { appendDailySummary } = require('../lib/revision-metric');
+
+function temporaryRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'revision-daily-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function metric(generatedAt = '2024-02-29T12:00:00.000Z') {
+  return {
+    generated_at: generatedAt,
+    source_ref: 'master',
+    signal: { kind: 'proxy', source: 'git_history', revision_window_hours: 72 },
+    rolling_7_days: {
+      days: 7, landed_changes: 5, revision_count: 3, revised_changes: 2,
+      clean_so_far: 3, mature_clean_changes: 1, still_observing: 2,
+      excluded_state_only_landings: 4,
+    },
+  };
+}
+
+test('creates missing directories and persists the complete daily summary', (t) => {
+  const root = temporaryRoot(t);
+  const result = appendDailySummary(root, metric());
+  const expected = {
+    schema: 'atris.revision_metric.daily.v1', date: '2024-02-29', day_basis: 'utc',
+    generated_at: '2024-02-29T12:00:00.000Z', source_ref: 'master', rolling_days: 7,
+    revision_window_hours: 72, landed_changes: 5, revision_count: 3,
+    revised_changes: 2, clean_so_far: 3, mature_clean_changes: 1,
+    still_observing: 2, excluded_state_only_landings: 4,
+    measurement_kind: 'proxy', signal_source: 'git_history',
+  };
+  assert.deepStrictEqual(result, {
+    appended: true, row: expected,
+    path: path.join('.atris', 'state', 'revision-metric.jsonl'),
+  });
+  assert.strictEqual(fs.readFileSync(path.join(root, result.path), 'utf8'),
+    `${JSON.stringify(expected)}\n`);
+});
+
+test('deduplicates by UTC date and preserves the original row and file', (t) => {
+  const root = temporaryRoot(t);
+  const first = appendDailySummary(root, metric('2024-03-01T00:30:00+02:00'));
+  assert.strictEqual(first.row.date, '2024-02-29');
+  const file = path.join(root, first.path);
+  const before = fs.readFileSync(file, 'utf8');
+  const changed = metric('2024-02-29T23:59:00.000Z');
+  changed.rolling_7_days.revision_count = 99;
+  assert.deepStrictEqual(appendDailySummary(root, changed), {
+    appended: false, row: first.row, path: first.path,
+  });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
+  const next = appendDailySummary(root, metric('2024-03-01T00:00:00.000Z'));
+  assert.strictEqual(next.appended, true);
+  assert.strictEqual(next.row.date, '2024-03-01');
+  assert.deepStrictEqual(fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse),
+    [first.row, next.row]);
+});
+
+test('handles empty and malformed history at a custom file path', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, 'custom', 'daily.jsonl');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, '');
+  const first = appendDailySummary(root, metric(), { file });
+  assert.strictEqual(first.appended, true);
+  assert.strictEqual(first.path, path.join('custom', 'daily.jsonl'));
+  const prefix = 'not json\r\n\r\nnull\r\n';
+  fs.writeFileSync(file, prefix);
+  const result = appendDailySummary(root, metric(), { file });
+  assert.strictEqual(result.appended, true);
+  assert.deepStrictEqual(result.row, first.row);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), prefix + JSON.stringify(result.row) + '\n');
+});
+
+test('rejects an invalid date without creating a summary file', (t) => {
+  const root = temporaryRoot(t);
+  assert.throws(() => appendDailySummary(root, metric('invalid-date')), RangeError);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+});
+}
+
+// ---- test/revision-metric--is-revision-signal-file.test.js ----
+{
+const { isRevisionSignalFile } = require('../lib/revision-metric');
+
+test('source files and durable documentation count as revision signals', () => {
+  for (const file of ['lib/revision-metric.js', 'commands/status.js', 'README.md', 'atris/features/example/idea.md']) {
+    assert.strictEqual(isRevisionSignalFile(file), true, file);
+  }
+});
+
+test('generated state and operational files do not count as revision signals', () => {
+  for (const file of [
+    'atris/logs/run.json',
+    'atris/runs/example/proof.json',
+    'atris/team/builder/logs/session.md',
+    'atris/team/builder/now.md',
+    'atris/now.md',
+    'atris/thinking.md',
+    'atris/TODO.md',
+    'atris/MAP.md',
+    'atris/brain/STATUS.md',
+    'atris/status/current.json',
+    'test/fast-tests.txt',
+    '.atris/state/revision-metric.jsonl',
+  ]) {
+    assert.strictEqual(isRevisionSignalFile(file), false, file);
+  }
+});
+
+test('trims whitespace and preserves boundaries of ignored path patterns', () => {
+  assert.strictEqual(isRevisionSignalFile(' \tlib/example.js\n'), true);
+  assert.strictEqual(isRevisionSignalFile(' \tatris/MAP.md\n'), false);
+  for (const file of [
+    'atris/logs-extra/run.json',
+    'docs/atris/logs/run.json',
+    'atris/MAP.md.backup',
+    'test/fast-tests.txt.backup',
+    'atris/team/builder/README.md',
+  ]) {
+    assert.strictEqual(isRevisionSignalFile(file), true, file);
+  }
+});
+
+test('empty and missing inputs are not revision signals', () => {
+  assert.strictEqual(isRevisionSignalFile(), false);
+  for (const file of ['', ' \t\r\n', null, undefined, false, 0]) {
+    assert.strictEqual(isRevisionSignalFile(file), false);
+  }
+});
+}
+
+// ---- test/roster-models--engine-model-text.test.js ----
+{
+// A table cell reads "<engine> · <model label>": the tool, a middle dot,
+// and the friendly model name, or "own default" when the tool picks its
+// model itself. An empty engine renders as an empty cell, never a stray dot.
+
+const { engineModelText } = require('../lib/roster-models');
+
+test('a pinned model shows as "<engine> · <model label>"', () => {
+  assert.strictEqual(engineModelText('codex', 'gpt-6-sol'), 'codex · gpt-6-sol');
+  assert.strictEqual(engineModelText('claude', 'claude-opus-5-5'), 'claude · opus 5.5');
+  assert.strictEqual(engineModelText('claude', 'claude-sonnet-5-20260201'), 'claude · sonnet 5');
+  assert.strictEqual(engineModelText('grok', 'grok-4-build-fast'), 'grok · grok 4 fast');
+});
+
+test('no model, or a blank one, reads "own default" and the engine is trimmed', () => {
+  assert.strictEqual(engineModelText('devin'), 'devin · own default');
+  assert.strictEqual(engineModelText('codex', ''), 'codex · own default');
+  assert.strictEqual(engineModelText('codex', '   '), 'codex · own default');
+  assert.strictEqual(engineModelText('  grok  '), 'grok · own default');
+  assert.strictEqual(engineModelText(42), '42 · own default');
+});
+
+test('an empty engine renders nothing, never a stray dot', () => {
+  assert.strictEqual(engineModelText(''), '');
+  assert.strictEqual(engineModelText('   '), '');
+  assert.strictEqual(engineModelText(null), '');
+  assert.strictEqual(engineModelText(undefined, 'gpt-6-sol'), '');
+});
+}
+
+// ---- test/roster-runs--job-name.test.js ----
+{
+// jobName reads any spelling of a job as one name: case, dashes, and
+// underscores do not matter, and the old role names map onto the current job
+// names. It touches no files and no environment, so nothing here writes to disk.
+
+const { jobName } = require('../lib/roster-runs');
+
+test('reads dashed, underscored, spaced, and mixed-case spellings as one job name', () => {
+  for (const spelling of ['small-build', 'small_build', 'Small Build', 'SMALL-BUILD', 'small build']) {
+    assert.strictEqual(jobName(spelling), 'small build', spelling);
+  }
+  assert.strictEqual(jobName('deep-review'), 'deep review');
+});
+
+test('maps the old role names onto the current job names, ignoring case and padding', () => {
+  assert.strictEqual(jobName('executor'), 'build');
+  assert.strictEqual(jobName('Executor'), 'build');
+  assert.strictEqual(jobName('  EXECUTOR  '), 'build');
+  assert.strictEqual(jobName('builder'), 'build');
+  assert.strictEqual(jobName('navigator'), 'search');
+  assert.strictEqual(jobName('validator'), 'review');
+  assert.strictEqual(jobName(' Reviewer '), 'review');
+  // An alias only applies to the whole name, not to a word inside it.
+  assert.strictEqual(jobName('executor-lite'), 'executor lite');
+});
+
+test('empty, blank, or missing input gives an empty name', () => {
+  assert.strictEqual(jobName(''), '');
+  assert.strictEqual(jobName('   '), '');
+  assert.strictEqual(jobName(null), '');
+  assert.strictEqual(jobName(undefined), '');
+});
+
+test('collapses runs of whitespace and reads a number as its text', () => {
+  assert.strictEqual(jobName('  Deep   Review  '), 'deep review');
+  assert.strictEqual(jobName(42), '42');
+});
+}
+
+// ---- test/roster-runs--recent-runs.test.js ----
+{
+const { recentRuns } = require('../lib/roster-runs');
+
+function run(id, at, job) {
+  return { id, at, job, engine: 'cursor', outcome: 'landed' };
+}
+
+test('recent runs come back newest first and stop at twenty', () => {
+  const runs = [];
+  for (let day = 1; day <= 22; day += 1) {
+    const stamp = String(day).padStart(2, '0');
+    runs.push(run(`d${stamp}`, `2020-01-${stamp}T15:04:05.000Z`, 'build'));
+  }
+
+  const listed = recentRuns(runs);
+
+  assert.strictEqual(listed.length, 20);
+  assert.strictEqual(listed[0], runs[21]);
+  assert.strictEqual(listed[19], runs[2]);
+  assert.deepStrictEqual(listed.map((row) => row.id), [
+    'd22', 'd21', 'd20', 'd19', 'd18', 'd17', 'd16', 'd15', 'd14', 'd13',
+    'd12', 'd11', 'd10', 'd09', 'd08', 'd07', 'd06', 'd05', 'd04', 'd03',
+  ]);
+  assert.strictEqual(runs[0].id, 'd01');
+});
+
+test('a job filter uses the same names as the roster, and a tie keeps the later row', () => {
+  const same = '2020-03-01T00:00:00.000Z';
+  const runs = [
+    run('old-review', '2020-02-01T00:00:00.000Z', 'review'),
+    run('tie-early', same, 'build'),
+    run('search', '2020-04-01T00:00:00.000Z', 'navigator'),
+    run('tie-late', same, 'executor'),
+    run('small', '2020-05-01T00:00:00.000Z', 'Small Build'),
+    run('builder', '2020-03-15T12:00:00.000Z', 'builder'),
+  ];
+
+  assert.deepStrictEqual(
+    recentRuns(runs, { job: 'executor', limit: 2 }).map((row) => row.id),
+    ['builder', 'tie-late']
+  );
+  assert.deepStrictEqual(
+    recentRuns(runs, { job: 'small-build' }).map((row) => row.id),
+    ['small']
+  );
+  assert.deepStrictEqual(
+    recentRuns(runs, { job: 'search' }).map((row) => row.id),
+    ['search']
+  );
+  assert.deepStrictEqual(recentRuns(runs, { job: 'executor', limit: 0 }), []);
+  assert.deepStrictEqual(
+    recentRuns(runs, { job: '   ' }).map((row) => row.id),
+    ['small', 'search', 'builder', 'tie-late', 'tie-early', 'old-review']
+  );
+});
+
+test('missing input and unreadable times return a list and do not throw', () => {
+  assert.deepStrictEqual(recentRuns(), []);
+  assert.deepStrictEqual(recentRuns(null), []);
+  assert.deepStrictEqual(recentRuns(undefined), []);
+  assert.deepStrictEqual(recentRuns([]), []);
+  assert.deepStrictEqual(recentRuns([
+    run('kept', '2020-01-01T00:00:00.000Z', 'build'),
+  ], { job: 'review' }), []);
+
+  const bad = [
+    run('first', 'not-a-date', 'build'),
+    run('second', '', 'build'),
+    { id: 'third', job: 'build', engine: 'cursor', outcome: 'landed' },
+  ];
+  assert.deepStrictEqual(recentRuns(bad).map((row) => row.id), ['third', 'second', 'first']);
+});
+}
+
+// ---- test/roster-runs--run-view.test.js ----
+{
+// runView shapes one saved run for `atris engine roster --runs --json`: it
+// always has a model key (null when the tool picked its own), and a run that
+// did not land gets one plain reason line. It is pure object work, so it reads
+// no env, no HOME, and no disk, and it never looks at the clock. Every run here
+// is built by hand with fixed fields.
+
+
+const { runView } = require('../lib/roster-runs');
+
+const AT = '2026-10-20T14:00:00.000Z';
+
+test('a landed run keeps its fields and gets no reason or model note', () => {
+  const run = {
+    at: AT,
+    job: 'build',
+    engine: 'codex',
+    model: 'gpt-6.1-sol',
+    outcome: 'landed',
+    seconds: 120,
+    detail: 'ignored for a landed run',
+  };
+  const view = runView(run);
+  assert.deepStrictEqual(view, run);
+  assert.strictEqual('reason' in view, false);
+  assert.strictEqual('model_note' in view, false);
+});
+
+test('a run with no recorded model gets model null and a note saying why', () => {
+  const view = runView({ at: AT, job: 'review', engine: 'claude', outcome: 'landed', seconds: 45 });
+  assert.strictEqual(view.model, null);
+  assert.strictEqual(view.model_note, 'the tool picked its own model; it was not recorded');
+  assert.strictEqual(view.engine, 'claude');
+  assert.strictEqual(view.seconds, 45);
+});
+
+test('a failed run with no detail gets the plain filler reason', () => {
+  const view = runView({ at: AT, job: 'build', engine: 'devin', outcome: 'failed' });
+  assert.strictEqual(view.reason, 'it failed and the tool gave no reason');
+});
+
+test('a stalled run with no detail says it did not finish in time', () => {
+  const view = runView({ at: AT, job: 'build', engine: 'cursor', model: 'sonnet', outcome: 'stalled' });
+  assert.strictEqual(view.reason, 'it did not finish in time');
+  assert.strictEqual(view.model, 'sonnet');
+  assert.strictEqual('model_note' in view, false);
+});
+
+test('a credit-out run with no detail says the engine hit its usage limit', () => {
+  const view = runView({ at: AT, job: 'build', engine: 'grok', outcome: 'credit out' });
+  assert.strictEqual(view.reason, 'the engine hit its usage limit');
+});
+
+test('a given detail becomes the reason, with whitespace collapsed', () => {
+  const view = runView({
+    at: AT,
+    job: 'build',
+    engine: 'codex',
+    model: 'gpt-6.1-sol',
+    outcome: 'failed',
+    detail: '  tests   failed\n on the  merge  ',
+  });
+  assert.strictEqual(view.reason, 'tests failed on the merge');
+});
+
+test('a whitespace-only detail falls back to the filler reason', () => {
+  const view = runView({ at: AT, job: 'build', engine: 'codex', outcome: 'stalled', detail: '   ' });
+  assert.strictEqual(view.reason, 'it did not finish in time');
+});
+
+test('a detail longer than 240 characters is cut to 240 in the reason', () => {
+  const long = 'x'.repeat(300);
+  const view = runView({ at: AT, job: 'build', engine: 'codex', outcome: 'failed', detail: long });
+  assert.strictEqual(view.reason.length, 240);
+  assert.strictEqual(view.reason, long.slice(0, 240));
+});
+
+test('runView returns a new object and leaves the saved run untouched', () => {
+  const run = { at: AT, job: 'build', engine: 'codex', outcome: 'failed' };
+  const before = JSON.stringify(run);
+  const view = runView(run);
+  assert.notStrictEqual(view, run);
+  assert.strictEqual(JSON.stringify(run), before);
+  assert.strictEqual('model' in run, false);
+  assert.strictEqual('reason' in run, false);
+});
+}
+
+// ---- test/roster-runs--summarize-runs.test.js ----
+{
+const { summarizeRuns } = require('../lib/roster-runs');
+
+test('summarizeRuns counts outcomes, handovers, tokens, and the even median', () => {
+  const runs = [
+    { outcome: 'landed', seconds: 120, tokens: 100 },
+    { outcome: 'failed', seconds: 60, tokens: 25, handed_over_to: 'next' },
+    { outcome: 'stalled', seconds: 300, tokens: 0 },
+    { outcome: 'credit out', seconds: 180, handed_over_to: 'backup' },
+  ];
+  const before = JSON.stringify(runs);
+
+  assert.deepStrictEqual(summarizeRuns(runs, { days: 3 }), {
+    days: 3,
+    runs: 4,
+    landed: 1,
+    failed: 1,
+    stalled: 1,
+    credit_out: 1,
+    handed_over: 2,
+    median_seconds: 150,
+    tokens: 125,
+    text: 'last 3 days: 4 runs, 1 landed, 1 stalled, 1 failed, 1 credit out, median 3 min',
+  });
+  assert.strictEqual(JSON.stringify(runs), before);
+});
+
+test('summarizeRuns formats a single run and preserves reported zero tokens', () => {
+  assert.deepStrictEqual(summarizeRuns([
+    { outcome: 'landed', seconds: 30, tokens: 0 },
+  ], { days: 1 }), {
+    days: 1,
+    runs: 1,
+    landed: 1,
+    failed: 0,
+    stalled: 0,
+    credit_out: 0,
+    handed_over: 0,
+    median_seconds: 30,
+    tokens: 0,
+    text: 'last 1 day: 1 run, 1 landed, median 30s',
+  });
+});
+
+test('summarizeRuns omits unavailable tokens and ignores invalid durations', () => {
+  assert.deepStrictEqual(summarizeRuns([
+    { outcome: 'failed', seconds: -1, tokens: NaN },
+    { outcome: 'failed', seconds: Infinity, tokens: Infinity },
+    { outcome: 'failed', tokens: '100' },
+  ]), {
+    days: 7,
+    runs: 3,
+    landed: 0,
+    failed: 3,
+    stalled: 0,
+    credit_out: 0,
+    handed_over: 0,
+    median_seconds: null,
+    text: 'last 7 days: 3 runs, 3 failed',
+  });
+});
+
+test('summarizeRuns returns null for empty or absent runs', () => {
+  assert.strictEqual(summarizeRuns([]), null);
+  assert.strictEqual(summarizeRuns(null), null);
+  assert.strictEqual(summarizeRuns(), null);
+});
+}
+
+// ---- test/roster-runs--worker-runs.test.js ----
+{
+const { workerRuns } = require('../lib/roster-runs');
+
+test('workerRuns selects the job and engine in input order without a model pin', () => {
+  const first = { job: 'build', engine: 'codex', model: 'model-a', outcome: 'landed' };
+  const second = { job: 'executor', engine: 'codex', model: 'model-b', outcome: 'failed' };
+  const third = { job: 'builder', engine: 'codex' };
+  const runs = Object.freeze([
+    Object.freeze(first),
+    Object.freeze({ job: 'review', engine: 'codex' }),
+    Object.freeze(second),
+    Object.freeze({ job: 'build', engine: 'claude' }),
+    Object.freeze(third),
+  ]);
+
+  const result = workerRuns(runs, { job: '  EXECUTOR  ', engine: ' codex ' });
+
+  assert.deepStrictEqual(result, [first, second, third]);
+  assert.strictEqual(result[0], first);
+  assert.strictEqual(result[1], second);
+  assert.strictEqual(result[2], third);
+  assert.notStrictEqual(result, runs);
+  assert.strictEqual(runs.length, 5);
+});
+
+test('workerRuns normalizes job separators and model whitespace and case', () => {
+  const matching = { job: 'Small_Build', engine: 'codex', model: '  MODEL   A  ' };
+  const runs = [
+    matching,
+    { job: 'small-build', engine: 'codex', model: 'model-b' },
+    { job: 'small build', engine: 'codex' },
+    { job: 'small build', engine: 'Codex', model: 'model a' },
+    { job: 'build', engine: 'codex', model: 'model a' },
+  ];
+
+  assert.deepStrictEqual(workerRuns(runs, {
+    job: ' small-build ', engine: 'codex', model: ' model a ',
+  }), [matching]);
+  assert.deepStrictEqual(workerRuns(runs, {
+    job: 'small build', engine: 'codex', model: '   ',
+  }), runs.slice(0, 3));
+});
+
+test('workerRuns returns an empty array for absent runs or no matching worker', () => {
+  const worker = { job: 'review', engine: 'codex', model: 'model-a' };
+
+  assert.deepStrictEqual(workerRuns(undefined, worker), []);
+  assert.deepStrictEqual(workerRuns(null, worker), []);
+  assert.deepStrictEqual(workerRuns([], worker), []);
+  assert.deepStrictEqual(workerRuns([{ job: 'build', engine: 'codex' }], worker), []);
+  assert.deepStrictEqual(workerRuns(), []);
+});
+}
+
+// ---- test/rsi-record--engine-from-model.test.js ----
+{
+const { engineFromModel } = require('../lib/rsi-record');
+
+test('engineFromModel maps known model names to their recorded engine', () => {
+  assert.strictEqual(engineFromModel('gpt-5-codex'), 'codex');
+  assert.strictEqual(engineFromModel('swe-2-max-devin'), 'devin');
+  assert.strictEqual(engineFromModel('cursor-fast'), 'cursor');
+  assert.strictEqual(engineFromModel('composer-1'), 'cursor');
+  assert.strictEqual(engineFromModel('antigravity-pro'), 'agy');
+  assert.strictEqual(engineFromModel('agy-flash'), 'agy');
+  assert.strictEqual(engineFromModel('claude-opus-5-5'), 'claude');
+  assert.strictEqual(engineFromModel('sonnet'), 'claude');
+  assert.strictEqual(engineFromModel('opus'), 'claude');
+  assert.strictEqual(engineFromModel('haiku-5-5'), 'claude');
+});
+
+test('engineFromModel ignores case', () => {
+  assert.strictEqual(engineFromModel('GPT-5-CODEX'), 'codex');
+  assert.strictEqual(engineFromModel('Claude-Sonnet-5-5'), 'claude');
+  assert.strictEqual(engineFromModel('COMPOSER'), 'cursor');
+  assert.strictEqual(engineFromModel('Antigravity'), 'agy');
+});
+
+test('engineFromModel picks the first matching engine when a name has several', () => {
+  // codex is checked before everything else
+  assert.strictEqual(engineFromModel('claude-codex'), 'codex');
+  // devin is checked before cursor and claude
+  assert.strictEqual(engineFromModel('devin-opus'), 'devin');
+  // cursor is checked before claude
+  assert.strictEqual(engineFromModel('cursor-sonnet'), 'cursor');
+  // agy is checked before claude
+  assert.strictEqual(engineFromModel('agy-haiku'), 'agy');
+});
+
+test('engineFromModel returns null for empty or missing input', () => {
+  assert.strictEqual(engineFromModel(), null);
+  assert.strictEqual(engineFromModel(undefined), null);
+  assert.strictEqual(engineFromModel(null), null);
+  assert.strictEqual(engineFromModel(''), null);
+  assert.strictEqual(engineFromModel(0), null);
+  assert.strictEqual(engineFromModel(false), null);
+});
+
+test('engineFromModel returns null for unknown models so callers can fall back', () => {
+  assert.strictEqual(engineFromModel('gpt-5'), null);
+  assert.strictEqual(engineFromModel('gemini-3'), null);
+  assert.strictEqual(engineFromModel('grok-4'), null);
+  assert.strictEqual(engineFromModel('   '), null);
+  assert.strictEqual(engineFromModel(12345), null);
+  assert.strictEqual(engineFromModel({}), null);
+  // the fallback pattern used by commands/improve.js
+  assert.strictEqual(engineFromModel('mystery-model') || 'claude', 'claude');
+});
+}
+
+// ---- test/runner-command--engine-effort-levels.test.js ----
+{
+const { engineEffortLevels } = require('../lib/runner-command');
+
+test('engineEffortLevels returns configured effort levels for supported engines', () => {
+  assert.deepStrictEqual(engineEffortLevels('claude'), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepStrictEqual(engineEffortLevels('codex'), ['low', 'medium', 'high', 'xhigh']);
+  assert.deepStrictEqual(engineEffortLevels('grok'), ['low', 'medium', 'high']);
+  assert.deepStrictEqual(engineEffortLevels('agy'), ['low', 'medium', 'high']);
+  assert.deepStrictEqual(engineEffortLevels('opencode'), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepStrictEqual(engineEffortLevels('haiku'), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.deepStrictEqual(engineEffortLevels('fable'), ['low', 'medium', 'high', 'xhigh', 'max']);
+});
+
+test('engineEffortLevels returns empty array for engines without effort configuration', () => {
+  assert.deepStrictEqual(engineEffortLevels('atris-fast'), []);
+  assert.deepStrictEqual(engineEffortLevels('mercury'), []);
+  assert.deepStrictEqual(engineEffortLevels('cursor'), []);
+  assert.deepStrictEqual(engineEffortLevels('devin'), []);
+  assert.deepStrictEqual(engineEffortLevels('composer'), []);
+  assert.deepStrictEqual(engineEffortLevels('commandcode'), []);
+});
+
+test('engineEffortLevels resolves runner profile aliases', () => {
+  assert.deepStrictEqual(engineEffortLevels('antigravity'), ['low', 'medium', 'high']);
+  assert.deepStrictEqual(engineEffortLevels('atris2-fast'), []);
+  assert.deepStrictEqual(engineEffortLevels('atris-2-fast'), []);
+});
+
+test('engineEffortLevels handles missing, invalid, or unknown engine inputs safely', () => {
+  assert.deepStrictEqual(engineEffortLevels('unknown-engine'), []);
+  assert.deepStrictEqual(engineEffortLevels(''), []);
+  assert.deepStrictEqual(engineEffortLevels(null), []);
+  assert.deepStrictEqual(engineEffortLevels(undefined), []);
+  assert.deepStrictEqual(engineEffortLevels(123), []);
+  assert.deepStrictEqual(engineEffortLevels({}), []);
+});
+}
+
+// ---- test/runner-command--engine-takes-model.test.js ----
+{
+const { engineTakesModel } = require('../lib/runner-command');
+
+// An empty command template still takes a model: the default spawn adds --model.
+test('engines with a model slot or the default launch shape return true', () => {
+  assert.strictEqual(engineTakesModel('claude'), true);
+  assert.strictEqual(engineTakesModel('fable'), true);
+  assert.strictEqual(engineTakesModel('haiku'), true);
+  assert.strictEqual(engineTakesModel('codex'), true);
+  assert.strictEqual(engineTakesModel('cursor'), true);
+  assert.strictEqual(engineTakesModel('devin'), true);
+  assert.strictEqual(engineTakesModel('grok'), true);
+  assert.strictEqual(engineTakesModel('agy'), true);
+  assert.strictEqual(engineTakesModel('opencode'), true);
+});
+
+// Spelling variants resolve to the canonical engine before the slot check.
+test('an alias follows the engine it names', () => {
+  assert.strictEqual(engineTakesModel('antigravity'), true);
+  assert.strictEqual(engineTakesModel('atris-fast'), false);
+  assert.strictEqual(engineTakesModel('atris2-fast'), false);
+  assert.strictEqual(engineTakesModel('atris-2-fast'), false);
+  assert.strictEqual(engineTakesModel('mercury'), false);
+  assert.strictEqual(engineTakesModel('composer'), false);
+  assert.strictEqual(engineTakesModel('commandcode'), false);
+});
+
+test('an empty or unknown engine id returns false', () => {
+  assert.strictEqual(engineTakesModel(''), false);
+  assert.strictEqual(engineTakesModel('   '), false);
+  assert.strictEqual(engineTakesModel('not-an-engine'), false);
+  assert.strictEqual(engineTakesModel('Claude'), false);
+  assert.strictEqual(engineTakesModel(undefined), false);
+  assert.strictEqual(engineTakesModel(null), false);
+});
+}
+
+// ---- test/security-scan--apply-baseline.test.js ----
+{
+const { createHash } = require('node:crypto');
+const { applyBaseline } = require('../lib/security-scan');
+
+test('applyBaseline suppresses accepted findings and counts only active severities', () => {
+  const findings = [
+    { rule: 'private-key', sev: 'critical', fingerprint: 'accepted', suppressed: false },
+    { rule: 'assigned-secret', sev: 'high', fingerprint: 'open', suppressed: true },
+    { rule: 'email', sev: 'low', fingerprint: 'accepted' },
+    { rule: 'eval-call', sev: 'medium', fingerprint: 'review' },
+  ];
+  const original = findings.map((finding) => ({ ...finding }));
+  const baseline = ['accepted', 'accepted', 'absent'];
+
+  const result = applyBaseline(findings, baseline);
+
+  assert.deepStrictEqual(result, {
+    findings: [
+      { ...findings[1], suppressed: false },
+      { ...findings[3], suppressed: false },
+    ],
+    allFindings: findings.map((finding) => ({
+      ...finding,
+      suppressed: finding.fingerprint === 'accepted',
+    })),
+    suppressed: 2,
+    counts: { critical: 0, high: 1, medium: 1, low: 0 },
+    countsAll: { critical: 1, high: 1, medium: 1, low: 1 },
+  });
+  assert.deepStrictEqual(findings, original);
+  assert.deepStrictEqual(baseline, ['accepted', 'accepted', 'absent']);
+  result.allFindings.forEach((finding, index) => {
+    assert.notStrictEqual(finding, findings[index]);
+  });
+});
+
+test('applyBaseline generates normalized fingerprints independent of line numbers', () => {
+  const fingerprint = createHash('sha256')
+    .update('eval-call|code|src/run.js|eval( input )')
+    .digest('hex');
+  const findings = [
+    { rule: 'eval-call', cat: 'code', file: 'src/run.js', line: 1,
+      sev: 'medium', snippet: '  eval(\tinput\n)  ' },
+    { rule: 'eval-call', cat: 'code', file: 'src/run.js', line: 99,
+      sev: 'medium', snippet: 'eval( input )', fingerprint: '' },
+  ];
+
+  assert.deepStrictEqual(applyBaseline(findings, [fingerprint]), {
+    findings: [],
+    allFindings: findings.map((finding) => ({ ...finding, fingerprint, suppressed: true })),
+    suppressed: 2,
+    counts: { critical: 0, high: 0, medium: 0, low: 0 },
+    countsAll: { critical: 0, high: 0, medium: 2, low: 0 },
+  });
+  assert.strictEqual(Object.hasOwn(findings[0], 'fingerprint'), false);
+  assert.strictEqual(findings[1].fingerprint, '');
+});
+
+test('applyBaseline defaults to no suppressions and handles empty findings', () => {
+  const finding = { rule: 'email', sev: 'low', fingerprint: 'known', suppressed: true };
+  assert.deepStrictEqual(applyBaseline([finding]), {
+    findings: [{ ...finding, suppressed: false }],
+    allFindings: [{ ...finding, suppressed: false }],
+    suppressed: 0,
+    counts: { critical: 0, high: 0, medium: 0, low: 1 },
+    countsAll: { critical: 0, high: 0, medium: 0, low: 1 },
+  });
+  const empty = {
+    findings: [], allFindings: [], suppressed: 0,
+    counts: { critical: 0, high: 0, medium: 0, low: 0 },
+    countsAll: { critical: 0, high: 0, medium: 0, low: 0 },
+  };
+  assert.deepStrictEqual(applyBaseline([]), empty);
+  assert.deepStrictEqual(applyBaseline([], ['unused']), empty);
+});
+}
+
+// ---- test/security-scan--finding-fingerprint.test.js ----
+{
+const { findingFingerprint } = require('../lib/security-scan');
+
+test('findingFingerprint hashes the rule, category, file and normalized snippet', () => {
+  const finding = {
+    rule: 'eval-call',
+    cat: 'code',
+    file: 'src/app.js',
+    snippet: 'eval(input)',
+  };
+  const expected = '01dfc7583fde15abb88f6754f0cb4d21adf777aa6bdc7e599b32286660ae10fe';
+
+  assert.strictEqual(findingFingerprint(finding), expected);
+  assert.strictEqual(findingFingerprint({
+    ...finding, snippet: ' \t eval(input)\r\n ', line: 99,
+    sev: 'critical', why: 'different explanation', suppressed: true,
+  }), expected);
+
+  for (const field of ['rule', 'cat', 'file', 'snippet']) {
+    assert.notStrictEqual(
+      findingFingerprint({ ...finding, [field]: finding[field] + '-changed' }),
+      expected,
+      `changing ${field} must change the fingerprint`,
+    );
+  }
+});
+
+test('findingFingerprint collapses internal whitespace without changing case', () => {
+  const finding = { rule: 'assigned-secret', cat: 'secret', file: 'config.js' };
+  const normalized = findingFingerprint({ ...finding, snippet: 'Alpha Beta Gamma' });
+
+  assert.strictEqual(findingFingerprint({
+    ...finding, snippet: '\n Alpha\t\tBeta\r\nGamma  ',
+  }), normalized);
+  assert.notStrictEqual(findingFingerprint({
+    ...finding, snippet: 'alpha Beta Gamma',
+  }), normalized);
+});
+
+test('findingFingerprint accepts empty fields and rejects a missing finding', () => {
+  const expected = 'be5be69f55e91af25e54ecc2154d4da359b67b3b27e25f5cc0b3ff54eb74dff3';
+
+  assert.strictEqual(findingFingerprint({}), expected);
+  assert.strictEqual(findingFingerprint({
+    rule: '', cat: '', file: '', snippet: ' \t\n ',
+  }), expected);
+  assert.strictEqual(findingFingerprint({
+    rule: null, cat: null, file: null, snippet: null,
+  }), expected);
+  assert.throws(() => findingFingerprint(), TypeError);
+  assert.throws(() => findingFingerprint(null), TypeError);
+});
+}
+
+// ---- test/security-scan--load-baseline.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { loadBaseline } = require('../lib/security-scan');
+
+function temporaryRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-load-baseline-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('loadBaseline loads the default object format and filters only nonstrings', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, '.security-review.baseline.json');
+  fs.writeFileSync(file, JSON.stringify({
+    fingerprints: ['first', 42, null, 'second', false, {}, [], '', 'first'],
+  }));
+
+  assert.deepStrictEqual(loadBaseline(root), {
+    file,
+    fingerprints: ['first', 'second', '', 'first'],
+  });
+});
+
+test('loadBaseline accepts arrays at relative and absolute custom paths', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, 'custom.json');
+  fs.writeFileSync(file, JSON.stringify(['alpha', null, 'beta']));
+  const expected = { file, fingerprints: ['alpha', 'beta'] };
+
+  assert.deepStrictEqual(loadBaseline(root, 'custom.json'), expected);
+  assert.deepStrictEqual(loadBaseline(path.join(root, 'unused-root'), file), expected);
+});
+
+test('loadBaseline returns empty fingerprints for a missing file and empty arrays', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, '.security-review.baseline.json');
+
+  assert.deepStrictEqual(loadBaseline(root), { file, fingerprints: [] });
+  assert.strictEqual(fs.existsSync(file), false);
+  for (const payload of [[], { fingerprints: [] }]) {
+    fs.writeFileSync(file, JSON.stringify(payload));
+    assert.deepStrictEqual(loadBaseline(root), { file, fingerprints: [] });
+  }
+});
+
+test('loadBaseline rejects malformed JSON with the relative file name', (t) => {
+  const root = temporaryRoot(t);
+  fs.writeFileSync(path.join(root, 'broken.json'), '{');
+
+  assert.throws(() => loadBaseline(root, 'broken.json'), (error) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /^invalid baseline json: broken\.json \(/);
+    return true;
+  });
+});
+
+test('loadBaseline rejects parsed JSON without a fingerprints array', (t) => {
+  const root = temporaryRoot(t);
+  const file = path.join(root, '.security-review.baseline.json');
+
+  for (const payload of [null, {}, { fingerprints: 'alpha' }, { fingerprints: null }, 7, 'alpha']) {
+    fs.writeFileSync(file, JSON.stringify(payload));
+    assert.throws(() => loadBaseline(root), {
+      message: 'invalid baseline json: expected {"fingerprints":[...]}',
+    });
+  }
+});
+}
+
+// ---- test/security-scan--normalize-snippet.test.js ----
+{
+const { normalizeSnippet } = require('../lib/security-scan');
+
+test('normalizeSnippet collapses whitespace and preserves snippet content', () => {
+  assert.strictEqual(normalizeSnippet('  const\tvalue =\n  "Hello"; \r\n'), 'const value = "Hello";');
+  assert.strictEqual(normalizeSnippet('Already normalized!'), 'Already normalized!');
+});
+
+test('normalizeSnippet handles Unicode whitespace and adjacent text', () => {
+  assert.strictEqual(normalizeSnippet('\u00a0alpha\u2003\u2028beta\ufeff'), 'alpha beta');
+  assert.strictEqual(normalizeSnippet('café/東京:value'), 'café/東京:value');
+});
+
+test('normalizeSnippet returns an empty string for empty and falsy inputs', () => {
+  assert.strictEqual(normalizeSnippet(), '');
+  for (const input of ['', ' \t\r\n ', null, undefined, false, 0, NaN]) {
+    assert.strictEqual(normalizeSnippet(input), '');
+  }
+});
+
+test('normalizeSnippet converts truthy non-string inputs before normalizing', () => {
+  assert.strictEqual(normalizeSnippet(42), '42');
+  assert.strictEqual(normalizeSnippet(true), 'true');
+  assert.strictEqual(normalizeSnippet({ toString: () => '  custom\n snippet  ' }), 'custom snippet');
+});
+}
+
+// ---- test/security-scan--severities.test.js ----
+{
+const {
+  SEVERITIES,
+  SEVERITY_RANK,
+  RULES,
+  summarizeFindings,
+  shouldFail,
+} = require('../lib/security-scan');
+
+test('SEVERITIES lists the four levels from most to least severe', () => {
+  assert.ok(Array.isArray(SEVERITIES));
+  assert.deepStrictEqual(SEVERITIES, ['critical', 'high', 'medium', 'low']);
+  assert.strictEqual(new Set(SEVERITIES).size, SEVERITIES.length);
+});
+
+test('SEVERITIES order matches SEVERITY_RANK, highest rank first', () => {
+  assert.deepStrictEqual(Object.keys(SEVERITY_RANK).sort(), [...SEVERITIES].sort());
+  const ranks = SEVERITIES.map((sev) => SEVERITY_RANK[sev]);
+  assert.deepStrictEqual(ranks, [3, 2, 1, 0]);
+  for (let i = 1; i < ranks.length; i++) {
+    assert.ok(ranks[i - 1] > ranks[i], `${SEVERITIES[i - 1]} should outrank ${SEVERITIES[i]}`);
+  }
+});
+
+test('every rule uses a severity from SEVERITIES, so rule listings drop nothing', () => {
+  assert.ok(RULES.length > 0);
+  for (const rule of RULES) {
+    assert.ok(SEVERITIES.includes(rule.sev), `rule ${rule.id} has unknown severity ${rule.sev}`);
+  }
+  // printRules walks SEVERITIES and filters RULES, so the walk must cover them all
+  const walked = SEVERITIES.reduce((n, sev) => n + RULES.filter((r) => r.sev === sev).length, 0);
+  assert.strictEqual(walked, RULES.length);
+});
+
+test('summarizeFindings returns one zeroed count per SEVERITIES entry when empty', () => {
+  const counts = summarizeFindings([]);
+  assert.deepStrictEqual(Object.keys(counts).sort(), [...SEVERITIES].sort());
+  for (const sev of SEVERITIES) assert.strictEqual(counts[sev], 0);
+});
+
+test('summarizeFindings counts findings per severity and keeps unknown levels separate', () => {
+  const counts = summarizeFindings([
+    { sev: 'critical' }, { sev: 'high' }, { sev: 'high' }, { sev: 'low' }, { sev: 'bogus' },
+  ]);
+  assert.strictEqual(counts.critical, 1);
+  assert.strictEqual(counts.high, 2);
+  assert.strictEqual(counts.medium, 0);
+  assert.strictEqual(counts.low, 1);
+  assert.strictEqual(counts.bogus, 1);
+});
+
+test('shouldFail treats each SEVERITIES entry as a threshold, and unknown names fall back to high', () => {
+  for (const sev of SEVERITIES) {
+    assert.strictEqual(shouldFail([{ sev }], sev), true, `${sev} finding fails at ${sev}`);
+  }
+  assert.strictEqual(shouldFail([{ sev: 'medium' }], 'high'), false);
+  assert.strictEqual(shouldFail([{ sev: 'high' }], 'critical'), false);
+  assert.strictEqual(shouldFail([{ sev: 'low' }], 'low'), true);
+  assert.strictEqual(shouldFail([], 'low'), false);
+  assert.strictEqual(shouldFail([{ sev: 'high' }], 'not-a-level'), true);
+  assert.strictEqual(shouldFail([{ sev: 'medium' }], 'not-a-level'), false);
+});
+}
+
+// ---- test/security-scan--shannon-entropy.test.js ----
+{
+const { shannonEntropy } = require('../lib/security-scan');
+
+test('uniform character distributions have the expected entropy in bits', () => {
+  assert.strictEqual(shannonEntropy('ab'), 1);
+  assert.strictEqual(shannonEntropy('abcd'), 2);
+  assert.strictEqual(shannonEntropy('aabbccdd'), 2);
+});
+
+test('unequal character frequencies determine entropy regardless of order', () => {
+  const expected = 0.8112781244591328; // Three quarters a, one quarter b.
+  assert.ok(Math.abs(shannonEntropy('aaab') - expected) < 1e-12);
+  assert.ok(Math.abs(shannonEntropy('abaa') - expected) < 1e-12);
+});
+
+test('a single distinct character has zero entropy', () => {
+  assert.strictEqual(shannonEntropy('a'), 0);
+  assert.strictEqual(shannonEntropy('aaaaaaaa'), 0);
+  assert.strictEqual(shannonEntropy('    '), 0);
+});
+
+test('empty and missing inputs have zero entropy', () => {
+  assert.strictEqual(shannonEntropy(''), 0);
+  assert.strictEqual(shannonEntropy(), 0);
+  assert.strictEqual(shannonEntropy(undefined), 0);
+  assert.strictEqual(shannonEntropy(null), 0);
+});
+}
+
+// ---- test/security-scan--should-fail.test.js ----
+{
+const { shouldFail } = require('../lib/security-scan');
+
+test('shouldFail defaults to high severity and considers every finding', () => {
+  assert.strictEqual(shouldFail([{ sev: 'low' }, { sev: 'medium' }]), false);
+  assert.strictEqual(shouldFail([{ sev: 'low' }, { sev: 'high' }]), true);
+  assert.strictEqual(shouldFail([{ sev: 'critical' }]), true);
+});
+
+test('shouldFail includes the threshold and rejects severities below it', () => {
+  const severities = ['low', 'medium', 'high', 'critical'];
+  for (const [thresholdIndex, threshold] of severities.entries()) {
+    for (const [severityIndex, severity] of severities.entries()) {
+      assert.strictEqual(
+        shouldFail([{ sev: severity }], threshold),
+        severityIndex >= thresholdIndex,
+        `${severity} finding at ${threshold} threshold`
+      );
+    }
+  }
+});
+
+test('shouldFail falls back to high for an unknown or null threshold', () => {
+  for (const threshold of ['unknown', '', null]) {
+    assert.strictEqual(shouldFail([{ sev: 'medium' }], threshold), false);
+    assert.strictEqual(shouldFail([{ sev: 'high' }], threshold), true);
+  }
+});
+
+test('shouldFail returns false for empty findings and ignores unknown severities', () => {
+  for (const threshold of ['low', 'medium', 'high', 'critical']) {
+    assert.strictEqual(shouldFail([], threshold), false);
+    assert.strictEqual(shouldFail([{ sev: 'unknown' }, {}], threshold), false);
+  }
+  assert.strictEqual(shouldFail([]), false);
+  assert.strictEqual(shouldFail([{ sev: 'unknown' }, { sev: 'high' }]), true);
+});
+}
+
+// ---- test/security-scan--summarize-findings.test.js ----
+{
+const { summarizeFindings } = require('../lib/security-scan');
+
+test('summarizeFindings counts each severity and always returns all four keys', () => {
+  const findings = [
+    { sev: 'critical', rule: 'aws-key' },
+    { sev: 'high', rule: 'private-key' },
+    { sev: 'high', rule: 'slack-token' },
+    { sev: 'medium', rule: 'home-path' },
+    { sev: 'low', rule: 'todo-secret' },
+    { sev: 'low', rule: 'email' },
+    { sev: 'low', rule: 'ip-address' },
+  ];
+
+  assert.deepStrictEqual(summarizeFindings(findings), {
+    critical: 1,
+    high: 2,
+    medium: 1,
+    low: 3,
+  });
+});
+
+test('summarizeFindings returns zeros for an empty list and does not mutate its input', () => {
+  const findings = [];
+
+  assert.deepStrictEqual(summarizeFindings(findings), {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  });
+  assert.deepStrictEqual(findings, []);
+});
+
+test('summarizeFindings gives an unknown severity its own key and leaves the four known keys alone', () => {
+  const counts = summarizeFindings([
+    { sev: 'high' },
+    { sev: 'info' },
+    { sev: 'info' },
+  ]);
+
+  assert.strictEqual(counts.high, 1);
+  assert.strictEqual(counts.info, 2);
+  assert.strictEqual(counts.critical, 0);
+  assert.strictEqual(counts.medium, 0);
+  assert.strictEqual(counts.low, 0);
+});
+
+test('summarizeFindings throws a TypeError when given something that is not a list', () => {
+  assert.throws(() => summarizeFindings(undefined), TypeError);
+  assert.throws(() => summarizeFindings(null), TypeError);
+});
+}
+
+// ---- test/short-name--display-number.test.js ----
+{
+const { displayNumber } = require('../lib/short-name');
+
+test('displayNumber keeps a positive whole number', () => {
+  assert.strictEqual(displayNumber(1), 1);
+  assert.strictEqual(displayNumber(7), 7);
+  assert.strictEqual(displayNumber('12'), 12);
+});
+
+test('displayNumber drops zero, negatives, and fractions', () => {
+  assert.strictEqual(displayNumber(0), 0);
+  assert.strictEqual(displayNumber(-3), 0);
+  assert.strictEqual(displayNumber(1.5), 0);
+  assert.strictEqual(displayNumber(Number.POSITIVE_INFINITY), 0);
+});
+
+test('displayNumber returns zero for empty or unreadable values', () => {
+  assert.strictEqual(displayNumber(''), 0);
+  assert.strictEqual(displayNumber(null), 0);
+  assert.strictEqual(displayNumber(undefined), 0);
+  assert.strictEqual(displayNumber('nope'), 0);
+});
+}
+
+// ---- test/short-name--meaningful-words.test.js ----
+{
+const { meaningfulWords } = require('../lib/short-name');
+
+test('meaningfulWords keeps content words and drops filler, capped at three', () => {
+  assert.deepStrictEqual(
+    meaningfulWords('claim the haiku loop via smoke'),
+    ['haiku', 'loop', 'smoke'],
+  );
+  assert.deepStrictEqual(
+    meaningfulWords('Please fix the CLI from the docs'),
+    ['fix', 'cli', 'docs'],
+  );
+});
+
+test('meaningfulWords honors a smaller limit and keeps apostrophes and digits', () => {
+  assert.deepStrictEqual(
+    meaningfulWords('Please fix the CLI from the docs', 2),
+    ['fix', 'cli'],
+  );
+  assert.deepStrictEqual(
+    meaningfulWords("Don't drop O'Brien's well-known A1 token", 4),
+    ["don't", 'drop', "o'brien's", 'well'],
+  );
+});
+
+test('meaningfulWords returns an empty list for blank, missing, or filler-only text', () => {
+  assert.deepStrictEqual(meaningfulWords(''), []);
+  assert.deepStrictEqual(meaningfulWords(null), []);
+  assert.deepStrictEqual(meaningfulWords(undefined), []);
+  assert.deepStrictEqual(meaningfulWords('   !!!   '), []);
+  assert.deepStrictEqual(meaningfulWords('the and of via please claim'), []);
+});
+}
+
+// ---- test/short-name--record-matches-ref.test.js ----
+{
+const { recordMatchesRef } = require('../lib/short-name');
+
+test('matches positive record numbers with optional hash and surrounding spaces', () => {
+  const record = { n: '12', id: 'mission-alpha-99' };
+  assert.strictEqual(recordMatchesRef(record, 12), true);
+  assert.strictEqual(recordMatchesRef(record, '  #12  '), true);
+  assert.strictEqual(recordMatchesRef(record, '13'), false);
+  // Numeric references select the display number, even when the id matches.
+  assert.strictEqual(recordMatchesRef({ n: 7, id: '12' }, '12'), false);
+});
+
+test('matches exact ids and optional prefix or suffix references', () => {
+  const record = { id: 'mission-alpha-tail' };
+  assert.strictEqual(recordMatchesRef(record, '  mission-alpha-tail  '), true);
+  assert.strictEqual(recordMatchesRef(record, '#mission-alpha-tail', {
+    prefix: false, suffix: false,
+  }), true);
+  assert.strictEqual(recordMatchesRef(record, 'mission'), true);
+  assert.strictEqual(recordMatchesRef(record, '#tail'), true);
+  assert.strictEqual(recordMatchesRef(record, 'mission', { prefix: false }), false);
+  assert.strictEqual(recordMatchesRef(record, 'tail', { suffix: false }), false);
+  assert.strictEqual(recordMatchesRef(record, 'tail', { prefix: false }), true);
+  assert.strictEqual(recordMatchesRef(record, 'mission', { suffix: false }), true);
+  assert.strictEqual(recordMatchesRef(record, 'alpha'), false);
+  assert.strictEqual(recordMatchesRef(record, 'MISSION'), false);
+});
+
+test('returns false for missing records, empty references, and missing ids', () => {
+  assert.strictEqual(recordMatchesRef(null, 'mission'), false);
+  assert.strictEqual(recordMatchesRef(undefined, 'mission'), false);
+  for (const ref of [undefined, null, '', '   ', 0]) {
+    assert.strictEqual(recordMatchesRef({ n: 1, id: 'mission' }, ref), false);
+  }
+  assert.strictEqual(recordMatchesRef({}, 'mission'), false);
+  assert.strictEqual(recordMatchesRef({ id: '   ' }, 'mission'), false);
+  assert.strictEqual(recordMatchesRef({ n: 0 }, '#1'), false);
+  assert.strictEqual(recordMatchesRef({ n: 1 }, '#1'), true);
+});
+}
+
+// ---- test/study--wrap-text.test.js ----
+{
+const { wrapText } = require('../commands/study');
+
+test('wrapText breaks normal text into lines no longer than the width', () => {
+  const lines = wrapText('the quick brown fox jumps over the lazy dog', 15);
+  assert.deepStrictEqual(lines, [
+    'the quick brown',
+    'fox jumps over',
+    'the lazy dog',
+  ]);
+  for (const line of lines) assert.ok(line.length <= 15);
+});
+
+test('wrapText keeps short text on a single line', () => {
+  assert.deepStrictEqual(wrapText('hello world', 60), ['hello world']);
+});
+
+test('wrapText defaults to 60 columns', () => {
+  const words = Array.from({ length: 30 }, () => 'word');
+  const lines = wrapText(words.join(' '));
+  assert.ok(lines.length > 1);
+  for (const line of lines) assert.ok(line.length <= 60);
+  assert.strictEqual(lines[0].length, 59);
+  assert.strictEqual(lines.join(' '), words.join(' '));
+});
+
+test('wrapText fits a line exactly at the width and wraps one past it', () => {
+  assert.deepStrictEqual(wrapText('aaaa bbbb', 9), ['aaaa bbbb']);
+  assert.deepStrictEqual(wrapText('aaaa bbbb', 8), ['aaaa', 'bbbb']);
+});
+
+test('wrapText collapses runs of spaces, tabs, and newlines', () => {
+  assert.deepStrictEqual(
+    wrapText('  one   two\n\nthree\tfour  ', 60),
+    ['one two three four'],
+  );
+});
+
+test('wrapText leaves a word longer than the width on its own line', () => {
+  assert.deepStrictEqual(
+    wrapText('hi supercalifragilistic yo', 10),
+    ['hi', 'supercalifragilistic', 'yo'],
+  );
+});
+
+test('wrapText returns one empty line for empty or missing input', () => {
+  assert.deepStrictEqual(wrapText(''), ['']);
+  assert.deepStrictEqual(wrapText('   \n\t '), ['']);
+  assert.deepStrictEqual(wrapText(undefined), ['']);
+  assert.deepStrictEqual(wrapText(null), ['']);
+});
+
+test('wrapText turns non-string input into text', () => {
+  assert.deepStrictEqual(wrapText(12345), ['12345']);
+});
+}
+
+// ---- test/task-db--normalize-task-ref.test.js ----
+{
+const { normalizeTaskRef, withTaskDisplayRefs } = require('../lib/task-db');
+
+test('normalizeTaskRef normalizes task references and preserves letters and digits', () => {
+  assert.strictEqual(normalizeTaskRef('cli-42'), 'CLI42');
+  assert.strictEqual(normalizeTaskRef('01abcDEF234'), '01ABCDEF234');
+  assert.strictEqual(normalizeTaskRef('CLI42'), 'CLI42');
+});
+
+test('normalizeTaskRef removes whitespace, punctuation, and non-ASCII characters', () => {
+  assert.strictEqual(normalizeTaskRef(' \t[cli_0042]./\n'), 'CLI0042');
+  assert.strictEqual(normalizeTaskRef('éß中🙂a-z９9'), 'AZ9');
+  assert.strictEqual(normalizeTaskRef('000-007'), '000007');
+});
+
+test('normalizeTaskRef returns an empty string for missing, falsy, or stripped input', () => {
+  for (const value of [undefined, null, '', false, 0, NaN, ' \t\n', '-_!🙂']) {
+    assert.strictEqual(normalizeTaskRef(value), '');
+  }
+  assert.strictEqual(normalizeTaskRef(), '');
+});
+
+test('normalizeTaskRef coerces truthy non-string values before normalization', () => {
+  assert.strictEqual(normalizeTaskRef(12345), '12345');
+  assert.strictEqual(normalizeTaskRef(true), 'TRUE');
+  assert.strictEqual(normalizeTaskRef({ toString: () => 'cli-42' }), 'CLI42');
+});
+
+test('task links keep their shortest prefixes against the full history of their own workspace', () => {
+  const row = (id, created_at, workspace_root = '/example/one') => ({ id, created_at, workspace_root });
+  const hidden = row('abcd0000-a9', 1);
+  const left = row('ABCD0000A1', 2);
+  const prefix = row('abcd0000-B', 3);
+  const right = row('ABCD0000B1', 4);
+  const duplicate = row('zyxw0000-a', 5);
+  const otherDuplicate = row('ZYXW0000A', 6);
+  const kept = { ...row('saved-ref-id', 7), legacy_ref: 'kept-ref', display_id: 'kept-id' };
+  const short = row('xy', 8);
+  const otherWorkspace = row('abcd0000a2', 8, '/example/two');
+  const visible = [right, left, prefix, duplicate, otherDuplicate, short, kept, otherWorkspace];
+  const rows = withTaskDisplayRefs(visible, [hidden, prefix, otherWorkspace, otherDuplicate, left, right]);
+  assert.deepStrictEqual(rows.map(r => [r.id, r.display_id, r.legacy_ref]), [
+    [right.id, 'ONE-4', 'ABCD0000B1'],
+    [left.id, 'ONE-2', 'ABCD0000A1'],
+    [prefix.id, 'ONE-3', 'ABCD0000B'],
+    [duplicate.id, 'ONE-5', 'ZYXW0000A'],
+    [otherDuplicate.id, 'ONE-6', 'ZYXW0000A'],
+    [short.id, 'ONE-8', 'XY'],
+    [kept.id, 'kept-id', 'kept-ref'],
+    [otherWorkspace.id, 'TWO-1', 'ABCD0000'],
+  ]);
+});
+}
+
+// ---- test/task-decision--decision-marker-for.test.js ----
+{
+const { decisionMarkerFor } = require('../lib/task-decision');
+
+test('decisionMarkerFor returns [decision] for each hold tag in the primary tag field', () => {
+  for (const tag of ['needs-human', 'needshuman', 'decision']) {
+    assert.strictEqual(decisionMarkerFor({ id: 't1', tag }), '[decision]', tag);
+  }
+});
+
+test('decisionMarkerFor finds hold tags in tags[] and metadata.tags', () => {
+  assert.strictEqual(decisionMarkerFor({ tags: ['build', 'decision'] }), '[decision]');
+  assert.strictEqual(
+    decisionMarkerFor({ metadata: { tags: ['ops', 'needs-human'] } }),
+    '[decision]'
+  );
+});
+
+test('decisionMarkerFor finds a hold tag written as #hashtag in the title', () => {
+  assert.strictEqual(decisionMarkerFor({ title: 'Pick a vendor #decision' }), '[decision]');
+  assert.strictEqual(decisionMarkerFor({ title: 'Pick a vendor #needs-human now' }), '[decision]');
+});
+
+test('decisionMarkerFor normalizes case, whitespace, and underscores', () => {
+  assert.strictEqual(decisionMarkerFor({ tag: 'NEEDS_HUMAN' }), '[decision]');
+  assert.strictEqual(decisionMarkerFor({ tags: ['  Decision  '] }), '[decision]');
+  assert.strictEqual(decisionMarkerFor({ title: 'Ship it #Needs-Human' }), '[decision]');
+});
+
+test('decisionMarkerFor returns an empty string for tasks with no hold tag', () => {
+  assert.strictEqual(decisionMarkerFor({ tag: 'build' }), '');
+  assert.strictEqual(decisionMarkerFor({ tags: ['build', 'docs'], metadata: { tags: ['ops'] } }), '');
+  assert.strictEqual(decisionMarkerFor({ title: 'Fix the parser #bug' }), '');
+});
+
+test('decisionMarkerFor does not match partial tags or the word in plain title text', () => {
+  assert.strictEqual(decisionMarkerFor({ tag: 'decisions' }), '');
+  assert.strictEqual(decisionMarkerFor({ tags: ['pre-decision'] }), '');
+  assert.strictEqual(decisionMarkerFor({ title: 'Make a decision about the vendor' }), '');
+});
+
+test('decisionMarkerFor returns an empty string for missing or non-object input', () => {
+  assert.strictEqual(decisionMarkerFor(), '');
+  assert.strictEqual(decisionMarkerFor(null), '');
+  assert.strictEqual(decisionMarkerFor('decision'), '');
+  assert.strictEqual(decisionMarkerFor(42), '');
+  assert.strictEqual(decisionMarkerFor({}), '');
+});
+
+test('decisionMarkerFor tolerates malformed tag fields without throwing', () => {
+  assert.strictEqual(decisionMarkerFor({ tags: 'decision' }), '');
+  assert.strictEqual(decisionMarkerFor({ metadata: { tags: 'decision' } }), '');
+  assert.strictEqual(decisionMarkerFor({ metadata: null, tags: null, tag: null }), '');
+  assert.strictEqual(decisionMarkerFor({ tags: [null, undefined, '', 7] }), '');
+  assert.strictEqual(decisionMarkerFor({ title: 12345 }), '');
+});
+}
+
+// ---- test/task-decision--is-decision-hold-tag.test.js ----
+{
+const { isDecisionHoldTag } = require('../lib/task-decision');
+
+test('the three hold tags match', () => {
+  assert.equal(isDecisionHoldTag('needs-human'), true);
+  assert.equal(isDecisionHoldTag('needshuman'), true);
+  assert.equal(isDecisionHoldTag('decision'), true);
+});
+
+test('spacing, case, and underscores still count as a hold', () => {
+  assert.equal(isDecisionHoldTag('  NEEDS_HUMAN  '), true);
+  assert.equal(isDecisionHoldTag('Decision'), true);
+  assert.equal(isDecisionHoldTag('NEEDSHUMAN'), true);
+});
+
+test('empty, missing, and nearby tags are not holds', () => {
+  assert.equal(isDecisionHoldTag(''), false);
+  assert.equal(isDecisionHoldTag('   '), false);
+  assert.equal(isDecisionHoldTag(null), false);
+  assert.equal(isDecisionHoldTag(undefined), false);
+  assert.equal(isDecisionHoldTag('needs-human,decision'), false);
+  assert.equal(isDecisionHoldTag('#decision'), false);
+  assert.equal(isDecisionHoldTag('decisions'), false);
+  assert.equal(isDecisionHoldTag('needs--human'), false);
+});
+}
+
+// ---- test/task-explanation--explanation-fields-from-input.test.js ----
+{
+const { explanationFieldsFromInput } = require('../lib/task-explanation');
+
+test('reads snake and camel explanation fields and drops every other key', () => {
+  const fromSnake = explanationFieldsFromInput({
+    what_changes: '  ships   the reply check  ',
+    why_it_matters: 'people can trust the answer',
+    done_looks_like: 'the check passes',
+    title: 'ignored title',
+    verify: 'node --test test/task-explanation.test.js',
+    goal: 'not an explanation field',
+  });
+  const fromCamel = explanationFieldsFromInput({
+    whatChanges: 'ships the reply check',
+    whyItMatters: 'people can trust the answer',
+    doneLooksLike: 'the check passes',
+    what_happened: 'not a field',
+  });
+
+  const expected = {
+    what_changes: 'ships the reply check',
+    why_it_matters: 'people can trust the answer',
+    done_looks_like: 'the check passes',
+  };
+  assert.deepStrictEqual(fromSnake, expected);
+  assert.deepStrictEqual(fromCamel, expected);
+});
+
+test('prefers a nested explanation, and a blank nested value does not fall back to the same flat key', () => {
+  const fields = explanationFieldsFromInput({
+    what_changes: 'flat snake',
+    whatChanges: 'flat camel',
+    doneLooksLike: 'flat camel done',
+    explanation: {
+      what_changes: 'nested snake',
+      whatChanges: 'nested camel',
+      whyItMatters: '  nested   camel reason  ',
+      done_looks_like: '   ',
+    },
+  });
+
+  assert.deepStrictEqual(fields, {
+    what_changes: 'nested snake',
+    why_it_matters: 'nested camel reason',
+    done_looks_like: 'flat camel done',
+  });
+
+  assert.deepStrictEqual(explanationFieldsFromInput({
+    what_changes: 'flat should not win',
+    explanation: { what_changes: '   ' },
+  }), {});
+
+  assert.deepStrictEqual(explanationFieldsFromInput({
+    what_changes: 'flat snake wins over camel',
+    whatChanges: 'flat camel loses',
+  }), {
+    what_changes: 'flat snake wins over camel',
+  });
+});
+
+test('returns an empty object for missing, blank, or unusable input', () => {
+  const unusable = [
+    undefined,
+    null,
+    '',
+    'what_changes',
+    0,
+    42,
+    true,
+    false,
+    [],
+    {},
+    { explanation: null },
+    { explanation: 'nope' },
+    { explanation: [] },
+    {
+      what_changes: '   ',
+      why_it_matters: '',
+      done_looks_like: null,
+      whatChanges: '\n\t',
+    },
+  ];
+
+  for (const input of unusable) {
+    assert.deepStrictEqual(explanationFieldsFromInput(input), {});
+  }
+});
+}
+
+// ---- test/task-explanation--explanation-lines.test.js ----
+{
+const { explanationLines, taskExplanation } = require('../lib/task-explanation');
+
+// explanationLines is pure: it reads only its arguments, so no temp dir, HOME,
+// or ATRIS_* env is needed. Every input below is a fixed string.
+
+const authored = {
+  what_changes: 'Users can reset a password by email.',
+  why_it_matters: 'Lockout tickets are the top support complaint.',
+  done_looks_like: 'A reset email arrives within a minute in staging.',
+};
+
+test('explanationLines returns the three labeled lines in order', () => {
+  assert.deepStrictEqual(explanationLines(authored), [
+    'What changes: Users can reset a password by email.',
+    'Why it matters: Lockout tickets are the top support complaint.',
+    'Done looks like: A reset email arrives within a minute in staging.',
+  ]);
+});
+
+test('explanationLines prefixes every line with the indent option', () => {
+  assert.deepStrictEqual(explanationLines(authored, { indent: '  ' }), [
+    '  What changes: Users can reset a password by email.',
+    '  Why it matters: Lockout tickets are the top support complaint.',
+    '  Done looks like: A reset email arrives within a minute in staging.',
+  ]);
+});
+
+test('explanationLines drops what_changes when it only echoes the title', () => {
+  const derived = { ...authored, what_changes: 'Ship the login page.' };
+
+  // The title is compared after a sentence ending is added, so both forms match.
+  assert.deepStrictEqual(explanationLines(derived, { title: 'Ship the login page' }), [
+    'Why it matters: Lockout tickets are the top support complaint.',
+    'Done looks like: A reset email arrives within a minute in staging.',
+  ]);
+  assert.deepStrictEqual(explanationLines(derived, { title: 'Ship the login page.' }), [
+    'Why it matters: Lockout tickets are the top support complaint.',
+    'Done looks like: A reset email arrives within a minute in staging.',
+  ]);
+});
+
+test('explanationLines keeps what_changes when it says more than the title', () => {
+  assert.deepStrictEqual(explanationLines(authored, { title: 'Password reset' }), [
+    'What changes: Users can reset a password by email.',
+    'Why it matters: Lockout tickets are the top support complaint.',
+    'Done looks like: A reset email arrives within a minute in staging.',
+  ]);
+});
+
+test('explanationLines keeps every line when no title is given, even an exact echo', () => {
+  const derived = { ...authored, what_changes: 'Ship the login page.' };
+
+  assert.strictEqual(explanationLines(derived).length, 3);
+  assert.strictEqual(explanationLines(derived)[0], 'What changes: Ship the login page.');
+});
+
+test('explanationLines on an empty task shows the honest fallback lines', () => {
+  // taskExplanation({}) has no title, goal, parent, proof, or verify to draw on.
+  // The lines say so instead of inventing a reason.
+  const explanation = taskExplanation({});
+
+  assert.deepStrictEqual(explanationLines(explanation), [
+    'What changes: Not written down yet.',
+    'Why it matters: The task does not say why this matters yet.',
+    'Done looks like: The owner shows proof the work is real and it clears review.',
+  ]);
+});
+
+test('explanationLines does not mutate the explanation it reads', () => {
+  const derived = { ...authored, what_changes: 'Ship the login page.' };
+  const before = JSON.stringify(derived);
+
+  explanationLines(derived, { title: 'Ship the login page', indent: '  ' });
+
+  assert.strictEqual(JSON.stringify(derived), before);
+});
+}
+
+// ---- test/task-explanation--explicit-done-looks-like.test.js ----
+{
+const { explicitDoneLooksLike } = require('../lib/task-explanation');
+
+test('returns authored nested or flat text with whitespace normalized', () => {
+  assert.strictEqual(explicitDoneLooksLike({
+    explanation: { done_looks_like: '  The check\n passes\twith proof.  ' },
+  }), 'The check passes with proof.');
+  assert.strictEqual(explicitDoneLooksLike({
+    done_looks_like: '  Run CLI --dry-run against task_state  ',
+  }), 'Run CLI --dry-run against task_state');
+});
+
+test('prefers explicit nested text and falls back to flat text for derived defaults', () => {
+  for (const [source, expected] of [
+    ['explicit', 'Authored nested finish'],
+    ['derived', 'Flat finish'],
+    ['unknown', 'Flat finish'],
+    [undefined, 'Flat finish'],
+  ]) {
+    assert.strictEqual(explicitDoneLooksLike({
+      done_looks_like: 'Flat finish',
+      explanation: {
+        done_looks_like: 'Authored nested finish',
+        sources: { done_looks_like: source },
+      },
+    }), expected);
+  }
+  assert.strictEqual(explicitDoneLooksLike({
+    done_looks_like: 'Flat finish',
+    explanation: { done_looks_like: ' \n\t ', sources: { done_looks_like: 'explicit' } },
+  }), 'Flat finish');
+});
+
+test('returns empty text for missing metadata or an unauthored finish', () => {
+  for (const metadata of [
+    undefined, null, '', 'text', 0, false, {},
+    { done_looks_like: null },
+    { done_looks_like: ' \n\t ' },
+    { explanation: null },
+    { explanation: { done_looks_like: 'Derived finish', sources: { done_looks_like: 'derived' } } },
+    { explanation: { done_looks_like: 'Unmarked finish', sources: {} } },
+    { exit_condition: 'Separate exit condition', verify: 'node check.js' },
+  ]) {
+    assert.strictEqual(explicitDoneLooksLike(metadata), '');
+  }
+});
+
+test('coerces non-null field values to text without adding punctuation', () => {
+  assert.strictEqual(explicitDoneLooksLike({ done_looks_like: 0 }), '0');
+  assert.strictEqual(explicitDoneLooksLike({ done_looks_like: false }), 'false');
+  assert.strictEqual(explicitDoneLooksLike({
+    explanation: { done_looks_like: 42 },
+  }), '42');
+});
+}
+
+// ---- test/task-explanation--task-approval-controls.test.js ----
+{
+const { taskApprovalControls } = require('../lib/task-explanation');
+
+test('labels enabled approval and change commands without blocking approval', () => {
+  assert.deepStrictEqual(taskApprovalControls({
+    acceptEnabled: true,
+    acceptCommand: 'atris task accept example',
+    requestChangeEnabled: true,
+    requestChangeCommand: 'atris task revise example',
+    blockedReason: 'An old block',
+    waitingOn: 'The owner',
+  }), {
+    question: 'Approve this work, or ask for a change?',
+    approve: {
+      label: 'Approve this work',
+      enabled: true,
+      command: 'atris task accept example',
+      human_only: true,
+      blocked_reason: null,
+    },
+    request_change: {
+      label: 'Ask for a change',
+      enabled: true,
+      command: 'atris task revise example',
+    },
+    waiting_on: 'The owner',
+  });
+});
+
+test('empty input disables both controls and supplies default text', () => {
+  const expected = {
+    question: 'Nothing to approve yet.',
+    approve: {
+      label: 'Approve this work',
+      enabled: false,
+      command: null,
+      human_only: true,
+      blocked_reason: null,
+    },
+    request_change: {
+      label: 'Ask for a change',
+      enabled: false,
+      command: null,
+    },
+    waiting_on: null,
+  };
+  assert.deepStrictEqual(taskApprovalControls(), expected);
+  assert.deepStrictEqual(taskApprovalControls({}), expected);
+});
+
+test('approval requires both permission and a nonempty command', () => {
+  for (const input of [
+    { acceptEnabled: false, acceptCommand: 'atris task accept example' },
+    { acceptEnabled: true, acceptCommand: null },
+    { acceptEnabled: true, acceptCommand: '' },
+  ]) {
+    const result = taskApprovalControls({ ...input, blockedReason: 'Proof is missing' });
+    assert.strictEqual(result.question, 'Nothing to approve yet.');
+    assert.strictEqual(result.approve.enabled, false);
+    assert.strictEqual(result.approve.command, null);
+    assert.strictEqual(result.approve.blocked_reason, 'Proof is missing');
+    assert.strictEqual(result.approve.human_only, true);
+  }
+});
+
+test('custom text survives and change controls respect permission and missing commands', () => {
+  const result = taskApprovalControls({
+    question: 'Ready to publish?',
+    approveLabel: 'Publish this work',
+    requestChangeEnabled: false,
+    requestChangeCommand: 'atris task revise example',
+    waitingOn: '',
+    blockedReason: '',
+  });
+  assert.strictEqual(result.question, 'Ready to publish?');
+  assert.strictEqual(result.approve.label, 'Publish this work');
+  assert.strictEqual(result.approve.blocked_reason, null);
+  assert.strictEqual(result.waiting_on, null);
+  assert.deepStrictEqual(result.request_change, {
+    label: 'Ask for a change', enabled: false, command: null,
+  });
+
+  const missingCommand = taskApprovalControls({ requestChangeEnabled: true });
+  assert.strictEqual(missingCommand.question, 'Approve this work, or ask for a change?');
+  assert.deepStrictEqual(missingCommand.request_change, {
+    label: 'Ask for a change', enabled: false, command: null,
+  });
+});
+}
+
+// ---- test/team-lineup--member-lineup.test.js ----
+{
+const { memberLineup } = require('../lib/team-lineup');
+
+test('memberLineup matches a trimmed name without case sensitivity and returns roster fields', () => {
+  const member = Object.freeze({
+    member: 'Builder', job: 'build', engine: 'codex', model: 'example-model',
+    effort: 'high', source: 'file', file: 'atris/ROSTER.md', extra: 'private',
+  });
+  const lineup = Object.freeze({ ok: true, team: Object.freeze([
+    Object.freeze({ member: 'Reviewer', job: 'review' }), member,
+  ]) });
+
+  const result = memberLineup(lineup, '  bUiLdEr  ');
+  assert.deepStrictEqual(result, {
+    job: 'build', engine: 'codex', model: 'example-model', effort: 'high',
+    source: 'roster', file: 'atris/ROSTER.md',
+  });
+  assert.notStrictEqual(result, member);
+});
+
+test('memberLineup supplies null defaults and labels non-file sources automatic', () => {
+  for (const source of [undefined, 'automatic', 'inferred']) {
+    assert.deepStrictEqual(memberLineup({
+      ok: true, team: [{ member: 'Scout', job: '', engine: null, source }],
+    }, 'scout'), {
+      job: null, engine: null, model: null, effort: null,
+      source: 'automatic', file: null,
+    });
+  }
+});
+
+test('memberLineup returns null for unknown names and empty teams', () => {
+  const lineup = { ok: true, team: [{ member: 'Builder', job: 'build' }] };
+  for (const name of ['unknown', 'build', '', '   ', null, undefined]) {
+    assert.strictEqual(memberLineup(lineup, name), null);
+  }
+  assert.strictEqual(memberLineup({ ok: true, team: [] }, 'Builder'), null);
+  assert.strictEqual(memberLineup({ ok: true }, 'Builder'), null);
+});
+
+test('memberLineup returns null when the lineup is absent or unreadable', () => {
+  for (const lineup of [undefined, null, {}, {
+    ok: false, error: 'roster unavailable', team: [{ member: 'Builder' }],
+  }]) {
+    assert.strictEqual(memberLineup(lineup, 'Builder'), null);
+  }
+});
+}
+
+// ---- test/team-presence--active-mission-states.test.js ----
+{
+const {
+  ACTIVE_MISSION_STATES,
+  buildTeamPresence,
+} = require('../lib/team-presence');
+
+const NOW_MS = Date.parse('2026-10-23T12:00:00.000Z');
+const RECENT = '2026-10-23T11:55:00.000Z';
+
+test('ACTIVE_MISSION_STATES holds exactly the four states a live mission can be in', () => {
+  assert.ok(ACTIVE_MISSION_STATES instanceof Set);
+  assert.deepStrictEqual([...ACTIVE_MISSION_STATES].sort(), ['active', 'planning', 'ready', 'running']);
+});
+
+test('ACTIVE_MISSION_STATES rejects finished, paused, empty, and differently cased states', () => {
+  assert.strictEqual(ACTIVE_MISSION_STATES.has('running'), true);
+  assert.strictEqual(ACTIVE_MISSION_STATES.has('done'), false);
+  assert.strictEqual(ACTIVE_MISSION_STATES.has('paused'), false);
+  assert.strictEqual(ACTIVE_MISSION_STATES.has(''), false);
+  // The set holds lowercase only; buildTeamPresence lowercases before it looks.
+  assert.strictEqual(ACTIVE_MISSION_STATES.has('Running'), false);
+});
+
+test('buildTeamPresence counts a mission owner as awake only when the mission status is active', () => {
+  const presence = buildTeamPresence({
+    nowMs: NOW_MS,
+    missions: [
+      { id: 'mission-a', owner: 'ada', status: 'ready', updated_at: RECENT },
+      { id: 'mission-b', owner: 'ben', status: 'done', updated_at: RECENT },
+      { id: 'mission-c', owner: 'dee', status: 'Running', updated_at: RECENT },
+      { id: 'mission-d', owner: 'cy', updated_at: RECENT },
+    ],
+  });
+
+  assert.deepStrictEqual(presence.members.map((member) => member.name), ['ada', 'dee']);
+  assert.strictEqual(presence.totals.awake, 2);
+});
+}
+
+// ---- test/team-presence--active-window-start-day.test.js ----
+{
+const { activeWindowStartDay } = require('../lib/team-presence');
+
+test('activeWindowStartDay includes the supplied day in its seven-day window', () => {
+  const nowMs = new Date(2026, 0, 20, 12).getTime();
+
+  assert.strictEqual(activeWindowStartDay(nowMs), '2026-01-14');
+  assert.strictEqual(activeWindowStartDay(nowMs / 1000), '2026-01-14');
+  assert.strictEqual(activeWindowStartDay(String(nowMs / 1000)), '2026-01-14');
+  assert.strictEqual(activeWindowStartDay('2026-01-20T12:00:00'), '2026-01-14');
+});
+
+test('activeWindowStartDay crosses year boundaries and includes leap day', () => {
+  assert.strictEqual(
+    activeWindowStartDay(new Date(2026, 0, 3, 12).getTime()),
+    '2025-12-28',
+  );
+  assert.strictEqual(
+    activeWindowStartDay(new Date(2024, 2, 6, 12).getTime()),
+    '2024-02-29',
+  );
+});
+
+test('activeWindowStartDay rejects a symbol timestamp', () => {
+  assert.throws(() => activeWindowStartDay(Symbol('invalid timestamp')), TypeError);
+});
+}
+
+// ---- test/theme--hex-to-rgb.test.js ----
+{
+const { hexToRgb } = require('../lib/theme');
+
+test('hexToRgb parses six-digit hex with and without the hash', () => {
+  assert.deepStrictEqual(hexToRgb('#F59E0B'), { r: 245, g: 158, b: 11 });
+  assert.deepStrictEqual(hexToRgb('F59E0B'), { r: 245, g: 158, b: 11 });
+  assert.deepStrictEqual(hexToRgb('#000000'), { r: 0, g: 0, b: 0 });
+  assert.deepStrictEqual(hexToRgb('#FFFFFF'), { r: 255, g: 255, b: 255 });
+});
+
+test('hexToRgb is case-insensitive', () => {
+  assert.deepStrictEqual(hexToRgb('#abcdef'), { r: 171, g: 205, b: 239 });
+  assert.deepStrictEqual(hexToRgb('#ABCDEF'), hexToRgb('#abcdef'));
+  assert.deepStrictEqual(hexToRgb('#aBcDeF'), hexToRgb('#ABCDEF'));
+});
+
+test('hexToRgb expands three-digit shorthand by doubling each digit', () => {
+  assert.deepStrictEqual(hexToRgb('#fff'), { r: 255, g: 255, b: 255 });
+  assert.deepStrictEqual(hexToRgb('#0af'), { r: 0, g: 170, b: 255 });
+  assert.deepStrictEqual(hexToRgb('0af'), hexToRgb('#00aaff'));
+});
+
+test('hexToRgb trims surrounding whitespace and accepts only one leading hash', () => {
+  assert.deepStrictEqual(hexToRgb('  #141110  '), { r: 20, g: 17, b: 16 });
+  assert.deepStrictEqual(hexToRgb('\t7F97A4\n'), { r: 127, g: 151, b: 164 });
+  assert.strictEqual(hexToRgb('##141110'), null);
+});
+
+test('hexToRgb returns null for empty and missing input', () => {
+  assert.strictEqual(hexToRgb(''), null);
+  assert.strictEqual(hexToRgb('   '), null);
+  assert.strictEqual(hexToRgb('#'), null);
+  assert.strictEqual(hexToRgb(undefined), null);
+  assert.strictEqual(hexToRgb(null), null);
+  assert.strictEqual(hexToRgb(), null);
+});
+
+test('hexToRgb returns null for wrong lengths and non-hex characters', () => {
+  assert.strictEqual(hexToRgb('#ff'), null);
+  assert.strictEqual(hexToRgb('#ffff'), null);
+  assert.strictEqual(hexToRgb('#fffff'), null);
+  assert.strictEqual(hexToRgb('#fffffff'), null);
+  assert.strictEqual(hexToRgb('#ffffffff'), null);
+  assert.strictEqual(hexToRgb('#GGGGGG'), null);
+  assert.strictEqual(hexToRgb('#12345Z'), null);
+  assert.strictEqual(hexToRgb('#xyz'), null);
+  assert.strictEqual(hexToRgb('red'), null);
+});
+
+test('hexToRgb coerces non-string input through String() instead of throwing', () => {
+  assert.deepStrictEqual(hexToRgb(123456), { r: 18, g: 52, b: 86 });
+  assert.strictEqual(hexToRgb({}), null);
+  assert.strictEqual(hexToRgb([]), null);
+  assert.strictEqual(hexToRgb(true), null);
+});
+}
+
+// ---- test/theme--mood-names.test.js ----
+{
+const { MOOD_NAMES, MOODS, FONT_PERSONALITIES, buildTheme, resolveMode } = require('../lib/theme');
+
+test('MOOD_NAMES lists the five built-in moods in picker order', () => {
+  assert.ok(Array.isArray(MOOD_NAMES));
+  assert.deepStrictEqual(MOOD_NAMES, ['editorial', 'technical', 'noir', 'paper', 'vivid']);
+  assert.strictEqual(MOOD_NAMES.length, 5);
+});
+
+test('MOOD_NAMES is exactly the key set of MOODS, with no duplicates or blanks', () => {
+  assert.deepStrictEqual(MOOD_NAMES, Object.keys(MOODS));
+  assert.strictEqual(new Set(MOOD_NAMES).size, MOOD_NAMES.length);
+  for (const name of MOOD_NAMES) {
+    assert.strictEqual(typeof name, 'string');
+    assert.ok(name.length > 0);
+    assert.strictEqual(name, name.trim());
+    assert.strictEqual(name, name.toLowerCase());
+  }
+});
+
+test('every name in MOOD_NAMES points at a complete mood the picker can print', () => {
+  for (const name of MOOD_NAMES) {
+    const mood = MOODS[name];
+    assert.ok(mood, `${name} has a mood`);
+    assert.strictEqual(typeof mood.blurb, 'string');
+    assert.ok(mood.blurb.length > 0, `${name} has a blurb`);
+    assert.ok(FONT_PERSONALITIES[mood.fonts], `${name} uses a known font pairing`);
+    assert.ok(mood.modes[mood.defaultMode], `${name} defines its default mode`);
+    assert.ok(mood.swatches.length > 0, `${name} has at least one accent swatch`);
+  }
+});
+
+test('every name in MOOD_NAMES builds a theme from that mood\'s own surface', () => {
+  for (const name of MOOD_NAMES) {
+    const surface = MOODS[name].modes[resolveMode(name)];
+    const theme = buildTheme({ mood: name });
+    assert.strictEqual(theme.color.bg, surface.bg, `${name} bg`);
+    assert.strictEqual(theme.color.ink, surface.ink, `${name} ink`);
+    assert.strictEqual(theme.color.accent, MOODS[name].swatches[0], `${name} accent`);
+  }
+});
+
+test('names outside MOOD_NAMES are not moods and fall back to editorial', () => {
+  for (const bad of ['', ' ', 'Editorial', 'editorial ', 'neon', 'constructor', '__proto__', undefined, null, 0]) {
+    assert.ok(!MOOD_NAMES.includes(bad), `${String(bad)} is not a mood name`);
+  }
+  assert.deepStrictEqual(buildTheme({ mood: 'neon' }), buildTheme({ mood: 'editorial' }));
+  assert.deepStrictEqual(buildTheme({}), buildTheme({ mood: 'editorial' }));
+});
+
+test('picker lookups on MOOD_NAMES degrade safely for bad or out-of-range picks', () => {
+  // mirrors commands/theme.js: indexOf for the default, 1-based index for the pick
+  assert.strictEqual(MOOD_NAMES.indexOf('neon'), -1);
+  assert.strictEqual(Math.max(0, MOOD_NAMES.indexOf('neon')), 0);
+  assert.strictEqual(MOOD_NAMES.indexOf('vivid'), MOOD_NAMES.length - 1);
+  assert.strictEqual(MOOD_NAMES[parseInt('abc', 10) - 1], undefined);
+  assert.strictEqual(MOOD_NAMES[parseInt('0', 10) - 1], undefined);
+  assert.strictEqual(MOOD_NAMES[parseInt('6', 10) - 1], undefined);
+  assert.strictEqual(MOOD_NAMES[parseInt('3', 10) - 1], 'noir');
+});
+}
+
+// ---- test/theme--norm-hex.test.js ----
+{
+const { normHex } = require('../lib/theme');
+
+test('normHex turns a normal hex color into uppercase #RRGGBB', () => {
+  assert.strictEqual(normHex('#00a88f'), '#00A88F');
+  assert.strictEqual(normHex('f59e0b'), '#F59E0B');
+  assert.strictEqual(normHex('#FFFFFF'), '#FFFFFF');
+});
+
+test('normHex expands a three digit hex and ignores surrounding space', () => {
+  assert.strictEqual(normHex('#abc'), '#AABBCC');
+  assert.strictEqual(normHex('  #0f0  '), '#00FF00');
+});
+
+test('normHex returns null for empty or invalid color', () => {
+  assert.strictEqual(normHex(''), null);
+  assert.strictEqual(normHex(null), null);
+  assert.strictEqual(normHex('not-a-color'), null);
+  assert.strictEqual(normHex('#gg0000'), null);
+  assert.strictEqual(normHex('#12345'), null);
+});
+}
+
+// ---- test/theme--rel-luminance.test.js ----
+{
+const { relLuminance } = require('../lib/theme');
+
+// WCAG relative luminance, checked against the sRGB formula, not a snapshot of the call.
+function near(actual, expected) {
+  assert.ok(Number.isFinite(actual), `luminance ${actual} is not a finite number`);
+  assert.ok(Math.abs(actual - expected) < 1e-12, `${actual} is not within 1e-12 of ${expected}`);
+}
+
+test('normal hex colors return their relative luminance', () => {
+  assert.strictEqual(relLuminance('#000000'), 0);
+  assert.strictEqual(relLuminance('#FFFFFF'), 1);
+  assert.strictEqual(relLuminance('#FF0000'), 0.2126);
+  assert.strictEqual(relLuminance('#00FF00'), 0.7152);
+  assert.strictEqual(relLuminance('#0000FF'), 0.0722);
+  near(relLuminance('#F59E0B'), 0.43890358994810874);
+  near(relLuminance('#808080'), 0.21586050011389923);
+});
+
+test('short hex, case, spacing, and the sRGB knee still resolve', () => {
+  assert.strictEqual(relLuminance('#fff'), relLuminance('#FFFFFF'));
+  assert.strictEqual(relLuminance('  #000  '), 0);
+  assert.strictEqual(relLuminance('#f59e0b'), relLuminance('#F59E0B'));
+  // channel 10 stays on the linear side of 0.03928; channel 11 crosses into gamma
+  near(relLuminance('#0A0A0A'), 0.003035269835488375);
+  near(relLuminance('#0B0B0B'), 0.0033465357638991604);
+  assert.ok(relLuminance('#0B0B0B') > relLuminance('#0A0A0A'));
+});
+
+test('empty and unusable colors return zero', () => {
+  assert.strictEqual(relLuminance(''), 0);
+  assert.strictEqual(relLuminance('   '), 0);
+  assert.strictEqual(relLuminance(null), 0);
+  assert.strictEqual(relLuminance(undefined), 0);
+  assert.strictEqual(relLuminance('nope'), 0);
+  assert.strictEqual(relLuminance('#gg0000'), 0);
+  assert.strictEqual(relLuminance('#12345'), 0);
+});
+}
+
+// ---- test/theme--resolve-fonts.test.js ----
+{
+const { resolveFonts, FONT_PERSONALITIES, MOODS } = require('../lib/theme');
+
+test('resolveFonts returns the mood font pairing when no spec is given', () => {
+  assert.deepStrictEqual(resolveFonts(undefined, 'editorial'), {
+    display: 'Fraunces', body: 'Outfit', mono: 'IBM Plex Mono',
+  });
+  assert.deepStrictEqual(resolveFonts(undefined, 'technical'), {
+    display: 'Space Grotesk', body: 'Outfit', mono: 'IBM Plex Mono',
+  });
+  assert.deepStrictEqual(resolveFonts(null, 'paper'), FONT_PERSONALITIES['editorial-serif']);
+  assert.deepStrictEqual(resolveFonts('', 'noir'), FONT_PERSONALITIES['clean-sans']);
+});
+
+test('resolveFonts uses each mood\'s own personality for every known mood', () => {
+  for (const [name, mood] of Object.entries(MOODS)) {
+    assert.deepStrictEqual(resolveFonts(undefined, name), FONT_PERSONALITIES[mood.fonts], name);
+  }
+});
+
+test('resolveFonts picks a named personality over the mood default', () => {
+  assert.deepStrictEqual(resolveFonts('mono-forward', 'editorial'), {
+    display: 'Space Grotesk', body: 'IBM Plex Mono', mono: 'IBM Plex Mono',
+  });
+  assert.deepStrictEqual(resolveFonts('editorial-serif', 'technical'), FONT_PERSONALITIES['editorial-serif']);
+});
+
+test('resolveFonts falls back to the mood default for an unknown personality name', () => {
+  assert.deepStrictEqual(resolveFonts('comic-sans-chaos', 'technical'), FONT_PERSONALITIES['clean-sans']);
+  assert.deepStrictEqual(resolveFonts('comic-sans-chaos', 'paper'), FONT_PERSONALITIES['editorial-serif']);
+});
+
+test('resolveFonts falls back to the editorial mood when the mood is unknown or missing', () => {
+  assert.deepStrictEqual(resolveFonts(undefined, 'nonsense'), FONT_PERSONALITIES['editorial-serif']);
+  assert.deepStrictEqual(resolveFonts(undefined, undefined), FONT_PERSONALITIES['editorial-serif']);
+  assert.deepStrictEqual(resolveFonts(), FONT_PERSONALITIES['editorial-serif']);
+  assert.deepStrictEqual(resolveFonts('unknown-name', 'nonsense'), FONT_PERSONALITIES['editorial-serif']);
+  assert.deepStrictEqual(resolveFonts('clean-sans', 'nonsense'), FONT_PERSONALITIES['clean-sans']);
+});
+
+test('resolveFonts layers an object spec over the mood pairing', () => {
+  assert.deepStrictEqual(resolveFonts({ display: 'Lora' }, 'editorial'), {
+    display: 'Lora', body: 'Outfit', mono: 'IBM Plex Mono',
+  });
+  assert.deepStrictEqual(resolveFonts({ body: 'Inter', mono: 'Menlo' }, 'technical'), {
+    display: 'Space Grotesk', body: 'Inter', mono: 'Menlo',
+  });
+  assert.deepStrictEqual(resolveFonts({}, 'vivid'), FONT_PERSONALITIES['clean-sans']);
+});
+
+test('resolveFonts keeps extra keys from an object spec and follows the mood for the base', () => {
+  assert.deepStrictEqual(resolveFonts({ accent: 'Caveat' }, 'paper'), {
+    display: 'Fraunces', body: 'Outfit', mono: 'IBM Plex Mono', accent: 'Caveat',
+  });
+  assert.deepStrictEqual(resolveFonts({ display: 'Lora' }, 'nonsense'), {
+    display: 'Lora', body: 'Outfit', mono: 'IBM Plex Mono',
+  });
+});
+
+test('resolveFonts returns a fresh object so callers cannot corrupt the shared personalities', () => {
+  const named = resolveFonts('clean-sans', 'editorial');
+  named.display = 'Mutated';
+  assert.strictEqual(FONT_PERSONALITIES['clean-sans'].display, 'Space Grotesk');
+
+  const fallback = resolveFonts(undefined, 'editorial');
+  fallback.body = 'Mutated';
+  assert.strictEqual(FONT_PERSONALITIES['editorial-serif'].body, 'Outfit');
+
+  const layered = resolveFonts({ display: 'Lora' }, 'editorial');
+  layered.mono = 'Mutated';
+  assert.strictEqual(FONT_PERSONALITIES['editorial-serif'].mono, 'IBM Plex Mono');
+
+  assert.notStrictEqual(resolveFonts('clean-sans', 'editorial'), resolveFonts('clean-sans', 'editorial'));
+});
+
+test('resolveFonts does not change the object spec it was given', () => {
+  const spec = Object.freeze({ display: 'Lora' });
+  const out = resolveFonts(spec, 'editorial');
+  assert.deepStrictEqual(spec, { display: 'Lora' });
+  assert.notStrictEqual(out, spec);
+});
+}
+
+// ---- test/todo-fallback--get-team-activity.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getTeamActivity } = require('../lib/todo-fallback');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-team-activity-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function journal(root, member, filename, content) {
+  const directory = path.join(root, 'team', member, 'journal');
+  fs.mkdirSync(directory, { recursive: true });
+  const file = path.join(directory, filename);
+  fs.writeFileSync(file, content);
+  return file;
+}
+
+test('returns each member latest markdown journal, newest activity first', (t) => {
+  const root = workspace(t);
+  journal(root, 'alice', '2024-01-01.md', '**Task:** superseded\n');
+  const aliceRaw = '**Task:**   fix parser  \n**Delivered:**   tests  \n**Pattern:**   small changes  \n**Learned:**   check inputs  \n';
+  const aliceFile = journal(root, 'alice', '2024-02-03.md', aliceRaw);
+  journal(root, 'alice', '2099-12-31.txt', '**Task:** not markdown\n');
+  const bobRaw = '**Task:** write docs\n';
+  const bobFile = journal(root, 'bob', '2024-03-01.md', bobRaw);
+
+  assert.deepStrictEqual(getTeamActivity(root), [
+    { member: 'bob', date: '2024-03-01', file: bobFile,
+      task: 'write docs', delivered: null, pattern: null, learned: null, raw: bobRaw },
+    { member: 'alice', date: '2024-02-03', file: aliceFile,
+      task: 'fix parser', delivered: 'tests', pattern: 'small changes',
+      learned: 'check inputs', raw: aliceRaw },
+  ]);
+});
+
+test('ignores hidden members and non-directories while preserving journals without fields', (t) => {
+  const root = workspace(t);
+  journal(root, '_template', '2024-04-01.md', '**Task:** template\n');
+  journal(root, '.hidden', '2024-04-01.md', '**Task:** hidden\n');
+  fs.writeFileSync(path.join(root, 'team', 'roster.md'), 'not a member');
+  const raw = '# Notes\nNo structured activity fields.\n';
+  const file = journal(root, 'carol', '2024-01-15.md', raw);
+
+  assert.deepStrictEqual(getTeamActivity(root), [
+    { member: 'carol', date: '2024-01-15', file,
+      task: null, delivered: null, pattern: null, learned: null, raw },
+  ]);
+});
+
+test('returns empty activity for missing, empty, and unreadable journals', (t) => {
+  const root = workspace(t);
+  assert.deepStrictEqual(getTeamActivity(root), []);
+  fs.mkdirSync(path.join(root, 'team'));
+  assert.deepStrictEqual(getTeamActivity(root), []);
+  fs.mkdirSync(path.join(root, 'team', 'missing-journal'));
+  fs.mkdirSync(path.join(root, 'team', 'empty-journal', 'journal'), { recursive: true });
+  journal(root, 'text-only', '2024-01-01.txt', 'not markdown');
+  fs.mkdirSync(path.join(root, 'team', 'unreadable', 'journal', '2024-01-01.md'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'team', 'invalid-journal'));
+  fs.writeFileSync(path.join(root, 'team', 'invalid-journal', 'journal'), 'not a directory');
+
+  assert.deepStrictEqual(getTeamActivity(root), []);
+});
+}
+
+// ---- test/todo-fallback--get-team-member-journal.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getTeamMemberJournal } = require('../lib/todo-fallback');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-journal-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('returns the latest markdown journal with parsed fields and unchanged raw content', t => {
+  const root = fixture(t);
+  const journal = path.join(root, 'team', 'alex', 'journal');
+  fs.mkdirSync(journal, { recursive: true });
+  const raw = '# Journal\n\n**Task:**   Repair export  \n**Delivered:** Working export\n**Pattern:** Check inputs\n**Learned:** Keep fixtures small\n';
+  // Write the older entry last so selection must use names, not creation order.
+  fs.writeFileSync(path.join(journal, '2024-06-12.md'), raw);
+  fs.writeFileSync(path.join(journal, '2024-06-11.md'), '**Task:** Older task\n');
+  fs.writeFileSync(path.join(journal, '2099-01-01.txt'), 'Ignore this file');
+
+  assert.deepStrictEqual(getTeamMemberJournal(root, 'alex'), {
+    date: '2024-06-12',
+    file: path.join(journal, '2024-06-12.md'),
+    task: 'Repair export',
+    delivered: 'Working export',
+    pattern: 'Check inputs',
+    learned: 'Keep fixtures small',
+    raw,
+  });
+});
+
+test('returns null fields for an empty latest entry instead of falling back to an older entry', t => {
+  const root = fixture(t);
+  const journal = path.join(root, 'team', 'alex', 'journal');
+  fs.mkdirSync(journal, { recursive: true });
+  fs.writeFileSync(path.join(journal, '2024-06-11.md'), '**Task:** Older task\n');
+  fs.writeFileSync(path.join(journal, '2024-06-12.md'), '');
+
+  assert.deepStrictEqual(getTeamMemberJournal(root, 'alex'), {
+    date: '2024-06-12',
+    file: path.join(journal, '2024-06-12.md'),
+    task: null,
+    delivered: null,
+    pattern: null,
+    learned: null,
+    raw: '',
+  });
+});
+
+test('returns null for missing journals and folders without markdown entries', t => {
+  const root = fixture(t);
+  assert.strictEqual(getTeamMemberJournal(root, 'missing'), null);
+
+  const journal = path.join(root, 'team', 'alex', 'journal');
+  fs.mkdirSync(journal, { recursive: true });
+  assert.strictEqual(getTeamMemberJournal(root, 'alex'), null);
+  fs.writeFileSync(path.join(journal, 'notes.txt'), '**Task:** Not markdown');
+  assert.strictEqual(getTeamMemberJournal(root, 'alex'), null);
+});
+
+test('returns null when the journal path is a file or the latest markdown entry is a directory', t => {
+  const root = fixture(t);
+  const member = path.join(root, 'team', 'alex');
+  fs.mkdirSync(member, { recursive: true });
+  const journal = path.join(member, 'journal');
+  fs.writeFileSync(journal, 'Not a directory');
+  assert.strictEqual(getTeamMemberJournal(root, 'alex'), null);
+
+  fs.unlinkSync(journal);
+  fs.mkdirSync(journal);
+  fs.writeFileSync(path.join(journal, '2024-06-11.md'), '**Task:** Older task\n');
+  fs.mkdirSync(path.join(journal, '2024-06-12.md'));
+  assert.strictEqual(getTeamMemberJournal(root, 'alex'), null);
+});
+}
+
+// ---- test/todo-sections--rendered-section-re.test.js ----
+{
+const { RENDERED_SECTION_RE } = require('../lib/todo-sections');
+
+test('matches each canonical rendered section and captures its name', () => {
+  for (const name of ['Backlog', 'In Progress', 'Blocked', 'Completed']) {
+    const match = RENDERED_SECTION_RE.exec(`## ${name}`);
+    assert.ok(match, `expected a match for ${name}`);
+    assert.strictEqual(match[0], `## ${name}`);
+    assert.strictEqual(match[1], name);
+  }
+});
+
+test('finds decorated headings within multiline documents', () => {
+  const text = '# Tasks\n\n## In Progress 🔄\n- implement the feature\n';
+  const match = RENDERED_SECTION_RE.exec(text);
+  assert.ok(match);
+  assert.strictEqual(match[0], '## In Progress');
+  assert.strictEqual(match[1], 'In Progress');
+  assert.strictEqual(match.index, text.indexOf('##'));
+  assert.strictEqual(RENDERED_SECTION_RE.test('##\tCompleted ✅'), true);
+});
+
+test('rejects empty input, noncanonical names, and headings at other levels', () => {
+  for (const text of [
+    '',
+    'ordinary task text',
+    '## Backlogged Notes',
+    '## In Progression',
+    '## BlockedTasks',
+    '## Completed_items',
+    '## backlog',
+    '# Backlog',
+    '### Backlog',
+    '##Backlog',
+    'prefix ## Backlog',
+    '  ## Backlog',
+  ]) {
+    assert.strictEqual(RENDERED_SECTION_RE.exec(text), null, JSON.stringify(text));
+  }
+});
+}
+
+// ---- test/tool-result-encode--encode-tool-result.test.js ----
+{
+const { encodeToolResult } = require('../lib/tool-result-encode');
+
+test('encodes a normal tool result as base64 JSON', () => {
+  const result = { ok: true, items: [1, 'two'] };
+
+  assert.strictEqual(
+    encodeToolResult(result),
+    'eyJvayI6dHJ1ZSwiaXRlbXMiOlsxLCJ0d28iXX0='
+  );
+  assert.deepStrictEqual(result, { ok: true, items: [1, 'two'] });
+});
+
+test('preserves Unicode and JSON escaping through UTF-8 encoding', () => {
+  const result = { text: 'café 世界 😀\n"quoted"\\' };
+  const encoded = encodeToolResult(result);
+  const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+
+  assert.strictEqual(decoded, '{"text":"café 世界 😀\\n\\"quoted\\"\\\\"}');
+  assert.deepStrictEqual(JSON.parse(decoded), result);
+});
+
+test('encodes null and empty JSON values', () => {
+  assert.strictEqual(encodeToolResult(null), 'bnVsbA==');
+  assert.strictEqual(encodeToolResult({}), 'e30=');
+  assert.strictEqual(encodeToolResult([]), 'W10=');
+  assert.strictEqual(encodeToolResult(''), 'IiI=');
+});
+
+test('throws for values that cannot be encoded as JSON', () => {
+  const circular = {};
+  circular.self = circular;
+
+  assert.throws(() => encodeToolResult(circular), TypeError);
+  assert.throws(() => encodeToolResult(1n), TypeError);
+  assert.throws(() => encodeToolResult(undefined), TypeError);
+});
+}
+
+// ---- test/trust-tiers--task-trust-subject.test.js ----
+{
+// taskTrustSubject picks whose trust a finished task counts toward. It must
+// name the builder (stamped, then claimed, then executed) and never the
+// approver, because trust is earned by building work, not by signing it off.
+
+const { taskTrustSubject } = require('../lib/trust-tiers');
+
+test('stamped built_by wins, normalized to trimmed lowercase', () => {
+  const task = {
+    claimed_by: 'Bob',
+    metadata: { built_by: '  Alice  ', executed_by: 'Carol' },
+  };
+  assert.equal(taskTrustSubject(task), 'alice');
+});
+
+test('falls back to claimed_by, then metadata.executed_by', () => {
+  assert.equal(taskTrustSubject({ claimed_by: ' Bob ', metadata: {} }), 'bob');
+  assert.equal(taskTrustSubject({ metadata: { executed_by: 'Carol' } }), 'carol');
+});
+
+// Current behavior, pinned on purpose: a whitespace-only built_by is truthy,
+// so the || chain stops there, it trims to empty, and claimed_by is never
+// tried. If this is changed to fall back to 'dan', update this expectation.
+test('a whitespace-only built_by blocks the claimed_by fallback and yields null', () => {
+  const task = { claimed_by: 'Dan', metadata: { built_by: '   ' } };
+  assert.equal(taskTrustSubject(task), null);
+});
+
+test('the approver is never the trust subject', () => {
+  const task = {
+    approved_by: 'Reviewer',
+    actor: 'Reviewer',
+    metadata: { approved_by: 'Reviewer', verify_passed: true },
+  };
+  assert.equal(taskTrustSubject(task), null);
+});
+
+test('missing, empty, or null input returns null', () => {
+  assert.equal(taskTrustSubject(undefined), null);
+  assert.equal(taskTrustSubject(null), null);
+  assert.equal(taskTrustSubject({}), null);
+  assert.equal(taskTrustSubject({ metadata: null, claimed_by: '' }), null);
+});
+}
+
+// ---- test/verifier-quality--is-real-test-runner-proof.test.js ----
+{
+const { isRealTestRunnerProof } = require('../lib/verifier-quality');
+
+test('isRealTestRunnerProof accepts a known runner paired with a pass word', () => {
+  assert.strictEqual(isRealTestRunnerProof('node --test test/foo.test.js passed'), true);
+  assert.strictEqual(isRealTestRunnerProof('[verified] `npm test` passed'), true);
+  assert.strictEqual(isRealTestRunnerProof('npm run test:unit all green'), true);
+  assert.strictEqual(isRealTestRunnerProof('pnpm test ok'), true);
+  assert.strictEqual(isRealTestRunnerProof('yarn test pass'), true);
+  assert.strictEqual(isRealTestRunnerProof('pytest -q 5 passed'), true);
+  assert.strictEqual(isRealTestRunnerProof('go test ./... ok'), true);
+  assert.strictEqual(isRealTestRunnerProof('cargo test finished with 0 failures'), true);
+  assert.strictEqual(isRealTestRunnerProof('vitest run 0 failure'), true);
+  assert.strictEqual(isRealTestRunnerProof('jest suite complete 12/12'), true);
+});
+
+test('isRealTestRunnerProof ignores case and collapses odd whitespace', () => {
+  assert.strictEqual(isRealTestRunnerProof('NODE --TEST x.test.js PASSED'), true);
+  assert.strictEqual(isRealTestRunnerProof('node   --test\n  test/foo.test.js\n\tpassed'), true);
+  assert.strictEqual(isRealTestRunnerProof('  npm\ttest   green  '), true);
+});
+
+test('isRealTestRunnerProof rejects a runner with no pass signal', () => {
+  assert.strictEqual(isRealTestRunnerProof('node --test test/foo.test.js'), false);
+  assert.strictEqual(isRealTestRunnerProof('npm test'), false);
+  assert.strictEqual(isRealTestRunnerProof('npm test failed'), false);
+});
+
+test('isRealTestRunnerProof rejects a pass word with no runner', () => {
+  assert.strictEqual(isRealTestRunnerProof('all checks passed'), false);
+  assert.strictEqual(isRealTestRunnerProof('looks green to me, 3/3 ok'), false);
+  assert.strictEqual(isRealTestRunnerProof('test -f lib/foo.js && ok'), false);
+});
+
+test('isRealTestRunnerProof respects word boundaries on both halves', () => {
+  // "ok" hides inside broken/token but is not a standalone word.
+  assert.strictEqual(isRealTestRunnerProof('npm test broken'), false);
+  assert.strictEqual(isRealTestRunnerProof('npm test token'), false);
+  // runner names must not be prefixes of longer words.
+  assert.strictEqual(isRealTestRunnerProof('npm testing passed'), false);
+  assert.strictEqual(isRealTestRunnerProof('jestures passed'), false);
+  assert.strictEqual(isRealTestRunnerProof('attest passed'), false);
+});
+
+test('isRealTestRunnerProof returns false for empty and non-string input', () => {
+  assert.strictEqual(isRealTestRunnerProof(), false);
+  assert.strictEqual(isRealTestRunnerProof(undefined), false);
+  assert.strictEqual(isRealTestRunnerProof(null), false);
+  assert.strictEqual(isRealTestRunnerProof(''), false);
+  assert.strictEqual(isRealTestRunnerProof('   \n\t  '), false);
+  assert.strictEqual(isRealTestRunnerProof(0), false);
+  assert.strictEqual(isRealTestRunnerProof(12), false);
+  assert.strictEqual(isRealTestRunnerProof({}), false);
+  assert.strictEqual(isRealTestRunnerProof([]), false);
+});
+}
+
+// ---- test/verifier-quality--quote-verifier-command.test.js ----
+{
+const { quoteVerifierCommand } = require('../lib/verifier-quality');
+
+test('extracts a command from verified proof and prefers it over earlier quotes', () => {
+  assert.strictEqual(
+    quoteVerifierCommand('Ran [verified] `node --test test/example.test.js` passed.'),
+    'node --test test/example.test.js'
+  );
+  assert.strictEqual(
+    quoteVerifierCommand('Earlier `git diff --check`; [VERIFIED] ` custom-check   --all ` PASSED'),
+    'custom-check --all'
+  );
+});
+
+test('extracts a recognized backticked command and normalizes whitespace', () => {
+  assert.strictEqual(
+    quoteVerifierCommand('Proof:\n\t`  npm   test\n -- --runInBand  ` succeeded'),
+    'npm test -- --runInBand'
+  );
+  assert.strictEqual(quoteVerifierCommand('Checked `git diff --check`.'), 'git diff --check');
+});
+
+test('returns null for empty proof or proof without an eligible quoted command', () => {
+  for (const proof of [undefined, null, '', ' \n\t ', 'node --test passed', '`custom-check` passed', '`nodejs` passed']) {
+    assert.strictEqual(quoteVerifierCommand(proof), null);
+  }
+});
+
+test('only considers the first backticked command when no verified proof exists', () => {
+  assert.strictEqual(quoteVerifierCommand('`custom-check` then `npm test`'), null);
+  assert.strictEqual(quoteVerifierCommand('`npm test` then `git diff --check`'), 'npm test');
+});
+}
+
+// ---- test/verify-worktree-rewrite--missing-on-main.test.js ----
+{
+// missingOnMain asks one question for the landing gate: does every file a
+// proof check reads by relative path exist in the main checkout? It returns
+// the first missing path (relative to the main checkout) or null. Each case
+// builds a throwaway directory, so the answer never depends on this machine.
+
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { missingOnMain } = require('../lib/verify-worktree-rewrite');
+
+function withRoot(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'missing-on-main-'));
+  try {
+    return fn(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function touch(root, rel) {
+  const file = path.join(root, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '');
+}
+
+test('returns null when every file a check reads exists on main', () => {
+  withRoot((root) => {
+    touch(root, 'scripts/t.mjs');
+    touch(root, 'test/a.test.js');
+    const steps = [
+      { argv: ['node', '--check', 'scripts/t.mjs'] },
+      { argv: ['node', '--test', 'test/a.test.js'] },
+    ];
+    assert.strictEqual(missingOnMain(steps, root), null);
+  });
+});
+
+test('returns the first missing file, relative to main, and stops there', () => {
+  withRoot((root) => {
+    touch(root, 'scripts/ok.js');
+    const steps = [
+      { argv: ['node', '--check', 'scripts/ok.js'] },
+      { argv: ['node', 'scripts/gone.js'] },
+      { argv: ['node', 'scripts/also-gone.js'] },
+    ];
+    assert.strictEqual(missingOnMain(steps, root), path.join('scripts', 'gone.js'));
+  });
+});
+
+test('a missing step folder is reported before the file inside it', () => {
+  withRoot((root) => {
+    const steps = [{ cwd: 'packages/app', argv: ['node', '--check', 'index.js'] }];
+    assert.strictEqual(missingOnMain(steps, root), path.join('packages', 'app'));
+  });
+});
+
+test('a bare file name is looked up inside the step folder, not the root', () => {
+  withRoot((root) => {
+    touch(root, 'packages/app/index.js');
+    const inside = [{ cwd: 'packages/app', argv: ['node', '--check', 'index.js'] }];
+    assert.strictEqual(missingOnMain(inside, root), null);
+
+    const outside = [{ cwd: 'packages', argv: ['node', '--check', 'index.js'] }];
+    assert.strictEqual(missingOnMain(outside, root), path.join('packages', 'index.js'));
+  });
+});
+
+test('an absolute path under main is checked and reported relative to main', () => {
+  withRoot((root) => {
+    const abs = path.join(root, 'scripts', 'gone.mjs');
+    const steps = [{ argv: ['node', abs] }];
+    assert.strictEqual(missingOnMain(steps, root), path.join('scripts', 'gone.mjs'));
+
+    touch(root, 'scripts/gone.mjs');
+    assert.strictEqual(missingOnMain(steps, root), null);
+  });
+});
+
+test('nothing to check gives null: no steps, no argv, or no file-shaped argument', () => {
+  withRoot((root) => {
+    assert.strictEqual(missingOnMain([], root), null);
+    assert.strictEqual(missingOnMain(undefined, root), null);
+    assert.strictEqual(missingOnMain([{}], root), null);
+    assert.strictEqual(missingOnMain([{ argv: ['npm', 'test'] }], root), null);
+  });
+});
+}
+
+// ---- test/verify-worktree-rewrite--step-referenced-paths.test.js ----
+{
+const { stepReferencedPaths } = require('../lib/verify-worktree-rewrite');
+
+test('node --check reports the step folder and the checked file', () => {
+  const paths = stepReferencedPaths({ argv: ['node', '--check', 'scripts/t.mjs'], cwd: 'packages/app' });
+  assert.deepStrictEqual(paths, [
+    { path: 'packages/app', kind: 'dir' },
+    { path: 'scripts/t.mjs', kind: 'file' },
+  ]);
+});
+
+test('node --test keeps real test files and skips flags and globs', () => {
+  const paths = stepReferencedPaths({
+    argv: ['node', '--test', '--test-reporter=spec', 'test/a.test.js', 'test/*.test.js', 'lib/b.mjs'],
+  });
+  assert.deepStrictEqual(paths, [
+    { path: 'test/a.test.js', kind: 'file' },
+    { path: 'lib/b.mjs', kind: 'file' },
+  ]);
+});
+
+test('python runs the script file but not python -m modules', () => {
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['python3', 'tools/check.py'] }), [
+    { path: 'tools/check.py', kind: 'file' },
+  ]);
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['python3', '-m', 'pytest'] }), []);
+});
+
+test('test -f and test -s report the file they check', () => {
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['test', '-f', 'dist/out.js'] }), [
+    { path: 'dist/out.js', kind: 'file' },
+  ]);
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['test', '-s', 'out/report.txt'] }), [
+    { path: 'out/report.txt', kind: 'file' },
+  ]);
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['test', '-d', 'dist'] }), []);
+});
+
+test('empty or malformed steps reference nothing', () => {
+  assert.deepStrictEqual(stepReferencedPaths(undefined), []);
+  assert.deepStrictEqual(stepReferencedPaths(null), []);
+  assert.deepStrictEqual(stepReferencedPaths({}), []);
+  assert.deepStrictEqual(stepReferencedPaths({ argv: 'node --check x.js' }), []);
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['node', '--check', 'plainword'] }), []);
+});
+
+test('an empty cwd adds no folder entry', () => {
+  assert.deepStrictEqual(stepReferencedPaths({ argv: ['node', '--check', 'a.js'], cwd: '' }), [
+    { path: 'a.js', kind: 'file' },
+  ]);
+});
+}
+
+// ---- test/voice-card--render-voice-card-block.test.js ----
+{
+const { renderVoiceCardBlock } = require('../lib/voice-card');
+
+test('wraps a voice card with the heading and exact comment markers', () => {
+  assert.strictEqual(
+    renderVoiceCardBlock('Start with the answer.'),
+    '<!-- ATRIS_VOICE_CARD:START -->\n## Voice card\n\nStart with the answer.\n<!-- ATRIS_VOICE_CARD:END -->',
+  );
+});
+
+test('preserves multiline Markdown and surrounding whitespace verbatim', () => {
+  assert.strictEqual(
+    renderVoiceCardBlock('  Speak plainly.\r\n\r\n- Keep `details`.\n  '),
+    '<!-- ATRIS_VOICE_CARD:START -->\n## Voice card\n\n  Speak plainly.\r\n\r\n- Keep `details`.\n  \n<!-- ATRIS_VOICE_CARD:END -->',
+  );
+});
+
+test('renders an explicitly empty card without substituting the default', () => {
+  assert.strictEqual(
+    renderVoiceCardBlock(''),
+    '<!-- ATRIS_VOICE_CARD:START -->\n## Voice card\n\n\n<!-- ATRIS_VOICE_CARD:END -->',
+  );
+});
+}
+
+// ---- test/voice-gate--is-retired-filler-reason.test.js ----
+{
+const { isRetiredFillerReason } = require('../lib/voice-gate');
+
+test('isRetiredFillerReason flags each retired canned reason as retired', () => {
+  const retired = [
+    'It makes the result understandable before a human accepts or rejects it.',
+    'It proves the workflow works in the place people actually use it.',
+    'It turns the mission into a concrete result a human can accept, reject, or run again.',
+    'It turns the task title into a concrete result the human can approve.',
+    'It gives the human a repeatable check before approval.',
+    'It keeps real-world side effects behind a clear human decision.',
+    'It keeps private data out of the fast human decision screen.',
+    'It lets the operator see the next command without hunting.',
+    'It stops old approvals from running after their context has gone stale.',
+    'This makes the work easier to judge.',
+  ];
+  for (const reason of retired) {
+    assert.strictEqual(isRetiredFillerReason(reason), true, reason);
+  }
+});
+
+test('isRetiredFillerReason ignores surrounding and repeated whitespace before matching', () => {
+  assert.strictEqual(isRetiredFillerReason('  This makes the work easier to judge.\n'), true);
+  assert.strictEqual(
+    isRetiredFillerReason('It gives the human\n  a repeatable   check before approval.'),
+    true,
+  );
+});
+
+test('isRetiredFillerReason keeps real, specific reasons and near misses', () => {
+  const kept = [
+    'It cuts the approval queue from nine items to two.',
+    'It fixes the login redirect that sent people to a blank page.',
+    // Missing the closing period means it is not the canned text.
+    'This makes the work easier to judge',
+    // Lowercase is not the canned text either; the match is exact.
+    'this makes the work easier to judge.',
+    // Extra words around the canned sentence mean it carries a real why.
+    'This makes the work easier to judge. It also cuts review time.',
+  ];
+  for (const reason of kept) {
+    assert.strictEqual(isRetiredFillerReason(reason), false, reason);
+  }
+});
+
+test('isRetiredFillerReason treats empty and missing input as not retired', () => {
+  assert.strictEqual(isRetiredFillerReason(''), false);
+  assert.strictEqual(isRetiredFillerReason('   '), false);
+  assert.strictEqual(isRetiredFillerReason(null), false);
+  assert.strictEqual(isRetiredFillerReason(undefined), false);
+});
+}
+
+// ---- test/voice-gate--landing-why-clause.test.js ----
+{
+const { landingWhyClause } = require('../lib/voice-gate');
+
+test('landingWhyClause splits a landing sentence at its own why', () => {
+  assert.deepStrictEqual(
+    landingWhyClause('Replies now get a plain check, so operators keep deciding instead of waiting.'),
+    {
+      change: 'Replies now get a plain check.',
+      why: 'operators keep deciding instead of waiting.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('The reply check is built, so that people can trust the wording.'),
+    {
+      change: 'The reply check is built.',
+      why: 'people can trust the wording.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('The checks passed cleanly because the wording stayed plain.'),
+    {
+      change: 'The checks passed cleanly.',
+      why: 'the wording stayed plain.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('Landing text stays human, which means a person can follow it.'),
+    {
+      change: 'Landing text stays human.',
+      why: 'a person can follow it.',
+    },
+  );
+});
+
+test('landingWhyClause rewrites a trailing participle and ignores a clause that is too short', () => {
+  assert.deepStrictEqual(
+    landingWhyClause('Replies stay short for people, keeping the decision easy.'),
+    {
+      change: 'Replies stay short for people.',
+      why: 'it keeps the decision easy.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('The saved reply stays short, KEEPING the decision easy.'),
+    {
+      change: 'The saved reply stays short.',
+      why: 'it keeps the decision easy.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('Replies now get a plain check,\nso   operators keep deciding instead of waiting.'),
+    {
+      change: 'Replies now get a plain check.',
+      why: 'operators keep deciding instead of waiting.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('Something long enough: so the reason is clearly stated.'),
+    {
+      change: 'Something long enough.',
+      why: 'the reason is clearly stated.',
+    },
+  );
+  assert.deepStrictEqual(
+    landingWhyClause('abcdefghijkl, avoiding extra waiting.'),
+    {
+      change: 'abcdefghijkl.',
+      why: 'it avoids extra waiting.',
+    },
+  );
+  assert.equal(landingWhyClause('abcdefghijk, avoiding extra waiting.'), null);
+  assert.equal(landingWhyClause('Ready now, so operators keep deciding today.'), null);
+  assert.equal(landingWhyClause('Replies stay short for people keeping the decision easy.'), null);
+  assert.equal(landingWhyClause('Replies stay short, keeping it.'), null);
+});
+
+test('landingWhyClause returns nothing when the sentence is empty or has no why', () => {
+  assert.equal(landingWhyClause(''), null);
+  assert.equal(landingWhyClause('   '), null);
+  assert.equal(landingWhyClause(null), null);
+  assert.equal(landingWhyClause(undefined), null);
+  assert.equal(landingWhyClause('The reply check is built and ready for people.'), null);
+});
+}
+
+// ---- test/wiki--build-lint-prompt.test.js ----
+{
+const { buildLintPrompt } = require('../lib/wiki');
+
+const PUBLIC_ROOT = 'atris/wiki';
+const PRIVATE_ROOT = '.atris/presidio';
+
+function expectedPrompt(wikiRoot) {
+  return `Atris wiki lint pass
+
+Read ${wikiRoot}/index.md, crawl the referenced pages, and inspect the local wiki.
+
+Checks:
+1. Every page referenced by index.md exists
+2. Cross-references resolve
+3. Orphan pages are listed
+4. Contradictions are called out plainly
+5. Gaps worth ingesting next are listed concretely
+6. ${wikiRoot}/STATUS.md is rewritten in plain English
+7. ${wikiRoot}/log.md gets a LINT entry under today's date
+
+Output:
+- Clear summary for a non-technical reader
+- Specific next ingest suggestions
+- No hedging if the wiki is stale or messy`;
+}
+
+test('buildLintPrompt writes the public lint pass', () => {
+  const prompt = buildLintPrompt();
+  const named = buildLintPrompt('public');
+
+  assert.strictEqual(prompt, expectedPrompt(PUBLIC_ROOT));
+  assert.strictEqual(named, prompt);
+  assert.strictEqual(prompt.includes(`${PUBLIC_ROOT}/index.md`), true);
+  assert.strictEqual(prompt.includes(`${PUBLIC_ROOT}/STATUS.md`), true);
+  assert.strictEqual(prompt.includes(`${PUBLIC_ROOT}/log.md`), true);
+  assert.strictEqual(prompt.includes(PRIVATE_ROOT), false);
+  assert.strictEqual(/\d{4}-\d{2}-\d{2}/.test(prompt), false);
+});
+
+test('buildLintPrompt points a private pass at the private wiki', () => {
+  const prompt = buildLintPrompt('private');
+
+  assert.strictEqual(prompt, expectedPrompt(PRIVATE_ROOT));
+  assert.strictEqual(prompt.includes(`${PRIVATE_ROOT}/index.md`), true);
+  assert.strictEqual(prompt.includes(`${PRIVATE_ROOT}/STATUS.md`), true);
+  assert.strictEqual(prompt.includes(`${PRIVATE_ROOT}/log.md`), true);
+  assert.strictEqual(prompt.includes(PUBLIC_ROOT), false);
+  assert.strictEqual(/\d{4}-\d{2}-\d{2}/.test(prompt), false);
+});
+
+test('buildLintPrompt treats empty and unknown modes as a public pass', () => {
+  const publicPrompt = expectedPrompt(PUBLIC_ROOT);
+  const cases = [
+    undefined,
+    null,
+    '',
+    ' ',
+    'PUBLIC',
+    'Private',
+    'cloud',
+    'private ',
+    0,
+    false,
+  ];
+
+  for (const mode of cases) {
+    let prompt;
+    assert.doesNotThrow(() => {
+      prompt = buildLintPrompt(mode);
+    }, `mode ${JSON.stringify(mode)} should not throw`);
+    assert.strictEqual(prompt, publicPrompt, `mode ${JSON.stringify(mode)}`);
+    assert.strictEqual(prompt.includes(PRIVATE_ROOT), false, `mode ${JSON.stringify(mode)}`);
+  }
+});
+}
+
+// ---- test/wiki--build-query-prompt.test.js ----
+{
+const { buildQueryPrompt } = require('../lib/wiki');
+
+test('public mode names the question and points at the public wiki root', () => {
+  const prompt = buildQueryPrompt('Who owns billing?');
+  assert.strictEqual(
+    prompt,
+    [
+      'Atris wiki query: Who owns billing?',
+      '',
+      'Read atris/wiki/index.md first, then the most relevant pages.',
+      'Answer from the wiki with direct references to page paths under atris/wiki/.',
+      'If the answer reveals a reusable insight, offer to save it as a brief page.',
+    ].join('\n'),
+  );
+  assert.ok(!prompt.includes('.atris/presidio'));
+});
+
+test('explicit public mode matches the default', () => {
+  assert.strictEqual(buildQueryPrompt('same?', 'public'), buildQueryPrompt('same?'));
+});
+
+test('private mode swaps every wiki path to the private root', () => {
+  const prompt = buildQueryPrompt('What did we promise the lender?', 'private');
+  assert.ok(prompt.startsWith('Atris wiki query: What did we promise the lender?\n'));
+  assert.ok(prompt.includes('Read .atris/presidio/index.md first'));
+  assert.ok(prompt.includes('page paths under .atris/presidio/.'));
+  assert.ok(!prompt.includes('atris/wiki'));
+});
+
+test('an unknown mode falls back to the public root', () => {
+  assert.strictEqual(buildQueryPrompt('q', 'bogus'), buildQueryPrompt('q', 'public'));
+  assert.strictEqual(buildQueryPrompt('q', null), buildQueryPrompt('q', 'public'));
+});
+
+test('an empty question still produces a full prompt with a bare header', () => {
+  const lines = buildQueryPrompt('').split('\n');
+  assert.strictEqual(lines[0], 'Atris wiki query: ');
+  assert.strictEqual(lines[1], '');
+  assert.strictEqual(lines.length, 5);
+});
+
+test('question text passes through untouched, including newlines and template syntax', () => {
+  const question = 'line one\nline two with `ticks` and ${not_expanded} and $1';
+  const prompt = buildQueryPrompt(question);
+  assert.ok(prompt.startsWith(`Atris wiki query: ${question}\n\nRead atris/wiki/index.md first`));
+});
+
+test('a missing question is stringified rather than throwing', () => {
+  assert.strictEqual(buildQueryPrompt().split('\n')[0], 'Atris wiki query: undefined');
+});
+
+test('the same input gives the same output on repeated calls', () => {
+  assert.strictEqual(buildQueryPrompt('stable?', 'private'), buildQueryPrompt('stable?', 'private'));
+});
+}
+
+// ---- test/wish--improve-wishes.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { improveWishes } = require('../commands/wish');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-improve-direct-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  return {
+    root,
+    events: path.join(state, 'wishes.jsonl'),
+    cursor: path.join(state, 'wish-improve.cursor.json'),
+    lessons: path.join(root, '.claude', 'skills', 'wish', 'LESSONS.md'),
+  };
+}
+
+function writeEvents(file, events) {
+  fs.writeFileSync(file, events.map((event) => JSON.stringify(event)).join('\n') + '\n');
+}
+
+test('improveWishes ingests reviews in date order and does not ingest them twice', (t) => {
+  const f = fixture(t);
+  writeEvents(f.events, [
+    { kind: 'review', ts: '2024-03-02T12:00:00Z', wish_id: 'second', review_score: -1, review_text: '  Be clearer.  ', reviewed_by: 'sam' },
+    { kind: 'capture', ts: '2024-03-03T12:00:00Z', id: 'ignored', text: 'not a review' },
+    { kind: 'review', ts: '2024-03-01T12:00:00Z', wish_id: 'first', review_score: 1, review_text: 'Keep this.', reviewed_by: 'lee' },
+  ]);
+
+  assert.strictEqual(improveWishes(f.root, { quiet: true }), 0);
+  const content = fs.readFileSync(f.lessons, 'utf8');
+  assert.ok(content.startsWith('# Wish lessons\n'));
+  assert.ok(content.includes('## Review inbox (raw, distill me)\n'));
+  assert.deepStrictEqual(content.split('\n').filter((line) => line.startsWith('- ')), [
+    '- 2024-03-01T12:00:00Z | first | score 1 | Keep this. (by lee)',
+    '- 2024-03-02T12:00:00Z | second | score -1 | Be clearer. (by sam)',
+  ]);
+  assert.strictEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')).last_ts, '2024-03-02T12:00:00Z');
+  const cursor = fs.readFileSync(f.cursor, 'utf8');
+  assert.strictEqual(improveWishes(f.root, { quiet: true }), 0);
+  assert.strictEqual(fs.readFileSync(f.lessons, 'utf8'), content);
+  assert.strictEqual(fs.readFileSync(f.cursor, 'utf8'), cursor);
+});
+
+test('improveWishes respects the cursor and supplies defaults for missing review fields', (t) => {
+  const f = fixture(t);
+  fs.writeFileSync(f.cursor, JSON.stringify({ last_ts: '2024-03-01T12:00:00Z' }));
+  fs.mkdirSync(path.dirname(f.lessons), { recursive: true });
+  fs.writeFileSync(f.lessons, '# Existing notes\n\n## Lessons\n- Keep answers short.\n');
+  writeEvents(f.events, [
+    { kind: 'review', ts: '2024-02-29T12:00:00Z', review_text: 'too old' },
+    { kind: 'review', ts: '2024-03-01T12:00:00Z', review_text: 'already ingested' },
+    { kind: 'review', review_text: 'no timestamp' },
+    { kind: 'review', ts: '2024-03-02T12:00:00Z' },
+  ]);
+
+  assert.strictEqual(improveWishes(f.root, { quiet: true }), 0);
+  assert.strictEqual(fs.readFileSync(f.lessons, 'utf8'),
+    '# Existing notes\n\n## Lessons\n- Keep answers short.\n\n## Review inbox (raw, distill me)\n' +
+    '- 2024-03-02T12:00:00Z | unknown-wish | score none |  (by unknown)\n');
+  assert.strictEqual(JSON.parse(fs.readFileSync(f.cursor, 'utf8')).last_ts, '2024-03-02T12:00:00Z');
+});
+
+test('improveWishes leaves empty or malformed event input without generated files', (t) => {
+  const f = fixture(t);
+  assert.strictEqual(improveWishes(f.root, { quiet: true }), 0);
+  assert.strictEqual(fs.existsSync(f.lessons), false);
+  assert.strictEqual(fs.existsSync(f.cursor), false);
+
+  fs.writeFileSync(f.events, '\nnot json\nnull\n');
+  fs.writeFileSync(f.cursor, 'invalid cursor json');
+  assert.strictEqual(improveWishes(f.root, { quiet: true }), 0);
+  assert.strictEqual(fs.existsSync(f.lessons), false);
+  assert.strictEqual(fs.readFileSync(f.cursor, 'utf8'), 'invalid cursor json');
+});
+}
+
+// ---- test/wish--read-wish-events.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { readWishEvents } = require('../commands/wish');
+
+function withRoot(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-wish-events-'));
+  try {
+    return fn(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function writeEvents(root, lines) {
+  const stateDir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'wishes.jsonl'), lines, 'utf8');
+}
+
+test('readWishEvents returns every parsed event in file order', () => {
+  withRoot((root) => {
+    const events = [
+      { id: 'wish-1', n: 1, ts: '2026-01-02T03:04:05.000Z', text: 'ship the thing', status: 'open' },
+      { id: 'wish-1', n: 1, ts: '2026-01-02T04:00:00.000Z', kind: 'close', status: 'closed', closed_by: 'operator' },
+      { kind: 'review', wish_id: 'wish-1', ts: '2026-01-03T00:00:00.000Z', review_text: 'worked', review_score: 1 },
+    ];
+    writeEvents(root, events.map((event) => JSON.stringify(event)).join('\n') + '\n');
+
+    const result = readWishEvents(root);
+    assert.deepEqual(result, events);
+    assert.equal(result[1].kind, 'close');
+    assert.equal(result[2].wish_id, 'wish-1');
+  });
+});
+
+test('readWishEvents skips malformed and blank lines, keeps CRLF rows', () => {
+  withRoot((root) => {
+    const good = { id: 'wish-9', ts: '2026-02-01T00:00:00.000Z', text: 'keep me' };
+    const other = { kind: 'steer', wish_id: 'wish-9', ts: '2026-02-01T01:00:00.000Z', note: 'left' };
+    writeEvents(root, [
+      JSON.stringify(good),
+      '',
+      '   ',
+      '{not json',
+      JSON.stringify(other) + '\r',
+      'null',
+      '[1,2,3]',
+      '"a string"',
+    ].join('\n'));
+
+    const result = readWishEvents(root);
+    assert.deepEqual(result, [good, other, [1, 2, 3], 'a string']);
+  });
+});
+
+test('readWishEvents returns empty array when the state file does not exist', () => {
+  withRoot((root) => {
+    assert.deepEqual(readWishEvents(root), []);
+
+    fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+    assert.deepEqual(readWishEvents(root), []);
+  });
+});
+}
+
+// ---- test/wish-audit--quote-text.test.js ----
+{
+const { quoteText } = require('../lib/wish-audit');
+
+test('quoteText wraps ordinary text and preserves whitespace and unicode', () => {
+  assert.strictEqual(quoteText('node --test'), '"node --test"');
+  assert.strictEqual(quoteText('  café ☕  '), '"  café ☕  "');
+});
+
+test('quoteText escapes quotes, backslashes, and control characters', () => {
+  assert.strictEqual(quoteText('say "hello"'), '"say \\"hello\\""');
+  assert.strictEqual(quoteText('a\\b\nc\td\r\u0000'), '"a\\\\b\\nc\\td\\r\\u0000"');
+});
+
+test('quoteText returns quoted empty text for missing and falsy inputs', () => {
+  assert.strictEqual(quoteText(), '""');
+  for (const value of ['', undefined, null, false, 0, NaN]) {
+    assert.strictEqual(quoteText(value), '""');
+  }
+});
+
+test('quoteText converts truthy values to text before quoting', () => {
+  assert.strictEqual(quoteText(42), '"42"');
+  assert.strictEqual(quoteText(true), '"true"');
+  assert.strictEqual(quoteText({ toString: () => 'custom "text"' }), '"custom \\"text\\""');
+});
+
+test('quoteText propagates an error from string conversion', () => {
+  const error = new Error('cannot convert to text');
+  const value = { toString() { throw error; } };
+  assert.throws(() => quoteText(value), (actual) => actual === error);
+});
+}
+
+// ---- test/wish-audit--wish-body-text.test.js ----
+{
+// wishBodyText is the wish prose with the Check: lines taken out. It is pure:
+// no files, no env, no clock, so nothing here needs a temp dir.
+
+const { wishBodyText } = require('../lib/wish-audit');
+
+test('drops every Check: line and keeps the prose in order', () => {
+  const text = [
+    'Add a retry to the uploader.',
+    'Check: npm test -- uploader',
+    'It should back off twice before it gives up.',
+    '   check: node scripts/upload-smoke.js',
+    'Keep the old error message.',
+  ].join('\n');
+
+  assert.equal(
+    wishBodyText(text),
+    'Add a retry to the uploader.\nIt should back off twice before it gives up.\nKeep the old error message.',
+  );
+});
+
+test('keeps lines that only look like a check, with no colon right after Check', () => {
+  const text = [
+    'Checkout the release branch: then run it.',
+    'Check the logs before you start.',
+    'Please Check: this stays because the Check: is not at the start.',
+  ].join('\n');
+
+  assert.equal(wishBodyText(text), text);
+});
+
+test('handles CRLF line endings and keeps blank lines inside the body', () => {
+  const text = '\r\n  Build the export.\r\nCheck: node --test\r\n\r\nWrite the receipt.\r\n';
+
+  assert.equal(wishBodyText(text), 'Build the export.\n\nWrite the receipt.');
+});
+
+test('an empty, missing, or check-only wish has no body text', () => {
+  assert.equal(wishBodyText(''), '');
+  assert.equal(wishBodyText(undefined), '');
+  assert.equal(wishBodyText(null), '');
+  assert.equal(wishBodyText('Check: npm test\nCHECK: node --version'), '');
+});
+}
+
+// ---- test/wish-store--append-json-line.test.js ----
+{
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { appendJsonLine } = require('../lib/wish-store');
+
+function makeTmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'wish-store-append-'));
+}
+
+test('appendJsonLine creates missing parent dirs, writes one JSON line, and returns the file path', () => {
+  const root = makeTmp();
+  try {
+    const file = path.join(root, 'nested', 'state', 'wishes.jsonl');
+    const record = { kind: 'steer', wish_id: 'wish-2026-10-23-a', note: 'keep it small' };
+
+    const returned = appendJsonLine(file, record);
+
+    assert.equal(returned, file);
+    assert.equal(fs.readFileSync(file, 'utf8'), `${JSON.stringify(record)}\n`);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8').trim()), record);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('appendJsonLine appends in order and keeps earlier lines intact', () => {
+  const root = makeTmp();
+  try {
+    const file = path.join(root, 'wishes.jsonl');
+    const first = { id: 'wish-1', text: 'first' };
+    const second = {};
+
+    appendJsonLine(file, first);
+    appendJsonLine(file, second);
+
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    assert.deepEqual(lines, [JSON.stringify(first), '{}', '']);
+    assert.deepEqual(JSON.parse(lines[0]), first);
+    assert.deepEqual(JSON.parse(lines[1]), second);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('appendJsonLine escapes embedded newlines so a record stays on one physical line', () => {
+  const root = makeTmp();
+  try {
+    const file = path.join(root, 'wishes.jsonl');
+    const record = { text: 'line one\nline two', emoji: 'ok' };
+
+    appendJsonLine(file, record);
+
+    const raw = fs.readFileSync(file, 'utf8');
+    assert.equal(raw.split('\n').length, 2);
+    assert.equal(raw, `${JSON.stringify(record)}\n`);
+    assert.deepEqual(JSON.parse(raw.trimEnd()), record);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('appendJsonLine throws on a circular record and writes nothing to the file', () => {
+  const root = makeTmp();
+  try {
+    const file = path.join(root, 'wishes.jsonl');
+    const record = { id: 'wish-loop' };
+    record.self = record;
+
+    assert.throws(() => appendJsonLine(file, record), TypeError);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/wish-store--event-answers.test.js ----
+{
+// eventAnswers pulls every typed answer off one wish event. Callers (next-moves,
+// wish-delegate) only check the length, so the shape of each answer and the
+// order they come back in are what this file pins down.
+
+const { eventAnswers } = require('../lib/wish-store');
+
+test('collects answer, answer_text, grant_answer, then the answers array, in that order', () => {
+  const event = {
+    id: 'wish-2026-10-23-example-abcd1234',
+    answer: 'ship it',
+    answer_text: 'yes, after review',
+    grant_answer: 'granted for the pilot',
+    answers: ['first list item', 'second list item'],
+  };
+  assert.deepEqual(eventAnswers(event), [
+    'ship it',
+    'yes, after review',
+    'granted for the pilot',
+    'first list item',
+    'second list item',
+  ]);
+});
+
+test('drops blank and whitespace-only answers, keeps real text untrimmed, and stringifies non-strings', () => {
+  const event = {
+    answer: '   ',
+    answer_text: '',
+    grant_answer: '  keep my spacing  ',
+    answers: ['', '\t', 42, 'real'],
+  };
+  assert.deepEqual(eventAnswers(event), ['  keep my spacing  ', '42', 'real']);
+});
+
+test('returns an empty list for a missing, null, or bare event and ignores a non-array answers field', () => {
+  assert.deepEqual(eventAnswers(undefined), []);
+  assert.deepEqual(eventAnswers(null), []);
+  assert.deepEqual(eventAnswers({}), []);
+  assert.deepEqual(eventAnswers({ answers: 'not an array' }), []);
+});
+}
+
+// ---- test/wish-store--latest-wish-event-map.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { latestWishEventMap } = require('../lib/wish-store');
+
+function fixture(t, contents) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-event-map-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  if (contents !== undefined) {
+    const directory = path.join(root, '.atris', 'state');
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'wishes.jsonl'), contents, 'utf8');
+  }
+  return root;
+}
+
+test('latestWishEventMap keeps the last stored event per id without merging or sorting by timestamp', (t) => {
+  const first = { id: 'wish-a', ts: '2025-05-03T12:00:00Z', text: 'original', answer: 'old' };
+  const other = { id: 'wish-b', ts: '2025-05-02T12:00:00Z', text: 'another wish' };
+  const last = { id: 'wish-a', ts: '2025-05-01T12:00:00Z', status: 'granted' };
+  const root = fixture(t, [first, other, last].map(JSON.stringify).join('\n'));
+
+  const result = latestWishEventMap(root);
+
+  assert.ok(result instanceof Map);
+  assert.strictEqual(result.size, 2);
+  assert.deepStrictEqual(result.get('wish-a'), last);
+  assert.deepStrictEqual(result.get('wish-b'), other);
+  assert.strictEqual(Object.hasOwn(result.get('wish-a'), 'answer'), false);
+});
+
+test('latestWishEventMap skips malformed lines and events without a truthy id', (t) => {
+  const event = { id: 'wish-a', text: 'keep this' };
+  const root = fixture(t, [
+    '',
+    '  ',
+    '{broken json',
+    'null',
+    'false',
+    '{}',
+    JSON.stringify({ id: '' }),
+    JSON.stringify({ id: 0 }),
+    JSON.stringify({ kind: 'review', wish_id: 'wish-a', review_text: 'separate review' }),
+    `  ${JSON.stringify(event)}  `,
+    JSON.stringify({ kind: 'steer', wish_id: 'wish-a', note: 'separate steer' }),
+    '',
+  ].join('\r\n'));
+
+  assert.deepStrictEqual(latestWishEventMap(root), new Map([['wish-a', event]]));
+});
+
+test('latestWishEventMap returns an empty Map for missing or empty event files', (t) => {
+  const missingRoot = fixture(t);
+  const emptyRoot = fixture(t, '');
+
+  assert.deepStrictEqual(latestWishEventMap(missingRoot), new Map());
+  assert.deepStrictEqual(latestWishEventMap(emptyRoot), new Map());
+});
+}
+
+// ---- test/wish-store--next-wish-number.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { nextWishNumber } = require('../lib/wish-store');
+
+function fixture(t, contents) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-number-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  if (contents !== undefined) {
+    const file = path.join(root, '.atris', 'state', 'wishes.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, contents, 'utf8');
+  }
+  return root;
+}
+
+test('nextWishNumber returns one above the highest assigned number, regardless of order or gaps', (t) => {
+  const root = fixture(t, [
+    { id: 'wish-a', n: 2 },
+    { id: 'wish-b', n: 9 },
+    { id: 'wish-c', n: 4 },
+  ].map(JSON.stringify).join('\n'));
+
+  assert.strictEqual(nextWishNumber(root), 10);
+});
+
+test('nextWishNumber ignores later numbers for the same wish and invalid numbers', (t) => {
+  const root = fixture(t, [
+    { id: 'wish-a', n: 3 },
+    { id: 'wish-a', n: 100 },
+    { id: 'wish-b', n: '7' },
+    { id: 'wish-zero', n: 0 },
+    { id: 'wish-negative', n: -20 },
+    { id: 'wish-fraction', n: 99.5 },
+    { id: 'wish-invalid', n: 'unknown' },
+    { id: 'wish-legacy' },
+  ].map(JSON.stringify).join('\n'));
+
+  assert.strictEqual(nextWishNumber(root), 8);
+});
+
+test('nextWishNumber starts at one for a missing or empty wish log', (t) => {
+  assert.strictEqual(nextWishNumber(fixture(t)), 1);
+  assert.strictEqual(nextWishNumber(fixture(t, '')), 1);
+  assert.strictEqual(nextWishNumber(fixture(t, ' \n\r\n')), 1);
+});
+
+test('nextWishNumber skips malformed JSON lines while retaining valid records', (t) => {
+  const root = fixture(t, 'not json\r\nnull\r\n{"id":"wish-a","n":5}\r\n{"n":\r\n');
+
+  assert.strictEqual(nextWishNumber(root), 6);
+  assert.strictEqual(nextWishNumber(fixture(t, 'not json\nnull\n')), 1);
+});
+}
+
+// ---- test/wish-store--read-json-lines.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { readJsonLines } = require('../lib/wish-store');
+
+function makeDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-wish-store-read-json-lines-'));
+}
+
+function writeFile(dir, name, body) {
+  const file = path.join(dir, name);
+  fs.writeFileSync(file, body, 'utf8');
+  return file;
+}
+
+test('readJsonLines parses each non-empty line in file order', () => {
+  const dir = makeDir();
+  try {
+    const file = writeFile(
+      dir,
+      'wishes.jsonl',
+      '{"kind":"create","id":"a"}\n\n   \n{"kind":"steer","wish_id":"a"}\r\n  {"kind":"close","id":"a"}  \n'
+    );
+
+    assert.deepStrictEqual(readJsonLines(file), [
+      { kind: 'create', id: 'a' },
+      { kind: 'steer', wish_id: 'a' },
+      { kind: 'close', id: 'a' },
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readJsonLines skips lines that are not valid JSON and keeps the rest', () => {
+  const dir = makeDir();
+  try {
+    const file = writeFile(
+      dir,
+      'wishes.jsonl',
+      '{"n":1}\nnot json at all\n{"n":2\n{"n":3}\n'
+    );
+
+    assert.deepStrictEqual(readJsonLines(file), [{ n: 1 }, { n: 3 }]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readJsonLines returns an empty array when the file is missing or holds only blank lines', () => {
+  const dir = makeDir();
+  try {
+    assert.deepStrictEqual(readJsonLines(path.join(dir, 'missing.jsonl')), []);
+
+    const blank = writeFile(dir, 'blank.jsonl', '\n   \r\n\n');
+    assert.deepStrictEqual(readJsonLines(blank), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/wish-store--today-name.test.js ----
+{
+const { todayName } = require('../lib/wish-store');
+
+// Local calendar constructors keep these expectations independent of time zone.
+test('todayName formats a supplied local date and ignores its time', () => {
+  assert.strictEqual(todayName(new Date(2025, 10, 23, 18, 45, 12)), '2025-11-23');
+  assert.strictEqual(todayName(new Date(2025, 0, 2, 0, 0, 0)), '2025-01-02');
+});
+
+test('todayName handles leap day and both ends of a calendar year', () => {
+  assert.strictEqual(todayName(new Date(2024, 1, 29)), '2024-02-29');
+  assert.strictEqual(todayName(new Date(2024, 11, 31)), '2024-12-31');
+  assert.strictEqual(todayName(new Date(2025, 0, 1)), '2025-01-01');
+});
+
+test('todayName exposes invalid dates and rejects non-date inputs', () => {
+  assert.strictEqual(todayName(new Date(NaN)), 'NaN-NaN-NaN');
+  assert.throws(() => todayName(null), TypeError);
+  assert.throws(() => todayName(''), TypeError);
+});
+}
+
+// ---- test/zen--read-team-state.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { readTeamState } = require('../lib/zen');
+
+const defaults = [
+  'atris/', '.atris/', '.claude/', '.codex/', '.cursor/',
+  'CLAUDE.md', 'AGENTS.md', 'GEMINI.md',
+  '*.db', '*.db-wal', '*.db-shm', '*.sqlite', '*.sqlite3', '*.duckdb',
+  '*.jsonl', '*.ndjson',
+];
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zen-read-team-state-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.atris'));
+  return {
+    root,
+    write(text) {
+      fs.writeFileSync(path.join(root, '.atris', 'zen.json'), text);
+    },
+  };
+}
+
+test('readTeamState appends configured paths and patterns to the defaults', (t) => {
+  const { root, write } = fixture(t);
+  write(JSON.stringify({ team_state: ['notes/', 'custom.md', '*.cache'] }));
+  assert.deepStrictEqual(readTeamState(root), [...defaults, 'notes/', 'custom.md', '*.cache']);
+});
+
+test('readTeamState trims strings, ignores invalid entries, and preserves order and duplicates', (t) => {
+  const { root, write } = fixture(t);
+  write(JSON.stringify({
+    team_state: ['  notes/\t', '', ' \n\t', null, 42, false, {}, ['nested/'], 'notes/', ' atris/ '],
+  }));
+  assert.deepStrictEqual(readTeamState(root), [...defaults, 'notes/', 'notes/', 'atris/']);
+});
+
+test('readTeamState returns defaults for absent, empty, or invalid configuration', (t) => {
+  const { root, write } = fixture(t);
+  assert.deepStrictEqual(readTeamState(root), defaults);
+  for (const text of [
+    '', '{bad json', 'null', '{}',
+    JSON.stringify({ team_state: [] }),
+    JSON.stringify({ team_state: 'notes/' }),
+    JSON.stringify({ team_state: { path: 'notes/' } }),
+    JSON.stringify({ team_state: null }),
+  ]) {
+    write(text);
+    assert.deepStrictEqual(readTeamState(root), defaults, `configuration: ${text}`);
+  }
+});
+
+test('readTeamState returns independent arrays without leaking custom paths between roots', (t) => {
+  const first = fixture(t);
+  const second = fixture(t);
+  first.write(JSON.stringify({ team_state: ['private-notes/'] }));
+  const result = readTeamState(first.root);
+  result[0] = 'changed/';
+  result.push('injected/');
+  assert.deepStrictEqual(readTeamState(first.root), [...defaults, 'private-notes/']);
+  assert.deepStrictEqual(readTeamState(second.root), defaults);
+});
+}
