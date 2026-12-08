@@ -2860,6 +2860,22 @@ test('an included local git config still supplies a landed commit link', { skip:
   assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
 });
 
+test('an empty origin value resets an older repository before its replacement', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-reset-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl =\n\turl = git@github.com:acme/widgets.git\n');
+  const data = await withGitConfig(scn.ws, `[remote "origin"]\n\turl = git@github.com:acme/old.git\n[include]\n\tpath = ${included}\n`, () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
 test('a GitHub shorthand origin uses its configured expansion for a landed commit link', { skip: !HAS_SQLITE }, async () => {
   const scn = scenario();
   const data = await withGitConfig(scn.ws, '[remote "origin"]\n\turl = gh/acme/widgets\n[url "https://github.com/"]\n\tinsteadOf = gh/\n', () => withEnv({

@@ -595,6 +595,17 @@ test('an included local git config still supplies the workspace origin', (t) => 
   assert.equal(originRepoOf(dir), 'acme/widgets');
 });
 
+test('an empty origin value resets an older repository before its replacement', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-reset-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl =\n\turl = git@github.com:acme/widgets.git\n');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), `\n[remote "origin"]\n\turl = git@github.com:acme/old.git\n[include]\n\tpath = ${included}\n`);
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
 test('a GitHub shorthand origin uses its configured expansion', (t) => {
   const { originRepoOf } = held();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-shorthand-')));
