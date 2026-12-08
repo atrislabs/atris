@@ -606,6 +606,34 @@ test('an empty origin value resets an older repository before its replacement', 
   assert.equal(originRepoOf(dir), 'acme/widgets');
 });
 
+for (const [gitRule, probeUrl, expected] of [
+  ['before 2.46', 'probe-reset-old-9d4e3c', 'acme/widgets'],
+  ['2.46 and newer', 'probe-reset-new-9d4e3c', 'acme/other'],
+]) {
+  test(`an empty origin value follows the reset rule of git ${gitRule}`, () => {
+    const { originRepoOf } = held();
+    const run = (command, args) => {
+      assert.equal(command, 'git');
+      if (args.includes('ls-remote')) return { status: 0, stdout: `${probeUrl}\n` };
+      if (args.includes('remote.origin.url')) {
+        return { status: 0, stdout: 'git@github.com:acme/widgets.git\n\ngit@github.com:acme/other.git\n' };
+      }
+      return { status: 0, stdout: 'git@github.com:acme/widgets.git\n' };
+    };
+    assert.equal(originRepoOf('/workspace', { run }), expected);
+  });
+}
+
+test('an empty origin value is not guessed when git cannot say its reset rule', () => {
+  const { originRepoOf } = held();
+  const run = (command, args) => {
+    assert.equal(command, 'git');
+    if (args.includes('ls-remote')) return { status: 1, stdout: '', stderr: 'probe failed' };
+    return { status: 0, stdout: 'git@github.com:acme/widgets.git\n\ngit@github.com:acme/other.git\n' };
+  };
+  assert.equal(originRepoOf('/workspace', { run }), null);
+});
+
 test('a GitHub shorthand origin uses its configured expansion', (t) => {
   const { originRepoOf } = held();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-shorthand-')));
