@@ -8290,3 +8290,1947 @@ test('readTeamState returns independent arrays without leaking custom paths betw
   assert.deepStrictEqual(readTeamState(second.root), defaults);
 });
 }
+
+// ---- test/engine-registry--roster-worker-walk.test.js ----
+{
+const { rosterWorkerWalk } = require('../lib/engine-registry');
+
+const NOW = '2026-04-15T12:00:00.000Z';
+const ready = (id, roles = ['executor']) => ({ id, roles, health: { status: 'ready' } });
+const worker = (engine, extra = {}) => ({ engine, never_expires: true, ...extra });
+
+test('walk preserves worker order and pins settings without changing the registry', () => {
+  const codex = ready('codex');
+  const claude = ready('claude');
+  const registry = { engines: [claude, codex] };
+  const before = JSON.parse(JSON.stringify(registry));
+  const workers = [worker('codex', {
+    model: 'gpt-6.1', effort: 'high', max_seconds: '120', prep: 'read the brief',
+  }), worker('claude')];
+
+  const walk = rosterWorkerWalk({ workers }, 'executor', registry, NOW);
+
+  assert.deepStrictEqual(walk.map((step) => step.skip), ['', '']);
+  assert.strictEqual(walk[0].worker, workers[0]);
+  assert.strictEqual(walk[0].raw, codex);
+  assert.deepStrictEqual(walk[0].engine, {
+    ...codex, roster_model: 'gpt-6.1', roster_effort: 'high',
+    roster_max_seconds: 120, roster_prep: 'read the brief',
+  });
+  assert.notStrictEqual(walk[0].engine, codex);
+  assert.strictEqual(walk[1].engine, claude);
+  assert.deepStrictEqual(registry, before);
+});
+
+test('walk reports bad lines, expired picks, invalid models, and unavailable workers', () => {
+  const workers = [
+    worker('claude', { error: 'invalid line', until: '2026-04-01' }),
+    { engine: 'claude', until: '2026-04-01' },
+    worker('claude', { model: 'not-a-claude-model' }),
+    worker('codex'),
+    worker('unknown-engine'),
+  ];
+  const registry = { engines: [ready('claude'), {
+    ...ready('codex'), health: { status: 'credit_out' },
+  }] };
+
+  const walk = rosterWorkerWalk({ workers }, 'executor', registry, NOW);
+
+  assert.deepStrictEqual(walk, workers.map((entry, index) => ({
+    worker: entry,
+    skip: ['bad line', 'expired', 'bad model', 'not ready', 'not ready'][index],
+    engine: null, raw: null,
+  })));
+});
+
+test('cooling ends exactly at the supplied instant and anyEngine bypasses only the role check', () => {
+  const cooling = {
+    ...ready('codex'),
+    health: { status: 'cooling', cooling_until: NOW, cooling_reason: 'stalled' },
+  };
+  const registry = { engines: [cooling, ready('opencode')] };
+  const pick = { workers: [worker('codex'), worker('opencode')] };
+  const before = rosterWorkerWalk(pick, 'navigator', registry, '2026-04-15T11:59:59.000Z', { anyEngine: true });
+  assert.strictEqual(before[0].skip, 'cooling');
+  assert.strictEqual(before[0].engine, null);
+  assert.strictEqual(before[0].raw, null);
+  // The display clock is local, so assert its stable data rather than its text.
+  assert.strictEqual(before[0].cooling.until, NOW);
+  assert.strictEqual(before[0].cooling.reason, 'stalled');
+  assert.strictEqual(before[1].skip, '');
+
+  const restricted = rosterWorkerWalk(pick, 'navigator', registry, NOW);
+  assert.deepStrictEqual(restricted.map((step) => step.skip), ['not ready', 'not ready']);
+  const unrestricted = rosterWorkerWalk(pick, 'navigator', registry, NOW, { anyEngine: true });
+  assert.deepStrictEqual(unrestricted.map((step) => step.skip), ['', '']);
+  assert.strictEqual(unrestricted[0].engine, cooling);
+});
+
+test('legacy backup survives an expired lead and ignores an invalid backup model', () => {
+  const claude = ready('claude');
+  const pick = {
+    engine: 'codex', model: 'lead-model', effort: 'high', prep: 'lead preparation',
+    until: '2026-04-01', max_seconds: '60', backup: 'claude',
+    backup_model: 'not-a-claude-model', backup_effort: 'low',
+  };
+  const walk = rosterWorkerWalk(pick, 'executor', { engines: [ready('codex'), claude] }, NOW);
+  assert.strictEqual(walk[0].skip, 'expired');
+  assert.strictEqual(walk[1].skip, '');
+  assert.strictEqual(walk[1].worker.backup, true);
+  assert.deepStrictEqual(walk[1].engine, {
+    ...claude, roster_effort: 'low', roster_max_seconds: 60,
+  });
+  assert.strictEqual(walk[1].raw, claude);
+});
+
+test('missing picks and explicitly empty worker lists produce empty walks', () => {
+  const registry = { engines: [] };
+  assert.deepStrictEqual(rosterWorkerWalk(null, 'executor', registry, NOW), []);
+  assert.deepStrictEqual(rosterWorkerWalk({ workers: [] }, 'executor', registry, NOW), []);
+});
+}
+
+// ---- test/loop-doctor--mission-lock-records.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { missionLockRecords } = require('../lib/loop-doctor');
+
+function tempRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mission-lock-records-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function stateDir(root) {
+  const dir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function writeLock(dir, name, contents) {
+  fs.writeFileSync(path.join(dir, name), contents, 'utf8');
+}
+
+test('classifies live and dead mission locks and sorts them by file name', (t) => {
+  const root = tempRoot(t);
+  const dir = stateDir(root);
+  const seen = [];
+  writeLock(dir, 'mission-zeta.lock', JSON.stringify({ pid: 9001, owner: 'runner' }));
+  writeLock(dir, 'Mission-Beta.LOCK', JSON.stringify({ pid: 7 }));
+  writeLock(dir, 'mission-alpha.lock', JSON.stringify({ pid: 42 }));
+  writeLock(dir, 'notes.txt', 'not a lock');
+  writeLock(dir, 'mission.lock', JSON.stringify({ pid: 99 }));
+  writeLock(dir, 'lock-mission-extra.lock', JSON.stringify({ pid: 3 }));
+
+  const records = missionLockRecords(root, (pid) => {
+    seen.push(pid);
+    return pid === 7 || pid === 9001;
+  });
+
+  assert.deepStrictEqual(seen, [7, 42, 9001]);
+  assert.deepStrictEqual(records, [
+    { lock: 'Mission-Beta.LOCK', reason: 'live-pid', pid: 7, stale: false },
+    { lock: 'mission-alpha.lock', reason: 'dead-pid', pid: 42, stale: true },
+    { lock: 'mission-zeta.lock', reason: 'live-pid', pid: 9001, stale: false },
+  ]);
+});
+
+test('marks a bad lock stale and still reads a numeric string pid', (t) => {
+  const root = tempRoot(t);
+  const dir = stateDir(root);
+  const seen = [];
+  writeLock(dir, 'mission-text.lock', '{not json');
+  writeLock(dir, 'mission-blank.lock', '');
+  writeLock(dir, 'mission-zero.lock', JSON.stringify({ pid: 0 }));
+  writeLock(dir, 'mission-neg.lock', JSON.stringify({ pid: -3 }));
+  writeLock(dir, 'mission-frac.lock', JSON.stringify({ pid: 1.5 }));
+  writeLock(dir, 'mission-nan.lock', JSON.stringify({ pid: 'nope' }));
+  writeLock(dir, 'mission-gone.lock', JSON.stringify({ holder: 'runner' }));
+  writeLock(dir, 'mission-str.lock', JSON.stringify({ pid: '15' }));
+  writeLock(dir, 'readme.txt', 'ignore');
+  fs.mkdirSync(path.join(dir, 'mission-dir.lock'));
+
+  const records = missionLockRecords(root, (pid) => {
+    seen.push(pid);
+    return false;
+  });
+
+  assert.deepStrictEqual(seen, [15]);
+  assert.deepStrictEqual(records, [
+    { lock: 'mission-blank.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-dir.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-frac.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-gone.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-nan.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-neg.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-str.lock', reason: 'dead-pid', pid: 15, stale: true },
+    { lock: 'mission-text.lock', reason: 'unparseable', pid: null, stale: true },
+    { lock: 'mission-zero.lock', reason: 'unparseable', pid: null, stale: true },
+  ]);
+});
+
+test('returns an empty list when the state folder is missing, empty, or not a folder', (t) => {
+  const missing = tempRoot(t);
+  assert.deepStrictEqual(missionLockRecords(missing, () => {
+    throw new Error('pid check should not run');
+  }), []);
+
+  const blocked = tempRoot(t);
+  fs.mkdirSync(path.join(blocked, '.atris'));
+  fs.writeFileSync(path.join(blocked, '.atris', 'state'), 'not a directory');
+  assert.deepStrictEqual(missionLockRecords(blocked, () => {
+    throw new Error('pid check should not run');
+  }), []);
+
+  const empty = tempRoot(t);
+  stateDir(empty);
+  assert.deepStrictEqual(missionLockRecords(empty), []);
+});
+}
+
+// ---- test/map-refs--check-map-refs.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { checkMapRefs } = require('../lib/map-refs');
+
+function fixture(t, lines) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-check-map-refs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  if (lines) fs.writeFileSync(path.join(root, 'source.js'), lines.join('\n'));
+  return root;
+}
+
+test('checkMapRefs accepts nearby symbols and reports parsed reference locations', (t) => {
+  const root = fixture(t, ['// intro', 'function readValue() {}', '// end']);
+  const result = checkMapRefs(root, '# map\n`source.js:1` `readValue`\n`./source.js:2-3`');
+
+  assert.deepStrictEqual(result, {
+    total: 2, ok: 2, moved: 0, ambiguous: 0, missing: 0, missing_file: 0,
+    score: 1,
+    refs: [
+      { map_line: 2, column: 0, raw: 'source.js:1', path: 'source.js',
+        start: 1, end: null, extra: [], symbols: ['readValue'], symbol: 'readValue', status: 'ok' },
+      { map_line: 3, column: 0, raw: './source.js:2-3', path: 'source.js',
+        start: 2, end: 3, extra: [], symbols: [], symbol: null, status: 'ok' },
+    ],
+  });
+});
+
+test('checkMapRefs finds moved definitions and clamps a moved range to the file end', (t) => {
+  const root = fixture(t, [
+    'readValue();', '// filler', '// filler', '// filler', '// filler',
+    '// filler', '// filler', 'function readValue() {}', '// end',
+  ]);
+  const result = checkMapRefs(root, '`source.js:20-22` `readValue`');
+
+  assert.strictEqual(result.total, 1);
+  assert.strictEqual(result.moved, 1);
+  assert.strictEqual(result.score, 0);
+  assert.strictEqual(result.refs[0].status, 'moved');
+  assert.strictEqual(result.refs[0].line, 8);
+  assert.strictEqual(result.refs[0].end_line, 9);
+});
+
+test('checkMapRefs distinguishes ambiguous symbols, missing symbols, invalid lines and files', (t) => {
+  const root = fixture(t, [
+    'function duplicate() {}', 'function duplicate() {}', '// filler', '// filler',
+    '// filler', '// filler', '// filler', '// filler', '// end',
+  ]);
+  const result = checkMapRefs(root, [
+    '`source.js:9` `duplicate`',
+    '`source.js:1` `absent`',
+    '`source.js:0`',
+    '`source.js:1-10`',
+    '`missing.js:1`',
+  ].join('\n'));
+
+  const { refs, ...summary } = result;
+  assert.deepStrictEqual(summary, {
+    total: 5, ok: 0, moved: 0, ambiguous: 1, missing: 3, missing_file: 1, score: 0,
+  });
+  assert.deepStrictEqual(refs.map(ref => ref.status), [
+    'ambiguous', 'missing', 'missing', 'missing', 'missing-file',
+  ]);
+  assert.deepStrictEqual(refs[0].lines, [1, 2]);
+  assert.strictEqual(refs[1].reason, 'absent is not in the file');
+  assert.strictEqual(refs[2].reason, 'line out of range');
+  assert.strictEqual(refs[3].reason, 'line out of range');
+});
+
+test('checkMapRefs returns a perfect empty summary for empty text or non-reference prose', (t) => {
+  const root = fixture(t);
+  for (const text of ['', 'See source.js:1, `word:2`, and `https://example.com:3`.']) {
+    assert.deepStrictEqual(checkMapRefs(root, text), {
+      total: 0, ok: 0, moved: 0, ambiguous: 0, missing: 0, missing_file: 0,
+      score: 1, refs: [],
+    });
+  }
+});
+}
+
+// ---- test/member-board--parse-started.test.js ----
+{
+const { parseStarted } = require('../lib/member-board');
+
+test('parseStarted extracts process, engine, run token, and job', () => {
+  assert.deepStrictEqual(
+    parseStarted('started: [pid 4242 engine codex run 0123456789abcdef] build the board'),
+    { pid: 4242, engine: 'codex', run: '0123456789abcdef', job: 'build the board' }
+  );
+  // Stream events pass the body without the started prefix.
+  assert.deepStrictEqual(
+    parseStarted('[pid 123 engine claude] review the change'),
+    { pid: 123, engine: 'claude', run: '', job: 'review the change' }
+  );
+});
+
+test('parseStarted supports older lines and optional metadata', () => {
+  assert.deepStrictEqual(parseStarted('started: legacy job'), {
+    pid: null, engine: '', run: '', job: 'legacy job',
+  });
+  assert.deepStrictEqual(parseStarted('started:\t[pid 42]   job with trailing spaces  '), {
+    pid: 42, engine: '', run: '', job: 'job with trailing spaces  ',
+  });
+  assert.deepStrictEqual(parseStarted('started: [pid 42 run abcdef0123456789]'), {
+    pid: 42, engine: '', run: 'abcdef0123456789', job: '',
+  });
+});
+
+test('parseStarted leaves malformed tags as job text', () => {
+  for (const body of [
+    '[pid nope engine codex] job',
+    '[pid 42 run short] job',
+    'job mentions [pid 42 engine codex]',
+  ]) {
+    assert.deepStrictEqual(parseStarted(`started: ${body}`), {
+      pid: null, engine: '', run: '', job: body,
+    });
+  }
+});
+
+test('parseStarted returns empty metadata for missing or empty input', () => {
+  for (const input of [undefined, null, '', 'started:', 'started:   ']) {
+    assert.deepStrictEqual(parseStarted(input), {
+      pid: null, engine: '', run: '', job: '',
+    });
+  }
+});
+}
+
+// ---- test/revisions--format-revision-metric.test.js ----
+{
+const { formatRevisionMetric } = require('../commands/revisions');
+
+function makeMetric(overrides = {}) {
+  return {
+    rolling_7_days: {
+      revision_count: 0,
+      landed_changes: 0,
+      clean_so_far: 0,
+      still_observing: 0,
+      ...(overrides.rolling_7_days || {}),
+    },
+    changes: overrides.changes,
+  };
+}
+
+function savedRow(appended, date = '2026-01-15') {
+  return { appended, row: { date } };
+}
+
+test('formats the three summary lines and the saved line for a clean week', () => {
+  const metric = makeMetric({
+    rolling_7_days: { revision_count: 0, landed_changes: 3, clean_so_far: 2, still_observing: 1 },
+    changes: [],
+  });
+
+  const output = formatRevisionMetric(metric, savedRow(true));
+
+  assert.strictEqual(output, [
+    'revision signals in the last seven days: 0 across 3 atris-assisted landings.',
+    'clean so far: 2. still observing: 1. the target is zero revisions.',
+    'this is a same-file git signal, not proof of automatic landing or why a human changed the file.',
+    'daily summary saved for 2026-01-15.',
+  ].join('\n'));
+});
+
+test('uses the singular for exactly one landing and the plural for zero', () => {
+  const one = formatRevisionMetric(
+    makeMetric({ rolling_7_days: { landed_changes: 1 } }),
+    savedRow(true),
+  );
+  assert.match(one, /across 1 atris-assisted landing\./);
+  assert.doesNotMatch(one, /1 atris-assisted landings/);
+
+  const none = formatRevisionMetric(makeMetric(), savedRow(true));
+  assert.match(none, /across 0 atris-assisted landings\./);
+});
+
+test('lists only changes with revisions, with singular and plural wording', () => {
+  const metric = makeMetric({
+    rolling_7_days: { revision_count: 3, landed_changes: 3 },
+    changes: [
+      { subject: 'Fix login', revision_count: 1 },
+      { subject: 'Clean change', revision_count: 0 },
+      { subject: 'Rework billing', revision_count: 2 },
+    ],
+  });
+
+  const lines = formatRevisionMetric(metric, savedRow(true)).split('\n');
+
+  assert.deepStrictEqual(lines.slice(3, 5), [
+    '"fix login": 1 possible revision.',
+    '"rework billing": 2 possible revisions.',
+  ]);
+  assert.ok(!lines.some((line) => line.includes('clean change')));
+  assert.strictEqual(lines.length, 6);
+});
+
+test('puts change lines before the saved line, which stays last', () => {
+  const metric = makeMetric({
+    changes: [{ subject: 'One', revision_count: 4 }],
+  });
+
+  const lines = formatRevisionMetric(metric, savedRow(true)).split('\n');
+
+  assert.strictEqual(lines[3], '"one": 4 possible revisions.');
+  assert.strictEqual(lines[lines.length - 1], 'daily summary saved for 2026-01-15.');
+});
+
+test('says the daily summary was already saved when nothing was appended', () => {
+  const output = formatRevisionMetric(makeMetric({ changes: [] }), savedRow(false, '2026-02-03'));
+
+  const lines = output.split('\n');
+  assert.strictEqual(lines[lines.length - 1], 'daily summary for 2026-02-03 was already saved.');
+  assert.ok(!output.includes('daily summary saved for'));
+});
+
+test('cleans subjects: lowercases, collapses whitespace, swaps em dashes for commas', () => {
+  const metric = makeMetric({
+    changes: [
+      { subject: '  Ship   THE\tNew\nThing — Now  ', revision_count: 1 },
+    ],
+  });
+
+  const output = formatRevisionMetric(metric, savedRow(true));
+
+  assert.ok(output.includes('"ship the new thing , now": 1 possible revision.'));
+  assert.ok(!output.includes('—'));
+});
+
+test('falls back to "untitled landing" when a subject is missing or empty', () => {
+  const metric = makeMetric({
+    changes: [
+      { revision_count: 1 },
+      { subject: '', revision_count: 2 },
+      { subject: null, revision_count: 1 },
+    ],
+  });
+
+  const lines = formatRevisionMetric(metric, savedRow(true)).split('\n');
+
+  assert.deepStrictEqual(lines.slice(3, 6), [
+    '"untitled landing": 1 possible revision.',
+    '"untitled landing": 2 possible revisions.',
+    '"untitled landing": 1 possible revision.',
+  ]);
+});
+
+test('treats a missing changes list as empty instead of throwing', () => {
+  const output = formatRevisionMetric(makeMetric({ changes: undefined }), savedRow(true));
+
+  assert.strictEqual(output.split('\n').length, 4);
+});
+
+test('throws when the metric has no rolling summary or saved has no row', () => {
+  assert.throws(() => formatRevisionMetric({}, savedRow(true)), TypeError);
+  assert.throws(() => formatRevisionMetric(makeMetric(), { appended: true }), TypeError);
+  assert.throws(() => formatRevisionMetric(makeMetric()), TypeError);
+});
+}
+
+// ---- test/roster-stale--pin-max-age-days.test.js ----
+{
+// PIN_MAX_AGE_DAYS is the number of days a pinned model can go without a
+// "verified <date>" before the roster calls the pin old. It is a plain number,
+// so these tests read it and drive it through attachStaleModels with a fixed
+// "now" and fixed dates.
+
+
+const { PIN_MAX_AGE_DAYS, attachStaleModels } = require('../lib/roster-stale');
+
+const NOW = new Date(2026, 8, 30, 12, 0, 0);
+
+function dayText(date) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function daysBeforeNow(days) {
+  return dayText(new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - days));
+}
+
+function reportVerified(verified, model = 'claude-opus-5-5') {
+  return {
+    jobs: [
+      {
+        job: 'build',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        workers: [
+          {
+            engine: 'claude',
+            model,
+            status: 'leads',
+            why: '',
+            line: 7,
+            verified,
+            runs: { engine: 'claude', model, model_source: 'roster', text: `claude (${model})` },
+          },
+        ],
+      },
+    ],
+    team: [],
+  };
+}
+
+function oldPins(out) {
+  return out.stale.filter((item) => item.kind === 'old pin');
+}
+
+test('the limit is 30 days, a whole positive number', () => {
+  assert.strictEqual(PIN_MAX_AGE_DAYS, 30);
+  assert.strictEqual(typeof PIN_MAX_AGE_DAYS, 'number');
+  assert.ok(Number.isInteger(PIN_MAX_AGE_DAYS) && PIN_MAX_AGE_DAYS > 0);
+});
+
+test('a pin verified exactly at the limit is fine, one day past it is flagged', () => {
+  const atLimit = attachStaleModels(reportVerified(daysBeforeNow(PIN_MAX_AGE_DAYS)), { catalog: {}, runs: [], now: NOW });
+  assert.strictEqual(atLimit.jobs[0].workers[0].pin_age_days, PIN_MAX_AGE_DAYS);
+  assert.strictEqual(atLimit.jobs[0].pin_age_days, PIN_MAX_AGE_DAYS);
+  assert.deepStrictEqual(oldPins(atLimit), []);
+
+  const verified = daysBeforeNow(PIN_MAX_AGE_DAYS + 1);
+  const pastLimit = attachStaleModels(reportVerified(verified), { catalog: {}, runs: [], now: NOW });
+  assert.strictEqual(pastLimit.jobs[0].workers[0].pin_age_days, PIN_MAX_AGE_DAYS + 1);
+  const flagged = oldPins(pastLimit);
+  assert.strictEqual(flagged.length, 1);
+  assert.strictEqual(flagged[0].pin_age_days, 31);
+  assert.strictEqual(flagged[0].pin_verified_at, verified);
+  assert.match(flagged[0].text, /^build: claude code on opus 5\.5 was last verified 31 days ago \(roster line\)\. smoke one prompt, then add "verified 2026-09-30" on line 7 of ~\/\.atris\/ROSTER\.md$/);
+});
+
+test('a pin verified today has age zero and is not flagged', () => {
+  const out = attachStaleModels(reportVerified(daysBeforeNow(0)), { catalog: {}, runs: [], now: NOW });
+  assert.strictEqual(out.jobs[0].workers[0].pin_age_days, 0);
+  assert.strictEqual(out.jobs[0].workers[0].pin_verified_at, '2026-09-30');
+  assert.deepStrictEqual(out.stale, []);
+});
+
+test('no verified date or an impossible one leaves the age empty and raises no flag', () => {
+  const none = attachStaleModels(reportVerified(undefined), { catalog: {}, runs: [], now: NOW });
+  assert.strictEqual(none.jobs[0].workers[0].pin_age_days, null);
+  assert.strictEqual(none.jobs[0].workers[0].pin_verified_at, null);
+  assert.deepStrictEqual(none.stale, []);
+
+  const impossible = attachStaleModels(reportVerified('2026-02-31'), { catalog: {}, runs: [], now: NOW });
+  assert.strictEqual(impossible.jobs[0].workers[0].pin_verified_at, '2026-02-31');
+  assert.strictEqual(impossible.jobs[0].workers[0].pin_age_days, null);
+  assert.deepStrictEqual(oldPins(impossible), []);
+});
+
+test('an old pin on a model with a newer version only gets the newer-model line', () => {
+  const verified = daysBeforeNow(PIN_MAX_AGE_DAYS + 20);
+  const out = attachStaleModels(reportVerified(verified, 'claude-opus-4-6'), { catalog: { claude: ['opus 5.5'] }, runs: [], now: NOW });
+  assert.strictEqual(out.jobs[0].workers[0].pin_age_days, PIN_MAX_AGE_DAYS + 20);
+  assert.deepStrictEqual(out.stale.map((item) => item.kind), ['newer model']);
+  assert.deepStrictEqual(oldPins(out), []);
+});
+}
+
+// ---- test/roster-suggest--attach-suggestions.test.js ----
+{
+const { attachSuggestions } = require('../lib/roster-suggest');
+
+// These paths use only supplied rows and runs, with no home or environment reads.
+function job(jobName = 'build') {
+  return {
+    job: jobName,
+    pick: { engine: 'codex' },
+    workers: [
+      { engine: 'codex', model: 'lead-model' },
+      { engine: 'claude', model: 'challenger-model', effort: 'high' },
+    ],
+  };
+}
+
+function runs(engine, model, outcomes, jobName = 'build') {
+  return outcomes.map((outcome, index) => ({
+    at: `2024-01-${String(index + 1).padStart(2, '0')}T12:00:00.000Z`,
+    job: jobName,
+    engine,
+    model,
+    outcome,
+  }));
+}
+
+function qualifyingRuns(jobName = 'build') {
+  return [
+    ...runs('codex', 'lead-model', ['stalled', 'stalled', 'landed'], jobName),
+    ...runs('claude', 'challenger-model', ['landed', 'landed'], jobName),
+  ];
+}
+
+test('attaches complete suggestions in place and returns the number of eligible jobs', () => {
+  const jobs = [job(), job('review'), job('search')];
+  const history = [...qualifyingRuns(), ...qualifyingRuns('review')];
+  const before = JSON.parse(JSON.stringify(history));
+
+  assert.strictEqual(attachSuggestions(jobs, history), 2);
+  assert.deepStrictEqual(jobs[0].suggestion, {
+    job: 'build',
+    days: 7,
+    lead: { engine: 'codex', model: 'lead-model', runs: 3, landed: 1 },
+    challenger: { engine: 'claude', model: 'challenger-model', runs: 2, landed: 2 },
+    command: 'atris engine assign build --promote "claude code challenger-model high"',
+    args: ['assign', 'build', '--promote', 'claude code challenger-model high'],
+    text: 'codex lead-model stalled 2 of its last 3 runs; claude code challenger-model landed 2 of 2. to move claude code up: atris engine assign build --promote "claude code challenger-model high"',
+  });
+  assert.strictEqual(jobs[1].suggestion.job, 'review');
+  assert.strictEqual(Object.hasOwn(jobs[2], 'suggestion'), false);
+  assert.deepStrictEqual(history, before);
+});
+
+test('judges only the newest five non-credit runs and skips unavailable challengers', () => {
+  const row = job();
+  row.workers[1].status = 'skipped';
+  row.workers.push({ engine: 'cursor' });
+  const history = [
+    ...runs('codex', 'lead-model', [
+      'landed', 'landed', 'failed', 'failed', 'failed', 'landed', 'landed', 'credit out',
+    ]),
+    ...runs('claude', 'challenger-model', ['landed', 'landed', 'landed']),
+    ...runs('cursor', '', ['landed', 'landed', 'credit out']),
+  ];
+
+  assert.strictEqual(attachSuggestions([row], history), 1);
+  assert.deepStrictEqual(row.suggestion.lead, {
+    engine: 'codex', model: 'lead-model', runs: 5, landed: 2,
+  });
+  assert.deepStrictEqual(row.suggestion.challenger, {
+    engine: 'cursor', model: null, runs: 2, landed: 2,
+  });
+  assert.deepStrictEqual(row.suggestion.args, ['assign', 'build', '--promote', 'cursor']);
+});
+
+test('returns zero for missing jobs, empty history, and structurally ineligible rows', () => {
+  assert.strictEqual(attachSuggestions(), 0);
+  assert.strictEqual(attachSuggestions(null, qualifyingRuns()), 0);
+  assert.strictEqual(attachSuggestions([], qualifyingRuns()), 0);
+
+  const row = job();
+  const before = JSON.parse(JSON.stringify(row));
+  assert.strictEqual(attachSuggestions([row], []), 0);
+  assert.strictEqual(attachSuggestions([row], undefined), 0);
+  assert.deepStrictEqual(row, before);
+
+  const ineligible = [null, {}, { ...job(), pick: null }, { ...job(), workers: [] }];
+  assert.strictEqual(attachSuggestions(ineligible, qualifyingRuns()), 0);
+  for (const entry of ineligible.filter(Boolean)) {
+    assert.strictEqual(Object.hasOwn(entry, 'suggestion'), false);
+  }
+});
+
+test('requires enough evidence and a lead success rate strictly below half', () => {
+  const histories = [
+    [
+      ...runs('codex', 'lead-model', ['failed', 'failed']),
+      ...runs('claude', 'challenger-model', ['landed', 'landed']),
+    ],
+    [
+      ...runs('codex', 'lead-model', ['failed', 'failed', 'failed']),
+      ...runs('claude', 'challenger-model', ['landed']),
+    ],
+    [
+      ...runs('codex', 'lead-model', ['failed', 'failed', 'landed', 'landed']),
+      ...runs('claude', 'challenger-model', ['landed', 'landed']),
+    ],
+  ];
+  for (const history of histories) {
+    const row = job();
+    assert.strictEqual(attachSuggestions([row], history), 0);
+    assert.strictEqual(Object.hasOwn(row, 'suggestion'), false);
+  }
+});
+}
+
+// ---- test/secret-gateway--build-gateway-supervisor-script.test.js ----
+{
+// buildGatewaySupervisorScript returns the source of the detached supervisor that
+// lib/fleet.js writes to disk. These tests only read the returned string: they never
+// run it, so no gateway starts and no child process is spawned.
+
+const vm = require('node:vm');
+const { buildGatewaySupervisorScript } = require('../lib/secret-gateway');
+
+const GATEWAY_PATH = '/fixed/install/lib/secret-gateway.js';
+
+test('embeds the gateway module path and the sandbox-pids helper as require calls', () => {
+  const src = buildGatewaySupervisorScript(GATEWAY_PATH);
+
+  assert.equal(typeof src, 'string');
+  assert.ok(src.startsWith("'use strict';\n"));
+  assert.ok(src.includes(`const sg = require(${JSON.stringify(GATEWAY_PATH)});`));
+  assert.ok(src.includes(
+    `const sandboxPids = require(${JSON.stringify(require.resolve('../lib/sandbox-pids'))});`,
+  ));
+  assert.ok(src.endsWith("main().catch(() => { writeExit(1); });\n"));
+});
+
+test('a gateway path with quotes and backslashes stays one literal and still compiles', () => {
+  const tricky = "/tmp/it's a \\ \"odd\" path/secret-gateway.js";
+  const src = buildGatewaySupervisorScript(tricky);
+
+  // Compile only. vm.Script parses the source without running it.
+  assert.doesNotThrow(() => new vm.Script(src, { filename: 'supervisor.js' }));
+
+  const match = src.match(/const sg = require\((".*")\);/);
+  assert.ok(match, 'sg require line is present');
+  assert.equal(JSON.parse(match[1]), tricky);
+});
+
+test('an empty gateway path is embedded as an empty string without validation', () => {
+  const src = buildGatewaySupervisorScript('');
+
+  assert.ok(src.includes('const sg = require("");'));
+  assert.doesNotThrow(() => new vm.Script(src, { filename: 'supervisor.js' }));
+});
+}
+
+// ---- test/security-scan--secret-quality.test.js ----
+{
+const { secretQuality, shannonEntropy } = require('../lib/security-scan');
+
+test('secretQuality accepts a high-entropy value and reports its entropy', () => {
+  const value = 'k9Xv2LmQ7pRt4WzB8nYc3HdF';
+  const result = secretQuality(value);
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.reason, 'real-shaped');
+  assert.strictEqual(result.entropy, shannonEntropy(value));
+  assert.ok(result.entropy > 4.5);
+});
+
+test('secretQuality trims surrounding whitespace before judging', () => {
+  const bare = secretQuality('k9Xv2LmQ7pRt4WzB8nYc3HdF');
+  const padded = secretQuality('   k9Xv2LmQ7pRt4WzB8nYc3HdF  ');
+  assert.deepStrictEqual(padded, bare);
+});
+
+test('secretQuality rejects empty, nullish and blank input as placeholder', () => {
+  for (const input of ['', '   ', null, undefined]) {
+    assert.deepStrictEqual(secretQuality(input), { ok: false, reason: 'placeholder' });
+  }
+});
+
+test('secretQuality rejects well-known placeholder shapes', () => {
+  const placeholders = [
+    'hunter2',
+    'password',
+    '<token>',
+    '${API_TOKEN}',
+    'xxxxxxxxxxxx',
+    'your_api_key_value_here',
+  ];
+  for (const value of placeholders) {
+    assert.deepStrictEqual(secretQuality(value), { ok: false, reason: 'placeholder' }, value);
+  }
+});
+
+test('secretQuality treats a placeholder word on the source line as a placeholder', () => {
+  const value = 'k9Xv2LmQ7pRt4WzB8nYc3HdF';
+  assert.strictEqual(secretQuality(value, {}, 'KEY=' + value).ok, true);
+  assert.deepStrictEqual(
+    secretQuality(value, {}, 'KEY=' + value + ' # example'),
+    { ok: false, reason: 'placeholder' },
+  );
+});
+
+test('secretQuality skips the entropy checks for private key markers', () => {
+  const marker = '-----BEGIN PRIVATE KEY-----';
+  assert.deepStrictEqual(
+    secretQuality(marker, { known: true, noEntropy: true }),
+    { ok: true, entropy: null, reason: 'private-key-marker' },
+  );
+  // the placeholder check still runs first
+  assert.deepStrictEqual(
+    secretQuality(marker, { noEntropy: true }, '# example'),
+    { ok: false, reason: 'placeholder' },
+  );
+});
+
+test('secretQuality enforces a shorter minimum length for known providers', () => {
+  const sixteen = 'Qw8Er2Ty5Ui9Op3A';
+  assert.strictEqual(secretQuality(sixteen, { known: true }).ok, true);
+  assert.strictEqual(secretQuality(sixteen).reason, 'too-short');
+
+  const eighteen = 'Qw8Er2Ty5Ui9Op3AxZ';
+  assert.strictEqual(secretQuality(eighteen).ok, true);
+
+  const fifteen = 'Qw8Er2Ty5Ui9Op3';
+  assert.strictEqual(secretQuality(fifteen, { known: true }).reason, 'too-short');
+});
+
+test('secretQuality strips provider prefixes and separators before measuring length', () => {
+  // 16 real characters after the prefix, so it passes the known minimum
+  assert.strictEqual(secretQuality('ghp_Qw8Er2Ty5Ui9Op3A', { known: true }).ok, true);
+  // 15 real characters after the prefix: the prefix does not count toward length
+  assert.strictEqual(secretQuality('ghp_Qw8Er2Ty5Ui9Op3', { known: true }).reason, 'too-short');
+  // dashes, dots and underscores are dropped from the core
+  const dashed = secretQuality('Qw8E-r2Ty_5Ui9.Op3A', { known: true });
+  const plain = secretQuality('Qw8Er2Ty5Ui9Op3A', { known: true });
+  assert.deepStrictEqual(dashed, plain);
+});
+
+test('secretQuality reports why each weak value was rejected', () => {
+  const cases = [
+    ['aB3dE5gH7jK9mN', 'too-short'],
+    ['aaabbbcccdddeeefff111222333', 'low-variety'],
+    ['qzkwxjvbnmplhgfrtysd', 'single-charset'],
+    ['48201937560284719305', 'single-charset'],
+    ['a1b2c3d4e5f6a1b2c3d4e5f6', 'repeating'],
+    ['Zx9abcdefghQw3Rt8Yp', 'sequential'],
+    ['Xk9zyxwvutsrqPm2Lb', 'sequential'],
+    ['Hd3k0123456789Lp7Qz', 'sequential'],
+    ['Rt7qwertyuiopMn4Vb', 'sequential'],
+  ];
+  for (const [value, reason] of cases) {
+    const result = secretQuality(value);
+    assert.strictEqual(result.ok, false, value);
+    assert.strictEqual(result.reason, reason, value);
+    assert.strictEqual(typeof result.entropy, 'number', value);
+  }
+});
+
+test('secretQuality uses a lower variety bar and an entropy floor for known providers', () => {
+  const skewed = 'a'.repeat(30) + 'bcdefgh1';
+  // unknown value needs 10 distinct characters, this has 9
+  assert.strictEqual(secretQuality(skewed).reason, 'low-variety');
+  // known value clears the variety bar (8) but then fails the entropy floor
+  const known = secretQuality(skewed, { known: true });
+  assert.strictEqual(known.ok, false);
+  assert.strictEqual(known.reason, 'low-entropy');
+  assert.ok(known.entropy < 3.0);
+});
+
+test('secretQuality accepts a value with a few repeated pairs when entropy is high enough', () => {
+  const result = secretQuality('aabbccddeeff1122334455');
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.reason, 'real-shaped');
+  assert.ok(result.entropy >= 3.35);
+});
+
+test('secretQuality coerces non-string values instead of throwing', () => {
+  const result = secretQuality(12345678901234567890);
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, 'single-charset');
+});
+}
+
+// ---- test/security-scan--write-baseline.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  writeBaseline, loadBaseline, findingFingerprint, DEFAULT_BASELINE,
+} = require('../lib/security-scan');
+
+function tmpRoot(tag) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), `atris-sec-baseline-${tag}-`));
+}
+
+test('writeBaseline writes sorted, de-duplicated fingerprints to the default file', () => {
+  const root = tmpRoot('normal');
+  try {
+    const findings = [
+      { rule: 'github-token', cat: 'secret', file: 'b.js', snippet: 'token = "x"', sev: 'critical', fingerprint: 'fp-b' },
+      { rule: 'aws-access-key-id', cat: 'secret', file: 'a.js', snippet: 'k = "y"', sev: 'critical', fingerprint: 'fp-a' },
+      { rule: 'github-token', cat: 'secret', file: 'c.js', snippet: 'z', sev: 'critical', fingerprint: 'fp-b' },
+    ];
+
+    const result = writeBaseline(root, findings);
+
+    assert.equal(result.file, path.join(root, DEFAULT_BASELINE));
+    assert.deepEqual(result.fingerprints, ['fp-a', 'fp-b']);
+
+    const raw = fs.readFileSync(result.file, 'utf8');
+    assert.ok(raw.endsWith('}\n'), 'file ends with a closing brace and newline');
+    const parsed = JSON.parse(raw);
+    assert.deepEqual(Object.keys(parsed), ['generated_at', 'fingerprints']);
+    assert.deepEqual(parsed.fingerprints, ['fp-a', 'fp-b']);
+    assert.equal(raw, JSON.stringify(parsed, null, 2) + '\n', 'two-space json with trailing newline');
+
+    // generated_at is a real ISO timestamp; checked by shape, never by the clock.
+    assert.equal(new Date(parsed.generated_at).toISOString(), parsed.generated_at);
+
+    // Round-trip: what writeBaseline writes, loadBaseline reads back.
+    assert.deepEqual(loadBaseline(root).fingerprints, ['fp-a', 'fp-b']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeBaseline computes a fingerprint for findings that lack one, and handles empty input', () => {
+  const root = tmpRoot('edge');
+  try {
+    const bare = { rule: 'aws-access-key-id', cat: 'secret', file: 'src/x.js', snippet: 'const k = "AKIA"', sev: 'critical' };
+    const expected = findingFingerprint(bare);
+
+    const withComputed = writeBaseline(root, [bare]);
+    assert.deepEqual(withComputed.fingerprints, [expected]);
+    assert.match(expected, /^[0-9a-f]{64}$/, 'fingerprint is a sha256 hex digest');
+
+    // Empty list (and the default argument) writes a valid empty baseline.
+    const empty = writeBaseline(root, []);
+    assert.deepEqual(empty.fingerprints, []);
+    assert.deepEqual(JSON.parse(fs.readFileSync(empty.file, 'utf8')).fingerprints, []);
+
+    const noArgs = writeBaseline(root);
+    assert.deepEqual(noArgs.fingerprints, []);
+    assert.equal(noArgs.file, path.join(root, DEFAULT_BASELINE));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeBaseline honours an absolute baseline path outside the root', () => {
+  const root = tmpRoot('abs-root');
+  const elsewhere = tmpRoot('abs-target');
+  try {
+    const target = path.join(elsewhere, 'custom.baseline.json');
+    const result = writeBaseline(root, [{ fingerprint: 'fp-only' }], target);
+
+    assert.equal(result.file, target);
+    assert.equal(fs.existsSync(path.join(root, DEFAULT_BASELINE)), false, 'root default file not created');
+    assert.deepEqual(JSON.parse(fs.readFileSync(target, 'utf8')).fingerprints, ['fp-only']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(elsewhere, { recursive: true, force: true });
+  }
+});
+
+test('writeBaseline throws when the target directory does not exist', () => {
+  const root = tmpRoot('missing');
+  try {
+    const missingDir = path.join(root, 'no-such-dir');
+    assert.throws(
+      () => writeBaseline(missingDir, [{ fingerprint: 'fp' }]),
+      (err) => err && err.code === 'ENOENT',
+    );
+    assert.equal(fs.existsSync(missingDir), false, 'nothing created for the missing directory');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/soul--snapshot-soul.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { snapshotSoul } = require('../commands/soul');
+
+const PERSONA = '# Persona\n\nSpeak plainly.\n';
+const MAP = '# Map\n\nsoul lives in commands/soul.js\n';
+const LESSONS = [
+  '# Lessons',
+  '',
+  '- keep the reply short',
+  '- name the file',
+  '  - indented is not counted',
+  'not a bullet',
+  '',
+].join('\n');
+const TODO = [
+  '# TODO',
+  '',
+  '- ship the snapshot test',
+  '- check the empty folder',
+  '-no-space-does-not-count',
+  '  - indented does not count',
+  '',
+].join('\n');
+
+function makeRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-soul-snapshot-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  return root;
+}
+
+function writeFile(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function assertUtcTimestamp(value) {
+  assert.equal(typeof value, 'string');
+  assert.match(value, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(new Date(value).toISOString(), value);
+}
+
+function comparable(soul) {
+  assertUtcTimestamp(soul.timestamp);
+  const copy = {
+    project: soul.project,
+    identity: { ...soul.identity },
+    knowledge: { ...soul.knowledge },
+    learned: { ...soul.learned },
+    stats: { ...soul.stats },
+  };
+  if (Array.isArray(copy.identity.team)) copy.identity.team = [...copy.identity.team].sort();
+  if (Array.isArray(copy.knowledge.features)) copy.knowledge.features = [...copy.knowledge.features].sort();
+  if (Array.isArray(copy.knowledge.refs)) copy.knowledge.refs = [...copy.knowledge.refs].sort();
+  if (Array.isArray(copy.learned.policies)) copy.learned.policies = [...copy.learned.policies].sort();
+  return copy;
+}
+
+test('snapshotSoul reads a full project tree into identity, knowledge, learned, and stats', (t) => {
+  const atrisDir = path.join(makeRoot(t), 'harbor', 'atris');
+  writeFile(path.join(atrisDir, 'PERSONA.md'), PERSONA);
+  writeFile(path.join(atrisDir, 'MAP.md'), MAP);
+  writeFile(path.join(atrisDir, 'team', 'lin', 'MEMBER.md'), '# Lin\n');
+  writeFile(path.join(atrisDir, 'team', 'ada', 'MEMBER.md'), '# Ada\n');
+  writeFile(path.join(atrisDir, 'team', 'ghost', 'notes.md'), 'no profile\n');
+  writeFile(path.join(atrisDir, 'features', 'ship', 'idea.md'), '# ship\n');
+  writeFile(path.join(atrisDir, 'features', '_draft', 'idea.md'), '# draft\n');
+  writeFile(path.join(atrisDir, 'features', 'bare', 'notes.md'), 'no idea file\n');
+  writeFile(path.join(atrisDir, 'research', 'alpha.md'), 'alpha\n');
+  writeFile(path.join(atrisDir, 'research', 'nest', 'beta.md'), 'beta\n');
+  writeFile(path.join(atrisDir, 'research', '.draft', 'file.md'), 'hidden\n');
+  writeFile(path.join(atrisDir, 'refs', 'MAP-NOTES.md'), '# notes\n');
+  writeFile(path.join(atrisDir, 'refs', 'readme.md'), '# readme\n');
+  writeFile(path.join(atrisDir, 'refs', 'data.json'), '{}\n');
+  writeFile(path.join(atrisDir, 'policies', 'safety.md'), '# safety\n');
+  writeFile(path.join(atrisDir, 'policies', 'voice.md'), '# voice\n');
+  writeFile(path.join(atrisDir, 'policies', 'notes.txt'), 'skip\n');
+  writeFile(path.join(atrisDir, 'logs', '2026-01-01.md'), 'one\n');
+  writeFile(path.join(atrisDir, 'logs', '2026-01-02.md'), 'two\n');
+  writeFile(path.join(atrisDir, 'logs', '.scratch.md'), 'skip\n');
+  writeFile(path.join(atrisDir, 'lessons.md'), LESSONS);
+  writeFile(path.join(atrisDir, 'TODO.md'), TODO);
+
+  const soul = snapshotSoul(atrisDir);
+
+  assert.deepStrictEqual(comparable(soul), {
+    project: 'harbor',
+    identity: {
+      'PERSONA.md': PERSONA,
+      'MAP.md': MAP,
+      team: ['ada', 'lin'],
+    },
+    knowledge: {
+      features: ['ship'],
+      feature_count: 1,
+      research_files: 2,
+      refs: ['MAP-NOTES.md', 'readme.md'],
+    },
+    learned: {
+      policies: ['safety.md', 'voice.md'],
+      journal_entries: 2,
+      lessons: 2,
+    },
+    stats: {
+      open_tasks: 2,
+      identity_files: 3,
+      knowledge_items: 3,
+      learned_items: 4,
+    },
+  });
+});
+
+test('snapshotSoul skips blank files, draft features, and a logs path that cannot be listed', (t) => {
+  const atrisDir = path.join(makeRoot(t), 'skiff', 'atris');
+  writeFile(path.join(atrisDir, 'PERSONA.md'), '');
+  writeFile(path.join(atrisDir, 'MAP.md'), MAP);
+  writeFile(path.join(atrisDir, 'team', 'ada', 'MEMBER.md'), '# Ada\n');
+  writeFile(path.join(atrisDir, 'team', 'ghost', 'notes.md'), 'no profile\n');
+  writeFile(path.join(atrisDir, 'features', 'ship', 'idea.md'), '# ship\n');
+  writeFile(path.join(atrisDir, 'features', '_draft', 'idea.md'), '# draft\n');
+  writeFile(path.join(atrisDir, 'features', 'loose.md'), 'not a feature folder\n');
+  writeFile(path.join(atrisDir, 'policies', 'voice.md'), '# voice\n');
+  writeFile(path.join(atrisDir, 'policies', 'ignore.txt'), 'nope\n');
+  writeFile(path.join(atrisDir, 'logs'), 'not a directory\n');
+  writeFile(path.join(atrisDir, 'lessons.md'), '# Lessons\n\nplain line only\n');
+  writeFile(path.join(atrisDir, 'TODO.md'), '# TODO\n\n-no space\n  - indented\n');
+
+  const soul = snapshotSoul(atrisDir);
+
+  assert.deepStrictEqual(comparable(soul), {
+    project: 'skiff',
+    identity: {
+      'MAP.md': MAP,
+      team: ['ada'],
+    },
+    knowledge: {
+      features: ['ship'],
+      feature_count: 1,
+    },
+    learned: {
+      policies: ['voice.md'],
+      journal_entries: 0,
+      lessons: 0,
+    },
+    stats: {
+      open_tasks: 0,
+      identity_files: 2,
+      knowledge_items: 1,
+      learned_items: 0,
+    },
+  });
+});
+
+test('snapshotSoul returns an empty soul for a missing path or a file, and rejects a non-path', (t) => {
+  const root = makeRoot(t);
+  const missing = path.join(root, 'gone', 'atris');
+  const file = path.join(root, 'harbor', 'not-a-dir');
+  writeFile(file, 'nope\n');
+
+  assert.deepStrictEqual(comparable(snapshotSoul(missing)), {
+    project: 'gone',
+    identity: {},
+    knowledge: {},
+    learned: {},
+    stats: {
+      identity_files: 0,
+      knowledge_items: 0,
+      learned_items: 0,
+    },
+  });
+
+  assert.deepStrictEqual(comparable(snapshotSoul(file)), {
+    project: 'harbor',
+    identity: {},
+    knowledge: {},
+    learned: {},
+    stats: {
+      identity_files: 0,
+      knowledge_items: 0,
+      learned_items: 0,
+    },
+  });
+
+  assert.throws(() => snapshotSoul(null), { code: 'ERR_INVALID_ARG_TYPE' });
+  assert.throws(() => snapshotSoul(undefined), { code: 'ERR_INVALID_ARG_TYPE' });
+});
+}
+
+// ---- test/task-decision--task-tag-tokens.test.js ----
+{
+const { taskTagTokens } = require('../lib/task-decision');
+
+test('taskTagTokens returns an empty list for missing or non-object tasks', () => {
+  assert.deepStrictEqual(taskTagTokens(), []);
+  assert.deepStrictEqual(taskTagTokens(null), []);
+  assert.deepStrictEqual(taskTagTokens(undefined), []);
+  assert.deepStrictEqual(taskTagTokens('needs-human'), []);
+  assert.deepStrictEqual(taskTagTokens(42), []);
+  assert.deepStrictEqual(taskTagTokens(false), []);
+  assert.deepStrictEqual(taskTagTokens({}), []);
+});
+
+test('taskTagTokens collects tag, tags, metadata.tags, then title hashtags in that order', () => {
+  const task = {
+    tag: 'primary',
+    tags: ['alpha', 'beta'],
+    metadata: { tags: ['gamma'] },
+    title: 'Ship it #delta and #epsilon',
+  };
+  assert.deepStrictEqual(taskTagTokens(task), [
+    'primary',
+    'alpha',
+    'beta',
+    'gamma',
+    'delta',
+    'epsilon',
+  ]);
+});
+
+test('taskTagTokens normalizes case, whitespace, and underscores', () => {
+  const task = {
+    tag: '  Needs_Human  ',
+    tags: ['DECISION', 'Some_Thing_Else'],
+  };
+  assert.deepStrictEqual(taskTagTokens(task), [
+    'needs-human',
+    'decision',
+    'some-thing-else',
+  ]);
+});
+
+test('taskTagTokens drops empty, whitespace-only, null, and undefined entries', () => {
+  const task = {
+    tag: '   ',
+    tags: ['', '  ', null, undefined, 'keep'],
+    metadata: { tags: [null, '', 'also-keep'] },
+  };
+  assert.deepStrictEqual(taskTagTokens(task), ['keep', 'also-keep']);
+});
+
+test('taskTagTokens ignores tags and metadata.tags that are not arrays', () => {
+  assert.deepStrictEqual(
+    taskTagTokens({ tags: 'needs-human', metadata: { tags: 'decision' } }),
+    [],
+  );
+  assert.deepStrictEqual(taskTagTokens({ metadata: null }), []);
+  assert.deepStrictEqual(taskTagTokens({ metadata: {} }), []);
+  assert.deepStrictEqual(taskTagTokens({ metadata: { tags: { 0: 'decision' } } }), []);
+});
+
+test('taskTagTokens still reads the other sources when some are malformed', () => {
+  const task = {
+    tag: 'solo',
+    tags: 'not-an-array',
+    metadata: { tags: ['meta'] },
+    title: 'plain title',
+  };
+  assert.deepStrictEqual(taskTagTokens(task), ['solo', 'meta']);
+});
+
+test('taskTagTokens pulls hashtags out of the title and lowercases them', () => {
+  assert.deepStrictEqual(taskTagTokens({ title: 'Fix #Needs-Human thing' }), ['needs-human']);
+  assert.deepStrictEqual(taskTagTokens({ title: '#one#two #Three-3' }), ['one', 'two', 'three-3']);
+  assert.deepStrictEqual(taskTagTokens({ title: 'no tags here' }), []);
+  assert.deepStrictEqual(taskTagTokens({ title: 'lonely # hash and C#' }), []);
+});
+
+test('taskTagTokens normalizes underscores in title hashtags', () => {
+  assert.deepStrictEqual(taskTagTokens({ title: 'Wait #needs_human' }), ['needs-human']);
+});
+
+test('taskTagTokens tolerates non-string titles and numeric tags', () => {
+  assert.deepStrictEqual(taskTagTokens({ title: 12345 }), []);
+  assert.deepStrictEqual(taskTagTokens({ title: null }), []);
+  assert.deepStrictEqual(taskTagTokens({ tags: [7, 'x'] }), ['7', 'x']);
+});
+
+test('taskTagTokens keeps duplicates across sources instead of de-duplicating', () => {
+  const task = {
+    tag: 'decision',
+    tags: ['decision'],
+    metadata: { tags: ['Decision'] },
+    title: 'pick #decision',
+  };
+  assert.deepStrictEqual(taskTagTokens(task), ['decision', 'decision', 'decision', 'decision']);
+});
+
+test('taskTagTokens returns a fresh array and does not mutate the task', () => {
+  const task = { tag: 'a', tags: ['B'], metadata: { tags: ['C'] }, title: 'x #d' };
+  const snapshot = JSON.stringify(task);
+  const first = taskTagTokens(task);
+  first.push('mutated');
+  assert.strictEqual(JSON.stringify(task), snapshot);
+  assert.deepStrictEqual(taskTagTokens(task), ['a', 'b', 'c', 'd']);
+});
+}
+
+// ---- test/voice--voice-command.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { voiceCommand } = require('../commands/voice');
+
+function capture() {
+  let text = '';
+  return {
+    stream: {
+      write(chunk) {
+        text += chunk;
+        return true;
+      },
+    },
+    get text() {
+      return text;
+    },
+  };
+}
+
+function withTempRepo(fn) {
+  const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-voice-command-'));
+  try {
+    return fn(repoRoot);
+  } finally {
+    fs.rmSync(repoRoot, { recursive: true, force: true });
+  }
+}
+
+const VOICE_DOC = [
+  '# Doctrine',
+  '',
+  '## voice',
+  '',
+  '- **Lead with the move.** Start with the answer.',
+  '',
+  '## next',
+  '',
+].join('\n');
+
+test('scan passes plain text, fails an em dash, and reads an empty reply as a pass', () => {
+  const out = capture();
+  const err = capture();
+
+  const pass = voiceCommand(['scan'], {
+    input: 'The build is ready. All checks passed.',
+    stdout: out.stream,
+    stderr: err.stream,
+  });
+  assert.strictEqual(pass, 0);
+  assert.strictEqual(out.text, 'PASS\n');
+  assert.strictEqual(err.text, '');
+
+  const fail = capture();
+  const failCode = voiceCommand(['scan'], {
+    input: 'The build is ready\u2014ship it.',
+    stdout: fail.stream,
+    stderr: err.stream,
+  });
+  assert.strictEqual(failCode, 1);
+  assert.match(fail.text, /^FAIL \(1\)\n- em-dash: "U\+2014"\n$/);
+
+  const empty = capture();
+  const emptyCode = voiceCommand(['scan'], {
+    input: '',
+    stdout: empty.stream,
+    stderr: err.stream,
+  });
+  assert.strictEqual(emptyCode, 0);
+  assert.strictEqual(empty.text, 'PASS\n');
+});
+
+test('scan --json prints machine-readable findings for a clean and a dirty reply', () => {
+  const clean = capture();
+  assert.strictEqual(voiceCommand(['scan', '--json'], {
+    input: 'The reply is ready.',
+    stdout: clean.stream,
+    stderr: capture().stream,
+  }), 0);
+  assert.deepStrictEqual(JSON.parse(clean.text), { pass: true, findings: [] });
+
+  const dirty = capture();
+  assert.strictEqual(voiceCommand(['scan', '--json'], {
+    input: 'Shipped CLI-123 today.',
+    stdout: dirty.stream,
+    stderr: capture().stream,
+  }), 1);
+  const parsed = JSON.parse(dirty.text);
+  assert.strictEqual(parsed.pass, false);
+  assert.deepStrictEqual(parsed.findings, [{ rule: 'task-code', snippet: 'CLI-123' }]);
+});
+
+test('no subcommand and an unknown subcommand both exit 2 with usage on stderr', () => {
+  const noArgs = capture();
+  assert.strictEqual(voiceCommand([], {
+    stdout: capture().stream,
+    stderr: noArgs.stream,
+  }), 2);
+  assert.match(noArgs.text, /usage: atris voice scan \[--json\]/);
+
+  const unknown = capture();
+  const out = capture();
+  assert.strictEqual(voiceCommand(['bogus'], {
+    input: 'unused',
+    stdout: out.stream,
+    stderr: unknown.stream,
+  }), 2);
+  assert.strictEqual(unknown.text, 'usage: atris voice scan [--json] | atris voice judge | atris voice card [--hook]\n');
+  assert.strictEqual(out.text, '');
+});
+
+test('help exits 0 and writes usage to stdout', () => {
+  for (const flag of ['help', '--help', '-h']) {
+    const out = capture();
+    assert.strictEqual(voiceCommand([flag], {
+      stdout: out.stream,
+      stderr: capture().stream,
+    }), 0);
+    assert.match(out.text, /^usage: atris voice scan \[--json\]\n {7}atris voice judge\n/);
+  }
+});
+
+test('card prints the voice card built from the repo doctrine, and --hook wraps it as JSON', () => {
+  withTempRepo((repoRoot) => {
+    fs.writeFileSync(path.join(repoRoot, 'atris.md'), VOICE_DOC, 'utf8');
+    const options = { repoRoot, stderr: capture().stream };
+
+    const plain = capture();
+    assert.strictEqual(voiceCommand(['card'], { ...options, stdout: plain.stream }), 0);
+    assert.ok(plain.text.startsWith('Start with the answer. Name the exact thing in plain words'));
+    assert.ok(plain.text.includes('Status example:\n'));
+    assert.match(plain.text, /\nLanding example:\n\*\*[^*\n]+\*\* \*\*Done:\*\* [^\n]+\n$/);
+
+    const hook = capture();
+    assert.strictEqual(voiceCommand(['card', '--hook'], { ...options, stdout: hook.stream }), 0);
+    const payload = JSON.parse(hook.text);
+    assert.strictEqual(payload.suppressOutput, true);
+    assert.strictEqual(payload.hookSpecificOutput.hookEventName, 'UserPromptSubmit');
+    assert.strictEqual(payload.hookSpecificOutput.additionalContext, plain.text.slice(0, -1));
+  });
+});
+
+test('judge without a voice section fails open: exit 0, reason on stderr, nothing on stdout', () => {
+  withTempRepo((repoRoot) => {
+    const out = capture();
+    const err = capture();
+    const code = voiceCommand(['judge'], {
+      input: 'The reply is ready.',
+      repoRoot,
+      env: { PATH: '' },
+      stdout: out.stream,
+      stderr: err.stream,
+    });
+    assert.strictEqual(code, 0);
+    assert.strictEqual(out.text, '');
+    assert.strictEqual(err.text, 'voice judge unavailable: the voice section was not found\n');
+  });
+});
+
+test('judge with no judge engine on PATH fails open the same way', () => {
+  withTempRepo((repoRoot) => {
+    fs.writeFileSync(path.join(repoRoot, 'atris.md'), VOICE_DOC, 'utf8');
+    const out = capture();
+    const err = capture();
+    const code = voiceCommand(['judge'], {
+      input: 'The reply is ready.',
+      repoRoot,
+      env: { PATH: '' },
+      stdout: out.stream,
+      stderr: err.stream,
+    });
+    assert.strictEqual(code, 0);
+    assert.strictEqual(out.text, '');
+    assert.strictEqual(err.text, 'voice judge unavailable: no judge command was found\n');
+  });
+});
+
+test('judge runs a stub judge command and maps its verdict to an exit code', () => {
+  withTempRepo((repoRoot) => {
+    fs.writeFileSync(path.join(repoRoot, 'atris.md'), VOICE_DOC, 'utf8');
+    const verdict = '{"pass":false,"reasons":["opens with a preamble"]}';
+    const out = capture();
+    const err = capture();
+    const code = voiceCommand(['judge'], {
+      input: 'Sure, here is the reply you asked for.',
+      repoRoot,
+      env: {
+        PATH: '/usr/bin:/bin',
+        ATRIS_VOICE_JUDGE_CMD: `cat >/dev/null; printf '%s' '${verdict}'`,
+      },
+      stdout: out.stream,
+      stderr: err.stream,
+    });
+    assert.strictEqual(code, 1);
+    assert.strictEqual(err.text, '');
+    assert.deepStrictEqual(JSON.parse(out.text), {
+      pass: false,
+      reasons: ['opens with a preamble'],
+    });
+  });
+});
+
+test('judge treats an unreadable stub verdict as unavailable and still exits 0', () => {
+  withTempRepo((repoRoot) => {
+    fs.writeFileSync(path.join(repoRoot, 'atris.md'), VOICE_DOC, 'utf8');
+    const out = capture();
+    const err = capture();
+    const code = voiceCommand(['judge'], {
+      input: 'The reply is ready.',
+      repoRoot,
+      env: {
+        PATH: '/usr/bin:/bin',
+        ATRIS_VOICE_JUDGE_CMD: `cat >/dev/null; printf '%s' 'not json'`,
+      },
+      stdout: out.stream,
+      stderr: err.stream,
+    });
+    assert.strictEqual(code, 0);
+    assert.strictEqual(out.text, '');
+    assert.strictEqual(err.text, 'voice judge unavailable: the judge returned an unreadable verdict\n');
+  });
+});
+}
+
+// ---- test/wiki--build-ingest-prompt.test.js ----
+{
+const { buildIngestPrompt } = require('../lib/wiki');
+
+function wikiSchema(root) {
+  return `The wiki lives in ${root}/.
+
+Structure:
+- ${root}/wiki.md - protocol for future agents
+- ${root}/index.md - catalog grouped by type
+- ${root}/log.md - append-only activity log
+- ${root}/STATUS.md - plain-English health summary
+- ${root}/people/ - one page per human
+- ${root}/systems/ - one page per tool, table, dashboard, service, or product
+- ${root}/concepts/ - pattern and framework pages
+- ${root}/briefs/ - cross-cutting briefs referencing 3+ pages
+
+Page format:
+---
+type: person | system | concept | brief
+slug: short-id
+title: Human Readable
+sources: [path/to/source1.md]
+last_compiled: YYYY-MM-DD
+created: YYYY-MM-DD
+updated: YYYY-MM-DD
+tags: [tag1, tag2]
+---
+# Title
+Body in markdown.
+## Cross-References
+- [[${root}/people/related.md]] - why related
+
+Rules:
+- Read every listed source fully before writing
+- Merge new info into existing pages instead of replacing them
+- Keep index.md, log.md, and STATUS.md current
+- Flag contradictions directly instead of smoothing them over
+- Never modify the raw source documents you ingested
+- One idea per page, under about 80 lines, with examples under the rule they prove
+- An index line gives the rule or answer, then says when to open the page`;
+}
+
+function expectedPrompt(sourceValue, listedSources, root) {
+  return `Atris wiki ingest: ${listedSources}
+${wikiSchema(root)}
+
+Workflow:
+1. Read every source in: ${sourceValue}
+2. Ensure ${root}/ exists with wiki.md, index.md, log.md, STATUS.md, and the 3 page subfolders
+3. Extract people, systems, and concepts worth preserving
+4. Create or update pages under ${root}/, merging with existing facts instead of replacing them
+5. Add cross-references using [[${root}/...]] links
+6. Update ${root}/index.md with one line per touched page: the rule or answer, then when to open it
+7. Append an INGEST entry to ${root}/log.md under today's date
+8. Refresh ${root}/STATUS.md in plain English for a non-technical reader
+
+Quality bar:
+- Ask clarifying questions if the source is ambiguous
+- Capture the important facts, not filler
+- Say what is uncertain
+- Leave the wiki sharper than you found it`;
+}
+
+test('buildIngestPrompt names the sources and the public wiki layout', () => {
+  const source = 'docs/notes.md atris/atris.md';
+  const prompt = buildIngestPrompt(source);
+
+  assert.strictEqual(prompt, expectedPrompt(source, 'docs/notes.md, atris/atris.md', 'atris/wiki'));
+  assert.strictEqual(buildIngestPrompt(source, 'public'), prompt);
+  assert.strictEqual(prompt.split('\n')[0], 'Atris wiki ingest: docs/notes.md, atris/atris.md');
+  assert.equal(prompt.includes('.atris/presidio'), false);
+  assert.equal(/\b20\d{2}-\d{2}-\d{2}\b/.test(prompt), false);
+});
+
+test('buildIngestPrompt switches roots only for private mode and keeps raw spacing in the read step', () => {
+  const source = 'docs/a.md   docs/b.md';
+  const publicPrompt = buildIngestPrompt(source, 'local');
+  const privatePrompt = buildIngestPrompt(source, 'private');
+
+  assert.strictEqual(publicPrompt, buildIngestPrompt(source));
+  assert.strictEqual(publicPrompt, expectedPrompt(source, 'docs/a.md, docs/b.md', 'atris/wiki'));
+  assert.strictEqual(privatePrompt, expectedPrompt(source, 'docs/a.md, docs/b.md', '.atris/presidio'));
+  assert.match(publicPrompt, /1\. Read every source in: docs\/a\.md   docs\/b\.md/);
+  assert.match(privatePrompt, /1\. Read every source in: docs\/a\.md   docs\/b\.md/);
+  assert.equal(privatePrompt.includes('atris/wiki'), false);
+  assert.equal(publicPrompt.includes('.atris/presidio'), false);
+});
+
+test('buildIngestPrompt leaves an empty source blank and rejects a non-string', () => {
+  const blank = buildIngestPrompt('');
+  const whitespace = buildIngestPrompt(' \t ');
+
+  assert.strictEqual(blank, expectedPrompt('', '', 'atris/wiki'));
+  assert.strictEqual(whitespace, expectedPrompt(' \t ', '', 'atris/wiki'));
+  assert.strictEqual(blank.split('\n')[0], 'Atris wiki ingest: ');
+  assert.match(blank, /1\. Read every source in: \n/);
+  assert.match(whitespace, /1\. Read every source in:  \t \n/);
+
+  for (const bad of [undefined, null, 0]) {
+    assert.throws(() => buildIngestPrompt(bad), TypeError);
+  }
+});
+}
+
+// ---- test/wiki--find-stale-wiki-pages.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { findStaleWikiPages } = require('../lib/wiki');
+
+// Source mtimes are set by hand so no result depends on the clock or the
+// local time zone. OLD and NEW sit years either side of last_compiled.
+const COMPILED = '2020-06-15';
+const OLD = new Date(Date.UTC(2010, 0, 1, 12));
+const NEW = new Date(Date.UTC(2030, 0, 1, 12));
+
+function makeRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-stale-wiki-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function writeAt(root, rel, content, mtime) {
+  const full = path.join(root, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, 'utf8');
+  if (mtime) fs.utimesSync(full, mtime, mtime);
+  return full;
+}
+
+function writePage(root, rel, frontmatterLines, body = 'page body') {
+  const fm = frontmatterLines === null ? '' : `---\n${frontmatterLines.join('\n')}\n---\n\n`;
+  return writeAt(root, rel, `${fm}${body}\n`);
+}
+
+function byPage(items) {
+  return items.slice().sort((a, b) => a.page.localeCompare(b.page));
+}
+
+test('returns an empty list when there is no wiki or the wiki has no pages', (t) => {
+  const root = makeRoot(t);
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+
+  fs.mkdirSync(path.join(root, 'atris', 'wiki', 'concepts'), { recursive: true });
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+  assert.deepStrictEqual(findStaleWikiPages(root, 'private'), []);
+});
+
+test('pages with no usable sources are never stale', (t) => {
+  const root = makeRoot(t);
+  writePage(root, 'atris/wiki/concepts/no-frontmatter.md', null);
+  writePage(root, 'atris/wiki/concepts/no-sources.md', ['type: concept', `last_compiled: ${COMPILED}`]);
+  writePage(root, 'atris/wiki/concepts/empty-sources.md', ['sources:', `last_compiled: ${COMPILED}`]);
+  // A bare string is not an array, so it counts as no sources.
+  writePage(root, 'atris/wiki/concepts/string-sources.md', ['sources: ghost/missing.md', `last_compiled: ${COMPILED}`]);
+
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+});
+
+test('reports a page with sources but no last_compiled, naming the first source', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/a.md', 'a', OLD);
+  writeAt(root, 'notes/b.md', 'b', OLD);
+  writePage(root, 'atris/wiki/systems/uncompiled.md', ['sources:', '  - notes/a.md', '  - notes/b.md']);
+
+  assert.deepStrictEqual(findStaleWikiPages(root), [
+    {
+      page: 'atris/wiki/systems/uncompiled.md',
+      staleSource: 'notes/a.md',
+      reason: 'missing last_compiled',
+    },
+  ]);
+});
+
+test('reports a source file that no longer exists', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/kept.md', 'kept', OLD);
+  writePage(root, 'atris/wiki/people/ada.md', [
+    'sources: [notes/kept.md, notes/gone.md]',
+    `last_compiled: ${COMPILED}`,
+  ]);
+
+  assert.deepStrictEqual(findStaleWikiPages(root), [
+    {
+      page: 'atris/wiki/people/ada.md',
+      staleSource: 'notes/gone.md',
+      reason: 'missing source',
+    },
+  ]);
+});
+
+test('reports the source that changed after last_compiled and skips fresh ones', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/fresh.md', 'fresh', OLD);
+  writeAt(root, 'notes/changed.md', 'changed', NEW);
+  writeAt(root, 'notes/untouched.md', 'untouched', OLD);
+
+  writePage(root, 'atris/wiki/concepts/stale.md', [
+    'sources:',
+    '  - notes/fresh.md',
+    '  - notes/changed.md',
+    `last_compiled: ${COMPILED}`,
+  ]);
+  writePage(root, 'atris/wiki/concepts/current.md', [
+    'sources:',
+    '  - notes/fresh.md',
+    '  - notes/untouched.md',
+    `last_compiled: ${COMPILED}`,
+  ]);
+
+  assert.deepStrictEqual(findStaleWikiPages(root), [
+    {
+      page: 'atris/wiki/concepts/stale.md',
+      staleSource: 'notes/changed.md',
+      reason: 'source newer than last_compiled',
+    },
+  ]);
+});
+
+test('a page gets at most one entry even when several sources are stale', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/one.md', 'one', NEW);
+  writeAt(root, 'notes/two.md', 'two', NEW);
+  writePage(root, 'atris/wiki/concepts/double.md', [
+    'sources: [notes/one.md, notes/two.md, notes/never-checked.md]',
+    `last_compiled: ${COMPILED}`,
+  ]);
+
+  const result = findStaleWikiPages(root);
+  assert.strictEqual(result.length, 1);
+  assert.strictEqual(result[0].staleSource, 'notes/one.md');
+  assert.strictEqual(result[0].reason, 'source newer than last_compiled');
+});
+
+test('last_compiled covers the whole local day it names', (t) => {
+  const root = makeRoot(t);
+  writePage(root, 'atris/wiki/concepts/edge.md', ['sources: [notes/edge.md]', `last_compiled: ${COMPILED}`]);
+
+  // Local-time constructors keep the comparison the same in every time zone.
+  writeAt(root, 'notes/edge.md', 'x', new Date(2020, 5, 15, 12, 0, 0));
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+
+  writeAt(root, 'notes/edge.md', 'x', new Date(2020, 5, 15, 23, 59, 0));
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+
+  writeAt(root, 'notes/edge.md', 'x', new Date(2020, 5, 16, 0, 0, 30));
+  const result = findStaleWikiPages(root);
+  assert.strictEqual(result.length, 1);
+  assert.strictEqual(result[0].reason, 'source newer than last_compiled');
+});
+
+test('urls and external system labels are not treated as local files', (t) => {
+  const root = makeRoot(t);
+  writePage(root, 'atris/wiki/systems/external.md', [
+    'sources:',
+    '  - https://example.com/spec.md',
+    '  - hubspot',
+    '  - chorus',
+    '  - chorus/calls/123',
+    '  - greenhouse/jobs.md',
+    `last_compiled: ${COMPILED}`,
+  ]);
+
+  assert.deepStrictEqual(findStaleWikiPages(root), []);
+});
+
+test('context/ and team/ sources resolve under atris/ when the file is there', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'atris/context/old-brief.md', 'old', OLD);
+  writeAt(root, 'atris/context/new-brief.md', 'new', NEW);
+  writeAt(root, 'atris/team/lead/MEMBER.md', 'member', NEW);
+
+  writePage(root, 'atris/wiki/briefs/fresh.md', ['sources: [context/old-brief.md]', `last_compiled: ${COMPILED}`]);
+  writePage(root, 'atris/wiki/briefs/stale-context.md', ['sources: [context/new-brief.md]', `last_compiled: ${COMPILED}`]);
+  writePage(root, 'atris/wiki/briefs/stale-team.md', ['sources: [team/lead/MEMBER.md]', `last_compiled: ${COMPILED}`]);
+  // Not under atris/context, so it falls back to <root>/context/... which is absent.
+  writePage(root, 'atris/wiki/briefs/absent.md', ['sources: [context/nowhere.md]', `last_compiled: ${COMPILED}`]);
+
+  const result = byPage(findStaleWikiPages(root));
+  assert.deepStrictEqual(result, [
+    { page: 'atris/wiki/briefs/absent.md', staleSource: 'context/nowhere.md', reason: 'missing source' },
+    { page: 'atris/wiki/briefs/stale-context.md', staleSource: 'context/new-brief.md', reason: 'source newer than last_compiled' },
+    { page: 'atris/wiki/briefs/stale-team.md', staleSource: 'team/lead/MEMBER.md', reason: 'source newer than last_compiled' },
+  ]);
+});
+
+test('absolute source paths are checked as given', (t) => {
+  const root = makeRoot(t);
+  const fresh = writeAt(root, 'elsewhere/fresh.md', 'fresh', OLD);
+  const changed = writeAt(root, 'elsewhere/changed.md', 'changed', NEW);
+  const missing = path.join(root, 'elsewhere', 'missing.md');
+
+  writePage(root, 'atris/wiki/people/abs-fresh.md', [`sources: [${fresh}]`, `last_compiled: ${COMPILED}`]);
+  writePage(root, 'atris/wiki/people/abs-changed.md', [`sources: [${changed}]`, `last_compiled: ${COMPILED}`]);
+  writePage(root, 'atris/wiki/people/abs-missing.md', [`sources: [${missing}]`, `last_compiled: ${COMPILED}`]);
+
+  assert.deepStrictEqual(byPage(findStaleWikiPages(root)), [
+    { page: 'atris/wiki/people/abs-changed.md', staleSource: changed, reason: 'source newer than last_compiled' },
+    { page: 'atris/wiki/people/abs-missing.md', staleSource: missing, reason: 'missing source' },
+  ]);
+});
+
+test('only pages in the four content folders are scanned, and nested pages keep their path', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/changed.md', 'changed', NEW);
+  const fm = ['sources: [notes/changed.md]', `last_compiled: ${COMPILED}`];
+
+  writePage(root, 'atris/wiki/people/top.md', fm);
+  writePage(root, 'atris/wiki/systems/deep/er/nested.md', fm);
+  // Ignored: wrong folder, wiki root file, and a non-markdown file.
+  writePage(root, 'atris/wiki/index.md', fm);
+  writePage(root, 'atris/wiki/other/stray.md', fm);
+  writeAt(root, 'atris/wiki/concepts/notes.txt', `---\n${fm.join('\n')}\n---\n`);
+
+  assert.deepStrictEqual(byPage(findStaleWikiPages(root)), [
+    { page: 'atris/wiki/people/top.md', staleSource: 'notes/changed.md', reason: 'source newer than last_compiled' },
+    { page: 'atris/wiki/systems/deep/er/nested.md', staleSource: 'notes/changed.md', reason: 'source newer than last_compiled' },
+  ]);
+});
+
+test('private mode reads .atris/presidio and public mode does not see it', (t) => {
+  const root = makeRoot(t);
+  writeAt(root, 'notes/changed.md', 'changed', NEW);
+  const fm = ['sources: [notes/changed.md]', `last_compiled: ${COMPILED}`];
+  writePage(root, '.atris/presidio/concepts/secret.md', fm);
+  writePage(root, 'atris/wiki/concepts/shared.md', fm);
+
+  assert.deepStrictEqual(findStaleWikiPages(root, 'private'), [
+    { page: '.atris/presidio/concepts/secret.md', staleSource: 'notes/changed.md', reason: 'source newer than last_compiled' },
+  ]);
+  assert.deepStrictEqual(findStaleWikiPages(root), [
+    { page: 'atris/wiki/concepts/shared.md', staleSource: 'notes/changed.md', reason: 'source newer than last_compiled' },
+  ]);
+  assert.deepStrictEqual(findStaleWikiPages(root, 'public'), findStaleWikiPages(root));
+});
+}
+
+// ---- test/wish-store--stamp-iso.test.js ----
+{
+const { stampIso } = require('../lib/wish-store');
+
+// stampIso reads the clock with a bare `new Date()`, so pin the clock to a
+// fixed instant for every exact-value assert and restore it afterwards.
+function withFixedClock(ms, fn) {
+  const RealDate = global.Date;
+  class FixedDate extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(ms);
+      else super(...args);
+    }
+    static now() {
+      return ms;
+    }
+  }
+  global.Date = FixedDate;
+  try {
+    return fn();
+  } finally {
+    global.Date = RealDate;
+  }
+}
+
+test('stampIso returns a UTC ISO string with milliseconds and a Z suffix', () => {
+  const out = stampIso();
+  assert.strictEqual(typeof out, 'string');
+  assert.match(out, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.strictEqual(new Date(out).toISOString(), out);
+});
+
+test('stampIso formats a fixed instant exactly', () => {
+  const out = withFixedClock(Date.UTC(2026, 0, 2, 3, 4, 5, 678), () => stampIso());
+  assert.strictEqual(out, '2026-01-02T03:04:05.678Z');
+});
+
+test('stampIso handles the epoch and zero-pads small milliseconds', () => {
+  assert.strictEqual(withFixedClock(0, () => stampIso()), '1970-01-01T00:00:00.000Z');
+  assert.strictEqual(withFixedClock(5, () => stampIso()), '1970-01-01T00:00:00.005Z');
+});
+
+test('stampIso keeps the last millisecond of a leap day and rolls over after it', () => {
+  const leapEnd = Date.UTC(2024, 1, 29, 23, 59, 59, 999);
+  assert.strictEqual(withFixedClock(leapEnd, () => stampIso()), '2024-02-29T23:59:59.999Z');
+  assert.strictEqual(withFixedClock(leapEnd + 1, () => stampIso()), '2024-03-01T00:00:00.000Z');
+});
+
+test('stampIso ignores any arguments and reads only the clock', () => {
+  const ms = Date.UTC(2025, 5, 15, 12, 0, 0, 1);
+  const out = withFixedClock(ms, () => stampIso('1999-12-31T00:00:00.000Z', 42));
+  assert.strictEqual(out, '2025-06-15T12:00:00.001Z');
+});
+
+test('stampIso throws a RangeError when the clock reads an invalid time', () => {
+  assert.throws(() => withFixedClock(NaN, () => stampIso()), RangeError);
+});
+
+test('the fixed-clock helper puts the real Date back, even after a throw', () => {
+  const RealDate = global.Date;
+  withFixedClock(0, () => stampIso());
+  assert.strictEqual(global.Date, RealDate);
+  assert.throws(() => withFixedClock(NaN, () => stampIso()), RangeError);
+  assert.strictEqual(global.Date, RealDate);
+});
+}
+
+// ---- test/x-post-check--normalize-text.test.js ----
+{
+const { normalizeText } = require('../lib/x-post-check');
+
+test('lowercases and drops punctuation from plain text', () => {
+  assert.strictEqual(normalizeText('Hello, World!'), 'hello world');
+  assert.strictEqual(normalizeText('Price: $5.00 #tag @user'), 'price 5 00 tag user');
+  assert.strictEqual(normalizeText('state-of-the-art'), 'state of the art');
+});
+
+test('collapses runs of whitespace and trims the ends', () => {
+  assert.strictEqual(normalizeText('  Many   spaces\n\tand\ttabs  '), 'many spaces and tabs');
+});
+
+test('removes urls but keeps the words around them', () => {
+  assert.strictEqual(normalizeText('Check https://example.com/a?b=1 now'), 'check now');
+  assert.strictEqual(normalizeText('http://a.co https://b.co'), '');
+});
+
+test('decodes html entities before cleaning', () => {
+  assert.strictEqual(
+    normalizeText('Tom &amp; Jerry &lt;3 &gt; &quot;hi&quot; it&#39;s'),
+    'tom jerry 3 hi its',
+  );
+});
+
+test('strips apostrophes and backticks without splitting the word', () => {
+  assert.strictEqual(
+    normalizeText('Don’t stop ‘now’ it\'s `ok`'),
+    'dont stop now its ok',
+  );
+});
+
+test('keeps letters from other languages', () => {
+  assert.strictEqual(
+    normalizeText('東京は 晴れ! Mañana será'),
+    '東京は 晴れ mañana será',
+  );
+  assert.strictEqual(normalizeText('Ünïcödé ÀÉ'), 'ünïcödé àé');
+});
+
+test('returns an empty string when nothing readable is left', () => {
+  assert.strictEqual(normalizeText(''), '');
+  assert.strictEqual(normalizeText('   '), '');
+  assert.strictEqual(normalizeText('!!! ??? ...'), '');
+});
+
+test('turns a non-string input into its text form', () => {
+  assert.strictEqual(normalizeText(42), '42');
+});
+
+test('is stable when run on its own output', () => {
+  const once = normalizeText('Shipped &amp; live! https://x.com/a/status/12345 It’s done.');
+  assert.strictEqual(once, 'shipped live its done');
+  assert.strictEqual(normalizeText(once), once);
+});
+}
