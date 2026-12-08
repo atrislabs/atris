@@ -564,6 +564,26 @@ test('the origin is read from the workspace folder itself, whatever repository a
   }
 });
 
+test('a git URL rewrite for network access does not hide the workspace origin', (t) => {
+  const { originRepoOf } = held();
+  const dir = repoAt(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-rewrite-'))), ORIGIN);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-gitconfig-')));
+  t.after(() => fs.rmSync(configDir, { recursive: true, force: true }));
+  const config = path.join(configDir, 'gitconfig');
+  fs.writeFileSync(config, '[url "https://proxy.example.invalid/"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = https://github.com/\n');
+  const saved = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = config;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  try {
+    assert.equal(originRepoOf(dir), 'acme/widgets');
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
 test('a branch is matched by one whole row id and only that job\'s: a short word, a second id, or the same id twice match nothing', () => {
   const { branchNamesJob } = held();
   const id = '01K8X3M2Q4ABCDEFGHJKMNPQRS';

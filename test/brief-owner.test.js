@@ -2815,6 +2815,24 @@ test('a GitHub home page is built from any form of origin, without credentials',
   assert.equal(githubBaseUrl(null), null);
 });
 
+test('a git URL rewrite for network access does not hide a landed commit link', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-gitconfig-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, 'gitconfig');
+  fs.writeFileSync(config, '[url "https://proxy.example.invalid/"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = https://github.com/\n');
+  const data = await withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+    GIT_CONFIG_GLOBAL: config,
+    GIT_CONFIG_NOSYSTEM: '1',
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  });
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
 test('rating and brief read miss reasons through the same helper', () => {
   const { missReasons } = require('../lib/gm-season');
   const plays = [
