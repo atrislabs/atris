@@ -595,6 +595,15 @@ test('an included local git config still supplies the workspace origin', (t) => 
   assert.equal(originRepoOf(dir), 'acme/widgets');
 });
 
+test('a GitHub shorthand origin uses its configured expansion', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-shorthand-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '\n[remote "origin"]\n\turl = gh/acme/widgets\n[url "https://github.com/"]\n\tinsteadOf = gh/\n');
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
 test('a branch is matched by one whole row id and only that job\'s: a short word, a second id, or the same id twice match nothing', () => {
   const { branchNamesJob } = held();
   const id = '01K8X3M2Q4ABCDEFGHJKMNPQRS';

@@ -2860,6 +2860,18 @@ test('an included local git config still supplies a landed commit link', { skip:
   assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
 });
 
+test('a GitHub shorthand origin uses its configured expansion for a landed commit link', { skip: !HAS_SQLITE }, async () => {
+  const scn = scenario();
+  const data = await withGitConfig(scn.ws, '[remote "origin"]\n\turl = gh/acme/widgets\n[url "https://github.com/"]\n\tinsteadOf = gh/\n', () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
 test('rating and brief read miss reasons through the same helper', () => {
   const { missReasons } = require('../lib/gm-season');
   const plays = [
