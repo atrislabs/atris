@@ -564,6 +564,85 @@ test('the origin is read from the workspace folder itself, whatever repository a
   }
 });
 
+test('a git URL rewrite for network access does not hide the workspace origin', (t) => {
+  const { originRepoOf } = held();
+  const dir = repoAt(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-rewrite-'))), ORIGIN);
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const configDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-gitconfig-')));
+  t.after(() => fs.rmSync(configDir, { recursive: true, force: true }));
+  const config = path.join(configDir, 'gitconfig');
+  fs.writeFileSync(config, '[url "https://proxy.example.invalid/"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = https://github.com/\n');
+  const saved = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = config;
+  process.env.GIT_CONFIG_NOSYSTEM = '1';
+  try {
+    assert.equal(originRepoOf(dir), 'acme/widgets');
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test('an included local git config still supplies the workspace origin', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-include-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl = git@github.com:acme/widgets.git\n');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), `\n[include]\n\tpath = ${included}\n`);
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
+test('an empty origin value resets an older repository before its replacement', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-reset-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl =\n\turl = git@github.com:acme/widgets.git\n');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), `\n[remote "origin"]\n\turl = git@github.com:acme/old.git\n[include]\n\tpath = ${included}\n`);
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
+for (const [gitRule, probeUrl, expected] of [
+  ['before 2.46', 'probe-reset-old-9d4e3c', 'acme/widgets'],
+  ['2.46 and newer', 'probe-reset-new-9d4e3c', 'acme/other'],
+]) {
+  test(`an empty origin value follows the reset rule of git ${gitRule}`, () => {
+    const { originRepoOf } = held();
+    const run = (command, args) => {
+      assert.equal(command, 'git');
+      if (args.includes('ls-remote')) return { status: 0, stdout: `${probeUrl}\n` };
+      if (args.includes('remote.origin.url')) {
+        return { status: 0, stdout: 'git@github.com:acme/widgets.git\n\ngit@github.com:acme/other.git\n' };
+      }
+      return { status: 0, stdout: 'git@github.com:acme/widgets.git\n' };
+    };
+    assert.equal(originRepoOf('/workspace', { run }), expected);
+  });
+}
+
+test('an empty origin value is not guessed when git cannot say its reset rule', () => {
+  const { originRepoOf } = held();
+  const run = (command, args) => {
+    assert.equal(command, 'git');
+    if (args.includes('ls-remote')) return { status: 1, stdout: '', stderr: 'probe failed' };
+    return { status: 0, stdout: 'git@github.com:acme/widgets.git\n\ngit@github.com:acme/other.git\n' };
+  };
+  assert.equal(originRepoOf('/workspace', { run }), null);
+});
+
+test('a GitHub shorthand origin uses its configured expansion', (t) => {
+  const { originRepoOf } = held();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'held-sweep-origin-shorthand-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  gitIn(dir, 'init', '-q');
+  fs.appendFileSync(path.join(dir, '.git', 'config'), '\n[remote "origin"]\n\turl = gh/acme/widgets\n[url "https://github.com/"]\n\tinsteadOf = gh/\n');
+  assert.equal(originRepoOf(dir), 'acme/widgets');
+});
+
 test('a branch is matched by one whole row id and only that job\'s: a short word, a second id, or the same id twice match nothing', () => {
   const { branchNamesJob } = held();
   const id = '01K8X3M2Q4ABCDEFGHJKMNPQRS';

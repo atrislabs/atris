@@ -281,6 +281,17 @@ async function withEnv(env, fn) {
   }
 }
 
+async function withGitConfig(ws, text, fn) {
+  const file = path.join(ws, '.git', 'config');
+  const saved = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, text);
+  try {
+    return await fn();
+  } finally {
+    fs.writeFileSync(file, saved);
+  }
+}
+
 async function captured(fn) {
   const originalLog = console.log;
   let out = '';
@@ -2813,6 +2824,68 @@ test('a GitHub home page is built from any form of origin, without credentials',
   assert.equal(githubBaseUrl('https://github.com/acme/widgets/../other'), null);
   assert.equal(githubBaseUrl(''), null);
   assert.equal(githubBaseUrl(null), null);
+});
+
+test('a git URL rewrite for network access does not hide a landed commit link', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-gitconfig-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, 'gitconfig');
+  fs.writeFileSync(config, '[url "https://proxy.example.invalid/"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = https://github.com/\n');
+  const data = await withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+    GIT_CONFIG_GLOBAL: config,
+    GIT_CONFIG_NOSYSTEM: '1',
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  });
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
+test('an included local git config still supplies a landed commit link', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-include-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl = git@github.com:acme/widgets.git\n');
+  const data = await withGitConfig(scn.ws, `[include]\n\tpath = ${included}\n`, () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
+test('an empty origin value resets an older repository before its replacement', { skip: !HAS_SQLITE }, async (t) => {
+  const scn = scenario();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brief-reset-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const included = path.join(dir, 'origin.inc');
+  fs.writeFileSync(included, '[remote "origin"]\n\turl =\n\turl = git@github.com:acme/widgets.git\n');
+  const data = await withGitConfig(scn.ws, `[remote "origin"]\n\turl = git@github.com:acme/old.git\n[include]\n\tpath = ${included}\n`, () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
+});
+
+test('a GitHub shorthand origin uses its configured expansion for a landed commit link', { skip: !HAS_SQLITE }, async () => {
+  const scn = scenario();
+  const data = await withGitConfig(scn.ws, '[remote "origin"]\n\turl = gh/acme/widgets\n[url "https://github.com/"]\n\tinsteadOf = gh/\n', () => withEnv({
+    ATRIS_TASKS_DB: scn.dbPath,
+    ATRIS_TEST_STATE_DIR: scn.stateDir,
+  }, () => {
+    const { buildOwnerBrief } = require('../lib/owner-brief');
+    return buildOwnerBrief(scn.ws, { now: NOW });
+  }));
+  assert.equal(data.done_this_week.find((item) => item.task_id === 'L2').link, commitUrl('L2'));
 });
 
 test('rating and brief read miss reasons through the same helper', () => {
