@@ -36,7 +36,7 @@ The phone checks for words kept after a failed send, replies that keep the card'
 
 The workspace-free help sweep in `test/commands-7.test.js` runs two CLI processes at a time. Every invocation has its own home and working folder and still checks the exit code, output and absence of local state.
 
-Quick and full checks reuse Node's compiled code within each runner's temporary folder. The workflow does not enable the cache for coverage runs or the selected test groups.
+Selected, quick and full checks reuse Node's compiled code within each runner's temporary folder. Coverage runs keep the cache off, and a caller-set cache folder is left unchanged.
 
 ## Feature: Release (`atris release`)
 
