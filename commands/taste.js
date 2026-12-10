@@ -120,7 +120,7 @@ function checkCanvas(rest, { root, stdout, measure }) {
 function renderCanvases(root, stdout) {
   const found = canvas.listCanvases(root);
   if (!found.length) stdout.write('no canvases yet. start one with: atris taste extract <web address or picture>\n');
-  for (const entry of found) stdout.write(`${entry.name}\t${entry.home}\t${entry.dir}\n`);
+  for (const entry of found) stdout.write(`${entry.name}\t${entry.home}\t${entry.dir}${entry.starter ? '\tstarter, not filled in' : ''}\n`);
 }
 
 function tasteCommand(args = [], options = {}) {

@@ -570,14 +570,23 @@ const CHECK = `(async () => {
   const generic = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-[a-z-]+|-apple-system|blinkmacsystemfont|math|emoji|inherit|initial)$/i
   const missing = new Set()
   const items = []
+  const refs = []
+  // a picture file on this machine, as the address the browser resolves it to; a web address or a data: picture is not one
+  const pic = /\\.(png|jpe?g|webp|gif|avif|heic|tiff?|bmp|mp4|mov|webm)$/i
+  const localPicture = (u) => { try { const at = new URL(u, document.baseURI); return at.protocol === 'file:' && pic.test(at.pathname) ? at.href : null } catch { return null } }
   const grounds = []
   const big = {}
   const lum = (c) => { const m = (c || '').match(/[\\d.]+/g); if (!m || (m[3] !== undefined && +m[3] === 0)) return null; const [r, g, b] = m.map(Number); return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 }
   for (const sec of document.querySelectorAll('.tc-item')) {
     const id = sec.dataset.id, tpl = document.getElementById(id), host = sec.querySelector('.tc-preview'), root = host.shadowRoot
-    const fams = new Set()
+    const fams = new Set(), pointed = new Set()
     for (const el of root.querySelectorAll('*')) {
       const cs = getComputedStyle(el)
+      // the pictures this element really points at: its own attributes and the images its styles resolve to
+      const svgImage = el.localName === 'image'
+      const attrs = [el.getAttribute('src'), el.getAttribute('poster'), el.getAttribute('data'), svgImage && el.getAttribute('href'), svgImage && el.getAttribute('xlink:href'), ...(el.getAttribute('srcset') || '').split(',').map((c) => c.trim().split(/\\s+/)[0])]
+      const styled = [cs, getComputedStyle(el, '::before'), getComputedStyle(el, '::after')].flatMap((c) => [c.backgroundImage, c.maskImage, c.listStyleImage, c.borderImageSource, c.content]).flatMap((v) => [...(v || '').matchAll(/url\\("([^"]*)"\\)/g)].map((m) => m[1]))
+      for (const u of [...attrs, ...styled]) { const at = localPicture(u); if (at) pointed.add(at) }
       if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) fams.add(cs.fontFamily.split(',')[0].replace(/["']/g, '').trim())
       const urls = [el.getAttribute('src'), el.getAttribute('href'), cs.backgroundImage, cs.maskImage].join(' ').match(/https?:[^"')\\s]+/g)
       if (urls) urls.forEach((u) => warnings.push(id + ': loads ' + u.slice(0, 90) + '. Never the source’s own images or files.'))
@@ -618,16 +627,13 @@ const CHECK = `(async () => {
     })
     if (grey) warnings.push(id + ': an empty flat grey box (' + grey.offsetWidth + '×' + grey.offsetHeight + '). If it stands in for a picture, draw it in the source’s colours and light.')
     for (const im of root.querySelectorAll('img')) if (!im.complete || !im.naturalWidth) problems.push(id + ': a picture did not load (' + (im.getAttribute('src') || 'no src') + ').')
+    refs.push({ id, kind: kindOf(tpl), files: [...pointed] })
     items.push({ id, w: +tpl.dataset.w || 640 })
   }
   if (items.length !== tpls.length) problems.push(items.length + ' of ' + tpls.length + ' pieces rendered: nothing else here was checked for the rest. Is canvas.js beside index.html, and did it load?')
   for (const [line, ids] of Object.entries(big)) if (ids.size > 1) problems.push('“' + line + '” is a large line in ' + [...ids].join(', ') + ': each piece gets its own copy, so the canvas shows more of the taste.')
   missing.forEach((f) => problems.push('Font not loaded, falling back: ' + f + '. Add its <link> in <head> or swap it.'))
-  const pic = /\\.(png|jpe?g|webp|gif|avif|heic|tiff?|bmp|mp4|mov|webm)$/i
-  const used = (t) => [...t.matchAll(/(?:src=|url\\()\\s*["']?([^"')\\s>]+)|['"]([^'"\\s]+\\.(?:png|jpe?g|webp|gif|avif))['"]/gi)].map((m) => m[1] || m[2]).filter((u) => u && pic.test(u) && !/^(https?:|data:)/.test(u))
-  const refs = tpls.map((t) => ({ id: t.id, kind: kindOf(t), files: used(t.innerHTML) }))
-  const scriptFiles = [...document.scripts].flatMap((sc) => used(sc.textContent || ''))
-  return { problems, warnings, items, refs, scriptFiles, title: document.title }
+  return { problems, warnings, items, refs, title: document.title }
 })()`
 
 async function check(file, out) {
@@ -635,6 +641,19 @@ async function check(file, out) {
   const url = pathToFileURL(resolve(file)).href
   let failed = false
   await withPage(async (send, events, errors) => {
+    // A script can load a picture no piece points at (new Image(), then drawn on a canvas), and the browser
+    // keeps no record of files read from disk. So every page of this run notes each picture address a script
+    // sets, on a new or an existing element. Markup never passes here: the parser and a cloned template set
+    // attributes without calling these.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      window.__tasteSet = []
+      for (const proto of [HTMLImageElement.prototype, HTMLMediaElement.prototype, HTMLSourceElement.prototype]) {
+        const own = Object.getOwnPropertyDescriptor(proto, 'src')
+        Object.defineProperty(proto, 'src', { ...own, set(v) { window.__tasteSet.push(String(v)); own.set.call(this, v) } })
+      }
+      const setAttribute = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (name, v) { if (['src', 'poster', 'href'].includes(String(name).toLowerCase())) window.__tasteSet.push(String(v)); return setAttribute.call(this, name, v) }
+    })()` })
     await viewport(send, 1440, 900)
     await go(send, events, url + '?check')
     const r = await evaluate(send, CHECK)
@@ -699,6 +718,7 @@ async function check(file, out) {
       await sleep(gap)
       readings.push(await evaluate(send, WATCH_READ))
     }
+    const scriptSet = await evaluate(send, `window.__tasteSet.map((v) => { try { return new URL(v, document.baseURI).href } catch { return '' } })`)
     await send('Emulation.setEmulatedMedia', { features: [] })
     let still = 0, unknown = 0
     for (const [i, first] of readings[0].entries()) {
@@ -717,14 +737,15 @@ async function check(file, out) {
     errs.forEach((e) => r.problems.push('Console: ' + e))
     // the source may sit beside the canvas as source.<ext>, shown whole in one Source piece only;
     // no other piece uses it or a crop of it, and no other picture file ships
-    const dir = dirname(resolve(file)), pic = /\.(png|jpe?g|webp|gif|avif|heic|tiff?|bmp|mp4|mov|webm)$/i, own = /^source\.[a-z0-9]+$/i
+    const dir = dirname(resolve(file)), home = pathToFileURL(dir).href + '/', pic = /\.(png|jpe?g|webp|gif|avif|heic|tiff?|bmp|mp4|mov|webm)$/i, own = /^source\.[a-z0-9]+$/i
     const extra = readdirSync(dir).filter((n) => pic.test(n) && !own.test(n))
     const kept = readdirSync(dir).filter((n) => own.test(n))
     const ignored = existsSync(join(dir, '.gitignore')) && readFileSync(join(dir, '.gitignore'), 'utf8').split('\n').some((l) => l.trim() === 'source.*')
     if (kept.length && !ignored) r.problems.push('Add a .gitignore beside the canvas with a line that says exactly “source.*”: the source is someone else’s work, kept for comparison, never committed.')
     if (extra.length) r.problems.push('Picture files beside the canvas (' + extra.join(', ') + '): crops and other pictures stay in <tmp>; every picture in a piece is drawn.')
-    for (const t of r.refs) if (t.files.length && t.kind !== 'source') r.problems.push(t.id + ' uses ' + t.files.join(', ') + ': only the “Source · …” piece shows the source, whole; other pieces draw their pictures.')
-    for (const u of r.scriptFiles) r.problems.push('A script loads ' + u + ': pieces draw their pictures; never crop the source.')
+    const shown = (href) => decodeURIComponent(href.startsWith(home) ? href.slice(home.length) : href)
+    for (const t of r.refs) if (t.files.length && t.kind !== 'source') r.problems.push(t.id + ' uses ' + t.files.map(shown).join(', ') + ': only the “Source · …” piece shows the source, whole; other pieces draw their pictures.')
+    for (const u of new Set(scriptSet)) if (u.startsWith('file:') && pic.test(new URL(u).pathname)) r.problems.push('A script loads ' + shown(u) + ': pieces draw their pictures; never crop the source.')
     failed = r.problems.length > 0
     console.log(`${r.title} · ${r.items.length} items`)
     console.log(r.problems.length ? '\nFix:\n' + r.problems.map((p) => '- ' + p).join('\n') : '\nNo problems.')

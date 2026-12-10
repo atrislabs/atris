@@ -168,6 +168,7 @@ test('taste extract measures a look, starts its canvas in the right home and nev
   const measure = (args) => {
     calls.push(args);
     if (args[0] === 'site') fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png');
+    if (args[0] === 'check') return 7; // the gate's own answer, passed through
     return args[1].includes('down') ? 1 : 0;
   };
   const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure });
@@ -193,8 +194,8 @@ test('taste extract measures a look, starts its canvas in the right home and nev
 
     out.text = '';
     assert.equal(run('canvases'), 0);
-    assert.deepEqual(out.text.trim().split('\n').map((line) => line.split('\t').slice(0, 2)), [['our-look', 'ours'], ['example-com', 'reference']]);
-    assert.equal(run('check', 'our-look'), 0);
+    assert.deepEqual(out.text.trim().split('\n').map((line) => line.split('\t').filter((part, at) => at !== 2)), [['our-look', 'ours', 'starter, not filled in'], ['example-com', 'reference']]);
+    assert.equal(run('check', 'our-look'), 7);
     assert.deepEqual(calls.at(-1), ['check', path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'index.html')]);
     assert.equal(run('check', 'missing'), 2);
   } finally {
