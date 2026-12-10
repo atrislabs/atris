@@ -171,17 +171,19 @@ test('interrupting a task stops the provider group and records its terminal rece
     require(${JSON.stringify(engineModule)}).engineCommand(['run','astra','--task','CLI-1','--timeout','4'], {root:process.cwd(),engineRun:{flightOptions:{ownCli,scoutAsk:false}}}).then(code => process.exitCode=code);`);
   const child = require('node:child_process').spawn(process.execPath, [driver], { cwd: w.root,
     env: { ...process.env, HOME: w.root, PATH: path.join(w.root, 'bin') + path.delimiter + process.env.PATH }, stdio: ['ignore','pipe','pipe'] });
-  let output = '';
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', chunk => { stdout += chunk; });
+  child.stderr.on('data', chunk => { stderr += chunk; });
   const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({code, signal})));
   const deadline = Date.now() + 5000;
   while (!fs.existsSync(started) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.ok(fs.existsSync(started), output);
+  assert.ok(fs.existsSync(started), stdout + stderr);
   child.kill('SIGTERM');
   const end = await closed;
-  assert.equal(end.signal, null, output);
+  assert.equal(end.signal, null, stdout + stderr);
   assert.notEqual(end.code, 0);
-  const { receipt } = w.record({status: end.code, stdout: output, stderr: ''}, end.code);
+  const { receipt } = w.record({status: end.code, stdout, stderr}, end.code);
   assert.equal(receipt.status, 'cancelled');
   await new Promise(resolve => setTimeout(resolve, 1300));
   assert.equal(fs.existsSync(marker), false);

@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// The shortest generated mutation-line regressions run together here. Each block is
+// Generated mutation-line and strict focused regressions run together here. Each block is
 // one former one-file regression: same assertions, without a Node process per file.
 
 // ---- test/activity-stream--mut-L53-7.test.js ----
@@ -7533,5 +7533,1292 @@ test('workspaceBrainPresent rejects a logs path that is a regular file', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+}
+
+// ---- test/security-scan--score-findings.test.js ----
+{
+const { scoreFindings } = require('../lib/security-scan');
+
+test('scoreFindings sums severity weights across findings', () => {
+  const findings = [
+    { sev: 'critical' },
+    { sev: 'high' },
+    { sev: 'medium' },
+    { sev: 'low' },
+  ];
+  assert.equal(scoreFindings(findings), 161);
+});
+
+test('scoreFindings counts repeated severities per finding', () => {
+  assert.equal(scoreFindings([{ sev: 'critical' }, { sev: 'critical' }]), 200);
+  assert.equal(scoreFindings([{ sev: 'high' }, { sev: 'high' }, { sev: 'low' }]), 101);
+});
+
+test('scoreFindings returns 0 for an empty findings list', () => {
+  assert.equal(scoreFindings([]), 0);
+});
+
+test('scoreFindings treats unknown or missing severities as zero', () => {
+  const findings = [
+    { sev: 'info' },
+    { sev: 'CRITICAL' },
+    {},
+    { sev: 'medium' },
+  ];
+  assert.equal(scoreFindings(findings), 10);
+});
+}
+
+// ---- test/map-refs--fix-map-docs.test.js ----
+{
+// fixMapDocs pins file:line refs in atris/MAP.md and atris/refs/MAP-NOTES.md
+// to the symbol written next to them, dropping the line number, and reports what it moved plus the refs a human still has to fix.
+// These tests build throwaway roots in the temp dir so the real map docs and
+// the machine's environment are never touched.
+
+const { fixMapDocs } = require('../lib/map-refs');
+
+function makeRoot() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-fix-map-docs-'));
+  fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  return root;
+}
+
+function writeMap(root, text) {
+  fs.writeFileSync(path.join(root, 'atris', 'MAP.md'), text);
+}
+
+function writeNotes(root, text) {
+  fs.mkdirSync(path.join(root, 'atris', 'refs'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris', 'refs', 'MAP-NOTES.md'), text);
+}
+
+test('a moved ref in MAP.md is pinned to its name on disk and reported', (t) => {
+  const root = makeRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(root, 'lib', 'a.js'),
+    '// a\n//\n//\n//\n//\n//\n//\nfunction alpha() {}\n'
+  );
+  writeMap(root, '# map\n\n- `lib/a.js:1` `alpha` does the thing\n');
+
+  const result = fixMapDocs(root);
+
+  assert.equal(result.changes.length, 1);
+  const change = result.changes[0];
+  assert.equal(change.doc, 'atris/MAP.md');
+  assert.equal(change.map_line, 3);
+  assert.equal(change.from, 'lib/a.js:1');
+  assert.equal(change.to, 'lib/a.js');
+  assert.equal(change.symbol, 'alpha');
+  assert.deepEqual(result.left, []);
+
+  const written = fs.readFileSync(path.join(root, 'atris', 'MAP.md'), 'utf8');
+  assert.ok(written.includes('`lib/a.js` `alpha`'), 'the map file itself is updated');
+  assert.ok(!written.includes('lib/a.js:1'), 'the stale line number is gone');
+});
+
+test('refs in both MAP.md and MAP-NOTES.md are fixed in one run', (t) => {
+  const root = makeRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(root, 'lib', 'a.js'),
+    '// a\n//\n//\n//\n//\n//\n//\nfunction alpha() {}\n'
+  );
+  fs.writeFileSync(
+    path.join(root, 'lib', 'b.js'),
+    '// b\n//\n//\n//\n//\n//\n//\nfunction beta() {}\n'
+  );
+  writeMap(root, '# map\n\n- `lib/a.js:1` `alpha` does the thing\n');
+  writeNotes(root, '# notes\n\n- `lib/b.js:1` `beta` does the other thing\n');
+
+  const result = fixMapDocs(root);
+
+  assert.equal(result.changes.length, 2);
+  const docs = result.changes.map((change) => change.doc).sort();
+  assert.deepEqual(docs, ['atris/MAP.md', 'atris/refs/MAP-NOTES.md']);
+
+  const notes = fs.readFileSync(path.join(root, 'atris', 'refs', 'MAP-NOTES.md'), 'utf8');
+  assert.ok(notes.includes('`lib/b.js` `beta`'));
+});
+
+test('refs already pinned to a name leave the file untouched', (t) => {
+  const root = makeRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.writeFileSync(path.join(root, 'lib', 'a.js'), '// a\nfunction alpha() {}\n');
+  const mapText = '# map\n\n- `lib/a.js` `alpha` does the thing\n';
+  writeMap(root, mapText);
+
+  const result = fixMapDocs(root);
+
+  assert.deepEqual(result.changes, []);
+  assert.deepEqual(result.left, []);
+  assert.equal(fs.readFileSync(path.join(root, 'atris', 'MAP.md'), 'utf8'), mapText);
+});
+
+test('refs that cannot be fixed are left for a human, not rewritten', (t) => {
+  const root = makeRoot();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  fs.writeFileSync(
+    path.join(root, 'lib', 'a.js'),
+    'function alpha() { return 1; }\n\n\n\n\nfunction alpha() { return 2; }\n'
+  );
+  const mapText = '# map\n\n- `lib/gone.js:5` `omega` is gone\n- `lib/a.js:9` `alpha` is twice\n';
+  writeMap(root, mapText);
+
+  const result = fixMapDocs(root);
+
+  assert.deepEqual(result.changes, []);
+  assert.equal(result.left.length, 2);
+  const gone = result.left.find((ref) => ref.raw === 'lib/gone.js:5');
+  const twice = result.left.find((ref) => ref.raw === 'lib/a.js:9');
+  assert.equal(gone.doc, 'atris/MAP.md');
+  assert.equal(gone.status, 'missing-file');
+  assert.equal(twice.status, 'ambiguous');
+  assert.deepEqual(twice.lines, [1, 6]);
+
+  assert.equal(fs.readFileSync(path.join(root, 'atris', 'MAP.md'), 'utf8'), mapText);
+});
+
+test('a root with no map docs returns an empty result without throwing', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-fix-map-docs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = fixMapDocs(root);
+
+  assert.deepEqual(result, { changes: [], left: [] });
+});
+}
+
+// ---- test/campaign-schedule--is-due.test.js ----
+{
+const { isDue } = require('../lib/campaign-schedule');
+
+// Fixed epoch ms so the result never depends on the real clock or time zone.
+// 2026-10-15T08:00:00Z and one minute before it.
+const NEXT = Date.UTC(2026, 9, 15, 8, 0, 0);
+const BEFORE = NEXT - 60000;
+const AFTER = NEXT + 60000;
+
+test('isDue is true once now reaches next_at, false before', () => {
+  const schedule = { next_at: NEXT };
+  assert.equal(isDue(schedule, AFTER), true);
+  assert.equal(isDue(schedule, BEFORE), false);
+});
+
+test('isDue treats the exact next_at minute as due', () => {
+  assert.equal(isDue({ next_at: NEXT }, NEXT), true);
+});
+
+test('isDue is false for empty or shapeless schedules', () => {
+  assert.equal(isDue(null, AFTER), false);
+  assert.equal(isDue(undefined, AFTER), false);
+  assert.equal(isDue({}, AFTER), false);
+  assert.equal(isDue({ next_at: Number.NaN }, AFTER), false);
+});
+}
+
+// ---- test/member-map-fold--fold-every-ms.test.js ----
+{
+const { FOLD_EVERY_MS, foldDue } = require('../lib/member-map-fold');
+
+test('FOLD_EVERY_MS: is exactly one hour in milliseconds', () => {
+  assert.equal(FOLD_EVERY_MS, 60 * 60 * 1000);
+  assert.equal(FOLD_EVERY_MS, 3600000);
+});
+
+test('FOLD_EVERY_MS: is a positive finite number safe for timestamp math', () => {
+  assert.equal(typeof FOLD_EVERY_MS, 'number');
+  assert.ok(Number.isFinite(FOLD_EVERY_MS));
+  assert.ok(FOLD_EVERY_MS > 0);
+});
+
+test('FOLD_EVERY_MS: the due boundary sits exactly one interval after the last fold', () => {
+  const last = Date.parse('2024-03-10T00:00:00Z');
+  assert.equal(foldDue(new Date(last).toISOString(), last + FOLD_EVERY_MS), true);
+  assert.equal(foldDue(new Date(last).toISOString(), last + FOLD_EVERY_MS - 1), false);
+  assert.equal(foldDue(new Date(last).toISOString(), last + 2 * FOLD_EVERY_MS), true);
+});
+
+test('FOLD_EVERY_MS: an empty or unparsable last fold is always due', () => {
+  const now = Date.parse('2024-03-10T00:00:00Z');
+  assert.equal(foldDue('', now), true);
+  assert.equal(foldDue(null, now), true);
+  assert.equal(foldDue('not-a-date', now), true);
+});
+}
+
+// ---- test/engine-registry--roster-max-text.test.js ----
+{
+const { rosterMaxText } = require('../lib/engine-registry');
+
+test('rosterMaxText renders whole hours, whole minutes, and bare seconds', () => {
+  assert.equal(rosterMaxText(7200), 'max 2h');
+  assert.equal(rosterMaxText(1200), 'max 20 min');
+  assert.equal(rosterMaxText(90), 'max 90s');
+});
+
+test('rosterMaxText picks the largest clean unit at boundaries', () => {
+  assert.equal(rosterMaxText(3600), 'max 1h');
+  assert.equal(rosterMaxText(60), 'max 1 min');
+  assert.equal(rosterMaxText(61), 'max 61s');
+  assert.equal(rosterMaxText(3599), 'max 3599s');
+  // Seconds that arrive as a string still render.
+  assert.equal(rosterMaxText('120'), 'max 2 min');
+});
+
+test('rosterMaxText returns empty text for unusable input', () => {
+  for (const bad of [0, -30, NaN, Infinity, -Infinity, undefined, null, 'abc', '']) {
+    assert.equal(rosterMaxText(bad), '', `expected "" for ${String(bad)}`);
+  }
+});
+}
+
+// ---- test/pack-capabilities--assert-pack-capability-policy.test.js ----
+{
+const { assertPackCapabilityPolicy } = require('../lib/pack-capabilities');
+
+test('returns a legacy policy when permissions are absent', () => {
+  for (const value of [undefined, null]) {
+    assert.deepEqual(assertPackCapabilityPolicy(value), {
+      status: 'legacy',
+      requested: [],
+      grantedCapabilities: [],
+      tools: [],
+    });
+  }
+});
+
+test('returns an enforced policy with tools in canonical order', () => {
+  const policy = assertPackCapabilityPolicy(['host.shell', 'pack.read']);
+  assert.equal(policy.status, 'enforced');
+  assert.deepEqual(policy.requested, ['host.shell', 'pack.read']);
+  assert.deepEqual(policy.grantedCapabilities, ['host.shell', 'pack.read']);
+  // Tool list follows TOOL_ORDER, not the order permissions were declared.
+  assert.deepEqual(policy.tools, ['Read', 'Glob', 'Grep', 'Skill', 'Bash']);
+});
+
+test('treats an empty permissions array as enforced with no tools', () => {
+  const policy = assertPackCapabilityPolicy([]);
+  assert.equal(policy.status, 'enforced');
+  assert.deepEqual(policy.requested, []);
+  assert.deepEqual(policy.grantedCapabilities, []);
+  assert.deepEqual(policy.tools, []);
+});
+
+test('grants the union of tools across capabilities without duplicates', () => {
+  const policy = assertPackCapabilityPolicy(['pack.write', 'web.read']);
+  assert.equal(policy.status, 'enforced');
+  assert.deepEqual(policy.tools, [
+    'Read', 'Glob', 'Grep', 'Skill', 'Edit', 'Write', 'WebFetch', 'WebSearch',
+  ]);
+});
+
+test('throws a pack.json error for non-array permissions', () => {
+  for (const value of ['pack.read', 42, { capability: 'pack.read' }, true]) {
+    assert.throws(
+      () => assertPackCapabilityPolicy(value),
+      /^Error: pack\.json permissions must be an array of canonical capabilities/,
+    );
+  }
+});
+
+test('throws a pack.json error for malformed, unknown, or duplicate entries', () => {
+  assert.throws(
+    () => assertPackCapabilityPolicy([' pack.read']),
+    /pack\.json permissions entries must be non-empty strings without surrounding whitespace/,
+  );
+  assert.throws(
+    () => assertPackCapabilityPolicy(['']),
+    /pack\.json permissions entries must be non-empty strings/,
+  );
+  assert.throws(
+    () => assertPackCapabilityPolicy(['pack.read', 'pack.fly']),
+    /pack\.json unknown capability "pack\.fly"/,
+  );
+  assert.throws(
+    () => assertPackCapabilityPolicy(['pack.read', 'pack.read']),
+    /pack\.json duplicate capability "pack\.read"/,
+  );
+});
+}
+
+// ---- test/mission-protected-lane--unreadable-mission-guard.test.js ----
+{
+const { unreadableMissionGuard } = require('../lib/mission-protected-lane');
+
+test('an Error input pauses for retry and carries the error message', () => {
+  const result = unreadableMissionGuard(new Error('git diff blew up'));
+
+  assert.equal(result.ok, false);
+  assert.equal(result.allowed, false);
+  assert.equal(result.status, 'paused-for-retry');
+  assert.equal(result.unreadable, true);
+  assert.equal(result.detail, 'git diff blew up');
+  assert.equal(
+    result.reason,
+    'mission diff could not be read; repair the tooling failure and rerun',
+  );
+  assert.deepEqual(result.surfaces, ['unreadable diff']);
+  assert.deepEqual(result.matches, []);
+});
+
+test('a non-Error input is stringified into the detail field', () => {
+  const result = unreadableMissionGuard('spawn git ENOENT');
+
+  assert.equal(result.ok, false);
+  assert.equal(result.allowed, false);
+  assert.equal(result.status, 'paused-for-retry');
+  assert.equal(result.unreadable, true);
+  assert.equal(result.detail, 'spawn git ENOENT');
+  assert.deepEqual(result.surfaces, ['unreadable diff']);
+});
+
+test('a missing input falls back to the unknown-failure detail', () => {
+  for (const input of [undefined, null, '', 0]) {
+    const result = unreadableMissionGuard(input);
+
+    assert.equal(result.ok, false);
+    assert.equal(result.allowed, false);
+    assert.equal(result.status, 'paused-for-retry');
+    assert.equal(result.unreadable, true);
+    assert.equal(result.detail, 'unknown diff read failure');
+    assert.deepEqual(result.surfaces, ['unreadable diff']);
+    assert.deepEqual(result.matches, []);
+  }
+});
+
+test('an object with a message uses it, one without stringifies itself', () => {
+  const withMessage = unreadableMissionGuard({ message: 'custom failure' });
+  assert.equal(withMessage.detail, 'custom failure');
+
+  const withoutMessage = unreadableMissionGuard({ code: 'ENOENT' });
+  assert.equal(withoutMessage.detail, '[object Object]');
+});
+}
+
+// ---- test/next-moves--is-generic-inbox-placeholder.test.js ----
+{
+const { isGenericInboxPlaceholder } = require('../lib/next-moves');
+
+test('isGenericInboxPlaceholder flags every known placeholder title', () => {
+  const placeholders = [
+    'dogfood tick',
+    'autopilot tick',
+    'mission tick',
+    'run tick',
+    'run one tick',
+    'tick',
+    'test idea',
+    'sample idea',
+    'placeholder idea',
+    'idea',
+    'todo',
+    'tbd',
+  ];
+  for (const title of placeholders) {
+    assert.strictEqual(isGenericInboxPlaceholder(title), true, `expected "${title}" to be flagged`);
+  }
+});
+
+test('isGenericInboxPlaceholder ignores case and stray whitespace', () => {
+  assert.strictEqual(isGenericInboxPlaceholder('AUTOPILOT TICK'), true);
+  assert.strictEqual(isGenericInboxPlaceholder('  Mission   Tick  '), true);
+  assert.strictEqual(isGenericInboxPlaceholder('\tTBD\n'), true);
+});
+
+test('isGenericInboxPlaceholder strips a leading title: prefix', () => {
+  assert.strictEqual(isGenericInboxPlaceholder('Title: idea'), true);
+  assert.strictEqual(isGenericInboxPlaceholder('title: todo'), true);
+});
+
+test('isGenericInboxPlaceholder leaves real titles alone', () => {
+  const realTitles = [
+    'fix the login redirect',
+    'tickets',
+    'todo list cleanup',
+    'the big idea',
+    'run tickets daily',
+    'tick tock',
+  ];
+  for (const title of realTitles) {
+    assert.strictEqual(isGenericInboxPlaceholder(title), false, `expected "${title}" to pass through`);
+  }
+});
+
+test('isGenericInboxPlaceholder returns false for empty and missing input', () => {
+  assert.strictEqual(isGenericInboxPlaceholder(''), false);
+  assert.strictEqual(isGenericInboxPlaceholder('   '), false);
+  assert.strictEqual(isGenericInboxPlaceholder('title:'), false);
+  assert.strictEqual(isGenericInboxPlaceholder(null), false);
+  assert.strictEqual(isGenericInboxPlaceholder(undefined), false);
+});
+}
+
+// ---- test/security-scan--pii-rules.test.js ----
+{
+const { PII_RULES, scanLine, scanText } = require('../lib/security-scan');
+
+// PII_RULES is plain data (four rule objects with a regex each), so these tests
+// run the patterns directly. Nothing here touches the disk, env, or clock.
+
+const byId = Object.fromEntries(PII_RULES.map((r) => [r.id, r]));
+
+function hit(id, text) {
+  const m = byId[id].re.exec(text);
+  return m ? m[0] : null;
+}
+
+test('PII_RULES lists the four pii rules with usable shape', () => {
+  assert.ok(Array.isArray(PII_RULES));
+  assert.deepEqual(PII_RULES.map((r) => r.id), ['home-path', 'windows-home-path', 'email', 'phone']);
+  for (const rule of PII_RULES) {
+    assert.equal(rule.cat, 'pii');
+    assert.ok(rule.re instanceof RegExp, `${rule.id} has a regex`);
+    assert.equal(rule.re.global, false, `${rule.id} must not be global (exec would carry state)`);
+    assert.ok(['low', 'medium'].includes(rule.sev), `${rule.id} severity`);
+    assert.ok(rule.why && rule.why.length > 0, `${rule.id} explains itself`);
+  }
+  assert.equal(byId['home-path'].sev, 'medium');
+  assert.equal(byId['windows-home-path'].sev, 'medium');
+  assert.equal(byId.email.sev, 'low');
+  assert.equal(byId.phone.sev, 'low');
+});
+
+test('home-path catches personal unix paths and skips CI and system users', () => {
+  assert.equal(hit('home-path', 'cwd: /Users/someuser/arena/project'), '/Users/someuser');
+  assert.equal(hit('home-path', 'path = /home/jdoe/secret/app'), '/home/jdoe');
+  assert.equal(hit('home-path', 'at /HOME/Bob/x'), '/HOME/Bob', 'match is case-insensitive');
+
+  for (const safe of [
+    '/home/runner/work/repo',
+    '/home/ubuntu/app',
+    '/home/user/app',
+    '/home/node/app',
+    '/Users/root/x',
+  ]) {
+    assert.equal(hit('home-path', safe), null, `${safe} is a generic path`);
+  }
+
+  // edge: no username at all, or a username that does not start with a letter
+  assert.equal(hit('home-path', '/Users/'), null);
+  assert.equal(hit('home-path', '/Users/9abc/x'), null);
+  assert.equal(hit('home-path', ''), null);
+});
+
+test('windows-home-path catches a user folder but not Public', () => {
+  assert.equal(hit('windows-home-path', 'C:\\Users\\jdoe\\Desktop'), 'C:\\Users\\jdoe');
+  assert.equal(hit('windows-home-path', 'D:\\Users\\jdoe'), 'D:\\Users\\jdoe');
+  assert.equal(hit('windows-home-path', 'C:\\Users\\Public\\Documents'), null);
+  assert.equal(hit('windows-home-path', 'C:/Users/jdoe'), null, 'forward slashes are the unix rule\'s job');
+  assert.equal(hit('windows-home-path', 'no path here'), null);
+});
+
+test('email catches real addresses and skips example, test, and local domains', () => {
+  assert.equal(hit('email', 'contact jane.doe@acme.com now'), 'jane.doe@acme.com');
+  assert.equal(hit('email', 'bob+tag@mail.acme.io'), 'bob+tag@mail.acme.io');
+
+  for (const safe of [
+    'a@example.com',
+    'a@example.org',
+    'a@sentry.io',
+    'a@test.com',
+    'a@localhost.com',
+    'a@foo.local.com',
+    'a@sub.acme.com',
+  ]) {
+    assert.equal(hit('email', safe), null, `${safe} is placeholder noise`);
+  }
+
+  // edge: an unlisted top-level domain is not flagged, and bare text has no address
+  assert.equal(hit('email', 'a@acme.xyz'), null);
+  assert.equal(hit('email', 'just text, no at sign'), null);
+});
+
+test('phone catches common formats and ignores digit runs that are not phones', () => {
+  assert.equal(hit('phone', 'call 415-555-0134 today'), '415-555-0134');
+  assert.equal(hit('phone', 'call (415) 555-0134'), '(415) 555-0134');
+  assert.equal(hit('phone', 'call +1 415 555 0134'), '+1 415 555 0134');
+  assert.equal(hit('phone', 'call 1.415.555.0134'), '1.415.555.0134');
+
+  assert.equal(hit('phone', 'call 4155550134'), null, 'unseparated digits are skipped');
+  assert.equal(hit('phone', 'version 1.2.3.4567'), null);
+  assert.equal(hit('phone', 'ip 192.168.100.1234'), null);
+  assert.equal(hit('phone', 'id 4415-555-01345'), null, 'longer digit groups are not phones');
+  assert.equal(hit('phone', ''), null);
+});
+
+test('scanLine with PII_RULES reports findings and honors the skip rules', () => {
+  const found = scanLine('mail jane@acme.com', PII_RULES);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].rule, 'email');
+  assert.equal(found[0].sev, 'low');
+  assert.equal(found[0].cat, 'pii');
+  assert.equal(found[0].snippet, 'jane@acme.com');
+
+  // role addresses are skipped by the line-level email filter
+  assert.deepEqual(scanLine('mail support@acme.com', PII_RULES), []);
+  // the opt-out marker silences the whole line
+  assert.deepEqual(scanLine('mail jane@acme.com # atris-allow-secret', PII_RULES), []);
+  // empty and non-matching lines give no findings
+  assert.deepEqual(scanLine('', PII_RULES), []);
+  assert.deepEqual(scanLine('const x = 1;', PII_RULES), []);
+
+  // one line can trip several rules at once
+  const both = scanLine('/Users/bob/notes.txt bob@acme.com', PII_RULES).map((f) => f.rule).sort();
+  assert.deepEqual(both, ['email', 'home-path']);
+});
+
+test('scanText with PII_RULES numbers lines from one and handles empty input', () => {
+  const text = 'clean\n/Users/bob/x\n\n(415) 555-0134';
+  const found = scanText(text, PII_RULES);
+  assert.deepEqual(found.map((f) => [f.rule, f.line]), [['home-path', 2], ['phone', 4]]);
+  assert.equal(found[0].snippet, '/Users/bob');
+  assert.equal(found[1].snippet, '(415) 555-0134');
+
+  assert.deepEqual(scanText('', PII_RULES), []);
+  assert.deepEqual(scanText(null, PII_RULES), []);
+});
+}
+
+// ---- test/member-progress--run-marker.test.js ----
+{
+const { runMarker, newRunToken } = require('../lib/member-progress');
+
+test('runMarker joins member and token into one marker line', () => {
+  assert.equal(runMarker('growth', '0123456789abcdef'), 'atris-run growth 0123456789abcdef');
+  assert.equal(runMarker('a', 'b'), 'atris-run a b');
+});
+
+test('runMarker wraps a fresh run token so stop can match the process', () => {
+  const token = newRunToken();
+  const marker = runMarker('growth', token);
+  assert.match(marker, /^atris-run growth [0-9a-f]{16}$/);
+
+  // member-board escapes the marker, then demands it right after the
+  // shell's ': ' no-op or the engine's -p flag, as whole words.
+  const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const shellShape = new RegExp(`^\\S+\\s+-lc\\s+:\\s+${escaped};`);
+  const promptShape = new RegExp(`^\\S+\\s+-p\\s+${escaped}(?=\\s|\\\\012|\\?|$)`);
+  // ps prints argv joined by spaces, so the shell's quote marks are gone.
+  assert.ok(shellShape.test(`sh -lc : ${marker}; cd /repo && claude`), marker);
+  assert.ok(promptShape.test(`claude -p ${marker}\nobjective`), marker);
+
+  // Another member's marker must not match this member's process line.
+  const other = runMarker('review', token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const otherShape = new RegExp(`^\\S+\\s+-lc\\s+:\\s+${other};`);
+  assert.ok(!otherShape.test(`sh -lc : ${marker}; cd /repo && claude`));
+});
+
+test('runMarker passes its arguments through verbatim', () => {
+  // No sanitizing here: safeMember() is the gate that strips bad member
+  // names before they reach a filename, runMarker just formats.
+  assert.equal(runMarker('growth member', 't o k'), 'atris-run growth member t o k');
+  assert.equal(runMarker('a.b-c_d', 'x'), 'atris-run a.b-c_d x');
+});
+
+test('runMarker with missing arguments still returns the prefix', () => {
+  assert.equal(runMarker(), 'atris-run undefined undefined');
+  assert.equal(runMarker('growth'), 'atris-run growth undefined');
+  assert.equal(runMarker('', ''), 'atris-run  ');
+});
+}
+
+// ---- test/brief-ledger--render-brief-review.test.js ----
+{
+const { renderBriefReview } = require('../lib/brief-ledger');
+
+function makeItem(overrides = {}) {
+  return {
+    brief_id: 'brief-test-1',
+    ts: '2026-01-02T03:00:00.000Z',
+    engine: 'codex',
+    prompt_text: 'fix the thing',
+    signals: {
+      engine: 'codex',
+      prompt_words: 3,
+      has_named_verify: true,
+      had_exit_criteria: true,
+      time_to_land_ms: 5 * 60 * 1000,
+    },
+    ...overrides,
+  };
+}
+
+test('renderBriefReview renders counts and item rows for a populated review', () => {
+  const review = {
+    schema: 'atris.brief.review.v1',
+    count: 3,
+    groups: {
+      pass: [makeItem({ brief_id: 'b1', task_id: 'T-9' })],
+      partial: [],
+      fail: [
+        makeItem({
+          brief_id: 'b2',
+          engine: 'claude',
+          prompt_text: 'investigate flaky gate',
+          signals: {
+            engine: 'claude',
+            prompt_words: 3,
+            has_named_verify: false,
+            had_exit_criteria: true,
+            time_to_land_ms: null,
+          },
+        }),
+      ],
+      open: [
+        makeItem({
+          brief_id: 'b3',
+          engine: '',
+          task_id: '',
+          mission_id: '',
+          prompt_text: 'open work item',
+          signals: {
+            engine: '',
+            prompt_words: 0,
+            has_named_verify: false,
+            had_exit_criteria: false,
+            time_to_land_ms: null,
+          },
+        }),
+      ],
+    },
+  };
+
+  const out = renderBriefReview(review);
+  const lines = out.split('\n');
+
+  assert.equal(lines[0], 'brief review: 3 recent briefs | pass 1, partial 0, fail 1, open 1');
+  assert.ok(lines.includes('pass: recorded'));
+  assert.ok(lines.includes('partial: none'));
+  assert.ok(lines.includes('fail: recorded'));
+  assert.ok(lines.includes('open: recorded'));
+
+  const passRow = lines.find((line) => line.startsWith('- codex'));
+  assert.equal(passRow, '- codex | 3 words | verify yes | exit yes | land 5m | task T-9');
+
+  const failRow = lines.find((line) => line.startsWith('- claude'));
+  assert.equal(failRow, '- claude | 3 words | verify no | exit yes | land not landed | investigate flaky gate');
+
+  const openRow = lines.find((line) => line.startsWith('- unknown'));
+  assert.equal(openRow, '- unknown | 0 words | verify no | exit no | land not landed | open work item');
+
+  assert.ok(!out.includes('lessons:'));
+});
+
+test('renderBriefReview renders an empty review without throwing', () => {
+  const out = renderBriefReview();
+  const lines = out.split('\n');
+
+  assert.equal(lines[0], 'brief review: 0 recent briefs | pass 0, partial 0, fail 0, open 0');
+  for (const key of ['pass', 'partial', 'fail', 'open']) {
+    assert.ok(lines.includes(`${key}: none`), `expected "${key}: none" in output`);
+  }
+  assert.equal(lines.filter((line) => line.startsWith('- ')).length, 0);
+});
+
+test('renderBriefReview caps each group at five rows and truncates long titles', () => {
+  const items = Array.from({ length: 7 }, (_, i) =>
+    makeItem({ brief_id: `b${i}`, task_id: `T-${i}` })
+  );
+  items[0] = makeItem({ brief_id: 'b-long', task_id: `T-${'x'.repeat(100)}` });
+
+  const review = { count: 7, groups: { pass: items } };
+  const lines = renderBriefReview(review).split('\n');
+
+  const rows = lines.filter((line) => line.startsWith('- '));
+  assert.equal(rows.length, 5);
+  assert.ok(rows[0].endsWith('...'));
+  assert.equal(rows[0].split(' | ').pop().length, 72);
+});
+
+test('renderBriefReview renders lessons when asked and falls back when empty', () => {
+  const withLessons = {
+    count: 1,
+    groups: { pass: [makeItem()] },
+    lessons: ['briefs with a named verify command land 1 of 1.'],
+  };
+  const out = renderBriefReview(withLessons, { lessons: true });
+  assert.ok(out.includes('lessons:'));
+  assert.ok(out.includes('- briefs with a named verify command land 1 of 1.'));
+
+  const empty = renderBriefReview({ count: 0, groups: {}, lessons: [] }, { lessons: true });
+  assert.ok(empty.includes('lessons: not enough data yet'));
+
+  const noFlag = renderBriefReview(withLessons);
+  assert.ok(!noFlag.includes('lessons:'));
+});
+}
+
+// ---- test/deck-from-md--split-body.test.js ----
+{
+const { splitBody } = require('../lib/deck-from-md');
+
+test('splitBody groups consecutive prose lines into paragraphs and collects bullets', () => {
+  const { bullets, paras } = splitBody([
+    'First line',
+    'second line',
+    '',
+    '- one',
+    '- two',
+    'tail para',
+  ]);
+  assert.deepEqual(bullets, ['one', 'two']);
+  assert.deepEqual(paras, ['First line second line', 'tail para']);
+});
+
+test('splitBody treats blockquotes as their own paragraph and trims padding', () => {
+  const { bullets, paras } = splitBody([
+    '  > quoted line  ',
+    '  *  star bullet   ',
+    '\t+ plus bullet',
+  ]);
+  assert.deepEqual(bullets, ['star bullet', 'plus bullet']);
+  assert.deepEqual(paras, ['quoted line']);
+});
+
+test('splitBody on empty and whitespace-only input returns empty lists', () => {
+  assert.deepEqual(splitBody([]), { bullets: [], paras: [] });
+  assert.deepEqual(splitBody(['', '   ', '\t']), { bullets: [], paras: [] });
+});
+}
+
+// ---- test/html-render--blocks.test.js ----
+{
+const { BLOCKS } = require('../lib/html-render');
+
+test('BLOCKS.title renders a hero section with headline, sub, and brand mark', () => {
+  const html = BLOCKS.title(
+    { headline: 'Ship **fast**', sub: 'A subtitle.' },
+    { brand: { name: 'Aurora', accent: '.' } },
+  );
+  assert.ok(html.includes('data-atris-block="hero"'));
+  assert.ok(html.includes('<h1>Ship <span class="accent">fast</span></h1>'));
+  assert.ok(html.includes('<div class="mark">Aurora<b>.</b></div>'));
+  assert.ok(html.includes('<p class="sub">A subtitle.</p>'));
+});
+
+test('BLOCKS.statement escapes markup so injected HTML cannot run', () => {
+  const html = BLOCKS.statement({ text: '<img src=x onerror=alert(1)>' });
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+});
+
+test('BLOCKS.statement falls back to headline and sanitizes em dashes', () => {
+  const html = BLOCKS.statement({ headline: 'one — two' });
+  assert.ok(html.includes('<h2 class="big">one, two</h2>'));
+  assert.ok(!html.includes('—'));
+});
+
+test('BLOCKS.columns caps the grid class at c4 and renders an empty grid for no columns', () => {
+  const many = {
+    heading: 'Six',
+    columns: Array.from({ length: 6 }, (_, i) => ({ h: `H${i}`, b: `b${i}` })),
+  };
+  const html = BLOCKS.columns(many);
+  assert.ok(html.includes('class="cols c4"'));
+  assert.ok(html.includes('<h2 class="heading">Six</h2>'));
+  assert.ok(html.includes('<h3>H5</h3>'));
+
+  const none = BLOCKS.columns({});
+  assert.ok(none.includes('class="cols c0"'));
+  assert.ok(!none.includes('<div class="col">'));
+});
+
+test('BLOCKS.bignumber accepts value as a fallback for number', () => {
+  const html = BLOCKS.bignumber({ value: 42, label: 'answers' });
+  assert.ok(html.includes('data-atris-block="bignumber"'));
+  assert.ok(html.includes('<div class="num">42</div>'));
+  assert.ok(html.includes('<div class="num-label">answers</div>'));
+});
+
+test('BLOCKS.quote with an empty spec emits an empty blockquote and no cite', () => {
+  const html = BLOCKS.quote({});
+  assert.ok(html.includes('data-atris-block="quote"'));
+  assert.ok(html.includes('<blockquote></blockquote>'));
+  assert.ok(!html.includes('<cite>'));
+});
+
+test('BLOCKS.toc uses the item href as the title when title is missing', () => {
+  const html = BLOCKS.toc({ items: [{ href: 'guide.html' }] });
+  assert.ok(html.includes('<a class="toc-item" href="guide.html"><h3>guide.html</h3></a>'));
+});
+
+test('BLOCKS.close renders buttons only when provided and defaults the brand to Atris', () => {
+  const withBtn = BLOCKS.close(
+    { tagline: 'Go.', buttons: [{ label: 'Open', primary: true }] },
+    { brand: { name: 'Aurora' } },
+  );
+  assert.ok(withBtn.includes('<a class="btn primary">Open</a>'));
+  assert.ok(withBtn.includes('<p class="tagline">Go.</p>'));
+
+  const bare = BLOCKS.close({}, {});
+  assert.ok(!bare.includes('class="btns"'));
+  assert.ok(bare.includes('<div class="mark">Atris</div>'));
+});
+}
+
+// ---- test/campaign-lanes--open-lane-asks.test.js ----
+{
+const { openLaneAsks, LANE_ASK_KIND } = require('../lib/campaign-lanes');
+
+function opened(askId, lane, extra = {}) {
+  return { type: 'ask_opened', actor: 'campaign-loop', data: { ask_id: askId, kind: LANE_ASK_KIND, lane, ...extra } };
+}
+
+function answered(askId, answer = 'yes') {
+  return { type: 'ask_answered', actor: 'human:keshav', data: { ask_id: askId, answer } };
+}
+
+test('returns an empty set when there are no events', () => {
+  for (const input of [undefined, null, []]) {
+    const result = openLaneAsks(input);
+    assert.ok(result instanceof Set);
+    assert.equal(result.size, 0);
+  }
+});
+
+test('an opened protected-lane ask shows its lane until it is answered', () => {
+  assert.deepEqual([...openLaneAsks([opened('a1', 'billing')])], ['billing']);
+  assert.equal(openLaneAsks([opened('a1', 'billing'), answered('a1')]).size, 0);
+});
+
+test('an answer closes the ask whatever the answer says', () => {
+  assert.equal(openLaneAsks([opened('a1', 'security'), answered('a1', 'no')]).size, 0);
+});
+
+test('only the answered ask closes, other lanes stay open', () => {
+  const events = [opened('a1', 'billing'), opened('a2', 'security'), opened('a3', 'deploy'), answered('a2')];
+  assert.deepEqual([...openLaneAsks(events)].sort(), ['billing', 'deploy']);
+});
+
+test('two open asks on the same lane collapse to one lane, and one answer leaves the lane open', () => {
+  const events = [opened('a1', 'billing'), opened('a2', 'billing')];
+  assert.deepEqual([...openLaneAsks(events)], ['billing']);
+  assert.deepEqual([...openLaneAsks([...events, answered('a1')])], ['billing']);
+  assert.equal(openLaneAsks([...events, answered('a1'), answered('a2')]).size, 0);
+});
+
+test('an answer to an unknown ask closes nothing', () => {
+  assert.deepEqual([...openLaneAsks([opened('a1', 'billing'), answered('zzz')])], ['billing']);
+});
+
+test('an answer that arrives before its ask does not stop that ask from opening', () => {
+  assert.deepEqual([...openLaneAsks([answered('a1'), opened('a1', 'billing')])], ['billing']);
+});
+
+test('a lane can be asked again after an earlier ask on it was answered', () => {
+  const events = [opened('a1', 'billing'), answered('a1'), opened('a2', 'billing')];
+  assert.deepEqual([...openLaneAsks(events)], ['billing']);
+});
+
+test('ignores asks of other kinds and asks with no lane', () => {
+  const events = [
+    { type: 'ask_opened', actor: 'campaign-loop', data: { ask_id: 'o1', kind: 'budget', lane: 'billing' } },
+    { type: 'ask_opened', actor: 'campaign-loop', data: { ask_id: 'o2', lane: 'billing' } },
+    { type: 'ask_opened', actor: 'campaign-loop', data: { ask_id: 'o3', kind: LANE_ASK_KIND } },
+    { type: 'ask_opened', actor: 'campaign-loop', data: { ask_id: 'o4', kind: LANE_ASK_KIND, lane: '' } },
+    { type: 'ask_opened', actor: 'campaign-loop' },
+  ];
+  assert.equal(openLaneAsks(events).size, 0);
+});
+
+test('ignores events that are not ask events, and answers with no data', () => {
+  const events = [
+    { type: 'campaign_started', actor: 'frontend-dev', data: { title: 'Lock apps' } },
+    opened('a1', 'billing'),
+    { type: 'mission_started', actor: 'payments-infra', data: { mission_id: 'm1' } },
+    { type: 'ask_answered', actor: 'human:keshav' },
+    { type: 'judge_ran' },
+  ];
+  assert.deepEqual([...openLaneAsks(events)], ['billing']);
+});
+
+test('does not change the events it reads, and returns a fresh set each call', () => {
+  const events = [opened('a1', 'billing'), opened('a2', 'deploy'), answered('a2')];
+  const before = JSON.stringify(events);
+  const first = openLaneAsks(events);
+  const second = openLaneAsks(events);
+  assert.equal(JSON.stringify(events), before);
+  assert.notStrictEqual(first, second);
+  assert.deepEqual([...first], [...second]);
+});
+}
+
+// ---- test/auto-accept-certified--declared-candidate-path-values.test.js ----
+{
+const { declaredCandidatePathValues } = require('../lib/auto-accept-certified');
+
+test('declaredCandidatePathValues collects paths across metadata, review, and events', () => {
+  const task = {
+    metadata: {
+      files: ['lib/a.js', 'lib/b.js'],
+      diff_stats: { paths: 'test/a.test.js\nlib/c.js' },
+      result_trace: { changedFiles: ['lib/a.js'] },
+    },
+    review: {
+      result: { touched_files: ['lib/d.js'] },
+      result_trace: { artifact_paths: 'docs/x.md, docs/y.md' },
+    },
+    events: [
+      { payload: { result_trace: { files: ['lib/e.js'] } } },
+      { payload: { result_trace: { paths: 'lib/e.js' } } },
+      { payload: {} },
+      null,
+    ],
+  };
+  assert.deepEqual(declaredCandidatePathValues(task), [
+    'lib/a.js',
+    'lib/b.js',
+    'test/a.test.js',
+    'lib/c.js',
+    'lib/d.js',
+    'docs/x.md',
+    'docs/y.md',
+    'lib/e.js',
+  ]);
+});
+
+test('declaredCandidatePathValues reads every declared key variant on each source', () => {
+  const task = {
+    metadata: {
+      paths: ['one.js'],
+      touched_files: ['two.js'],
+      touchedFiles: ['three.js'],
+      changed_files: ['four.js'],
+      changedFiles: ['five.js'],
+      modified_files: ['six.js'],
+      modifiedFiles: ['seven.js'],
+      artifacts: ['eight.js'],
+      artifact_paths: ['nine.js'],
+      artifactPaths: ['ten.js'],
+      diffStats: { files: ['eleven.js'] },
+      git_diff_stats: { files: ['twelve.js'] },
+      gitDiffStats: { files: ['thirteen.js'] },
+      change_stats: { files: ['fourteen.js'] },
+      changeStats: { files: ['fifteen.js'] },
+    },
+  };
+  assert.deepEqual(declaredCandidatePathValues(task), [
+    'one.js',
+    'two.js',
+    'three.js',
+    'four.js',
+    'five.js',
+    'six.js',
+    'seven.js',
+    'eight.js',
+    'nine.js',
+    'ten.js',
+    'eleven.js',
+    'twelve.js',
+    'thirteen.js',
+    'fourteen.js',
+    'fifteen.js',
+  ]);
+});
+
+test('declaredCandidatePathValues handles strings, objects, and nested arrays', () => {
+  const task = {
+    metadata: {
+      files: [
+        '  spaced.js  ,other.js',
+        ['nested/one.js', { path: 'obj/path.js' }, { file: 'obj/file.js' }, { filename: 'obj/fname.js' }],
+        { path: 7, file: 'fallback/file.js' },
+        { name: 'not-a-path' },
+        42,
+        '',
+      ],
+      artifacts: 'line1.js\nline2.js\n\n',
+    },
+  };
+  assert.deepEqual(declaredCandidatePathValues(task), [
+    'spaced.js',
+    'other.js',
+    'nested/one.js',
+    'obj/path.js',
+    'obj/file.js',
+    'obj/fname.js',
+    'fallback/file.js',
+    'line1.js',
+    'line2.js',
+  ]);
+});
+
+test('declaredCandidatePathValues returns an empty list when nothing is declared', () => {
+  assert.deepEqual(declaredCandidatePathValues(null), []);
+  assert.deepEqual(declaredCandidatePathValues(undefined), []);
+  assert.deepEqual(declaredCandidatePathValues('not-a-task'), []);
+  assert.deepEqual(declaredCandidatePathValues({}), []);
+  assert.deepEqual(declaredCandidatePathValues({ metadata: 'nope', review: 5, events: 'nope' }), []);
+  assert.deepEqual(declaredCandidatePathValues({
+    metadata: { files: [], result_trace: 'not-an-object' },
+    review: { result: { files: null } },
+    events: [{ payload: { result_trace: 'not-an-object' } }, 'no-payload'],
+  }), []);
+});
+}
+
+// ---- test/deck-schema--has-content.test.js ----
+{
+const { hasContent } = require('../lib/deck-schema');
+
+test('hasContent returns true for values a slide field would carry', () => {
+  assert.equal(hasContent('title'), true);
+  assert.equal(hasContent(['a', 'b']), true);
+  assert.equal(hasContent({ rows: [] }), true);
+  assert.equal(hasContent(42), true);
+  assert.equal(hasContent(true), true);
+});
+
+test('hasContent returns false for empty and missing values', () => {
+  assert.equal(hasContent(null), false);
+  assert.equal(hasContent(undefined), false);
+  assert.equal(hasContent(''), false);
+  assert.equal(hasContent([]), false);
+  assert.equal(hasContent({}), false);
+  assert.equal(hasContent(false), false);
+});
+
+test('hasContent trims strings so whitespace-only text counts as empty', () => {
+  assert.equal(hasContent('   '), false);
+  assert.equal(hasContent('\t\n'), false);
+  assert.equal(hasContent('  x  '), true);
+});
+
+test('hasContent treats zero and NaN by their real truthiness rules', () => {
+  assert.equal(hasContent(0), true);
+  assert.equal(hasContent('0'), true);
+  assert.equal(hasContent(NaN), false);
+});
+}
+
+// ---- test/apply-gate--apply-sidecar-rel.test.js ----
+{
+const { applySidecarRel } = require('../lib/apply-gate');
+
+test('applySidecarRel builds the briefs path for a kind and id', () => {
+  assert.equal(
+    applySidecarRel('youtube', 'hint01'),
+    'atris/wiki/briefs/youtube-hint01.apply.md',
+  );
+  assert.equal(
+    applySidecarRel('x-search', 'agent-teams'),
+    'atris/wiki/briefs/x-search-agent-teams.apply.md',
+  );
+});
+
+test('applySidecarRel passes compound ids through verbatim', () => {
+  assert.equal(
+    applySidecarRel('youtube', 'abc123-s2'),
+    'atris/wiki/briefs/youtube-abc123-s2.apply.md',
+  );
+  assert.equal(
+    applySidecarRel('digest', '2026-01-15'),
+    'atris/wiki/briefs/digest-2026-01-15.apply.md',
+  );
+});
+
+test('applySidecarRel does not sanitize separators or spaces in id', () => {
+  assert.equal(
+    applySidecarRel('notes', 'a/b c'),
+    'atris/wiki/briefs/notes-a/b c.apply.md',
+  );
+});
+
+test('applySidecarRel returns a string for empty or missing args', () => {
+  assert.equal(applySidecarRel('', ''), 'atris/wiki/briefs/-.apply.md');
+  assert.equal(
+    applySidecarRel('learn', ''),
+    'atris/wiki/briefs/learn-.apply.md',
+  );
+  assert.equal(
+    applySidecarRel(),
+    'atris/wiki/briefs/undefined-undefined.apply.md',
+  );
+});
+}
+
+// ---- test/campaign-schema--timestamp.test.js ----
+{
+const { TIMESTAMP } = require('../lib/campaign-schema');
+
+test('TIMESTAMP accepts RFC 3339 strings with a zone', () => {
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00Z'), true);
+  assert.equal(TIMESTAMP.test('2026-01-01T00:00:00+05:30'), true);
+  assert.equal(TIMESTAMP.test('1999-12-31T23:59:59-08:00'), true);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00.5Z'), true);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00.123456789Z'), true);
+});
+
+test('TIMESTAMP captures date, time, fraction, and zone as groups', () => {
+  const match = TIMESTAMP.exec('2026-10-15T10:00:00.042+05:30');
+  assert.equal(match[1], '2026-10-15');
+  assert.equal(match[2], '10:00:00');
+  assert.equal(match[3], '042');
+  assert.equal(match[4], '+05:30');
+  const whole = TIMESTAMP.exec('2026-10-15T10:00:00Z');
+  assert.equal(whole[3], undefined);
+  assert.equal(whole[4], 'Z');
+});
+
+test('TIMESTAMP refuses strings without a zone or in the wrong shape', () => {
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00'), false);
+  assert.equal(TIMESTAMP.test('2026-10-15 10:00:00Z'), false);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00Z'), false);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00z'), false);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00+0530'), false);
+  assert.equal(TIMESTAMP.test('2026-10-15T10:00:00.1234567890Z'), false);
+});
+
+test('TIMESTAMP refuses empty and non-string input', () => {
+  assert.equal(TIMESTAMP.test(''), false);
+  assert.equal(TIMESTAMP.test('   '), false);
+  assert.equal(TIMESTAMP.test(null), false);
+  assert.equal(TIMESTAMP.test(undefined), false);
+});
+
+test('TIMESTAMP checks shape only, so impossible dates still match', () => {
+  assert.equal(TIMESTAMP.test('2026-99-99T99:99:99Z'), true);
+});
+}
+
+// ---- test/roster-models--model-label.test.js ----
+{
+// modelLabel turns a raw model name into the short label the roster view
+// shows: "claude-opus-5-5" reads as "opus 5.5", grok versions keep their
+// number, and names it does not know come back as written.
+
+const { modelLabel } = require('../lib/roster-models');
+
+test('modelLabel shortens claude names to family and version', () => {
+  assert.equal(modelLabel('claude-opus-5-5'), 'opus 5.5');
+  assert.equal(modelLabel('claude-sonnet-5'), 'sonnet 5');
+  assert.equal(modelLabel('claude-haiku-4-5'), 'haiku 4.5');
+  assert.equal(modelLabel('claude-fable-5-1'), 'fable 5.1');
+});
+
+test('modelLabel drops the dated suffix on claude names', () => {
+  assert.equal(modelLabel('claude-haiku-4-5-20251001'), 'haiku 4.5');
+  assert.equal(modelLabel('claude-opus-5-20251120'), 'opus 5');
+});
+
+test('modelLabel labels grok versions and the fast build', () => {
+  assert.equal(modelLabel('grok-4'), 'grok 4');
+  assert.equal(modelLabel('grok-4.1'), 'grok 4.1');
+  assert.equal(modelLabel('grok-4.1-build-fast'), 'grok 4.1 fast');
+  assert.equal(modelLabel('grok-3-build-fast'), 'grok 3 fast');
+});
+
+test('modelLabel passes through names it does not know', () => {
+  assert.equal(modelLabel('gpt-6-sol'), 'gpt-6-sol');
+  assert.equal(modelLabel('swe-2-max'), 'swe-2-max');
+  assert.equal(modelLabel('o3'), 'o3');
+});
+
+test('modelLabel leaves near-miss names untouched', () => {
+  // A three-digit minor or a trailing word breaks the pattern, so the name
+  // comes back as written instead of a wrong label.
+  assert.equal(modelLabel('claude-opus-5-123'), 'claude-opus-5-123');
+  assert.equal(modelLabel('claude-opus-5-5-preview'), 'claude-opus-5-5-preview');
+  assert.equal(modelLabel('grok-latest'), 'grok-latest');
+});
+
+test('modelLabel trims and coerces its input', () => {
+  assert.equal(modelLabel('  claude-opus-5-5  '), 'opus 5.5');
+  assert.equal(modelLabel('  gpt-6-sol\n'), 'gpt-6-sol');
+  assert.equal(modelLabel(123), '123');
+});
+
+test('modelLabel returns an empty string for missing input', () => {
+  assert.equal(modelLabel(''), '');
+  assert.equal(modelLabel('   '), '');
+  assert.equal(modelLabel(null), '');
+  assert.equal(modelLabel(undefined), '');
+  assert.equal(modelLabel(0), '');
+  assert.equal(modelLabel(false), '');
+});
+}
+
+// ---- test/self-drive--human-blocking-reasons.test.js ----
+{
+const { HUMAN_BLOCKING_REASONS, reasonClass } = require('../lib/self-drive');
+
+test('HUMAN_BLOCKING_REASONS holds exactly the three human-blocking classes', () => {
+  assert.ok(HUMAN_BLOCKING_REASONS instanceof Set);
+  assert.equal(HUMAN_BLOCKING_REASONS.size, 3);
+  assert.ok(HUMAN_BLOCKING_REASONS.has('auth-required'));
+  assert.ok(HUMAN_BLOCKING_REASONS.has('model-unavailable'));
+  assert.ok(HUMAN_BLOCKING_REASONS.has('rate-limit-exceeded-wall'));
+});
+
+test('membership matches after reasonClass normalizes messy input', () => {
+  assert.ok(HUMAN_BLOCKING_REASONS.has(reasonClass('Auth Required')));
+  assert.ok(HUMAN_BLOCKING_REASONS.has(reasonClass('  Model   Unavailable  ')));
+  assert.ok(HUMAN_BLOCKING_REASONS.has(reasonClass('RATE-LIMIT-EXCEEDED-WALL')));
+});
+
+test('machine-blocking, misspelled, and empty reasons are not human-blocking', () => {
+  for (const reason of ['repeated-error-runner-failed', 'verifier-failed', 'blocked', 'auth_required', 'auth', '']) {
+    assert.equal(HUMAN_BLOCKING_REASONS.has(reason), false, `expected "${reason}" to miss`);
+  }
+  assert.equal(HUMAN_BLOCKING_REASONS.has(undefined), false);
+  assert.equal(HUMAN_BLOCKING_REASONS.has(null), false);
+  assert.equal(HUMAN_BLOCKING_REASONS.has(reasonClass('auth_required')), false);
+});
+}
+
+// ---- test/first-minute--first-talk-build-command.test.js ----
+{
+const { firstTalkBuildCommand } = require('../lib/first-minute');
+
+const INSTALL_LINE = 'npm install -g @anthropic-ai/claude-code';
+
+test('firstTalkBuildCommand wraps the want in a quoted builder call', () => {
+  assert.equal(
+    firstTalkBuildCommand('claude', 'make a landing page'),
+    'claude "make a landing page"',
+  );
+  assert.equal(
+    firstTalkBuildCommand('codex', 'fix the login bug'),
+    'codex "fix the login bug"',
+  );
+});
+
+test('firstTalkBuildCommand collapses whitespace and trims the want', () => {
+  assert.equal(
+    firstTalkBuildCommand('cursor-agent', '  build   the\n  thing '),
+    'cursor-agent "build the thing"',
+  );
+});
+
+test('firstTalkBuildCommand escapes quotes, backslashes, dollars, and backticks', () => {
+  assert.equal(
+    firstTalkBuildCommand('claude', 'say "hi" $HOME `whoami` a\\b'),
+    'claude "say \\"hi\\" \\$HOME \\`whoami\\` a\\\\b"',
+  );
+});
+
+test('firstTalkBuildCommand returns the install line when no builder is installed', () => {
+  assert.equal(firstTalkBuildCommand(null, 'make a landing page'), INSTALL_LINE);
+  assert.equal(firstTalkBuildCommand('', 'make a landing page'), INSTALL_LINE);
+  assert.equal(firstTalkBuildCommand(false, 'make a landing page'), INSTALL_LINE);
+});
+
+test('firstTalkBuildCommand returns empty when the builder probe is skipped', () => {
+  assert.equal(firstTalkBuildCommand(undefined, 'make a landing page'), '');
+  assert.equal(firstTalkBuildCommand(), '');
+});
+
+test('firstTalkBuildCommand handles empty and non-string wants', () => {
+  assert.equal(firstTalkBuildCommand('claude', ''), 'claude ""');
+  assert.equal(firstTalkBuildCommand('claude'), 'claude ""');
+  assert.equal(firstTalkBuildCommand('claude', 42), 'claude "42"');
 });
 }
