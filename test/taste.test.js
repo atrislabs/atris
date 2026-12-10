@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 
 const { addTaste, listTaste, matchTaste } = require('../lib/taste-lessons');
 const { buildFleetPrompt } = require('../lib/fleet');
+const { tasteCommand } = require('../commands/taste');
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'atris.js');
@@ -154,6 +155,54 @@ test('malformed taste.json degrades to empty without crashing', () => {
     assert.deepEqual(listTaste({ root }), []);
     assert.deepEqual(matchTaste({ briefText: 'dashboard typography', scope: 'design', root }), []);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('taste extract measures a look, starts its canvas in the right home and never replaces one', () => {
+  const root = makeRoot();
+  const realHome = process.env.HOME;
+  const realTmp = process.env.TMPDIR;
+  process.env.HOME = path.join(root, 'home');
+  process.env.TMPDIR = root; // the measurements land inside the test folder and leave with it
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const calls = [];
+  const measure = (args) => {
+    calls.push(args);
+    if (args[0] === 'site') fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png');
+    if (args[0] === 'check') return 7; // the gate's own answer, passed through
+    return args[1].includes('down') ? 1 : 0;
+  };
+  const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure });
+  try {
+    assert.equal(run('extract', 'https://www.example.com/pricing', '--slices', 'all'), 0);
+    const reference = path.join(root, 'home', '.atris', 'taste', 'canvases', 'example-com');
+    assert.deepEqual(calls[0].slice(0, 2).concat(calls[0].slice(3)), ['site', 'https://www.example.com/pricing', '--slices', 'all']);
+    assert.deepEqual(fs.readdirSync(reference).sort(), ['.gitignore', 'canvas.js', 'index.html', 'source.png']);
+    assert.equal(fs.readFileSync(path.join(reference, '.gitignore'), 'utf8'), 'source.*\n');
+
+    fs.writeFileSync(path.join(reference, 'index.html'), 'filled in');
+    assert.equal(run('extract', 'https://example.com'), 0);
+    assert.equal(fs.readFileSync(path.join(reference, 'index.html'), 'utf8'), 'filled in');
+
+    fs.writeFileSync(path.join(root, 'poster.png'), 'png');
+    assert.equal(run('extract', 'poster.png', '--ours', '--name', 'our-look'), 0);
+    assert.ok(fs.existsSync(path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'source.png')));
+
+    assert.equal(run('extract', 'https://down.example'), 1);
+    assert.equal(fs.existsSync(path.join(root, 'home', '.atris', 'taste', 'canvases', 'down-example')), false);
+    assert.equal(run('extract', 'https://example.com', '--name', '../up'), 2);
+    assert.equal(run('extract', 'poster.png', '--click', 'Accept'), 2);
+
+    out.text = '';
+    assert.equal(run('canvases'), 0);
+    assert.deepEqual(out.text.trim().split('\n').map((line) => line.split('\t').filter((part, at) => at !== 2)), [['our-look', 'ours', 'starter, not filled in'], ['example-com', 'reference']]);
+    assert.equal(run('check', 'our-look'), 7);
+    assert.deepEqual(calls.at(-1), ['check', path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'index.html')]);
+    assert.equal(run('check', 'missing'), 2);
+  } finally {
+    process.env.HOME = realHome;
+    process.env.TMPDIR = realTmp;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

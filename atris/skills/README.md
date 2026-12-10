@@ -52,6 +52,7 @@ Each line says what the skill does and when to open it. A skill with a review po
 
 ### Making things
 
+- Turn a site, image, video or app into a canvas of its taste in real code. Open [extract-taste](extract-taste/SKILL.md) when you study a look or build from a saved canvas.
 - Frontend rules that keep a screen from looking generated. Open [design](design/SKILL.md) when you build or review UI. Policy: `policies/atris-design.md`.
 - Backend rules that keep code simple. Open [backend](backend/SKILL.md) when you build an API or service. Policy: `policies/atris-backend.md`.
 - Break a giant source file into feature folders with named owners and prove nothing changed. Open [feature-folders](feature-folders/SKILL.md) when one file has grown too big to read or edit safely.
