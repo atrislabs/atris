@@ -3962,7 +3962,7 @@ function heldWriters() {
   return { calls, run };
 }
 
-const until = async (cond, n = 50) => { for (let i = 0; i < n && !cond(); i += 1) await tick(); };
+const until = async (cond, ms = 2000) => { for (const end = Date.now() + ms; !cond();) { if (Date.now() >= end) throw new Error('the expected model call never started'); await tick(); } };
 
 test('swarm: three writers start at once, each judged as it lands; the first that passes wins and every other call is stopped', async () => {
   const root = workspace();
@@ -4040,10 +4040,10 @@ test('swarm: nothing passes inside the budget: the best draft so far is the card
   assert.ok(writers.calls.length >= 4, 'the turned-down writer tried again in the time left');
   assert.ok(writers.calls.filter((c, i) => i !== 0).every(c => c.stopped), 'every writer still going was stopped');
   assert.equal(events.filter(e => e.say).pop().say, 'out of time. bringing the best one so far');
-  // a draft whose second look is still out when time runs out is shown not double-checked
+  // a draft whose second look is still out when time runs out is shown not double-checked; a tiny budget can end before a loaded runner starts any writer
   const late = heldWriters();
   const looks = heldWriters();
-  const lateRun = gmBet.generateBet({ workspaceRoot: root, today: TODAY, ledgerFile: path.join(root, 'bets.jsonl'), budgetMs: 400, deps: { ...fixtureDeps, runModel: late.run, runSkeptic: looks.run } });
+  const lateRun = gmBet.generateBet({ workspaceRoot: root, today: TODAY, ledgerFile: path.join(root, 'bets.jsonl'), budgetMs: 1500, deps: { ...fixtureDeps, runModel: late.run, runSkeptic: looks.run } });
   await until(() => late.calls.length === 3);
   late.calls[1].answer(JSON.stringify(goodBet()));
   const unchecked = await lateRun;
