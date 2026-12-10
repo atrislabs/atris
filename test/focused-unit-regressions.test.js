@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 // Self-contained focused regression files run together here. Each block is one
 // former one-file regression: same assertions, without a Node process per file.
@@ -11505,5 +11508,1417 @@ test('JSON mode and missing output callbacks return without inspecting the lesso
   for (const output of [undefined, null, false, 'output', {}]) {
     assert.strictEqual(printLearnerCheckGate(output, null, { includeCheck: true }), undefined);
   }
+});
+}
+
+// ---- test/close--upsert-source-flag.test.js ----
+{
+const { upsertSourceFlag } = require('../commands/close');
+
+const now = '2026-02-03T12:00:00.000Z';
+
+function fixture(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-upsert-source-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  return cwd;
+}
+
+function ledger(cwd) {
+  return path.join(cwd, '.atris', 'state', 'closure.jsonl');
+}
+
+function events(cwd) {
+  return fs.readFileSync(ledger(cwd), 'utf8').trim().split('\n').map(JSON.parse);
+}
+
+test('files a normalized source and persists the returned event with candidate fields', (t) => {
+  const cwd = fixture(t);
+  const result = upsertSourceFlag({
+    source: '  watch:notes\n draft  ',
+    what: 'review the draft',
+    owner: '  sam  ',
+    lane: 'life',
+    ttlDays: 5,
+    closeCondition: '  draft is\n approved  ',
+    probe: '  node   check.js  ',
+  }, cwd, { now });
+
+  assert.strictEqual(result.filed, true);
+  assert.strictEqual(result.refreshed, false);
+  assert.match(result.event.id, /^close-watch-notes-draft-[a-f0-9]{7}$/);
+  assert.deepStrictEqual(result.event, {
+    kind: 'opened',
+    at: now,
+    id: result.event.id,
+    what: 'review the draft',
+    owner: 'sam',
+    lane: 'life',
+    opened_at: now,
+    ttl_days: 5,
+    close_condition: 'draft is approved',
+    source: 'watch:notes draft',
+    probe: 'node check.js',
+  });
+  assert.deepStrictEqual(events(cwd), [result.event]);
+});
+
+test('refuses a new source at capacity but refreshes an existing source', (t) => {
+  const cwd = fixture(t);
+  const original = [];
+  for (let i = 0; i < 10; i += 1) {
+    original.push(upsertSourceFlag({ source: `task:${i}`, what: `review ${i}` }, cwd, { now }).event);
+  }
+  const before = fs.readFileSync(ledger(cwd), 'utf8');
+  assert.deepStrictEqual(upsertSourceFlag({ source: 'task:extra', what: 'extra' }, cwd, { now }), {
+    filed: false, refreshed: false, reason: 'full',
+  });
+  assert.strictEqual(fs.readFileSync(ledger(cwd), 'utf8'), before);
+
+  const later = '2026-02-04T12:00:00.000Z';
+  const refreshed = upsertSourceFlag({ source: '  task:0  ', what: 'review updated', lane: 'unknown' }, cwd, { now: later });
+  assert.strictEqual(refreshed.filed, true);
+  assert.strictEqual(refreshed.refreshed, true);
+  assert.deepStrictEqual(refreshed.event, {
+    kind: 'opened', at: later, id: original[0].id,
+    what: 'review updated', owner: 'operator', lane: 'code',
+    opened_at: later, ttl_days: 3,
+    close_condition: 'the source store resolves it', source: 'task:0',
+  });
+  assert.deepStrictEqual(events(cwd), [...original, refreshed.event]);
+});
+
+test('rejects absent or blank sources without creating a ledger', (t) => {
+  const cwd = fixture(t);
+  for (const candidate of [undefined, null, {}, { source: '' }, { source: ' \n\t ' }]) {
+    assert.throws(() => upsertSourceFlag(candidate, cwd, { now }), {
+      name: 'Error', message: 'source is required',
+    });
+  }
+  assert.strictEqual(fs.existsSync(ledger(cwd)), false);
+  assert.deepStrictEqual(fs.readdirSync(cwd), []);
+});
+}
+
+// ---- test/orb-context--collect-orb-context.test.js ----
+{
+const { collectOrbContext } = require('../lib/orb-context');
+
+// local noon, so the local day is Feb 12 in every time zone
+const now = new Date(2025, 1, 12, 12).getTime();
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-context-collect-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return {
+    root,
+    write(name, content) {
+      const target = path.join(root, name);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content);
+    },
+  };
+}
+
+test('collectOrbContext combines project notes, tasks, loops and caller threads', async (t) => {
+  const { root, write } = fixture(t);
+  write('now.md', '# 2025-02-12\nShipped the first pass.\n');
+  write('.atris/state/tasks.projection.json', JSON.stringify({
+    schema: 'atris.task_projection.v1',
+    tasks: [
+      { id: 'review-one', title: 'Check the release', status: 'review' },
+      { id: 'next-one', title: 'Write the guide', status: 'open', lane: 'docs' },
+    ],
+  }));
+  write('.atris/state/member-loops/alex.latest.json', JSON.stringify({ member: 'alex', mode: 'active' }));
+  write('.atris/state/member-loops/ignored.json', JSON.stringify({ member: 'ignored' }));
+
+  const result = await collectOrbContext(root, {
+    now,
+    threads: [{ id: 'conversation', title: 'Explore the dashboard', updatedAt: now - 3600000 }],
+  });
+
+  assert.strictEqual(result.schema, 'obelisk.orb_context.v1');
+  assert.deepStrictEqual(result.greeting_facts, {
+    threadCount: 1, warmThreadCount: 1, reviewCount: 1, doingCount: 0,
+    certifiedReviewCount: 0, stalledDoingCount: 0, failedCount: 0,
+    loopCount: 1, hasNow: true, hasJournalToday: true,
+  });
+  assert.deepStrictEqual(result.suggestions.map((s) => s.id), [
+    'review:review-one', 'resume:conversation', 'start:next-one',
+    'status', 'plan-today', 'look-around',
+  ]);
+  assert.strictEqual(result.suggestions[2].label, 'start: Write the guide');
+  assert.strictEqual(result.suggestions[2].side, 'docs');
+  assert.deepStrictEqual(result.beats, ['One thread is warm. One task waits for review.', 'Tap the next move.']);
+});
+
+test('collectOrbContext tolerates malformed files and rejects unsupported projections', async (t) => {
+  const { root, write } = fixture(t);
+  write('.atris/state/tasks.projection.json', '{broken');
+  write('.atris/state/member-loops/broken.latest.json', '{broken');
+  write('.atris/state/member-loops/empty.latest.json', JSON.stringify({}));
+  const malformed = await collectOrbContext(root, { now });
+  assert.strictEqual(malformed.greeting_facts.reviewCount, 0);
+  assert.strictEqual(malformed.greeting_facts.loopCount, 0);
+  assert.deepStrictEqual(malformed.suggestions.map((s) => s.id), [
+    'log-today', 'status', 'plan-today', 'look-around',
+  ]);
+  assert.strictEqual(malformed.suggestions[0].side, '2025-02-12');
+
+  write('.atris/state/tasks.projection.json', JSON.stringify({
+    schema: 'unsupported', tasks: [{ id: 'ignored', title: 'Ignore this', status: 'review' }],
+  }));
+  assert.deepStrictEqual(await collectOrbContext(root, { now }), malformed);
+  write('.atris/state/tasks.projection.json', JSON.stringify({
+    schema: 'atris.task_projection.v1', tasks: {},
+  }));
+  assert.deepStrictEqual(await collectOrbContext(root, { now }), malformed);
+});
+
+test('collectOrbContext leaves an empty folder untouched and handles invalid roots', async (t) => {
+  const { root } = fixture(t);
+  const result = await collectOrbContext(root, { now });
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+  assert.strictEqual(result.greeting_facts.hasNow, false);
+  assert.strictEqual(result.greeting_facts.hasJournalToday, false);
+  assert.strictEqual(result.greeting_facts.threadCount, 0);
+  assert.deepStrictEqual(result.beats, [
+    'Quiet workspace. Nothing is mid-flight.',
+    'Tap a starting move, or say it your way.',
+  ]);
+  assert.strictEqual(result.suggestions.find((s) => s.id === 'plan-today').side, 'fresh');
+  for (const invalidRoot of [null, '', 42]) {
+    assert.deepStrictEqual(await collectOrbContext(invalidRoot, { now }), result);
+  }
+});
+}
+
+// ---- test/wiki--read-wiki-status.test.js ----
+{
+const { readWikiStatus } = require('../lib/wiki');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-read-status-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function writeStatus(root, relativeDir, content) {
+  const wikiDir = path.join(root, relativeDir);
+  fs.mkdirSync(wikiDir, { recursive: true });
+  const statusPath = path.join(wikiDir, 'STATUS.md');
+  fs.writeFileSync(statusPath, content);
+  return { wikiDir, statusPath };
+}
+
+test('readWikiStatus returns the first four exact bullet lines from the canonical wiki', (t) => {
+  const root = fixture(t);
+  const paths = writeStatus(root, 'atris/wiki', [
+    '# Status', '', '- Last ingest: 2025-01-02', '  - nested',
+    '* alternate marker', '- Health: good', '- ', 'plain text',
+    '- Next move: review', '- Fifth bullet: omitted', '',
+  ].join('\n'));
+  writeStatus(root, 'wiki', '- legacy status');
+
+  assert.deepStrictEqual(readWikiStatus(root), {
+    ...paths,
+    bullets: ['- Last ingest: 2025-01-02', '- Health: good', '- ', '- Next move: review'],
+  });
+});
+
+test('readWikiStatus searches legacy and slug folders in priority order', (t) => {
+  const root = fixture(t);
+  const slugPaths = writeStatus(root, 'example/wiki', '- slug');
+  assert.deepStrictEqual(readWikiStatus(root, 'example'), { ...slugPaths, bullets: ['- slug'] });
+
+  const nestedPaths = writeStatus(root, 'atris/example/wiki', '- nested slug');
+  assert.deepStrictEqual(readWikiStatus(root, 'example'), { ...nestedPaths, bullets: ['- nested slug'] });
+
+  const legacyPaths = writeStatus(root, 'wiki', '- legacy');
+  assert.deepStrictEqual(readWikiStatus(root, 'example'), { ...legacyPaths, bullets: ['- legacy'] });
+});
+
+test('readWikiStatus returns null for no wiki and empty bullets for missing or empty status', (t) => {
+  const root = fixture(t);
+  assert.strictEqual(readWikiStatus(root), null);
+  const wikiDir = path.join(root, 'atris/wiki');
+  const statusPath = path.join(wikiDir, 'STATUS.md');
+  fs.mkdirSync(wikiDir, { recursive: true });
+  assert.deepStrictEqual(readWikiStatus(root), { wikiDir, statusPath, bullets: [] });
+  fs.writeFileSync(statusPath, '');
+  assert.deepStrictEqual(readWikiStatus(root), { wikiDir, statusPath, bullets: [] });
+  fs.writeFileSync(statusPath, '# Status\nNo bullet lines.\n');
+  assert.deepStrictEqual(readWikiStatus(root), { wikiDir, statusPath, bullets: [] });
+});
+
+test('readWikiStatus private mode reads only the private wiki', (t) => {
+  const root = fixture(t);
+  writeStatus(root, 'atris/wiki', '- public');
+  assert.strictEqual(readWikiStatus(root, 'example', 'private'), null);
+  const paths = writeStatus(root, '.atris/presidio', '- private');
+  assert.deepStrictEqual(readWikiStatus(root, 'example', 'private'), {
+    ...paths, bullets: ['- private'],
+  });
+});
+}
+
+// ---- test/sync--ensure-business-root-agent-adapters.test.js ----
+{
+const { ensureBusinessRootAgentAdapters } = require('../commands/sync');
+
+const adapters = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
+
+function temporaryRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-business-adapters-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('creates all three adapters with business metadata and is idempotent', (t) => {
+  const root = temporaryRoot(t);
+  assert.deepStrictEqual(
+    ensureBusinessRootAgentAdapters(root, { name: 'Example Studio', slug: 'example-studio' }),
+    adapters,
+  );
+  const contents = adapters.map((file) => fs.readFileSync(path.join(root, file), 'utf8'));
+  assert.match(contents[0], /^# AGENTS\.md - Example Studio Atris Workspace\n/);
+  assert.ok(contents[0].includes('for Example Studio (example-studio).'));
+  assert.ok(contents[0].includes(`Workspace root at creation: ${root}\n`));
+  assert.ok(contents[0].includes('atris business start'));
+  assert.strictEqual(contents[1], contents[0]);
+  assert.strictEqual(contents[2], contents[0]);
+  assert.deepStrictEqual(ensureBusinessRootAgentAdapters(root, { name: 'Changed' }), []);
+  adapters.forEach((file, index) => {
+    assert.strictEqual(fs.readFileSync(path.join(root, file), 'utf8'), contents[index]);
+  });
+});
+
+test('preserves custom and empty adapters while creating only missing files', (t) => {
+  const root = temporaryRoot(t);
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'custom instructions\n');
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), '');
+  assert.deepStrictEqual(ensureBusinessRootAgentAdapters(root, { slug: 'slug-only' }), ['GEMINI.md']);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'AGENTS.md'), 'utf8'), 'custom instructions\n');
+  assert.strictEqual(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), '');
+  assert.match(fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8'), /^# AGENTS\.md - slug-only Atris Workspace\n/);
+});
+
+test('dry run reports missing adapters without writing or replacing files', (t) => {
+  const root = temporaryRoot(t);
+  fs.writeFileSync(path.join(root, 'GEMINI.md'), 'keep me');
+  assert.deepStrictEqual(ensureBusinessRootAgentAdapters(root, {}, { dryRun: true }), ['AGENTS.md', 'CLAUDE.md']);
+  assert.deepStrictEqual(fs.readdirSync(root), ['GEMINI.md']);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'GEMINI.md'), 'utf8'), 'keep me');
+});
+
+test('empty metadata uses the default business name and slug', (t) => {
+  const root = temporaryRoot(t);
+  assert.deepStrictEqual(ensureBusinessRootAgentAdapters(root), adapters);
+  for (const file of adapters) {
+    const content = fs.readFileSync(path.join(root, file), 'utf8');
+    assert.match(content, /^# AGENTS\.md - this business Atris Workspace\n/);
+    assert.ok(content.includes('for this business (business).'));
+  }
+});
+
+test('missing root is not created, and a real write reports ENOENT', (t) => {
+  const root = path.join(temporaryRoot(t), 'missing');
+  assert.deepStrictEqual(ensureBusinessRootAgentAdapters(root, {}, { dryRun: true }), adapters);
+  assert.strictEqual(fs.existsSync(root), false);
+  assert.throws(() => ensureBusinessRootAgentAdapters(root), { code: 'ENOENT' });
+  assert.strictEqual(fs.existsSync(root), false);
+});
+}
+
+// ---- test/wiki--read-wiki-pages.test.js ----
+{
+const { readWikiPages } = require('../lib/wiki');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-read-wiki-pages-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function write(root, relativePath, content) {
+  const filePath = path.join(root, relativePath);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content, 'utf8');
+  return filePath;
+}
+
+test('reads recursive markdown pages in all content folders with parsed metadata', (t) => {
+  const root = fixture(t);
+  const content = '---\ntitle: "Ada"\ntags: [person, "engineer"]\nsources:\n  - "context/interview.md"\nlast_compiled: 2024-01-15\n---\n# Ada\nCafé notes.\n';
+  const filePath = write(root, 'atris/wiki/people/team/ada.md', content);
+  write(root, 'atris/wiki/systems/service.md', '# Service\n');
+  write(root, 'atris/wiki/concepts/pattern.md', '# Pattern\n');
+  write(root, 'atris/wiki/briefs/overview.md', '# Overview\n');
+  write(root, 'atris/wiki/index.md', '# Index\n');
+  write(root, 'atris/wiki/people/notes.txt', 'not a page');
+  write(root, 'atris/wiki/other/ignored.md', '# Outside content folders\n');
+
+  const pages = readWikiPages(root);
+  assert.deepStrictEqual(pages.map((page) => page.relativePath).sort(), [
+    'atris/wiki/briefs/overview.md',
+    'atris/wiki/concepts/pattern.md',
+    'atris/wiki/people/team/ada.md',
+    'atris/wiki/systems/service.md',
+  ]);
+  assert.deepStrictEqual(pages.find((page) => page.relativePath.endsWith('/ada.md')), {
+    filePath,
+    relativePath: 'atris/wiki/people/team/ada.md',
+    content,
+    frontmatter: {
+      title: 'Ada',
+      tags: ['person', 'engineer'],
+      sources: ['context/interview.md'],
+      last_compiled: '2024-01-15',
+    },
+  });
+  assert.deepStrictEqual(pages.find((page) => page.relativePath.endsWith('/service.md')).frontmatter, {});
+});
+
+test('private mode reads only private pages and preserves empty or malformed content', (t) => {
+  const root = fixture(t);
+  write(root, 'atris/wiki/people/public.md', '# Public\n');
+  const emptyPath = write(root, '.atris/presidio/concepts/empty.md', '');
+  const malformed = '---\ntitle: Unclosed\n# Body\n';
+  const malformedPath = write(root, '.atris/presidio/briefs/unclosed.md', malformed);
+
+  assert.deepStrictEqual(readWikiPages(root, 'private'), [
+    {
+      filePath: emptyPath,
+      relativePath: '.atris/presidio/concepts/empty.md',
+      content: '',
+      frontmatter: {},
+    },
+    {
+      filePath: malformedPath,
+      relativePath: '.atris/presidio/briefs/unclosed.md',
+      content: malformed,
+      frontmatter: {},
+    },
+  ]);
+});
+
+test('missing or empty wiki directories return no pages without creating files', (t) => {
+  const root = fixture(t);
+  assert.deepStrictEqual(readWikiPages(root), []);
+  assert.deepStrictEqual(readWikiPages(root, 'private'), []);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+
+  fs.mkdirSync(path.join(root, 'atris/wiki/people'), { recursive: true });
+  assert.deepStrictEqual(readWikiPages(root), []);
+  assert.deepStrictEqual(fs.readdirSync(path.join(root, 'atris/wiki')), ['people']);
+});
+}
+
+// ---- test/memory-view--read-task-counts.test.js ----
+{
+const { readTaskCounts } = require('../lib/memory-view');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-task-counts-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  return {
+    root,
+    write(value) {
+      fs.writeFileSync(path.join(state, 'tasks.projection.json'), value);
+    },
+  };
+}
+
+test('counts status aliases case-insensitively and includes other tasks in total', (t) => {
+  const { root, write } = fixture(t);
+  write(JSON.stringify({ tasks: [
+    { status: 'DONE' },
+    { status: 'Accepted' },
+    { status: 'ACTIVE' },
+    { status: 'in_progress' },
+    { status: 'Review' },
+    { status: 'READY' },
+    { status: 'open' },
+    { status: '' },
+    {},
+  ] }));
+  assert.deepStrictEqual(readTaskCounts(root), {
+    total: 9, done: 2, active: 2, review: 2,
+  });
+});
+
+test('empty, missing, and non-array task collections produce zero counts', (t) => {
+  const { root, write } = fixture(t);
+  for (const value of [{ tasks: [] }, {}, { tasks: null }, { tasks: {} }]) {
+    write(JSON.stringify(value));
+    assert.deepStrictEqual(readTaskCounts(root), {
+      total: 0, done: 0, active: 0, review: 0,
+    });
+  }
+});
+
+test('missing, empty, and invalid projection files return null', (t) => {
+  const { root, write } = fixture(t);
+  assert.strictEqual(readTaskCounts(root), null);
+  for (const text of ['', '{invalid json', 'null']) {
+    write(text);
+    assert.strictEqual(readTaskCounts(root), null);
+  }
+});
+}
+
+// ---- test/wiki--find-suggested-sources.test.js ----
+{
+const { findSuggestedSources } = require('../lib/wiki');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-suggested-sources-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return {
+    root,
+    write(relativePath, content = '') {
+      const target = path.join(root, relativePath);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, 'utf8');
+    },
+  };
+}
+
+test('suggests existing candidates in priority order and respects the limit', (t) => {
+  const { root, write } = fixture(t);
+  // Create files in a different order from their suggestion priority.
+  for (const file of ['commands/wiki.js', 'package.json', 'atris.md', 'README.md', 'unlisted.md']) {
+    write(file);
+  }
+
+  assert.deepStrictEqual(findSuggestedSources(root), ['README.md', 'atris.md', 'package.json']);
+  assert.deepStrictEqual(findSuggestedSources(root, 1), ['README.md']);
+  assert.deepStrictEqual(findSuggestedSources(root, 20), [
+    'README.md', 'atris.md', 'package.json', 'commands/wiki.js',
+  ]);
+});
+
+test('excludes normalized sources from nested wiki pages and ignores non-list sources', (t) => {
+  const { root, write } = fixture(t);
+  for (const file of ['README.md', 'atris/CLAUDE.md', 'package.json', 'commands/init.js']) {
+    write(file);
+  }
+  write('atris/wiki/concepts/nested/relative.md',
+    '---\nsources: [./README.md, commands/../commands/init.js]\n---\n# Relative sources\n');
+  write('atris/wiki/people/absolute.md',
+    `---\nsources:\n  - "${path.join(root, 'atris/CLAUDE.md')}"\n  - https://example.com/source\n  - hubspot\n---\n# Absolute source\n`);
+  write('atris/wiki/systems/scalar.md', '---\nsources: package.json\n---\n');
+  write('atris/wiki/briefs/no-frontmatter.md', '# No source receipts\n');
+
+  assert.deepStrictEqual(findSuggestedSources(root), ['package.json']);
+});
+
+test('returns no suggestions for empty, missing, or fully ingested projects', (t) => {
+  const { root, write } = fixture(t);
+  assert.deepStrictEqual(findSuggestedSources(root), []);
+  assert.deepStrictEqual(findSuggestedSources(path.join(root, 'missing')), []);
+
+  write('README.md');
+  write('atris/wiki/briefs/complete.md', '---\nsources: [README.md]\n---\n');
+  assert.deepStrictEqual(findSuggestedSources(root), []);
+});
+}
+
+// ---- test/map-refs--fix-map-refs.test.js ----
+{
+const { fixMapRefs, checkMapRefs } = require('../lib/map-refs');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-fix-map-refs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return {
+    root,
+    write(name, text) {
+      const file = path.join(root, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text);
+    },
+    read(name) { return fs.readFileSync(path.join(root, name), 'utf8'); },
+  };
+}
+
+test('fixMapRefs pins multiple references on one line to their names and is idempotent', t => {
+  const f = fixture(t);
+  const source = Array(14).fill('// padding');
+  source[9] = 'function firstHelper() {}';
+  source[13] = 'const secondHelper = () => {};';
+  f.write('src/helpers.js', source.join('\n'));
+  f.write('atris/MAP.md', '# Helpers\nSee `src/helpers.js:1` `firstHelper` and `src/helpers.js:2` `secondHelper`.\n');
+
+  assert.deepStrictEqual(fixMapRefs(f.root), {
+    changes: [
+      { map_line: 2, from: 'src/helpers.js:1', to: 'src/helpers.js', symbol: 'firstHelper' },
+      { map_line: 2, from: 'src/helpers.js:2', to: 'src/helpers.js', symbol: 'secondHelper' },
+    ],
+    left: [],
+  });
+  const expected = '# Helpers\nSee `src/helpers.js` `firstHelper` and `src/helpers.js` `secondHelper`.\n';
+  assert.strictEqual(f.read('atris/MAP.md'), expected);
+  assert.deepStrictEqual(fixMapRefs(f.root), { changes: [], left: [] });
+  assert.strictEqual(f.read('atris/MAP.md'), expected);
+});
+
+test('fixMapRefs drops a moved range and its anchor and keeps the line endings', t => {
+  const f = fixture(t);
+  f.write('src/end.js', Array(7).fill('// padding').concat('function endHelper() {}').join('\n'));
+  f.write('docs/routes.md', 'Routes\r\n`./src/end.js:1-4#details` (`endHelper`)\r\n');
+
+  assert.deepStrictEqual(fixMapRefs(f.root, 'docs/routes.md'), {
+    changes: [{ map_line: 2, from: './src/end.js:1-4#details', to: './src/end.js', symbol: 'endHelper' }],
+    left: [],
+  });
+  assert.strictEqual(f.read('docs/routes.md'), 'Routes\r\n`./src/end.js` (`endHelper`)\r\n');
+  assert.deepStrictEqual(fixMapRefs(f.root, 'docs/routes.md'), { changes: [], left: [] });
+});
+
+test('fixMapRefs leaves ambiguous, absent, and out-of-range references unchanged', t => {
+  const f = fixture(t);
+  const source = Array(12).fill('// padding');
+  source[7] = 'function duplicate() {}';
+  source[11] = 'function duplicate() {}';
+  f.write('src/helpers.js', source.join('\n'));
+  const original = [
+    '`src/helpers.js:1` `duplicate`',
+    '`src/helpers.js:1` `absentHelper`',
+    '`src/missing.js:1`',
+    '`src/helpers.js:99`',
+    '`src/helpers.js:8`',
+  ].join('\n');
+  f.write('atris/MAP.md', original);
+
+  const result = fixMapRefs(f.root);
+  assert.deepStrictEqual(result.changes, []);
+  assert.deepStrictEqual(result.left.map(ref => [ref.raw, ref.status]), [
+    ['src/helpers.js:1', 'ambiguous'],
+    ['src/helpers.js:1', 'missing'],
+    ['src/missing.js:1', 'missing-file'],
+    ['src/helpers.js:99', 'missing'],
+  ]);
+  assert.deepStrictEqual(result.left[0].lines, [8, 12]);
+  assert.strictEqual(result.left[1].reason, 'absentHelper is not in the file');
+  assert.strictEqual(result.left[3].reason, 'line out of range');
+  assert.strictEqual(f.read('atris/MAP.md'), original);
+});
+
+test('fixMapRefs handles an empty map and reports a missing map', t => {
+  const f = fixture(t);
+  f.write('atris/MAP.md', '');
+  assert.deepStrictEqual(fixMapRefs(f.root), { changes: [], left: [] });
+  assert.strictEqual(f.read('atris/MAP.md'), '');
+  assert.throws(() => fixMapRefs(f.root, 'missing.md'), { code: 'ENOENT' });
+  assert.strictEqual(fs.existsSync(path.join(f.root, 'missing.md')), false);
+});
+
+// A ref to a file the named parser does not read (go, rust, and so on) must keep
+// its line number. Dropping it would turn the ref into plain text that no check
+// sees, so deleting that code would no longer be noticed.
+test('fixMapRefs keeps line refs to other file types checked, and still moves them', t => {
+  const f = fixture(t);
+  f.write('cmd/server.go', ['package main', '', 'import "net/http"', '', 'func HandleRequest(w http.ResponseWriter, r *http.Request) {}'].join('\n'));
+  f.write('src/config.rs', 'pub fn parse_config() {}\n');
+  f.write('atris/MAP.md', '- `cmd/server.go:1` `HandleRequest` serves.\n- `src/config.rs:1` (`parse_config`) reads.\n');
+
+  assert.deepStrictEqual(checkMapRefs(f.root, f.read('atris/MAP.md')).total, 2);
+  const result = fixMapRefs(f.root);
+  assert.deepStrictEqual(result.changes, [
+    { map_line: 1, from: 'cmd/server.go:1', to: 'cmd/server.go:5', symbol: 'HandleRequest' },
+  ]);
+  const expected = '- `cmd/server.go:5` `HandleRequest` serves.\n- `src/config.rs:1` (`parse_config`) reads.\n';
+  assert.strictEqual(f.read('atris/MAP.md'), expected);
+  const after = checkMapRefs(f.root, expected);
+  assert.deepStrictEqual([after.total, after.ok], [2, 2]);
+
+  fs.rmSync(path.join(f.root, 'cmd/server.go'));
+  fs.rmSync(path.join(f.root, 'src/config.rs'));
+  const gone = checkMapRefs(f.root, expected);
+  assert.deepStrictEqual([gone.total, gone.missing_file], [2, 2]);
+});
+}
+
+// ---- test/agent-today--folder-aliases.test.js ----
+{
+const { folderAliases } = require('../lib/agent-today');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'folder-aliases-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return fs.realpathSync(root);
+}
+
+test('an ordinary folder appears once, including when PWD repeats it', (t) => {
+  const root = fixture(t);
+  assert.deepStrictEqual(folderAliases(root), [root]);
+  assert.deepStrictEqual(folderAliases(root, { PWD: root }), [root]);
+});
+
+test('symbolic links follow the real folder in cwd then PWD order', (t) => {
+  const root = fixture(t);
+  const target = path.join(root, 'target');
+  const first = path.join(root, 'first');
+  const second = path.join(root, 'second');
+  fs.mkdirSync(target);
+  fs.symlinkSync(target, first, 'dir');
+  fs.symlinkSync(target, second, 'dir');
+
+  assert.deepStrictEqual(folderAliases(first, { PWD: second }), [target, first, second]);
+  assert.deepStrictEqual(folderAliases(first, { PWD: first }), [target, first]);
+  assert.deepStrictEqual(folderAliases(target, { PWD: second }), [target, second]);
+});
+
+test('unrelated, missing, relative, and empty PWD values add no aliases', (t) => {
+  const root = fixture(t);
+  const target = path.join(root, 'target');
+  const other = path.join(root, 'other');
+  fs.mkdirSync(target);
+  fs.mkdirSync(other);
+
+  for (const pwd of [other, path.join(root, 'missing'), 'target', '']) {
+    assert.deepStrictEqual(folderAliases(target, { PWD: pwd }), [target]);
+  }
+});
+
+test('a missing cwd is preserved when resolution fails', (t) => {
+  const root = fixture(t);
+  const missing = path.join(root, 'missing');
+  assert.deepStrictEqual(folderAliases(missing, { PWD: root }), [missing]);
+  assert.deepStrictEqual(folderAliases(missing, { PWD: missing }), [missing]);
+});
+}
+
+// ---- test/first-minute--write-later-note.test.js ----
+{
+const { writeLaterNote } = require('../lib/first-minute');
+
+function makeRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-write-later-note-'));
+}
+
+function notePath(root) {
+  return path.join(root, '.atris-later');
+}
+
+function removeRoot(root) {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+test('writeLaterNote saves a cleaned sentence and replaces the previous note', () => {
+  const root = makeRoot();
+  try {
+    const first = writeLaterNote(root, '  Ship   the\nnotes!!!  ');
+    assert.strictEqual(first, 'Ship the notes');
+    assert.strictEqual(fs.readFileSync(notePath(root), 'utf8'), 'Ship the notes\n');
+
+    const second = writeLaterNote(root, 'finish the notes app.');
+    assert.strictEqual(second, 'finish the notes app');
+    assert.strictEqual(fs.readFileSync(notePath(root), 'utf8'), 'finish the notes app\n');
+  } finally {
+    removeRoot(root);
+  }
+});
+
+test('writeLaterNote clips a long sentence on a word boundary', () => {
+  const root = makeRoot();
+  try {
+    const sentence = 'finish the notes before the friday demo and then send the written recap to the whole team';
+    const saved = writeLaterNote(root, sentence);
+    assert.strictEqual(
+      saved,
+      'finish the notes before the friday demo and then send the written...',
+    );
+    assert.strictEqual(saved.length <= 72, true);
+    assert.strictEqual(fs.readFileSync(notePath(root), 'utf8'), `${saved}\n`);
+  } finally {
+    removeRoot(root);
+  }
+});
+
+test('writeLaterNote writes nothing for an empty or punctuation-only sentence', () => {
+  const root = makeRoot();
+  try {
+    assert.strictEqual(writeLaterNote(root, ''), '');
+    assert.strictEqual(writeLaterNote(root, '   \n\t  '), '');
+    assert.strictEqual(writeLaterNote(root, '???'), '');
+    assert.strictEqual(fs.existsSync(notePath(root)), false);
+  } finally {
+    removeRoot(root);
+  }
+});
+
+test('writeLaterNote throws when the folder does not exist and leaves no note', () => {
+  const root = makeRoot();
+  try {
+    const missing = path.join(root, 'missing-room');
+    assert.throws(
+      () => writeLaterNote(missing, 'finish the notes app'),
+      (err) => err && err.code === 'ENOENT',
+    );
+    assert.strictEqual(fs.existsSync(path.join(missing, '.atris-later')), false);
+    assert.strictEqual(fs.existsSync(notePath(root)), false);
+  } finally {
+    removeRoot(root);
+  }
+});
+}
+
+// ---- test/wiki--wiki-metabolism-nudge.test.js ----
+{
+const { wikiMetabolismNudge } = require('../lib/wiki');
+
+const NUDGE = 'the wiki has grown a lot since its last pruning; run: atris wiki consolidate';
+
+function tempRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-wiki-nudge-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function wikiDir(root, mode) {
+  return path.join(root, mode === 'private' ? '.atris/presidio' : 'atris/wiki');
+}
+
+function writeIndex(root, count, mode = 'public') {
+  const dir = wikiDir(root, mode);
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = Array.from({ length: count }, (_, index) => `- entry ${index}`);
+  fs.writeFileSync(path.join(dir, 'index.md'), `# index\n\n${lines.join('\n')}\n`, 'utf8');
+  return dir;
+}
+
+function writePages(root, folder, count) {
+  const dir = path.join(root, 'atris', 'wiki', folder);
+  fs.mkdirSync(dir, { recursive: true });
+  for (let index = 0; index < count; index += 1) {
+    fs.writeFileSync(path.join(dir, `page-${index}.md`), `# page ${index}\n`, 'utf8');
+  }
+}
+
+function writeMarker(root, counts) {
+  const markerPath = path.join(root, '.atris', 'state', 'wiki.metabolism.json');
+  fs.mkdirSync(path.dirname(markerPath), { recursive: true });
+  fs.writeFileSync(markerPath, `${JSON.stringify({
+    lastConsolidatedAt: '2020-01-15T00:00:00.000Z',
+    entryCountAtConsolidation: counts,
+  }, null, 2)}\n`, 'utf8');
+}
+
+test('a small wiki returns no nudge', (t) => {
+  const root = tempRoot(t);
+  const dir = writeIndex(root, 3);
+  fs.mkdirSync(path.join(dir, 'concepts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'concepts', 'one.md'), '# one\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'log.md'), '# log\n\n- 09:00 INGEST one\n  - detail stays nested\n', 'utf8');
+
+  assert.strictEqual(wikiMetabolismNudge(root), '');
+  assert.strictEqual(wikiMetabolismNudge(root, 'public'), '');
+});
+
+test('the nudge starts only past the budget and growth edges', (t) => {
+  const atBudget = tempRoot(t);
+  writeIndex(atBudget, 40);
+  assert.strictEqual(wikiMetabolismNudge(atBudget), '');
+
+  const overBudget = tempRoot(t);
+  writeIndex(overBudget, 41);
+  assert.strictEqual(wikiMetabolismNudge(overBudget), NUDGE);
+  assert.strictEqual(wikiMetabolismNudge(overBudget, 'PRIVATE'), NUDGE);
+  assert.strictEqual(wikiMetabolismNudge(overBudget, 'private'), '');
+
+  const grewNine = tempRoot(t);
+  writePages(grewNine, 'systems', 9);
+  writeMarker(grewNine, { 'systems/': 0 });
+  assert.strictEqual(wikiMetabolismNudge(grewNine), '');
+
+  const grewTen = tempRoot(t);
+  writePages(grewTen, 'systems', 10);
+  writeMarker(grewTen, { 'systems/': 0 });
+  assert.strictEqual(wikiMetabolismNudge(grewTen), NUDGE);
+
+  const shrunk = tempRoot(t);
+  writePages(shrunk, 'concepts', 2);
+  writeMarker(shrunk, { 'concepts/': 12 });
+  assert.strictEqual(wikiMetabolismNudge(shrunk), '');
+
+  const privateRoot = tempRoot(t);
+  writeIndex(privateRoot, 41, 'private');
+  assert.strictEqual(wikiMetabolismNudge(privateRoot, 'private'), NUDGE);
+  assert.strictEqual(wikiMetabolismNudge(privateRoot, 'public'), '');
+});
+
+test('an empty wiki and a broken surface stay quiet', (t) => {
+  const empty = tempRoot(t);
+  assert.strictEqual(wikiMetabolismNudge(empty), '');
+
+  const broken = tempRoot(t);
+  fs.mkdirSync(path.join(broken, 'atris', 'wiki', 'index.md'), { recursive: true });
+  assert.strictEqual(wikiMetabolismNudge(broken), '');
+
+  const badMarker = tempRoot(t);
+  writeIndex(badMarker, 2);
+  const markerPath = path.join(badMarker, '.atris', 'state', 'wiki.metabolism.json');
+  fs.mkdirSync(path.dirname(markerPath), { recursive: true });
+  fs.writeFileSync(markerPath, '{not json', 'utf8');
+  assert.strictEqual(wikiMetabolismNudge(badMarker), '');
+
+  assert.strictEqual(wikiMetabolismNudge(null), '');
+});
+}
+
+// ---- test/clean--find-stale-pages.test.js ----
+{
+const { findStalePages } = require('../commands/clean');
+
+function fixture(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'clean-find-stale-pages-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const atrisDir = path.join(cwd, 'atris');
+  function write(relative, content) {
+    const file = path.join(cwd, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+    return file;
+  }
+  return { cwd, atrisDir, write };
+}
+
+function page(source) {
+  return `---\nlast_compiled: 2001-02-03\nsources:\n  - ${source}\n---\n# Page\n`;
+}
+
+test('findStalePages recursively reports missing sources with their original annotation', (t) => {
+  const { cwd, atrisDir, write } = fixture(t);
+  const source = 'src/missing.js:10-20 (example function)';
+  const file = write('atris/wiki/concepts/example.md', page(source));
+  assert.deepStrictEqual(findStalePages(cwd, atrisDir), [{
+    page: file,
+    staleSource: `${source} (missing)`,
+    compiledDate: '2001-02-03',
+    sourceDate: 'N/A',
+  }]);
+});
+
+test('findStalePages resolves page-relative sources and ignores unchanged or non-file sources', (t) => {
+  const { cwd, atrisDir, write } = fixture(t);
+  const source = write('atris/wiki/source.txt', 'unchanged source\n');
+  // Earlier than the compilation day in every time zone, so git is never needed.
+  const modified = new Date('2000-01-01T12:00:00Z');
+  fs.utimesSync(source, modified, modified);
+  write('atris/wiki/page.md', page('source.txt:1 (local source)'));
+  write('atris/wiki/external.md', page('https://example.com/docs.md'));
+  write('atris/wiki/prose.md', page('Reference documentation'));
+  assert.deepStrictEqual(findStalePages(cwd, atrisDir), []);
+});
+
+test('findStalePages skips excluded directories, non-markdown files, and incomplete frontmatter', (t) => {
+  const { cwd, atrisDir, write } = fixture(t);
+  for (const directory of ['archive', 'runs', 'qa', 'node_modules', '.git']) {
+    write(`atris/wiki/${directory}/ignored.md`, page('missing.txt'));
+  }
+  write('atris/wiki/ignored.txt', page('missing.txt'));
+  write('atris/wiki/plain.md', '# No frontmatter\n');
+  write('atris/wiki/unclosed.md', '---\nlast_compiled: 2001-02-03\nsources:\n  - missing.txt\n');
+  write('atris/wiki/no-date.md', '---\nsources:\n  - missing.txt\n---\n');
+  write('atris/wiki/no-sources.md', '---\nlast_compiled: 2001-02-03\n---\n');
+  assert.deepStrictEqual(findStalePages(cwd, atrisDir), []);
+});
+
+test('findStalePages returns an empty list for missing and empty directories', (t) => {
+  const { cwd, atrisDir } = fixture(t);
+  assert.deepStrictEqual(findStalePages(cwd, atrisDir), []);
+  fs.mkdirSync(atrisDir);
+  assert.deepStrictEqual(findStalePages(cwd, atrisDir), []);
+});
+}
+
+// ---- test/clean--find-stale-tasks.test.js ----
+{
+const { findStaleTasks } = require('../commands/clean');
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clean-stale-tasks-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+// Undated claims exercise the supported fallback without reading the clock.
+test('reports an undated claim in progress and ignores completed tasks', (t) => {
+  const dir = fixture(t);
+  const content = [
+    '## In Progress',
+    '### Task: First task   ',
+    '**Claimed by:** alice',
+    '## Done',
+    '### Task: Completed task',
+    '**Claimed by:** carol',
+  ].join('\n');
+  const file = path.join(dir, 'TODO.md');
+  fs.writeFileSync(file, content);
+
+  assert.deepStrictEqual(findStaleTasks(dir), [
+    { title: 'First task', claimed: '**Claimed by:** alice', daysSinceClaim: '?' },
+  ]);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), content);
+});
+
+test('falls back to legacy tasks but gives an existing TODO file precedence', (t) => {
+  const dir = fixture(t);
+  fs.writeFileSync(path.join(dir, 'TASK_CONTEXTS.md'),
+    '## In Progress\n### Task: Legacy task\n**Claimed by:** dana');
+  assert.deepStrictEqual(findStaleTasks(dir), [
+    { title: 'Legacy task', claimed: '**Claimed by:** dana', daysSinceClaim: '?' },
+  ]);
+
+  fs.writeFileSync(path.join(dir, 'TODO.md'), '## In Progress\n');
+  assert.deepStrictEqual(findStaleTasks(dir), []);
+});
+
+test('returns no tasks for missing files, empty content, or no in-progress section', (t) => {
+  const dir = fixture(t);
+  assert.deepStrictEqual(findStaleTasks(dir), []);
+  for (const content of ['', '## In Progress\n   \n## Done\n',
+    '## In Progress\n### Task: Unclaimed task\nNo owner yet.',
+    '## Done\n### Task: Finished\n**Claimed by:** erin']) {
+    fs.writeFileSync(path.join(dir, 'TODO.md'), content);
+    assert.deepStrictEqual(findStaleTasks(dir), []);
+  }
+});
+}
+
+// ---- test/agent-today--has-activity.test.js ----
+{
+const { hasActivity } = require('../lib/agent-today');
+
+const quiet = { sessions: { claude: 0, codex: 0 }, commits: [] };
+
+test('hasActivity is true when a person ran agent sessions', () => {
+  assert.strictEqual(hasActivity({ sessions: { claude: 2, codex: 0 }, commits: [] }), true);
+  assert.strictEqual(hasActivity({ sessions: { claude: 0, codex: 1 }, commits: [] }), true);
+});
+
+test('hasActivity is true when agents ran on their own', () => {
+  assert.strictEqual(hasActivity({ sessions: { claude: 0, codex: 0 }, autoRuns: 1, commits: [] }), true);
+});
+
+test('hasActivity is true on commits alone, no sessions', () => {
+  assert.strictEqual(hasActivity({ sessions: { claude: 0, codex: 0 }, commits: ['fix the thing'] }), true);
+});
+
+test('hasActivity is false for null, undefined, and a quiet day', () => {
+  assert.strictEqual(hasActivity(null), false);
+  assert.strictEqual(hasActivity(undefined), false);
+  assert.strictEqual(hasActivity(quiet), false);
+  assert.strictEqual(hasActivity({ ...quiet, autoRuns: 0, unsaved: 3 }), false);
+});
+}
+
+// ---- test/engine-registry--roster-decided.test.js ----
+{
+const { rosterDecided, ROSTER_LAYERS } = require('../lib/engine-registry');
+
+test('rosterDecided is true for each roster line source', () => {
+  assert.strictEqual(rosterDecided('session'), true);
+  assert.strictEqual(rosterDecided('project'), true);
+  assert.strictEqual(rosterDecided('machine'), true);
+});
+
+test('rosterDecided agrees with every entry in ROSTER_LAYERS', () => {
+  assert.deepStrictEqual([...ROSTER_LAYERS], ['session', 'project', 'machine']);
+  for (const layer of ROSTER_LAYERS) {
+    assert.strictEqual(rosterDecided(layer), true, `${layer} should count as decided`);
+  }
+});
+
+test('rosterDecided is false for router, default, none, and unknown sources', () => {
+  assert.strictEqual(rosterDecided('router'), false);
+  assert.strictEqual(rosterDecided('default'), false);
+  assert.strictEqual(rosterDecided('none'), false);
+  assert.strictEqual(rosterDecided('roster'), false);
+  assert.strictEqual(rosterDecided('something-else'), false);
+});
+
+test('rosterDecided is false for empty and missing input', () => {
+  assert.strictEqual(rosterDecided(), false);
+  assert.strictEqual(rosterDecided(undefined), false);
+  assert.strictEqual(rosterDecided(null), false);
+  assert.strictEqual(rosterDecided(''), false);
+});
+
+test('rosterDecided matches exactly: no case folding, trimming, or coercion', () => {
+  assert.strictEqual(rosterDecided('Session'), false);
+  assert.strictEqual(rosterDecided('PROJECT'), false);
+  assert.strictEqual(rosterDecided(' machine'), false);
+  assert.strictEqual(rosterDecided('machine '), false);
+  assert.strictEqual(rosterDecided(['session']), false);
+  assert.strictEqual(rosterDecided({ source: 'session' }), false);
+  assert.strictEqual(rosterDecided(0), false);
+});
+
+test('rosterDecided handles a result shaped like a team resolution', () => {
+  const rosterPick = { job: 'build', source: 'project', engine: 'codex' };
+  const routerPick = { job: 'build', source: 'router', engine: 'codex' };
+  assert.strictEqual(rosterDecided(rosterPick.source), true);
+  assert.strictEqual(rosterDecided(routerPick.source), false);
+});
+}
+
+// ---- test/next-moves--latest-suggested-target.test.js ----
+{
+const { latestSuggestedTarget } = require('../lib/next-moves');
+
+// Each test gets its own throwaway workspace under the OS temp dir, so nothing
+// reads or writes the real machine.
+function makeWorkspace(reports = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'next-moves-target-'));
+  const dir = path.join(root, 'atris', 'reports');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(reports)) {
+    fs.writeFileSync(path.join(dir, name), text, 'utf8');
+  }
+  return root;
+}
+
+function cleanup(root) {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+test('latestSuggestedTarget: reads the Suggested target line from a report', () => {
+  const root = makeWorkspace({
+    '2026-10-22.md': '# Proof timeline\n\nWhat happened: the sync ran.\n\nSuggested target: Add the dry-run flag to atris sync.\n',
+  });
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), 'Add the dry-run flag to atris sync');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('latestSuggestedTarget: newest report wins, and the last target line in a file wins', () => {
+  const root = makeWorkspace({
+    '2026-10-20.md': 'Suggested target: Old target from two days ago.\n',
+    '2026-10-21.md': 'Suggested target: Middle target.\n',
+    '2026-10-22.md': 'Suggested target: First try in this file.\nSuggested target: Second try in this file.\n',
+  });
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), 'Second try in this file');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('latestSuggestedTarget: strips markdown decoration and trailing punctuation', () => {
+  const root = makeWorkspace({
+    '2026-10-22.md': 'Suggested target: **`Fix` the _loop_ #1**!\n',
+  });
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), 'Fix the loop 1');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('latestSuggestedTarget: skips a newer report with no target, and a blank target, and non-md files', () => {
+  const root = makeWorkspace({
+    '2026-10-23.txt': 'Suggested target: Not a markdown report, so ignored.\n',
+    '2026-10-22.md': '# Report with no target line\n\nSuggested target:   \n',
+    '2026-10-21.md': 'Suggested target: older real target.\n',
+  });
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), 'Older real target');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('latestSuggestedTarget: empty string when there is no reports directory', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'next-moves-target-empty-'));
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), '');
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('latestSuggestedTarget: empty string when no report has a target line', () => {
+  const root = makeWorkspace({
+    '2026-10-22.md': '# Nothing to suggest here\n\nAll checks passed.\n',
+  });
+  try {
+    assert.strictEqual(latestSuggestedTarget(root), '');
+  } finally {
+    cleanup(root);
+  }
+});
+}
+
+// ---- test/wiki--record-wiki-consolidation.test.js ----
+{
+const { recordWikiConsolidation } = require('../lib/wiki');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-consolidation-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function write(root, relativePath, content = '# page\n') {
+  const destination = path.join(root, relativePath);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.writeFileSync(destination, content);
+}
+
+function savedCounts(root) {
+  // The timestamp is generated internally and is deliberately not asserted.
+  return JSON.parse(fs.readFileSync(
+    path.join(root, '.atris/state/wiki.metabolism.json'), 'utf8'
+  )).entryCountAtConsolidation;
+}
+
+test('records public wiki bullet and recursive markdown page counts', (t) => {
+  const root = fixture(t);
+  write(root, 'atris/wiki/index.md', '# index\n- first\n  - nested\n* ignored\n-   \n');
+  write(root, 'atris/wiki/log.md', '# log\n- event\n  - detail\n- another\n');
+  write(root, 'atris/wiki/people/person.md');
+  write(root, 'atris/wiki/people/nested/other.md');
+  write(root, 'atris/wiki/people/notes.txt');
+  write(root, 'atris/wiki/systems/tool.md');
+  write(root, 'atris/wiki/concepts/idea.md');
+  write(root, 'atris/wiki/briefs/summary.md');
+  write(root, 'atris/wiki/unrelated/ignored.md');
+  const expected = {
+    'index.md': 2, 'log.md': 2, 'people/': 2,
+    'systems/': 1, 'concepts/': 1, 'briefs/': 1,
+  };
+
+  const result = recordWikiConsolidation(root);
+
+  assert.deepStrictEqual(result.entryCountAtConsolidation, expected);
+  assert.deepStrictEqual(savedCounts(root), expected);
+  assert.strictEqual(fs.readFileSync(path.join(root, 'atris/wiki/people/person.md'), 'utf8'), '# page\n');
+});
+
+test('private mode replaces an existing marker using only private wiki counts', (t) => {
+  const root = fixture(t);
+  write(root, 'atris/wiki/people/public.md');
+  write(root, '.atris/presidio/index.md', '- private\n');
+  write(root, '.atris/presidio/concepts/nested/private.md');
+  write(root, '.atris/state/wiki.metabolism.json', JSON.stringify({
+    lastConsolidatedAt: '2000-01-01T00:00:00.000Z',
+    entryCountAtConsolidation: { 'people/': 99, obsolete: 5 },
+  }));
+  const expected = {
+    'index.md': 1, 'log.md': 0, 'people/': 0,
+    'systems/': 0, 'concepts/': 1, 'briefs/': 0,
+  };
+
+  const result = recordWikiConsolidation(root, 'private');
+
+  assert.deepStrictEqual(result.entryCountAtConsolidation, expected);
+  assert.deepStrictEqual(savedCounts(root), expected);
+});
+
+test('a missing wiki records zero counts without creating a wiki scaffold', (t) => {
+  const root = fixture(t);
+  const expected = {
+    'index.md': 0, 'log.md': 0, 'people/': 0,
+    'systems/': 0, 'concepts/': 0, 'briefs/': 0,
+  };
+
+  const result = recordWikiConsolidation(root);
+
+  assert.deepStrictEqual(result.entryCountAtConsolidation, expected);
+  assert.deepStrictEqual(savedCounts(root), expected);
+  assert.strictEqual(fs.existsSync(path.join(root, 'atris/wiki')), false);
+});
+}
+
+// ---- test/state-home--test-state-fenced.test.js ----
+{
+const { testStateFenced } = require('../lib/state-home');
+
+function fixture(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-state-fenced-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  // Supply a complete environment so ambient test and Atris settings cannot
+  // affect the result. The protected-home seam avoids using the account home.
+  return { HOME: home, ATRIS_TEST_PROTECTED_HOME: home };
+}
+
+test('fences a protected home only when a test marker is present', (t) => {
+  const env = fixture(t);
+  assert.strictEqual(testStateFenced(env), false);
+  assert.strictEqual(testStateFenced({ ...env, NODE_TEST_CONTEXT: 'child-v8' }), true);
+  assert.strictEqual(testStateFenced({ ...env, ATRIS_TEST_STATE_DIR: path.join(env.HOME, 'state') }), true);
+  assert.strictEqual(testStateFenced({ ...env, NODE_TEST_CONTEXT: '', ATRIS_TEST_STATE_DIR: '' }), false);
+});
+
+test('keeps an explicitly isolated home outside the fence', (t) => {
+  const env = fixture(t);
+  const isolated = path.join(env.HOME, 'isolated');
+  fs.mkdirSync(isolated);
+  assert.strictEqual(testStateFenced({ ...env, HOME: isolated, NODE_TEST_CONTEXT: 'child-v8' }), false);
+  assert.strictEqual(testStateFenced({ ...env, HOME: path.join(isolated, 'missing'), NODE_TEST_CONTEXT: 'child-v8' }), false);
+});
+
+test('recognizes a symlink spelling of the protected home', (t) => {
+  const env = fixture(t);
+  const target = path.join(env.HOME, 'target');
+  const alias = path.join(env.HOME, 'alias');
+  fs.mkdirSync(target);
+  fs.symlinkSync(target, alias, 'junction');
+  assert.strictEqual(testStateFenced({ ...env, HOME: alias, ATRIS_TEST_PROTECTED_HOME: target, NODE_TEST_CONTEXT: 'child-v8' }), true);
+});
+
+test('only the exact real-home opt-out disables an active fence', (t) => {
+  const env = { ...fixture(t), NODE_TEST_CONTEXT: 'child-v8' };
+  assert.strictEqual(testStateFenced({ ...env, ATRIS_TEST_REAL_HOME: '1' }), false);
+  assert.strictEqual(testStateFenced({ ...env, ATRIS_TEST_REAL_HOME: '0' }), true);
+  assert.strictEqual(testStateFenced({ ...env, ATRIS_TEST_REAL_HOME: '' }), true);
+});
+}
+
+// ---- test/sync--ensure-workspace-state-files.test.js ----
+{
+const { ensureWorkspaceStateFiles } = require('../commands/sync');
+
+const names = ['_sync.json', 'events.jsonl', 'episodes.jsonl', 'scorecards.jsonl'];
+const relativePaths = names.map(name => path.join('.atris', 'state', name));
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-sync-state-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function metadata(root) {
+  const result = JSON.parse(fs.readFileSync(path.join(root, '.atris', 'state', '_sync.json'), 'utf8'));
+  // The generated timestamp is deliberately excluded from date-independent checks.
+  delete result.updated_at;
+  return result;
+}
+
+test('creates state files with supplied workspace metadata and empty logs', t => {
+  const root = workspace(t);
+  const params = {
+    slug: 'sample-lab', business_id: 'business-123',
+    workspace_id: 'workspace-456', workspace_template: 'research',
+  };
+
+  assert.deepStrictEqual(ensureWorkspaceStateFiles(root, params), relativePaths);
+  assert.deepStrictEqual(metadata(root), {
+    workspace_slug: 'sample-lab', business_id: 'business-123',
+    workspace_id: 'workspace-456', workspace_template: 'research',
+    status: 'initialized-local', source: 'workspace template bootstrap',
+  });
+  const stateDir = path.join(root, '.atris', 'state');
+  assert.deepStrictEqual(fs.readdirSync(stateDir).sort(), [...names].sort());
+  for (const name of names.slice(1)) {
+    assert.strictEqual(fs.readFileSync(path.join(stateDir, name), 'utf8'), '');
+  }
+});
+
+test('empty metadata uses local business defaults', t => {
+  const root = workspace(t);
+  assert.deepStrictEqual(ensureWorkspaceStateFiles(root, {}), relativePaths);
+  assert.deepStrictEqual(metadata(root), {
+    workspace_slug: 'business', business_id: '', workspace_id: '',
+    workspace_template: 'business', status: 'initialized-local',
+    source: 'workspace template bootstrap',
+  });
+});
+
+test('preserves existing files and returns only missing files, then nothing on repeat', t => {
+  const root = workspace(t);
+  const stateDir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const existing = { '_sync.json': '{"custom":true}\n', 'events.jsonl': '' };
+  for (const [name, content] of Object.entries(existing)) {
+    fs.writeFileSync(path.join(stateDir, name), content);
+  }
+
+  assert.deepStrictEqual(ensureWorkspaceStateFiles(root, { slug: 'replacement' }), relativePaths.slice(2));
+  const before = names.map(name => fs.readFileSync(path.join(stateDir, name), 'utf8'));
+  assert.deepStrictEqual(ensureWorkspaceStateFiles(root, {}), []);
+  assert.deepStrictEqual(names.map(name => fs.readFileSync(path.join(stateDir, name), 'utf8')), before);
+  for (const [name, content] of Object.entries(existing)) {
+    assert.strictEqual(fs.readFileSync(path.join(stateDir, name), 'utf8'), content);
+  }
+});
+
+test('dry run reports missing files without creating directories or changing existing files', t => {
+  const root = workspace(t);
+  assert.deepStrictEqual(ensureWorkspaceStateFiles(root, {}, { dryRun: true }), relativePaths);
+  assert.deepStrictEqual(fs.readdirSync(root), []);
+
+  const stateDir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'events.jsonl'), 'saved event\n');
+  assert.deepStrictEqual(
+    ensureWorkspaceStateFiles(root, {}, { dryRun: true }),
+    relativePaths.filter(p => p !== path.join('.atris', 'state', 'events.jsonl')),
+  );
+  assert.deepStrictEqual(fs.readdirSync(stateDir), ['events.jsonl']);
+  assert.strictEqual(fs.readFileSync(path.join(stateDir, 'events.jsonl'), 'utf8'), 'saved event\n');
+});
+}
+
+// ---- test/agent-today--start-of-today.test.js ----
+{
+const { startOfToday } = require('../lib/agent-today');
+
+// Fixed dates only. Built with local-time constructors, so the expected
+// values line up with the local-time setHours() inside startOfToday.
+function localParts(d) {
+  return [
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate(),
+    d.getHours(),
+    d.getMinutes(),
+    d.getSeconds(),
+    d.getMilliseconds(),
+  ];
+}
+
+test('startOfToday rounds a mid-day time down to local midnight of the same day', () => {
+  const noon = new Date(2026, 9, 23, 15, 42, 7, 519);
+  const start = startOfToday(noon);
+
+  assert.deepStrictEqual(localParts(start), [2026, 9, 23, 0, 0, 0, 0]);
+  assert.strictEqual(start.getTime(), new Date(2026, 9, 23).getTime());
+});
+
+test('startOfToday keeps the same day for a time just before midnight and does not mutate its input', () => {
+  const lastMoment = new Date(2026, 9, 23, 23, 59, 59, 999);
+  const before = lastMoment.getTime();
+
+  const start = startOfToday(lastMoment);
+
+  assert.deepStrictEqual(localParts(start), [2026, 9, 23, 0, 0, 0, 0]);
+  assert.strictEqual(lastMoment.getTime(), before, 'input Date must not be changed');
+  assert.notStrictEqual(start, lastMoment, 'should return a new Date, not the same object');
+});
+
+test('startOfToday accepts a local date-time string and a timestamp', () => {
+  const fromString = startOfToday('2026-10-23T18:00:00');
+  assert.deepStrictEqual(localParts(fromString), [2026, 9, 23, 0, 0, 0, 0]);
+
+  const fromNumber = startOfToday(new Date(2026, 9, 23, 9, 5).getTime());
+  assert.deepStrictEqual(localParts(fromNumber), [2026, 9, 23, 0, 0, 0, 0]);
+});
+
+test('startOfToday returns an invalid Date instead of throwing for unparseable input', () => {
+  let result;
+  assert.doesNotThrow(() => {
+    result = startOfToday('not a real date');
+  });
+
+  assert.ok(result instanceof Date);
+  assert.ok(Number.isNaN(result.getTime()), 'expected an Invalid Date');
 });
 }
