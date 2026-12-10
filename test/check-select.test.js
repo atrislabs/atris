@@ -96,7 +96,7 @@ function planFor(root, files, map = MAP) {
 async function check(root, args, env = {}) {
   const lines = [];
   const saved = {};
-  for (const [key, value] of Object.entries({ ATRIS_CHECK_PERSON: '1', ...env })) { saved[key] = process.env[key]; process.env[key] = value; }
+  for (const [key, value] of Object.entries({ ATRIS_CHECK_PERSON: '1', TMPDIR: path.dirname(root), TMP: path.dirname(root), TEMP: path.dirname(root), ...env })) { saved[key] = process.env[key]; process.env[key] = value; }
   try {
     const code = await checkCommand(args, { cwd: root, log: (line) => lines.push(String(line)) });
     return { code, out: lines.join('\n') };
@@ -482,7 +482,7 @@ test('every check is told its base and changed files, and the lint names a fallb
   await check(root, ['--base', 'HEAD~1', '--proof', 'node scripts/test-screen.mjs src/lib/lonely.js']);
   const row = receiptOf(root).checks.find((entry) => entry.name === 'base');
   assert.equal(row.status, 'passed', JSON.stringify(row));
-  assert.ok(!fs.readdirSync(os.tmpdir()).some((name) => name.startsWith('atris-check-files-') && fs.existsSync(path.join(os.tmpdir(), name, 'changed-files.txt')) && fs.readFileSync(path.join(os.tmpdir(), name, 'changed-files.txt'), 'utf8').includes('src/lib/lonely.js') && fs.statSync(path.join(os.tmpdir(), name)).mtimeMs > Date.now() - 60000), 'the file list is removed after the run');
+  assert.ok(!fs.readdirSync(path.dirname(root)).some((name) => name.startsWith('atris-check-files-') && fs.existsSync(path.join(path.dirname(root), name, 'changed-files.txt')) && fs.readFileSync(path.join(path.dirname(root), name, 'changed-files.txt'), 'utf8').includes('src/lib/lonely.js') && fs.statSync(path.join(path.dirname(root), name)).mtimeMs > Date.now() - 60000), 'the file list is removed after the run');
   const untimed = JSON.parse(JSON.stringify(MAP));
   delete untimed.checks.full.seconds;
   assert.match(lintMap(untimed).warnings.join('\n'), /falls back to "full", which says no "seconds"/);
