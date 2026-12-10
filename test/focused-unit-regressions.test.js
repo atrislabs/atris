@@ -10234,3 +10234,1276 @@ test('is stable when run on its own output', () => {
   assert.strictEqual(normalizeText(once), once);
 });
 }
+
+// ---- test/autoland--stale-heartbeat-landing.test.js ----
+{
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const {
+  STALE_HEARTBEAT_LANDING,
+  certifiedWorkLandsPhrase,
+  whenAutolandLands,
+} = require('../lib/autoland');
+
+// STALE_HEARTBEAT_LANDING is a string, not a function. It is only ever shown
+// through whenAutolandLands and certifiedWorkLandsPhrase, which pick it when
+// no recent tick receipt exists. These tests use a temp folder and never
+// depend on the clock: a missing or ancient receipt is stale on any day.
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoland-stale-'));
+}
+
+test('STALE_HEARTBEAT_LANDING is the exact sentence users see when the heartbeat is down', () => {
+  assert.equal(
+    STALE_HEARTBEAT_LANDING,
+    'once the hourly heartbeat runs (start one with atris autoland tick)',
+  );
+});
+
+test('a workspace with no tick receipts lands work via the stale sentence', () => {
+  const root = tempRoot();
+  try {
+    assert.equal(whenAutolandLands(root), STALE_HEARTBEAT_LANDING);
+    assert.equal(
+      certifiedWorkLandsPhrase(root),
+      `certified work lands ${STALE_HEARTBEAT_LANDING}`,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('edge cases still fall back to the stale sentence: no runs folder, no receipt files, or only an old receipt', () => {
+  const root = tempRoot();
+  try {
+    const missingRoot = path.join(root, 'does-not-exist');
+    assert.equal(whenAutolandLands(missingRoot), STALE_HEARTBEAT_LANDING);
+
+    const runsDir = path.join(root, 'atris', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+
+    // Empty runs folder: nothing to read, so no proof the loop is alive.
+    assert.equal(whenAutolandLands(root), STALE_HEARTBEAT_LANDING);
+
+    // A file that is not a tick receipt does not count as a heartbeat.
+    fs.writeFileSync(path.join(runsDir, 'notes.json'), '{}');
+    assert.equal(whenAutolandLands(root), STALE_HEARTBEAT_LANDING);
+
+    // A real receipt, but dated 2001. Its age is far past the two-hour
+    // window on any clock, so it must still read as stale.
+    const receipt = path.join(runsDir, 'autoland-tick-2001-01-01.json');
+    fs.writeFileSync(receipt, '{}');
+    const oldStamp = new Date('2001-01-01T00:00:00Z');
+    fs.utimesSync(receipt, oldStamp, oldStamp);
+    assert.equal(whenAutolandLands(root), STALE_HEARTBEAT_LANDING);
+    assert.equal(
+      certifiedWorkLandsPhrase(root),
+      `certified work lands ${STALE_HEARTBEAT_LANDING}`,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/daily-log--master-note.test.js ----
+{
+const { MASTER_NOTE } = require('../lib/daily-log');
+
+// MASTER_NOTE is a RegExp, not a function. It decides which task notes are
+// escalated from the member log up to the master journal.
+
+test('MASTER_NOTE matches each escalation keyword followed by a colon or dash', () => {
+  const escalated = [
+    'decision: use sqlite for the task store',
+    'decided - keep the member log gitignored',
+    'milestone: parser passes all fixtures',
+    'handoff: review is with codex now',
+    'shipped: the release tag is pushed',
+    'launched: the new login flow is live',
+    'landed: lane 4 merged into master',
+    'blocked: waiting on a key rotation',
+  ];
+  for (const note of escalated) {
+    assert.equal(MASTER_NOTE.test(note), true, `expected escalation: ${note}`);
+  }
+});
+
+test('MASTER_NOTE matches keywords regardless of case and spacing before the separator', () => {
+  assert.equal(MASTER_NOTE.test('SHIPPED: the build is out'), true);
+  assert.equal(MASTER_NOTE.test('Decision : pick the simpler path'), true);
+  assert.equal(MASTER_NOTE.test('Blocked-on review'), true);
+});
+
+test('MASTER_NOTE leaves ordinary progress notes in the member log', () => {
+  const stayInMemberLog = [
+    'checked the test output and kept going',
+    'decisions: a plural is not the keyword',
+    'decision without a separator',
+    'we shipped: this is mid-sentence, not a lead',
+    'landed on a bug in the parser',
+    'handoffs: none today',
+  ];
+  for (const note of stayInMemberLog) {
+    assert.equal(MASTER_NOTE.test(note), false, `expected no escalation: ${note}`);
+  }
+});
+
+test('MASTER_NOTE rejects empty input, since callers pass String(note || "")', () => {
+  assert.equal(MASTER_NOTE.test(''), false);
+  assert.equal(MASTER_NOTE.test('   '), false);
+});
+
+test('MASTER_NOTE only looks at the start of a note, not later lines', () => {
+  assert.equal(MASTER_NOTE.test('progress so far\nshipped: the fix'), false);
+});
+
+test('MASTER_NOTE gives the same answer on repeated calls, so it must not carry the g flag', () => {
+  assert.equal(MASTER_NOTE.global, false);
+  assert.equal(MASTER_NOTE.test('shipped: first call'), true);
+  assert.equal(MASTER_NOTE.test('shipped: second call'), true);
+});
+}
+
+// ---- test/daily-log--member-slug.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { memberSlug } = require('../lib/daily-log');
+
+// memberSlug only reads the disk under the root it is given, so each test
+// builds its own throwaway workspace in the OS temp dir and never touches HOME.
+function makeWorkspace(members) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-slug-'));
+  for (const [slug, withMemberFile] of Object.entries(members)) {
+    const dir = path.join(root, 'atris', 'team', slug);
+    fs.mkdirSync(dir, { recursive: true });
+    if (withMemberFile) fs.writeFileSync(path.join(dir, 'MEMBER.md'), `# ${slug}\n`, 'utf8');
+  }
+  return root;
+}
+
+test('memberSlug returns the trimmed slug when the member has a MEMBER.md', () => {
+  const root = makeWorkspace({ ada: true, 'web.dev_2-x': true });
+  try {
+    assert.strictEqual(memberSlug(root, 'ada'), 'ada');
+    assert.strictEqual(memberSlug(root, '  ada\t'), 'ada');
+    assert.strictEqual(memberSlug(root, 'web.dev_2-x'), 'web.dev_2-x');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('memberSlug returns null for unknown, unsafe, or empty names', () => {
+  const root = makeWorkspace({ ada: true, bare: false });
+  try {
+    // A well-formed name with no team folder is unknown.
+    assert.strictEqual(memberSlug(root, 'ghost'), null);
+    // A team folder with no MEMBER.md does not count as a member.
+    assert.strictEqual(memberSlug(root, 'bare'), null);
+    // Path-shaped names are rejected by the character check, even though
+    // this path would resolve to the real ada/MEMBER.md on disk.
+    assert.strictEqual(memberSlug(root, '../team/ada'), null);
+    assert.strictEqual(memberSlug(root, 'ada/../ada'), null);
+    assert.strictEqual(memberSlug(root, 'ada evil'), null);
+    // Empty and missing input never reach the disk check.
+    assert.strictEqual(memberSlug(root, ''), null);
+    assert.strictEqual(memberSlug(root, '   '), null);
+    assert.strictEqual(memberSlug(root, undefined), null);
+    assert.strictEqual(memberSlug(root, null), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/deck-from-md--parse-front-matter.test.js ----
+{
+const { parseFrontMatter } = require('../lib/deck-from-md');
+
+test('parseFrontMatter extracts known keys and splits body on standard markdown', () => {
+  const md = [
+    '---',
+    'theme: terminal',
+    'brand: "Atris Core"',
+    'accent: \'#10b981\'',
+    '---',
+    '# Pitch Deck',
+    '',
+    'Body content goes here.',
+  ].join('\n');
+
+  const { body, fm } = parseFrontMatter(md);
+
+  assert.deepStrictEqual(fm, {
+    theme: 'terminal',
+    brand: 'Atris Core',
+    accent: '#10b981',
+  });
+  assert.strictEqual(body, '# Pitch Deck\n\nBody content goes here.');
+});
+
+test('parseFrontMatter handles case-insensitivity, CRLF, and ignores extra fields', () => {
+  const md = '---\r\nTHEME: paper\r\nAuthor: Jane Doe\r\nBRAND: "Acme"\r\nACCENT: teal\r\ninvalid_line_without_colon\r\n---\r\n## Section 1\r\n';
+
+  const { body, fm } = parseFrontMatter(md);
+
+  assert.deepStrictEqual(fm, {
+    theme: 'paper',
+    brand: 'Acme',
+    accent: 'teal',
+  });
+  assert.strictEqual(body, '## Section 1\r\n');
+});
+
+test('parseFrontMatter returns null values and full body when front matter is missing or empty', () => {
+  const empty = parseFrontMatter('');
+  assert.deepStrictEqual(empty.fm, { theme: null, brand: null, accent: null });
+  assert.strictEqual(empty.body, '');
+
+  const noFrontMatter = '# Just a heading\n\nNo front matter block here.';
+  const resNoFm = parseFrontMatter(noFrontMatter);
+  assert.deepStrictEqual(resNoFm.fm, { theme: null, brand: null, accent: null });
+  assert.strictEqual(resNoFm.body, noFrontMatter);
+
+  const unclosed = '---\ntheme: terminal\n# Unclosed front matter';
+  const resUnclosed = parseFrontMatter(unclosed);
+  assert.deepStrictEqual(resUnclosed.fm, { theme: null, brand: null, accent: null });
+  assert.strictEqual(resUnclosed.body, unclosed);
+});
+}
+
+// ---- test/engine-resource--error-reason.test.js ----
+{
+const { errorReason } = require('../lib/engine-resource');
+
+test('error reason is the first line of the error, trimmed', () => {
+  assert.equal(errorReason({ error: 'engine could not start\nstack frame one\nstack frame two' }), 'engine could not start');
+  assert.equal(errorReason({ error: '  spaced reason  \nmore' }), 'spaced reason');
+});
+
+test('error reason skips blank lines before the first real line', () => {
+  assert.equal(errorReason({ error: '\n   \n\t\nreal failure detail\nignored tail' }), 'real failure detail');
+});
+
+test('error reason caps at 200 characters', () => {
+  const long = `x${'y'.repeat(300)}`;
+  const reason = errorReason({ error: long });
+  assert.equal(reason.length, 200);
+  assert.equal(reason, long.slice(0, 200));
+});
+
+test('error reason is empty for missing or non-string errors', () => {
+  assert.equal(errorReason(null), '');
+  assert.equal(errorReason(undefined), '');
+  assert.equal(errorReason({}), '');
+  assert.equal(errorReason({ error: 42 }), '');
+  assert.equal(errorReason({ error: '' }), '');
+  assert.equal(errorReason({ error: '   \n  \n\t ' }), '');
+});
+}
+
+// ---- test/first-minute--shipped-human-starter.test.js ----
+{
+const { shippedHumanStarter } = require('../lib/first-minute');
+
+const starter = (extra = {}) => ({
+  title: 'build a landing page',
+  status: 'done',
+  metadata: { source: 'context_gatherer' },
+  ...extra,
+});
+
+test('shippedHumanStarter returns the done human starter task', () => {
+  const done = starter({ title: 'ship the onboarding want', updated_at: 1000 });
+  const result = shippedHumanStarter([done]);
+  assert.strictEqual(result, done);
+});
+
+test('shippedHumanStarter recognizes onboarding tag as a human starter', () => {
+  const done = { title: 'tagged want', status: 'done', tag: 'onboarding', updated_at: 500 };
+  assert.strictEqual(shippedHumanStarter([done]), done);
+});
+
+test('shippedHumanStarter returns the newest done starter when several shipped', () => {
+  const older = starter({ title: 'first want', updated_at: 1000 });
+  const newer = starter({ title: 'second want', updated_at: 3000 });
+  const middle = starter({ title: 'middle want', created_at: 2000 });
+  const result = shippedHumanStarter([older, newer, middle]);
+  assert.strictEqual(result, newer);
+});
+
+test('shippedHumanStarter returns null when a starter is still actionable', () => {
+  const done = starter({ title: 'shipped want', updated_at: 1000 });
+  for (const status of ['open', 'claimed', 'review']) {
+    const live = starter({ title: 'live want', status, updated_at: 2000 });
+    assert.strictEqual(shippedHumanStarter([done, live]), null, `expected null with status ${status}`);
+  }
+});
+
+test('shippedHumanStarter returns null for empty, non-array, and non-starter input', () => {
+  assert.strictEqual(shippedHumanStarter([]), null);
+  assert.strictEqual(shippedHumanStarter(null), null);
+  assert.strictEqual(shippedHumanStarter(undefined), null);
+  assert.strictEqual(shippedHumanStarter('not an array'), null);
+
+  const seedDone = { title: 'Generate MAP.md', status: 'done', metadata: { source: 'init_seed' }, updated_at: 1000 };
+  const plainDone = { title: 'ordinary task', status: 'done', updated_at: 2000 };
+  assert.strictEqual(shippedHumanStarter([seedDone, plainDone]), null);
+});
+}
+
+// ---- test/inspect-fields--read-fields-flag.test.js ----
+{
+const { readFieldsFlag } = require('../lib/inspect-fields');
+
+test('readFieldsFlag returns the parsed field list after the default --fields flag', () => {
+  assert.deepStrictEqual(
+    readFieldsFlag(['task-1', '--fields', 'status,title', '--json']),
+    { fields: ['status', 'title'] },
+  );
+  assert.deepStrictEqual(
+    readFieldsFlag(['--fields', 'review']),
+    { fields: ['review'] },
+  );
+});
+
+test('readFieldsFlag trims, lowercases, and drops empty entries from the list', () => {
+  assert.deepStrictEqual(
+    readFieldsFlag(['--fields', ' Status , ,TITLE,']),
+    { fields: ['status', 'title'] },
+  );
+});
+
+test('readFieldsFlag returns null when the flag is absent', () => {
+  assert.strictEqual(readFieldsFlag(['task-1', '--json']), null);
+  assert.strictEqual(readFieldsFlag([]), null);
+});
+
+test('readFieldsFlag reports an error when the flag has no value', () => {
+  assert.deepStrictEqual(
+    readFieldsFlag(['task-1', '--fields']),
+    { error: '--fields requires a comma-separated field list' },
+  );
+  assert.deepStrictEqual(
+    readFieldsFlag(['--fields', '--json']),
+    { error: '--fields requires a comma-separated field list' },
+  );
+  assert.deepStrictEqual(
+    readFieldsFlag(['--fields', '']),
+    { error: '--fields requires a comma-separated field list' },
+  );
+});
+
+test('readFieldsFlag reports an error when the value holds no field names', () => {
+  assert.deepStrictEqual(
+    readFieldsFlag(['--fields', ' , ,']),
+    { error: '--fields requires at least one field' },
+  );
+});
+
+test('readFieldsFlag uses the flag name it is given in its error messages', () => {
+  assert.deepStrictEqual(
+    readFieldsFlag(['--only', 'a,b'], '--only'),
+    { fields: ['a', 'b'] },
+  );
+  assert.deepStrictEqual(
+    readFieldsFlag(['--only'], '--only'),
+    { error: '--only requires a comma-separated field list' },
+  );
+  assert.strictEqual(readFieldsFlag(['--fields', 'a'], '--only'), null);
+});
+}
+
+// ---- test/mail--render-inboxes.test.js ----
+{
+// renderInboxes is a pure function: it turns rows into text and touches no
+// files, env vars, clock, or network. Requiring commands/mail loads the API
+// helpers, but they only read env inside functions, so nothing here depends
+// on this machine.
+const { renderInboxes } = require('../commands/mail');
+
+const EMPTY_HINT = 'No agent inboxes yet. Hiring an agent makes one: atris hire "<name>" --job "<idea>"';
+
+test('renderInboxes lists each address with its display name in parentheses, one per line', () => {
+  const rows = [
+    { id: 'ib_1', email_address: 'scout@atrismail.com', display_name: 'Scout' },
+    { id: 'ib_2', email_address: 'writer@atrismail.com', display_name: 'Ada Writer' },
+  ];
+  const out = renderInboxes(rows);
+  assert.strictEqual(out, 'scout@atrismail.com  (Scout)\nwriter@atrismail.com  (Ada Writer)');
+  assert.ok(!out.includes('ib_1'), 'the inbox id is not shown');
+});
+
+test('renderInboxes drops the parentheses when display_name is missing, empty, or null', () => {
+  const rows = [
+    { id: 'ib_3', email_address: 'bare@atrismail.com' },
+    { id: 'ib_4', email_address: 'blank@atrismail.com', display_name: '' },
+    { id: 'ib_5', email_address: 'null@atrismail.com', display_name: null },
+  ];
+  assert.strictEqual(
+    renderInboxes(rows),
+    'bare@atrismail.com\nblank@atrismail.com\nnull@atrismail.com',
+  );
+});
+
+test('renderInboxes returns the hire hint for an empty list and for no argument', () => {
+  assert.strictEqual(renderInboxes([]), EMPTY_HINT);
+  assert.strictEqual(renderInboxes(), EMPTY_HINT);
+});
+}
+
+// ---- test/manifest--is-ignored-sync-path.test.js ----
+{
+const { isIgnoredSyncPath } = require('../lib/manifest');
+
+test('ignores excluded path components while keeping ordinary files', () => {
+  for (const filePath of ['src/index.js', '/docs/readme.md', 'src/building.js', 'node_modules-extra/index.js']) {
+    assert.strictEqual(isIgnoredSyncPath(filePath), false, filePath);
+  }
+  for (const filePath of ['node_modules/pkg/index.js', '/src/dist/main.js', 'coverage', 'Library/preferences.txt', 'src/.git/config']) {
+    assert.strictEqual(isIgnoredSyncPath(filePath), true, filePath);
+  }
+});
+
+test('normalizes separators and distinguishes hidden directories from dotfiles', () => {
+  assert.strictEqual(isIgnoredSyncPath('src\\node_modules\\pkg\\index.js'), true);
+  assert.strictEqual(isIgnoredSyncPath('\\.github\\workflows\\ci.yml'), false);
+  assert.strictEqual(isIgnoredSyncPath('//src///.private//file.txt'), true);
+  assert.strictEqual(isIgnoredSyncPath('.github/workflows/ci.yml'), false);
+  assert.strictEqual(isIgnoredSyncPath('.github/.private/file.txt'), true);
+  assert.strictEqual(isIgnoredSyncPath('.github-extra/workflows/ci.yml'), true);
+  assert.strictEqual(isIgnoredSyncPath('src/.env'), false);
+  assert.strictEqual(isIgnoredSyncPath('.private'), false);
+  assert.strictEqual(isIgnoredSyncPath('.private/file.txt'), true);
+});
+
+test('empty and missing paths contain no ignored components', () => {
+  assert.strictEqual(isIgnoredSyncPath(), false);
+  for (const filePath of ['', null, undefined, '/', '\\', '///']) {
+    assert.strictEqual(isIgnoredSyncPath(filePath), false);
+  }
+});
+}
+
+// ---- test/pack-capabilities--build-claude-capability-args.test.js ----
+{
+const { buildClaudeCapabilityArgs } = require('../lib/pack-capabilities');
+
+function settingsFromArgs(args) {
+  const index = args.indexOf('--settings');
+  assert.notStrictEqual(index, -1, 'expected a --settings flag in the argv list');
+  return JSON.parse(args[index + 1]);
+}
+
+test('buildClaudeCapabilityArgs returns [] for non-enforced policies', () => {
+  assert.deepStrictEqual(buildClaudeCapabilityArgs(null), []);
+  assert.deepStrictEqual(buildClaudeCapabilityArgs(undefined), []);
+  assert.deepStrictEqual(buildClaudeCapabilityArgs({ status: 'legacy' }), []);
+  assert.deepStrictEqual(buildClaudeCapabilityArgs({ status: 'invalid', reason: 'x' }), []);
+});
+
+test('buildClaudeCapabilityArgs emits a bounded argv for an enforced policy', () => {
+  const policy = { status: 'enforced', tools: ['Read', 'Glob', 'Grep', 'Skill'] };
+  const args = buildClaudeCapabilityArgs(policy, { hookScript: '/tmp/fake-hook.js' });
+
+  assert.strictEqual(args[args.indexOf('--tools') + 1], 'Read,Glob,Grep,Skill');
+  assert.strictEqual(args[args.indexOf('--permission-mode') + 1], 'default');
+  assert.ok(args.includes('--no-chrome'));
+  assert.ok(!args.includes('--no-session-persistence'));
+  assert.strictEqual(args[args.indexOf('--setting-sources') + 1], '');
+  assert.ok(args.includes('--strict-mcp-config'));
+  assert.deepStrictEqual(
+    JSON.parse(args[args.indexOf('--mcp-config') + 1]),
+    { mcpServers: {} },
+  );
+
+  const settings = settingsFromArgs(args);
+  assert.strictEqual(settings.disableAllHooks, false);
+  assert.strictEqual(settings.disableSkillShellExecution, true);
+  assert.strictEqual(settings.permissions.defaultMode, 'default');
+  assert.strictEqual(settings.permissions.disableBypassPermissionsMode, 'disable');
+  assert.strictEqual(settings.permissions.disableAutoMode, 'disable');
+  assert.ok(!('deny' in settings.permissions));
+  assert.ok(!('allow' in settings.permissions));
+});
+
+test('buildClaudeCapabilityArgs wires all four hook phases to the hook script', () => {
+  const policy = { status: 'enforced', tools: ['Read'] };
+  const settings = settingsFromArgs(
+    buildClaudeCapabilityArgs(policy, { hookScript: '/tmp/fake-hook.js' }),
+  );
+  const hooks = settings.hooks;
+  for (const phase of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SessionEnd']) {
+    assert.ok(Array.isArray(hooks[phase]), `missing hook block for ${phase}`);
+    assert.strictEqual(hooks[phase][0].hooks[0].type, 'command');
+    assert.ok(
+      hooks[phase][0].hooks[0].command.includes('/tmp/fake-hook.js'),
+      `${phase} hook command does not reference the hook script`,
+    );
+  }
+  assert.ok(hooks.PreToolUse[0].hooks[0].command.endsWith(' pre'));
+  assert.ok(hooks.PostToolUse[0].hooks[0].command.endsWith(' used'));
+  assert.ok(hooks.PostToolUseFailure[0].hooks[0].command.endsWith(' failed'));
+  assert.ok(hooks.SessionEnd[0].hooks[0].command.endsWith(' session-end'));
+});
+
+test('buildClaudeCapabilityArgs trust mode adds allow list, deny rules, and non-interactive flag', () => {
+  const policy = { status: 'enforced', tools: ['Read', 'Grep'] };
+  const userDenyRules = ['Bash(rm *)', 'Read(./.env)'];
+  const args = buildClaudeCapabilityArgs(policy, {
+    trust: true,
+    userDenyRules,
+    nonInteractive: true,
+    hookScript: '/tmp/fake-hook.js',
+  });
+
+  assert.strictEqual(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.ok(args.includes('--no-session-persistence'));
+
+  const settings = settingsFromArgs(args);
+  assert.strictEqual(settings.permissions.defaultMode, 'dontAsk');
+  assert.deepStrictEqual(settings.permissions.deny, userDenyRules);
+  assert.deepStrictEqual(settings.permissions.allow, ['Read', 'Grep']);
+});
+
+test('buildClaudeCapabilityArgs ignores a non-array userDenyRules value', () => {
+  const policy = { status: 'enforced', tools: ['Read'] };
+  const settings = settingsFromArgs(
+    buildClaudeCapabilityArgs(policy, { userDenyRules: 'Bash(rm *)' }),
+  );
+  assert.ok(!('deny' in settings.permissions));
+});
+}
+
+// ---- test/pack-capabilities--confirm-pack-recovery-claim.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const {
+  claimPackRecoveryParent,
+  confirmPackRecoveryClaim,
+} = require('../lib/pack-capabilities');
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-recovery-claim-test-'));
+}
+
+function readJson(file) {
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+test('confirmPackRecoveryClaim records the child receipt on a real claim', () => {
+  const dir = makeTempDir();
+  try {
+    const parentReceipt = path.join(dir, 'parent.json');
+    const childReceipt = path.join(dir, 'child.json');
+    const claimPath = claimPackRecoveryParent(parentReceipt, 'run-parent-1');
+    const before = readJson(claimPath);
+    assert.strictEqual(before.childReceipt, null);
+
+    confirmPackRecoveryClaim(claimPath, childReceipt);
+
+    const after = readJson(claimPath);
+    assert.strictEqual(after.childReceipt, path.resolve(childReceipt));
+    // Only childReceipt changes. The rest of the claim is kept as written.
+    assert.deepStrictEqual(
+      { ...after, childReceipt: null },
+      before,
+    );
+    assert.strictEqual(after.version, 1);
+    assert.strictEqual(after.parentRunId, 'run-parent-1');
+    assert.strictEqual(after.parentReceipt, path.resolve(parentReceipt));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('confirmPackRecoveryClaim resolves a relative child path and writes pretty JSON', () => {
+  const dir = makeTempDir();
+  try {
+    const claimPath = path.join(dir, 'parent.claim.json');
+    const claim = {
+      version: 1,
+      parentReceipt: path.join(dir, 'parent.json'),
+      parentRunId: 'run-parent-2',
+      claimedAt: '2026-01-01T00:00:00.000Z',
+      childReceipt: null,
+    };
+    fs.writeFileSync(claimPath, JSON.stringify(claim));
+
+    const relativeChild = path.join('receipts', 'child.json');
+    confirmPackRecoveryClaim(claimPath, relativeChild);
+
+    const text = fs.readFileSync(claimPath, 'utf8');
+    assert.ok(text.endsWith('\n'), 'claim file should end with a newline');
+    assert.strictEqual(text, `${JSON.stringify({ ...claim, childReceipt: path.resolve(relativeChild) }, null, 2)}\n`);
+
+    // The call site in commands/pack.js confirms twice with the same child.
+    // Confirming again must leave the same bytes behind.
+    confirmPackRecoveryClaim(claimPath, relativeChild);
+    assert.strictEqual(fs.readFileSync(claimPath, 'utf8'), text);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('confirmPackRecoveryClaim throws and creates nothing when the claim is missing or unreadable', () => {
+  const dir = makeTempDir();
+  try {
+    const missingClaim = path.join(dir, 'never-claimed.claim.json');
+    assert.throws(
+      () => confirmPackRecoveryClaim(missingClaim, path.join(dir, 'child.json')),
+      { code: 'ENOENT' },
+    );
+    assert.strictEqual(fs.existsSync(missingClaim), false, 'a missing claim must not be created');
+
+    const brokenClaim = path.join(dir, 'broken.claim.json');
+    fs.writeFileSync(brokenClaim, '{not json');
+    assert.throws(
+      () => confirmPackRecoveryClaim(brokenClaim, path.join(dir, 'child.json')),
+      SyntaxError,
+    );
+    assert.strictEqual(fs.readFileSync(brokenClaim, 'utf8'), '{not json', 'a broken claim must be left untouched');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/receipt-evidence--receipt-path-pattern.test.js ----
+{
+const { RECEIPT_PATH_PATTERN } = require('../lib/receipt-evidence');
+
+// The export is a shared global regex, so its lastIndex is stateful. Every
+// helper below works on a fresh copy, the same way the callers do.
+function fresh() {
+  return new RegExp(RECEIPT_PATH_PATTERN.source, RECEIPT_PATH_PATTERN.flags);
+}
+
+function paths(text) {
+  return Array.from(String(text).matchAll(fresh()), (m) => m[1]);
+}
+
+test('RECEIPT_PATH_PATTERN is a global RegExp with one capture group', () => {
+  assert.ok(RECEIPT_PATH_PATTERN instanceof RegExp);
+  assert.strictEqual(RECEIPT_PATH_PATTERN.global, true);
+  assert.strictEqual(new RegExp(`${RECEIPT_PATH_PATTERN.source}|`).exec('')?.length, 2);
+});
+
+test('captures receipt paths under atris/runs and .atris/state', () => {
+  assert.deepStrictEqual(
+    paths('verified in atris/runs/mission-42.json today'),
+    ['atris/runs/mission-42.json'],
+  );
+  assert.deepStrictEqual(
+    paths('state: .atris/state/tasks.projection.json'),
+    ['.atris/state/tasks.projection.json'],
+  );
+  assert.deepStrictEqual(
+    paths('nested atris/runs/2026/10/run-a.json ok'),
+    ['atris/runs/2026/10/run-a.json'],
+  );
+});
+
+test('matches at the start of the text and after newlines', () => {
+  assert.deepStrictEqual(paths('atris/runs/a.json'), ['atris/runs/a.json']);
+  assert.deepStrictEqual(
+    paths('first line\natris/runs/a.json\n.atris/state/b.json'),
+    ['atris/runs/a.json', '.atris/state/b.json'],
+  );
+});
+
+test('accepts quote, backtick and paren prefixes and stops at closing punctuation', () => {
+  assert.deepStrictEqual(paths('receipt "atris/runs/a.json" ok'), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths("receipt 'atris/runs/a.json' ok"), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths('receipt `atris/runs/a.json` ok'), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths('receipt (atris/runs/a.json) ok'), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths('see atris/runs/a.json; then more'), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths('see atris/runs/a.json, then more'), ['atris/runs/a.json']);
+});
+
+test('finds several paths in one proof and keeps source order', () => {
+  const text = 'ran `atris/runs/one.json` and (.atris/state/two.json) then atris/runs/three.json';
+  assert.deepStrictEqual(paths(text), [
+    'atris/runs/one.json',
+    '.atris/state/two.json',
+    'atris/runs/three.json',
+  ]);
+});
+
+test('empty and unrelated text produce no matches', () => {
+  assert.deepStrictEqual(paths(''), []);
+  assert.deepStrictEqual(paths('all green, no receipts named here'), []);
+  assert.strictEqual(fresh().test(''), false);
+});
+
+test('rejects other directories, other extensions and incomplete paths', () => {
+  assert.deepStrictEqual(paths('atris/other/a.json'), []);
+  assert.deepStrictEqual(paths('atris/state/a.json'), []);
+  assert.deepStrictEqual(paths('atris/runs/a.txt'), []);
+  assert.deepStrictEqual(paths('atris/runs/.json'), []);
+  assert.deepStrictEqual(paths('atris/runs/'), []);
+  assert.deepStrictEqual(paths('atris\\runs\\a.json'), []);
+});
+
+test('requires a boundary character before the path', () => {
+  assert.deepStrictEqual(paths('xatris/runs/a.json'), []);
+  assert.deepStrictEqual(paths('/abs/dir/atris/runs/a.json'), []);
+  assert.deepStrictEqual(paths('.atris/runs/a.json'), []);
+  // A comma ends a path but is not a valid prefix for the next one.
+  assert.deepStrictEqual(paths('atris/runs/a.json,atris/runs/b.json'), ['atris/runs/a.json']);
+});
+
+test('glob shorthand still matches the pattern, so callers must filter it', () => {
+  assert.deepStrictEqual(paths('see atris/runs/*.json for all'), ['atris/runs/*.json']);
+});
+
+test('fresh copies are repeatable while the shared regex stays untouched', () => {
+  const text = 'atris/runs/a.json';
+  assert.deepStrictEqual(paths(text), ['atris/runs/a.json']);
+  assert.deepStrictEqual(paths(text), ['atris/runs/a.json']);
+  assert.strictEqual(RECEIPT_PATH_PATTERN.lastIndex, 0);
+});
+}
+
+// ---- test/runtime-bootstrap--write-runtime-receipt.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { writeRuntimeReceipt } = require('../lib/runtime-bootstrap');
+
+const FIXED_UPDATED_AT = '2026-01-15T09:30:00.000Z';
+
+function makeWorkspace() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-runtime-receipt-'));
+}
+
+function readReceiptFile(workspaceRoot) {
+  return JSON.parse(fs.readFileSync(path.join(workspaceRoot, '.atris', 'state', 'runtime.json'), 'utf8'));
+}
+
+test('writeRuntimeReceipt writes runtime.json with defaults and returns the same receipt', () => {
+  const root = makeWorkspace();
+  try {
+    const packageVersion = require('../package.json').version;
+    const { filePath, receipt } = writeRuntimeReceipt(root, { updated_at: FIXED_UPDATED_AT });
+
+    assert.strictEqual(filePath, path.join(root, '.atris', 'state', 'runtime.json'));
+    assert.deepStrictEqual(receipt, {
+      schema: 'atris.runtime.v1',
+      scope: 'local',
+      boundary: 'manual',
+      atris_version: packageVersion,
+      install_status: 'recorded',
+      sync_status: 'recorded',
+      updated_at: FIXED_UPDATED_AT,
+    });
+
+    const raw = fs.readFileSync(filePath, 'utf8');
+    assert.strictEqual(raw, `${JSON.stringify(receipt, null, 2)}\n`);
+    assert.deepStrictEqual(readReceiptFile(root), receipt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeRuntimeReceipt keeps caller fields and passes extra fields through', () => {
+  const root = makeWorkspace();
+  try {
+    const { receipt } = writeRuntimeReceipt(root, {
+      scope: 'remote-business-computer',
+      boundary: 'computer-wake',
+      atris_version: '9.9.9',
+      install_status: 'installed_latest',
+      sync_status: 'synced',
+      updated_at: FIXED_UPDATED_AT,
+      business_slug: 'example-co',
+      workspace_id: 'ws-1',
+    });
+
+    assert.strictEqual(receipt.scope, 'remote-business-computer');
+    assert.strictEqual(receipt.boundary, 'computer-wake');
+    assert.strictEqual(receipt.atris_version, '9.9.9');
+    assert.strictEqual(receipt.install_status, 'installed_latest');
+    assert.strictEqual(receipt.sync_status, 'synced');
+    assert.strictEqual(receipt.business_slug, 'example-co');
+    assert.strictEqual(receipt.workspace_id, 'ws-1');
+    assert.deepStrictEqual(readReceiptFile(root), receipt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeRuntimeReceipt creates a missing workspace root and stamps updated_at when none is given', () => {
+  const base = makeWorkspace();
+  const root = path.join(base, 'not', 'yet', 'there');
+  try {
+    const { filePath, receipt } = writeRuntimeReceipt(root);
+
+    assert.strictEqual(fs.existsSync(filePath), true);
+    assert.match(receipt.updated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    assert.deepStrictEqual(readReceiptFile(root), receipt);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('writeRuntimeReceipt replaces the previous receipt on a second call', () => {
+  const root = makeWorkspace();
+  try {
+    writeRuntimeReceipt(root, { updated_at: FIXED_UPDATED_AT, install_status: 'failed' });
+    const { receipt } = writeRuntimeReceipt(root, {
+      updated_at: '2026-01-16T09:30:00.000Z',
+      install_status: 'installed_latest',
+    });
+
+    const onDisk = readReceiptFile(root);
+    assert.strictEqual(onDisk.install_status, 'installed_latest');
+    assert.strictEqual(onDisk.updated_at, '2026-01-16T09:30:00.000Z');
+    assert.deepStrictEqual(onDisk, receipt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeRuntimeReceipt throws and writes nothing when .atris is a file, not a folder', () => {
+  const root = makeWorkspace();
+  try {
+    fs.writeFileSync(path.join(root, '.atris'), 'not a folder', 'utf8');
+
+    assert.throws(() => writeRuntimeReceipt(root, { updated_at: FIXED_UPDATED_AT }), /ENOTDIR|EEXIST/);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.atris'), 'utf8'), 'not a folder');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/security-scan--code-rules.test.js ----
+{
+const { CODE_RULES, RULES, scanLine, scanText } = require('../lib/security-scan');
+
+const byId = Object.fromEntries(CODE_RULES.map((r) => [r.id, r]));
+
+test('CODE_RULES lists the four code-execution rules, all medium and category code', () => {
+  assert.deepStrictEqual(CODE_RULES.map((r) => r.id), [
+    'eval-call',
+    'new-function',
+    'shell-exec-interpolation',
+    'child-process-shell-true',
+  ]);
+  for (const r of CODE_RULES) {
+    assert.strictEqual(r.cat, 'code');
+    assert.strictEqual(r.sev, 'medium');
+    assert.ok(r.re instanceof RegExp, `${r.id} has a regex`);
+    assert.ok(r.why.length > 0, `${r.id} has a reason`);
+    assert.ok(RULES.includes(r), `${r.id} is part of RULES`);
+  }
+});
+
+test('eval-call flags a real eval call and skips method calls, longer names, and empty calls', () => {
+  const re = byId['eval-call'].re;
+  assert.strictEqual(re.test('const out = eval(code);'), true);
+  assert.strictEqual(re.test('eval("1 + 1")'), true);
+  assert.strictEqual(re.test('vm.eval(code)'), false);
+  assert.strictEqual(re.test('retrieval(code)'), false);
+  assert.strictEqual(re.test('eval()'), false);
+});
+
+test('new-function flags new Function() and ignores calls without new', () => {
+  const re = byId['new-function'].re;
+  assert.strictEqual(re.test('const f = new Function("a", "return a");'), true);
+  assert.strictEqual(re.test('Function("a", "return a")'), false);
+  assert.strictEqual(re.test('new Functional()'), false);
+});
+
+test('shell-exec-interpolation flags exec with interpolated input and ignores fixed commands', () => {
+  const re = byId['shell-exec-interpolation'].re;
+  assert.strictEqual(re.test('execSync(`git log ${branch}`)'), true);
+  assert.strictEqual(re.test("exec('rm -rf ' + dir)"), true);
+  assert.strictEqual(re.test("execFile('git', ['log', branch])"), false);
+  assert.strictEqual(re.test("exec('git status')"), false);
+  assert.strictEqual(re.test('execSync(`git status`)'), false);
+});
+
+test('child-process-shell-true flags shell: true only', () => {
+  const re = byId['child-process-shell-true'].re;
+  assert.strictEqual(re.test("spawn('npm', ['test'], { shell: true })"), true);
+  assert.strictEqual(re.test('{shell:true}'), true);
+  assert.strictEqual(re.test('{ shell: false }'), false);
+  assert.strictEqual(re.test('{ shell: trueish }'), false);
+});
+
+test('scanLine reports each matching code rule on one line, in rule order', () => {
+  const findings = scanLine('eval(new Function(body)())', CODE_RULES);
+  assert.deepStrictEqual(findings.map((f) => f.rule), ['eval-call', 'new-function']);
+  assert.deepStrictEqual(findings[0], {
+    rule: 'eval-call',
+    sev: 'medium',
+    cat: 'code',
+    why: byId['eval-call'].why,
+    snippet: 'eval(',
+  });
+});
+
+test('scanText reports 1-based line numbers and skips clean lines', () => {
+  const text = ['const a = 1;', 'eval(a);', '', 'spawn("ls", { shell: true });'].join('\n');
+  const findings = scanText(text, CODE_RULES);
+  assert.deepStrictEqual(findings.map((f) => [f.rule, f.line]), [
+    ['eval-call', 2],
+    ['child-process-shell-true', 4],
+  ]);
+});
+
+test('empty and clean input produce no code findings', () => {
+  assert.deepStrictEqual(scanText('', CODE_RULES), []);
+  assert.deepStrictEqual(scanText(undefined, CODE_RULES), []);
+  assert.deepStrictEqual(scanLine('const total = a + b;', CODE_RULES), []);
+});
+
+test('the atris-allow-secret marker suppresses code findings on that line', () => {
+  assert.deepStrictEqual(scanLine('eval(trusted); // atris-allow-secret', CODE_RULES), []);
+});
+}
+
+// ---- test/security-scan--secret-rules.test.js ----
+{
+// SECRET_RULES is the data table behind the secret detectors (an array of rule
+// objects, not a callable). These tests pin its shape and run each rule's regex
+// directly. Token fixtures are assembled at runtime so no literal secret-shaped
+// string sits in this file.
+const { SECRET_RULES, RULES, PII_RULES, CODE_RULES, scanLine } = require('../lib/security-scan');
+
+const EXPECTED_IDS = [
+  'private-key', 'aws-access-key-id', 'github-token', 'slack-token', 'slack-webhook',
+  'openai-key', 'anthropic-key', 'google-api-key', 'stripe-key', 'npm-token',
+  'sendgrid-key', 'jwt', 'bearer-token', 'assigned-secret',
+  'connection-string-password', 'assigned-password',
+];
+
+const ALNUM = 'Y7qP2mN8vR4tL6zX9cB3sD5fH1jK0wE2aG9R6tV5mQ8nB4xC';
+const body = (n) => ALNUM.slice(0, n);
+
+function rule(id) {
+  const found = SECRET_RULES.find((r) => r.id === id);
+  assert.ok(found, `missing rule ${id}`);
+  return found;
+}
+
+// The text the scanner would treat as the secret value for a match.
+function captured(id, text) {
+  const r = rule(id);
+  const m = r.re.exec(text);
+  if (!m) return null;
+  return m[r.valueGroup != null ? r.valueGroup : 1];
+}
+
+test('SECRET_RULES has the expected rules, each well formed', () => {
+  assert.ok(Array.isArray(SECRET_RULES));
+  assert.deepStrictEqual(SECRET_RULES.map((r) => r.id), EXPECTED_IDS);
+  assert.strictEqual(new Set(SECRET_RULES.map((r) => r.id)).size, SECRET_RULES.length);
+
+  for (const r of SECRET_RULES) {
+    assert.strictEqual(r.cat, 'secret', `${r.id} cat`);
+    assert.ok(['critical', 'high', 'medium'].includes(r.sev), `${r.id} sev ${r.sev}`);
+    assert.ok(r.re instanceof RegExp, `${r.id} re`);
+    // a global or sticky regex would carry lastIndex state between scanned lines
+    assert.strictEqual(r.re.global, false, `${r.id} global`);
+    assert.strictEqual(r.re.sticky, false, `${r.id} sticky`);
+    assert.strictEqual(typeof r.why, 'string');
+    assert.ok(r.why.length > 0, `${r.id} why`);
+  }
+});
+
+test('SECRET_RULES leads the combined RULES list, ahead of PII and code rules', () => {
+  assert.strictEqual(RULES.length, SECRET_RULES.length + PII_RULES.length + CODE_RULES.length);
+  assert.deepStrictEqual(RULES.slice(0, SECRET_RULES.length), SECRET_RULES);
+  for (const r of [...PII_RULES, ...CODE_RULES]) {
+    assert.notStrictEqual(r.cat, 'secret', `${r.id} should not be a secret rule`);
+  }
+});
+
+test('known-provider rules are marked known and are critical; generic ones are not', () => {
+  const knownIds = SECRET_RULES.filter((r) => r.known).map((r) => r.id);
+  assert.deepStrictEqual(knownIds, EXPECTED_IDS.slice(0, 11));
+  for (const r of SECRET_RULES.filter((x) => x.known)) assert.strictEqual(r.sev, 'critical', r.id);
+
+  assert.strictEqual(rule('jwt').sev, 'medium');
+  assert.strictEqual(rule('bearer-token').sev, 'medium');
+  assert.strictEqual(rule('assigned-secret').sev, 'high');
+  assert.strictEqual(rule('assigned-secret').valueGroup, 2);
+  assert.strictEqual(rule('jwt').known, undefined);
+
+  // only the private key marker skips the entropy check
+  assert.deepStrictEqual(SECRET_RULES.filter((r) => r.noEntropy).map((r) => r.id), ['private-key']);
+});
+
+test('provider regexes capture the token from a realistic line', () => {
+  const cases = [
+    ['private-key', `-----BEGIN ${'RSA '}PRIVATE KEY-----`, `-----BEGIN ${'RSA '}PRIVATE KEY-----`],
+    ['private-key', '-----BEGIN PRIVATE KEY-----', '-----BEGIN PRIVATE KEY-----'],
+    ['private-key', '-----BEGIN OPENSSH PRIVATE KEY-----', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+    ['aws-access-key-id', `id = "${'AKI' + 'A'}${'4F7D9Q2L8W6R3P5S'}"`, 'AKIA4F7D9Q2L8W6R3P5S'],
+    ['aws-access-key-id', `${'AS' + 'IA'}${'4F7D9Q2L8W6R3P5S'}`, 'ASIA4F7D9Q2L8W6R3P5S'],
+    ['github-token', `token ${'gh' + 'p_'}${body(36)}`, `ghp_${body(36)}`],
+    ['github-token', `${'gh' + 'o_'}${body(40)}`, `gho_${body(40)}`],
+    ['github-token', `${'github' + '_pat_'}${body(44)}`, `github_pat_${body(44)}`],
+    ['slack-token', `${'xo' + 'xb-'}1234567890-${body(12)}`, `xoxb-1234567890-${body(12)}`],
+    ['slack-webhook', `${'https://hooks.slack' + '.com/services/'}T0A1B2C3D/B4E5F6G7H/${body(24)}`, `https://hooks.slack.com/services/T0A1B2C3D/B4E5F6G7H/${body(24)}`],
+    ['openai-key', `${'s' + 'k-'}${body(40)}`, `sk-${body(40)}`],
+    ['openai-key', `${'s' + 'k-proj-'}${body(20)}_${body(20)}`, `sk-proj-${body(20)}_${body(20)}`],
+    ['anthropic-key', `${'s' + 'k-ant-'}api03-${body(30)}`, `sk-ant-api03-${body(30)}`],
+    ['google-api-key', `${'AI' + 'za'}${body(35)}`, `AIza${body(35)}`],
+    ['stripe-key', `${'s' + 'k_live_'}${body(24)}`, `sk_live_${body(24)}`],
+    ['stripe-key', `${'r' + 'k_live_'}${body(24)}`, `rk_live_${body(24)}`],
+    ['npm-token', `${'np' + 'm_'}${body(36)}`, `npm_${body(36)}`],
+    ['sendgrid-key', `${'S' + 'G.'}${body(22)}.${body(43)}`, `SG.${body(22)}.${body(43)}`],
+    ['jwt', `${'ey' + 'J'}hbGciOiJIUzI1NiJ9.${body(20)}.${body(10)}`, `eyJhbGciOiJIUzI1NiJ9.${body(20)}.${body(10)}`],
+    ['bearer-token', `Authorization: Bearer ${body(30)}`, body(30)],
+  ];
+  for (const [id, text, expected] of cases) {
+    assert.strictEqual(captured(id, text), expected, `${id} on ${text.slice(0, 24)}...`);
+  }
+});
+
+test('assigned-secret captures the quoted value (group 2) for several key names and quotes', () => {
+  assert.strictEqual(captured('assigned-secret', 'const clientSecret = "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE";'), '9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE');
+  assert.strictEqual(captured('assigned-secret', "password: 'k9Xv2Lq7Rm'"), 'k9Xv2Lq7Rm');
+  assert.strictEqual(captured('assigned-secret', 'API_KEY = `k9Xv2Lq7Rm4T`'), 'k9Xv2Lq7Rm4T');
+  assert.strictEqual(captured('assigned-secret', 'auth-token: "k9Xv2Lq7"'), 'k9Xv2Lq7');
+  assert.strictEqual(captured('assigned-secret', 'authToken: "k9Xv2Lq7"'), 'k9Xv2Lq7');
+  assert.strictEqual(captured('assigned-secret', 'username: "k9Xv2Lq7Rm4T"'), null, 'name is not in the keyword list');
+});
+
+test('regexes reject near-misses: wrong prefix, too short, wrong shape', () => {
+  const misses = [
+    ['private-key', '-----BEGIN PUBLIC KEY-----'],
+    ['private-key', '-----BEGIN CERTIFICATE-----'],
+    ['aws-access-key-id', `${'AKI' + 'A'}${'4F7D9Q2L8W6R3P5'}`],
+    ['aws-access-key-id', `${'AKI' + 'A'}${'4F7D9Q2L8W6R3P5S9'}`],
+    ['aws-access-key-id', `${'aki' + 'a'}${'4f7d9q2l8w6r3p5s'}`],
+    ['github-token', `${'gh' + 'p_'}${body(35)}`],
+    ['github-token', `${'gh' + 'x_'}${body(36)}`],
+    ['slack-token', `${'xo' + 'xb-'}short`],
+    ['slack-token', `${'xo' + 'xz-'}1234567890-abcdef`],
+    ['slack-webhook', `${'https://hooks.slack' + '.com/services/'}T0A1B2C3D`],
+    ['openai-key', `${'s' + 'k-'}${body(31)}`],
+    ['anthropic-key', `${'s' + 'k-ant-'}${body(19)}`],
+    ['google-api-key', `${'AI' + 'za'}${body(34)}`],
+    ['stripe-key', `${'p' + 'k_live_'}${body(24)}`],
+    ['stripe-key', `${'s' + 'k_test_'}${body(24)}`],
+    ['npm-token', `${'np' + 'm_'}${body(35)}`],
+    ['sendgrid-key', `${'S' + 'G.'}${body(22)}.${body(42)}`],
+    ['jwt', 'eyJabc.def.ghi'],
+    ['bearer-token', `Bearer ${body(23)}`],
+    ['assigned-secret', 'password = "short"'],
+    ['assigned-secret', 'password = hunter2hunter2'],
+    ['assigned-secret', `password = "k9Xv2Lq7Rm'`],
+    ['assigned-secret', 'password = "has space inside"'],
+  ];
+  for (const [id, text] of misses) {
+    assert.strictEqual(rule(id).re.exec(text), null, `${id} should not match ${text.slice(0, 30)}`);
+  }
+});
+
+test('OpenAI and Anthropic key shapes do not overlap', () => {
+  const anthropic = `${'s' + 'k-ant-'}api03-${body(30)}`;
+  const openai = `${'s' + 'k-'}${body(40)}`;
+  assert.strictEqual(rule('openai-key').re.exec(anthropic), null);
+  assert.strictEqual(rule('anthropic-key').re.exec(openai), null);
+  assert.ok(rule('anthropic-key').re.exec(anthropic));
+  assert.ok(rule('openai-key').re.exec(openai));
+});
+
+test('empty, blank and non-secret input matches no rule', () => {
+  for (const text of ['', ' ', '\n', 'const x = 1;', 'plain prose about passwords and tokens', 'user@example.org']) {
+    for (const r of SECRET_RULES) {
+      assert.strictEqual(r.re.exec(text), null, `${r.id} on ${JSON.stringify(text)}`);
+    }
+  }
+});
+
+test('rule regexes keep no state between calls', () => {
+  const text = `token ${'gh' + 'p_'}${body(36)}`;
+  const r = rule('github-token');
+  const first = r.re.exec(text);
+  const second = r.re.exec(text);
+  assert.ok(first);
+  assert.strictEqual(second.index, first.index);
+  assert.strictEqual(second[1], first[1]);
+  assert.strictEqual(r.re.lastIndex, 0);
+});
+
+test('scanLine with SECRET_RULES reports a masked finding for a real-shaped key', () => {
+  const key = `${'AKI' + 'A'}4F7D9Q2L8W6R3P5S`;
+  const findings = scanLine(`const k = "${key}";`, SECRET_RULES);
+  assert.strictEqual(findings.length, 1);
+  const [f] = findings;
+  assert.strictEqual(f.rule, 'aws-access-key-id');
+  assert.strictEqual(f.sev, 'critical');
+  assert.strictEqual(f.cat, 'secret');
+  assert.strictEqual(f.why, rule('aws-access-key-id').why);
+  assert.ok(f.snippet.startsWith('AKIA4F7D9Q2L'));
+  assert.ok(/ sha256:[0-9a-f]{12}$/.test(f.snippet), f.snippet);
+  assert.ok(!f.snippet.includes(key), 'the full key must not appear in the snippet');
+});
+
+test('a rule match is not enough: scanLine drops repeating values and honors the allow marker', () => {
+  const dull = `${'AKI' + 'A'}ABCDEFGHABCDEFGH`;
+  assert.ok(rule('aws-access-key-id').re.exec(dull), 'regex alone matches the shape');
+  assert.deepStrictEqual(scanLine(`id = "${dull}"`, SECRET_RULES), []);
+
+  const real = `${'AKI' + 'A'}4F7D9Q2L8W6R3P5S`;
+  assert.deepStrictEqual(scanLine(`id = "${real}" // atris-allow-secret`, SECRET_RULES), []);
+  assert.deepStrictEqual(scanLine('const apiKey = process.env.API_KEY;', SECRET_RULES), []);
+});
+
+test('scanLine with SECRET_RULES ignores personal data and code-risk lines', () => {
+  assert.deepStrictEqual(scanLine('home is /Users/someone/project', SECRET_RULES), []);
+  assert.deepStrictEqual(scanLine('mail jane.doe@acme.com or call 415-555-0134', SECRET_RULES), []);
+  assert.deepStrictEqual(scanLine('eval(userInput)', SECRET_RULES), []);
+});
+
+test('database passwords and connection strings are findings, not a clean review', () => {
+  const hits = (line) => scanLine(line, SECRET_RULES).map((f) => f.rule);
+  assert.deepStrictEqual(hits('DATABASE_URL=postgres://admin:hunter2pass@db.internal/prod'), ['connection-string-password']);
+  assert.deepStrictEqual(hits('mongodb+srv://svc:Qz7mongoPass@cluster0.abcde.mongodb.net/db'), ['connection-string-password']);
+  assert.deepStrictEqual(hits('DATABASE_PASSWORD = "Pa55w0rd-prod"'), ['assigned-password']);
+  assert.deepStrictEqual(hits('DB_PASSWORD=s3cretDbPw'), ['assigned-password']);
+  assert.deepStrictEqual(hits('db_password: hunter2pass'), ['assigned-password']);
+  // code that reads the password, a template, or a placeholder is not one
+  assert.deepStrictEqual(hits('password: process.env.DB_PASSWORD,'), []);
+  assert.deepStrictEqual(hits('url = `postgres://${user}:${pass}@${host}/db`'), []);
+  assert.deepStrictEqual(hits('password = "changeme"'), []);
+  assert.deepStrictEqual(hits('redis://localhost:6379/0'), []);
+});
+}
+
+// ---- test/theme--is-hex.test.js ----
+{
+const { isHex } = require('../lib/theme');
+
+test('isHex accepts full and shorthand hexadecimal colors', () => {
+  for (const value of ['#00A88F', '#abcdef', 'Ab12Cd', '#abc', 'F0a', '#000', '#FFFFFF']) {
+    assert.strictEqual(isHex(value), true, JSON.stringify(value));
+  }
+});
+
+test('isHex trims surrounding whitespace but rejects malformed colors', () => {
+  assert.strictEqual(isHex(' \t#AbC123\n'), true);
+  for (const value of ['#12', '#1234', '#12345', '#1234567', '#12345678', '##abc', '#ggg', '#ab cd', 'red', '0xabcdef']) {
+    assert.strictEqual(isHex(value), false, JSON.stringify(value));
+  }
+});
+
+test('isHex returns false for empty and missing values', () => {
+  for (const value of ['', ' \t\n', '#', null, undefined]) {
+    assert.strictEqual(isHex(value), false, String(value));
+  }
+  assert.strictEqual(isHex(), false);
+});
+}
+
+// ---- test/wiki--build-consolidate-prompt.test.js ----
+{
+const { buildConsolidatePrompt } = require('../lib/wiki');
+
+test('public consolidation prompt names the wiki inputs and preserves consolidation rules', () => {
+  const prompt = buildConsolidatePrompt('public');
+
+  assert.ok(prompt.startsWith('Atris wiki consolidation pass\n'));
+  assert.ok(prompt.includes('Read atris/wiki/index.md, atris/wiki/log.md, and every page under the wiki subfolders.'));
+  assert.ok(prompt.includes('- UPDATE facts that changed.'));
+  assert.ok(prompt.includes('- DELETE stale facts, duplicates, and mechanics.'));
+  assert.ok(prompt.includes('- ADD nothing new.'));
+  assert.ok(prompt.includes('- Entries marked as user-stated conventions or explicit remember-this survive.'));
+  assert.ok(prompt.includes('- Every kept entry keeps its provenance as a source link or date.'));
+  assert.ok(prompt.includes('Consolidate overlapping entries, preserve the strongest source-backed version, and leave index.md and page links consistent.'));
+  assert.ok(prompt.endsWith('Rewrite bare topic lines in index.md so each says when to open the page.'));
+  assert.ok(!prompt.includes('.atris/presidio'));
+});
+
+test('private consolidation prompt changes the wiki root and retains all instructions', () => {
+  const prompt = buildConsolidatePrompt('private');
+
+  assert.ok(prompt.includes('Read .atris/presidio/index.md, .atris/presidio/log.md, and every page under the wiki subfolders.'));
+  assert.ok(!prompt.includes('atris/wiki/'));
+  assert.strictEqual(prompt, buildConsolidatePrompt('public').replaceAll('atris/wiki/', '.atris/presidio/'));
+});
+
+test('omitted, empty, and unrecognized modes use the public consolidation prompt', () => {
+  const publicPrompt = buildConsolidatePrompt('public');
+
+  assert.strictEqual(buildConsolidatePrompt(), publicPrompt);
+  for (const mode of [undefined, '', null, 'unknown', 'PRIVATE']) {
+    assert.strictEqual(buildConsolidatePrompt(mode), publicPrompt);
+  }
+});
+}
+
+// ---- test/youtube--print-learner-check-gate.test.js ----
+{
+const { printLearnerCheckGate } = require('../commands/youtube');
+
+test('prints the first mechanism check before the initial score', () => {
+  const lines = [];
+  const result = printLearnerCheckGate((line) => lines.push(line), {
+    mechanisms: ['Overton window', 'feedback loop'],
+    numbers: ['25%'],
+  }, { includeCheck: true });
+
+  assert.deepStrictEqual(lines, ['check: what is the Overton window?', 'score: 0']);
+  assert.strictEqual(result, undefined);
+});
+
+test('uses the first number when there are no mechanisms', () => {
+  const lines = [];
+  printLearnerCheckGate((line) => lines.push(line), {
+    mechanisms: [],
+    numbers: ['25%', '10 seconds'],
+  }, { includeCheck: true });
+
+  assert.deepStrictEqual(lines, [
+    'check: what does 25% measure in this chapter?',
+    'score: 0',
+  ]);
+});
+
+test('omits the question by default but still prints an inferred score', () => {
+  const lines = [];
+  printLearnerCheckGate((line) => lines.push(line), { mechanisms: ['feedback loop'] });
+  assert.deepStrictEqual(lines, ['score: 0']);
+});
+
+test('empty or non-array lesson fields produce a placeholder without a score', () => {
+  for (const lesson of [undefined, {}, { mechanisms: [], numbers: [] },
+    { mechanisms: 'feedback loop', numbers: '25%' }]) {
+    const lines = [];
+    printLearnerCheckGate((line) => lines.push(line), lesson, { includeCheck: true });
+    assert.deepStrictEqual(lines, ['check: fill this']);
+
+    lines.length = 0;
+    printLearnerCheckGate((line) => lines.push(line), lesson);
+    assert.deepStrictEqual(lines, []);
+  }
+});
+
+test('JSON mode and missing output callbacks return without inspecting the lesson', () => {
+  const lines = [];
+  assert.strictEqual(printLearnerCheckGate((line) => lines.push(line), null, {
+    includeCheck: true, json: true,
+  }), undefined);
+  assert.deepStrictEqual(lines, []);
+
+  for (const output of [undefined, null, false, 'output', {}]) {
+    assert.strictEqual(printLearnerCheckGate(output, null, { includeCheck: true }), undefined);
+  }
+});
+}
