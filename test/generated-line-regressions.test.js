@@ -2,6 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 // The shortest generated mutation-line regressions run together here. Each block is
 // one former one-file regression: same assertions, without a Node process per file.
@@ -6829,6 +6832,706 @@ test('a verdict carrying an extra key is rejected as unreadable', () => {
     assert.match(err.text, /unreadable verdict/);
   } finally {
     fs.rmSync(repoRoot, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/agent-spawn-cmd--mut-L120-7.test.js ----
+{
+const { agentDogfoodCommand } = require('../commands/agent-spawn');
+
+test('live sentinel check reports the child process signal verbatim', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-agent-spawn-mut-'));
+  try {
+    const result = agentDogfoodCommand(['--engine', 'devin', '--live', '--no-write', '--json'], {
+      root: dir,
+      output: () => {},
+      commandOnPath: (name) => `/usr/bin/${name}`,
+      spawnSync: (cmd, args = []) => {
+        const joined = [cmd, ...args].join(' ');
+        if (joined === 'devin version') return { status: 0, stdout: 'devin 2026.7.23\n', stderr: '' };
+        if (joined === 'devin --help') return { status: 0, stdout: 'Usage: devin --model <MODEL> -p <PROMPT>\n', stderr: '' };
+        if (joined.includes('ATRIS_DEVIN_GLM52_OK')) {
+          return { status: 0, signal: 'SIGTERM', stdout: 'ATRIS_DEVIN_GLM52_OK\n', stderr: '' };
+        }
+        return { status: 1, stdout: '', stderr: `unexpected ${joined}` };
+      },
+    });
+    const liveCheck = result.engines[0].checks.find((check) => check.name === 'live_sentinel_prompt');
+    assert.ok(liveCheck);
+    assert.equal(liveCheck.signal, 'SIGTERM');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/agent-spawn-cmd--mut-L125-7.test.js ----
+{
+const { agentDogfoodCommand } = require('../commands/agent-spawn');
+
+test('agentDogfoodCommand keeps the engine stderr text on the version check', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-agent-spawn-cmd-mut-L125-7-'));
+  try {
+    const result = agentDogfoodCommand(['--engine', 'devin', '--no-write', '--json'], {
+      root: dir,
+      output: () => {},
+      commandOnPath: () => '/usr/bin/devin',
+      spawnSync: (cmd, args = []) => {
+        const joined = [cmd, ...args].join(' ');
+        if (joined === 'devin version') {
+          return { status: 0, stdout: 'devin 2026.7.23\n', stderr: 'WARN-MARKER' };
+        }
+        if (joined === 'devin --help') {
+          return { status: 0, stdout: 'Usage: devin --model <MODEL> -p <PROMPT>\n', stderr: '' };
+        }
+        return { status: 1, stdout: '', stderr: '' };
+      },
+    });
+    const version = result.engines[0].checks.find((check) => check.name === 'version_command');
+    assert.equal(version.stderr_head, 'WARN-MARKER');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/agent-spawn-cmd--mut-L221-7.test.js ----
+{
+const { agentDogfoodCommand } = require('../commands/agent-spawn');
+
+test('dogfood checks only the engine selected by --engine', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-dogfood-engine-'));
+  const output = [];
+  try {
+    agentDogfoodCommand(['--engine', 'devin', '--no-write'], {
+      root,
+      output: line => output.push(line),
+      commandOnPath: () => null,
+      spawnSync: () => {
+        throw new Error('No external commands should run');
+      },
+    });
+
+    assert.deepEqual(output, [
+      'agent dogfood failed (dry)',
+      '✗ devin glm-5.2',
+      '  ✗ binary_on_path: devin not on PATH',
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/agent-spawn-cmd--mut-L234-0.test.js ----
+{
+const { agentDogfoodCommand } = require('../commands/agent-spawn');
+
+test('Devin sentinel check reports the exact Devin invocation', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-spawn-invocation-'));
+  try {
+    const result = agentDogfoodCommand([
+      '--engine', 'devin', '--live', '--no-write', '--json',
+    ], {
+      root,
+      output: () => {},
+      commandOnPath: () => path.join(root, 'devin'),
+      // Simulate CLI replies without launching an engine or any subprocess.
+      spawnSync: (command, args) => ({
+        status: 0,
+        stdout: args.includes('--help')
+          ? 'Usage: devin --model <MODEL> -p <PROMPT>\n'
+          : args.includes('version')
+            ? 'devin test version\n'
+            : 'ATRIS_DEVIN_GLM52_OK\n',
+        stderr: '',
+      }),
+    });
+
+    const check = result.engines[0].checks.find(item => item.name === 'live_sentinel_prompt');
+    assert.ok(check, 'the successful dry checks must reach the sentinel invocation');
+    assert.equal(check.command,
+      'devin --model glm-5.2 --permission-mode auto -p Return exactly ATRIS_DEVIN_GLM52_OK. Do not inspect files. Do not run tools.');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/ax-auto-lane--mut-L60-7.test.js ----
+{
+const { pickLane } = require('../lib/ax-auto-lane');
+
+test('a null override does not prevent a later matching lane choice', () => {
+  const result = pickLane('What is the capital of France?', {
+    overrides: [
+      null,
+      {
+        id: 'capital-lookup',
+        test: { startsWith: 'what is', includesAll: ['capital'], maxChars: 80 },
+        lane: 'max',
+        reason: 'use the saved lookup preference.',
+      },
+    ],
+  });
+
+  assert.strictEqual(result.lane, 'max');
+});
+}
+
+// ---- test/business-sync-cmd--mut-L671-4.test.js ----
+{
+const { safeLineMerge } = require('../commands/business-sync');
+
+test('merging a new checklist item preserves removal of a duplicate item', () => {
+  const duplicate = '- review invoices';
+  const base = `${duplicate}\n${duplicate}\n- send report\n`;
+  const local = `- check receipts\n${base}`;
+  const cloud = `${duplicate}\n- send report\n`;
+
+  const merged = safeLineMerge(base, local, cloud);
+
+  assert.equal(merged.ok, true);
+  assert.equal(
+    merged.content.split('\n').filter((line) => line === duplicate).length,
+    1,
+    'the duplicate removed in the cloud must stay removed'
+  );
+  assert.ok(merged.content.split('\n').includes('- check receipts'));
+});
+}
+
+// ---- test/deck-layout--mut-L67-7.test.js ----
+{
+const { planLayout } = require('../lib/deck-layout');
+
+test('layer objects become bullet items whose text is the layer title', () => {
+  const [slide] = planLayout([
+    {
+      kind: 'points',
+      heading: 'Layered',
+      layers: [
+        { title: 'Alpha', sub: 'detail one' },
+        { title: 'Beta', h: 'heading fallback', sub: 'detail two' },
+      ],
+    },
+  ], { style: 'dense' });
+  assert.equal(slide.items[0].text, 'Alpha');
+  assert.equal(slide.items[1].text, 'Beta');
+});
+}
+
+// ---- test/deck-review--mut-L186-0.test.js ----
+{
+const { lintSpec } = require('../lib/deck-review');
+
+test('lintSpec reports the exact metrics dropped from an overflowing metric grid', () => {
+  const metrics = Array.from({ length: 5 }, (_, i) => ({
+    value: String(i + 1),
+    label: `Metric ${i + 1}`,
+  }));
+
+  assert.deepStrictEqual(lintSpec({
+    slides: [{ type: 'metricgrid', metrics }],
+  }), [{
+    severity: 'error',
+    slide: 1,
+    rule: 'content-truncated',
+    message: '5 metrics but only 4 render; 1 will be dropped, split the slide',
+  }]);
+});
+}
+
+// ---- test/deck-schema--mut-L139-6.test.js ----
+{
+const { checkSpec } = require('../lib/deck-schema');
+
+// checkSpec only runs the taste lint when the shape is sane. A spec with no
+// slides or a non-object root must return just the shape finding and never
+// call the lint. A sane spec with no lint function must return [] instead of
+// throwing.
+
+function recordingLint(findings) {
+  const calls = [];
+  const fn = (spec) => {
+    calls.push(spec);
+    return findings;
+  };
+  return { fn, calls };
+}
+
+const TASTE_FINDING = { severity: 'warn', slide: 1, rule: 'fake-taste', message: 'taste ran' };
+
+test('checkSpec skips the taste lint when the spec has no slides', () => {
+  const lint = recordingLint([TASTE_FINDING]);
+  const out = checkSpec({ slides: [] }, lint.fn);
+  assert.equal(lint.calls.length, 0);
+  assert.deepStrictEqual(out, [
+    { severity: 'error', slide: 0, rule: 'no-slides', message: 'Spec needs a non-empty "slides" array' },
+  ]);
+});
+
+test('checkSpec skips the taste lint when the spec root is not an object', () => {
+  const lint = recordingLint([TASTE_FINDING]);
+  const out = checkSpec('not a spec', lint.fn);
+  assert.equal(lint.calls.length, 0);
+  assert.deepStrictEqual(out, [
+    { severity: 'error', slide: 0, rule: 'spec-shape', message: 'Spec must be a JSON object' },
+  ]);
+});
+
+test('checkSpec returns no taste findings when a sane spec has no lint function', () => {
+  const spec = { slides: [{ type: 'title', headline: 'Hello' }] };
+  assert.deepStrictEqual(checkSpec(spec, undefined), []);
+});
+
+test('checkSpec merges taste findings after schema findings for a sane spec', () => {
+  const lint = recordingLint([TASTE_FINDING]);
+  const spec = { slides: [{ type: 'title', headline: 'Hello' }] };
+  const out = checkSpec(spec, lint.fn);
+  assert.equal(lint.calls.length, 1);
+  assert.deepStrictEqual(out, [TASTE_FINDING]);
+});
+}
+
+// ---- test/html-render--mut-L133-7.test.js ----
+{
+const { renderHtml, THEMES } = require('../lib/html-render');
+
+test('a custom theme with Fraunces headings still includes the web font stylesheet', () => {
+  const themes = {
+    brand: {
+      ...THEMES.atris,
+      fonts: { ...THEMES.atris.fonts, display: 'Fraunces' },
+    },
+  };
+  const html = renderHtml({
+    theme: 'brand',
+    slides: [{ type: 'title', headline: 'Our story' }],
+  }, { themes });
+
+  assert.match(html, /<link\b[^>]*href=["']https:\/\/fonts\.googleapis\.com\/css2\?[^"']*family=Fraunces\b/);
+});
+}
+
+// ---- test/member-scaffold--mut-L189-9.test.js ----
+{
+const { ensureMemberBundle, memberBundlePresent } = require('../lib/member-scaffold');
+
+test('a member bundle missing its context folder is incomplete', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-incomplete-member-'));
+  try {
+    ensureMemberBundle(root, {
+      name: 'orb',
+      now: new Date('2026-08-20T12:00:00Z'),
+    });
+    fs.rmdirSync(path.join(root, 'context'));
+    assert.strictEqual(memberBundlePresent(root), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/policy-lessons--mut-L127-0.test.js ----
+{
+const { mineProofPolicy } = require('../lib/policy-lessons');
+
+test('a recent failed orb improvement produces a failing lesson', () => {
+  const mined = mineProofPolicy({
+    scorecards: [{
+      schema: 'atris.improve_tick.v1',
+      ts: '2026-06-09T12:00:00Z',
+      source: 'orb',
+      reward: 0,
+      orb_exit_code: 1,
+      orb_engine: 'codex',
+      what_shipped: 'orb job failed: repair command routing',
+      orb_log_path: '.atris/state/orb-runs/repair.log',
+    }],
+  }, { now: new Date('2026-06-10T12:00:00Z') });
+
+  assert.equal(mined.lessons.find((lesson) => lesson.id === 'orb-job-failures')?.status, 'fail');
+});
+}
+
+// ---- test/push-cmd--mut-L281-6.test.js ----
+{
+const { analyzePushSafety } = require('../commands/push');
+
+test('a change set with no nested workspace paths stays allowed without the opt-in flag', () => {
+  const report = analyzePushSafety({
+    filesToPush: [{ path: '/atris/now.md' }],
+    slug: 'example-co',
+    allowNestedWorkspace: false,
+  });
+  assert.equal(report.reasons.length, 0);
+  assert.equal(report.ok, true);
+});
+
+test('the opt-in flag clears a nested workspace path without adding a reason', () => {
+  const report = analyzePushSafety({
+    filesToPush: [{ path: '/example-co/notes.md' }],
+    slug: 'example-co',
+    allowNestedWorkspace: true,
+  });
+  assert.equal(report.nestedWorkspacePaths.length, 1);
+  assert.equal(report.reasons.length, 0);
+  assert.equal(report.ok, true);
+});
+}
+
+// ---- test/receipt-block--mut-L44-6.test.js ----
+{
+const { renderEmailLine, renderCard } = require('../lib/receipt-block');
+
+test('a verifier result that is not a plain object is ignored, not read as a failed check', () => {
+  const receipt = {
+    mission_id: 'm1',
+    objective: 'OBJ',
+    at: '2026-07-09T15:30:00.000Z',
+    result: {
+      landing: { status: 'proof_ready', changed: 'Changed', next: 'Next' },
+      verifier_result: [],
+    },
+  };
+
+  assert.equal(renderCard(receipt).sub, '');
+  assert.doesNotMatch(renderEmailLine(receipt), /check it/i);
+});
+}
+
+// ---- test/receipt-evidence--mut-L62-6.test.js ----
+{
+const { extractReceiptEvidence } = require('../lib/receipt-evidence');
+
+test('flat mission completion evidence survives an empty nested mission field', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-flat-completion-'));
+  try {
+    const state = path.join(root, '.atris', 'state');
+    const runs = path.join(root, 'atris', 'runs');
+    fs.mkdirSync(state, { recursive: true });
+    fs.mkdirSync(runs, { recursive: true });
+    fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+      schema: 'atris.mission.v1',
+      id: 'mission-flat-completion',
+      mission: null,
+      status: 'complete',
+      completion_gate: { ok: false, forced: true },
+    }) + '\n');
+    fs.writeFileSync(path.join(runs, 'mission-flat-receipt.json'), JSON.stringify({
+      schema: 'atris.mission_receipt.v1',
+      mission_id: 'mission-flat-completion',
+      result: { kind: 'mission_tick', tick: { verifier_passed: true } },
+    }) + '\n');
+    const evidence = extractReceiptEvidence('Receipt: atris/runs/mission-flat-receipt.json', root);
+    assert.strictEqual(evidence.any_forced, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/receipt-evidence--mut-L72-8.test.js ----
+{
+const { extractReceiptEvidence } = require('../lib/receipt-evidence');
+
+test('receipt with forced completion gate is marked forced and not clean passing evidence', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-test-'));
+  try {
+    const runsDir = path.join(dir, 'atris', 'runs');
+    fs.mkdirSync(runsDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(runsDir, 'receipt.json'),
+      JSON.stringify({
+        schema: 'atris.mission_receipt.v1',
+        result: { passed: true },
+        completion_gate: { forced: true },
+      }),
+    );
+
+    const evidence = extractReceiptEvidence('atris/runs/receipt.json', dir);
+    assert.strictEqual(evidence?.receipts?.[0]?.forced, true);
+    assert.strictEqual(evidence?.any_forced, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/report-cmd--mut-L200-7.test.js ----
+{
+const { buildWeekReportData } = require('../commands/report');
+
+test('career xp receipt title takes precedence over its goal', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-report-title-'));
+  try {
+    const stateDir = path.join(dir, '.atris', 'state');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'career_xp_receipts.jsonl'), `${JSON.stringify({
+      receipt_id: 'task_review:title-priority',
+      outcome: 'accepted',
+      xp: 8,
+      title: 'Ship the weekly report',
+      goal: 'Improve reporting',
+      accepted_at: '2026-07-04T12:00:00Z',
+    })}\n`, 'utf8');
+
+    const data = buildWeekReportData(dir, {
+      days: 7,
+      now: Date.parse('2026-07-05T12:00:00Z'),
+    });
+
+    assert.deepEqual(data.xp.receipts.map(receipt => receipt.title), ['Ship the weekly report']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/scorecard--mut-L172-10.test.js ----
+{
+const { buildScorecardData } = require('../lib/scorecard');
+
+test('scorecard counts lessons dated on or after the picked date', () => {
+  const atrisDir = fs.mkdtempSync(path.join(os.tmpdir(), 'scorecard-lessons-'));
+  try {
+    fs.writeFileSync(path.join(atrisDir, 'TODO.md'), '# Tasks\n');
+    fs.writeFileSync(path.join(atrisDir, 'lessons.md'), [
+      '# Lessons',
+      '- **[2001-02-02] older lesson**',
+      '- **[2001-02-03] same-day lesson**',
+      '- **[2001-02-04] later lesson**',
+      '- unrelated note',
+      '',
+    ].join('\n'));
+
+    const scorecard = buildScorecardData(atrisDir, {
+      slug: 'lesson-count',
+      pickedAt: '2001-02-03 12:00',
+    });
+
+    assert.equal(scorecard.lessonsGenerated, 2);
+  } finally {
+    fs.rmSync(atrisDir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/slides-deck--mut-L158-7.test.js ----
+{
+const { buildDeck } = require('../lib/slides-deck');
+
+test('panel row title is rendered into slide text', () => {
+  const spec = {
+    slides: [
+      {
+        type: 'panel',
+        panel: {
+          rows: [{ title: 'Service Status' }],
+        },
+      },
+    ],
+  };
+  const { requests } = buildDeck(spec);
+  const found = requests.some((r) => r.insertText && r.insertText.text === 'Service Status');
+  assert.equal(found, true);
+});
+}
+
+// ---- test/slides-deck--mut-L434-7.test.js ----
+{
+const { buildDeck } = require('../lib/slides-deck');
+
+test('metricgrid preserves the metric label in its inserted text', () => {
+  const { requests } = buildDeck({
+    theme: 'paper',
+    brand: { name: 'Metrics' },
+    slides: [{
+      type: 'metricgrid',
+      metrics: [{ value: '42', label: 'Active customers' }],
+    }],
+  });
+
+  const texts = requests
+    .filter((request) => request.insertText)
+    .map((request) => request.insertText.text);
+
+  assert.deepEqual(texts, ['Metrics', '42', 'Active customers']);
+});
+}
+
+// ---- test/task-receipt--mut-L27-7.test.js ----
+{
+const { writeTaskReceipt } = require('../lib/task-receipt');
+
+test('git repository records non-null commit hash in saved receipt', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipt-commit-'));
+  try {
+    const gitDir = path.join(dir, '.git');
+    fs.mkdirSync(path.join(gitDir, 'objects'), { recursive: true });
+    fs.mkdirSync(path.join(gitDir, 'refs', 'heads'), { recursive: true });
+    fs.writeFileSync(path.join(gitDir, 'config'), '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n');
+    fs.writeFileSync(path.join(gitDir, 'HEAD'), 'abcdef1234567890abcdef1234567890abcdef12\n');
+
+    const expectedCommit = 'abcdef1234567890abcdef1234567890abcdef12';
+    const receipt = writeTaskReceipt({
+      taskId: 'TASK-GIT-1',
+      command: 'echo test',
+      root: dir,
+      runner: () => ({ status: 0, stdout: '', stderr: '' }),
+    });
+
+    const parsed = JSON.parse(fs.readFileSync(path.join(dir, receipt.receiptPath), 'utf8'));
+    assert.strictEqual(parsed.commit, expectedCommit);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+}
+
+// ---- test/visualize-cmd--mut-L158-2.test.js ----
+{
+const { collectWorkspaceContext } = require('../commands/visualize');
+
+test('workspace context includes a document matched by a four-letter prompt word', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-visualize-four-letter-'));
+  try {
+    const contextDir = path.join(root, 'atris', 'context');
+    fs.mkdirSync(contextDir, { recursive: true });
+    fs.writeFileSync(path.join(contextDir, 'risk.md'), 'Review access before release.');
+    fs.writeFileSync(path.join(contextDir, 'other.md'), 'Unrelated information.');
+
+    assert.equal(
+      collectWorkspaceContext('RISK', root),
+      `${path.join('atris', 'context', 'risk.md')}:\nReview access before release.`
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/voice-card--mut-L194-6.test.js ----
+{
+const { upsertClaudeVoiceHook } = require('../lib/voice-card');
+
+test('voice hook skips settings whose top level is an array', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-card-array-'));
+  try {
+    const settingsPath = path.join(directory, 'settings.json');
+    fs.writeFileSync(settingsPath, '[]');
+
+    const result = upsertClaudeVoiceHook(settingsPath, { warn() {} });
+
+    assert.equal(result.action, 'skipped');
+    assert.equal(fs.readFileSync(settingsPath, 'utf8'), '[]');
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/wish-design--mut-L51-6.test.js ----
+{
+const { detectDesignContext } = require('../lib/wish-design');
+
+test('unrelated package scripts do not advertise a design audit command', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-design-scripts-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+      scripts: { test: 'node --test' },
+    }));
+
+    assert.strictEqual(detectDesignContext(dir).auditCommand, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/workspace-scaffold--mut-L108-9.test.js ----
+{
+const { workspaceBrainPresent } = require('../lib/workspace-scaffold');
+
+test('a brain with an empty journal directory is incomplete', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-empty-journals-'));
+  try {
+    const brain = path.join(root, 'atris');
+    fs.mkdirSync(path.join(brain, 'wiki'), { recursive: true });
+    fs.mkdirSync(path.join(brain, 'team'));
+    fs.mkdirSync(path.join(brain, 'logs', '2026'), { recursive: true });
+    for (const name of ['MAP.md', 'TODO.md', 'now.md', 'atris.md', 'wiki/index.md']) {
+      fs.writeFileSync(path.join(brain, name), '# workspace\n');
+    }
+    assert.strictEqual(workspaceBrainPresent(root), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/workspace-scaffold--mut-L118-9.test.js ----
+{
+const { workspaceBrainPresent } = require('../lib/workspace-scaffold');
+
+test('a regular file in place of the team directory is not a complete brain', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-team-file-'));
+  try {
+    const atris = path.join(root, 'atris');
+    fs.mkdirSync(path.join(atris, 'wiki'), { recursive: true });
+    for (const file of ['MAP.md', 'TODO.md', 'atris.md', 'now.md', 'wiki/index.md']) {
+      fs.writeFileSync(path.join(atris, file), '# workspace\n');
+    }
+    fs.writeFileSync(path.join(atris, 'team'), 'team notes\n');
+    assert.strictEqual(workspaceBrainPresent(root), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/workspace-scaffold--mut-L92-9.test.js ----
+{
+const { workspaceBrainPresent } = require('../lib/workspace-scaffold');
+
+test('workspaceBrainPresent returns false when only the logs directory is missing', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-missing-logs-'));
+  try {
+    const atrisDir = path.join(root, 'atris');
+    fs.mkdirSync(path.join(atrisDir, 'wiki'), { recursive: true });
+    fs.mkdirSync(path.join(atrisDir, 'team'));
+    for (const relativePath of ['MAP.md', 'TODO.md', 'now.md', 'atris.md', 'wiki/index.md']) {
+      fs.writeFileSync(path.join(atrisDir, relativePath), '');
+    }
+
+    assert.strictEqual(workspaceBrainPresent(root), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/workspace-scaffold--mut-L98-9.test.js ----
+{
+const { workspaceBrainPresent } = require('../lib/workspace-scaffold');
+
+test('workspaceBrainPresent rejects a logs path that is a regular file', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-invalid-logs-'));
+  try {
+    const atrisDir = path.join(root, 'atris');
+    fs.mkdirSync(path.join(atrisDir, 'wiki'), { recursive: true });
+    fs.mkdirSync(path.join(atrisDir, 'team'));
+    for (const name of ['MAP.md', 'TODO.md', 'now.md', 'atris.md', 'wiki/index.md']) {
+      fs.writeFileSync(path.join(atrisDir, name), '# fixture\n');
+    }
+    // The path exists, but reading it as a directory fails with ENOTDIR.
+    fs.writeFileSync(path.join(atrisDir, 'logs'), '# not a journal directory\n');
+
+    assert.strictEqual(workspaceBrainPresent(root), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 }
