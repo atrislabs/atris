@@ -162,7 +162,9 @@ test('malformed taste.json degrades to empty without crashing', () => {
 test('taste extract measures a look, starts its canvas in the right home and never replaces one', () => {
   const root = makeRoot();
   const realHome = process.env.HOME;
+  const realTmp = process.env.TMPDIR;
   process.env.HOME = path.join(root, 'home');
+  process.env.TMPDIR = root; // the measurements land inside the test folder and leave with it
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const calls = [];
   const measure = (args) => {
@@ -200,6 +202,7 @@ test('taste extract measures a look, starts its canvas in the right home and nev
     assert.equal(run('check', 'missing'), 2);
   } finally {
     process.env.HOME = realHome;
+    process.env.TMPDIR = realTmp;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
