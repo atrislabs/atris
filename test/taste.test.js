@@ -10,6 +10,7 @@ const { spawnSync } = require('node:child_process');
 const { addTaste, listTaste, matchTaste } = require('../lib/taste-lessons');
 const { buildFleetPrompt } = require('../lib/fleet');
 const { tasteCommand } = require('../commands/taste');
+const { gate } = require('../lib/taste-notes');
 
 const ROOT = path.resolve(__dirname, '..');
 const CLI = path.join(ROOT, 'bin', 'atris.js');
@@ -18,6 +19,20 @@ function makeRoot() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-taste-'));
   fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
   return root;
+}
+
+// Points the home folder and the temp folder inside the test's own folder. Returns the undo, which
+// removes a name that was not set before instead of leaving the word "undefined" in it.
+function sandbox(root) {
+  const saved = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
+  process.env.HOME = path.join(root, 'home');
+  process.env.TMPDIR = root;
+  return () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
 }
 
 function runTaste(root, args) {
@@ -161,10 +176,7 @@ test('malformed taste.json degrades to empty without crashing', () => {
 
 test('taste extract measures a look, starts its canvas in the right home and never replaces one', () => {
   const root = makeRoot();
-  const realHome = process.env.HOME;
-  const realTmp = process.env.TMPDIR;
-  process.env.HOME = path.join(root, 'home');
-  process.env.TMPDIR = root; // the measurements land inside the test folder and leave with it
+  const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const calls = [];
   const measure = (args) => {
@@ -201,8 +213,143 @@ test('taste extract measures a look, starts its canvas in the right home and nev
     assert.deepEqual(calls.at(-1), ['check', path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'index.html')]);
     assert.equal(run('check', 'missing'), 2);
   } finally {
-    process.env.HOME = realHome;
-    process.env.TMPDIR = realTmp;
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('taste extract --finish hands the canvas to an engine and reruns the gate until it passes or stops improving', () => {
+  const root = makeRoot();
+  const restore = sandbox(root);
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const measure = (args) => { fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png'); return 0; };
+  const asked = [];
+  let problems = [];
+  let down = false;
+  const engine = (spec, prompt, cwd) => {
+    asked.push({ spec, prompt, files: fs.readdirSync(cwd).sort() });
+    return { done: !down, answer: `the file goes between <<<CANVAS and CANVAS>>> lines\n<<<CANVAS\n<title>round ${asked.length}</title>\nCANVAS>>>\n`, ran: 'model-that-ran', detail: 'timed_out' };
+  };
+  const gate = () => {
+    const left = problems.shift();
+    if (left === 'crash') return { status: 1, output: 'the browser fell over', problems: [], partial: false };
+    const partial = left === 'partial';
+    const count = partial ? 2 : left;
+    return { status: count ? 1 : 0, output: `gate said ${left}`, problems: Array.from({ length: count }, () => '- x'), partial };
+  };
+  const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure, gate, engine, designEngine: () => 'roster-model low' });
+  const canvasFile = (name) => path.join(root, 'home', '.atris', 'taste', 'canvases', name, 'index.html');
+  try {
+    problems = [3, 1, 0];
+    assert.equal(run('extract', 'https://one.example', '--finish'), 0);
+    assert.equal(asked.length, 3);
+    assert.equal(asked[0].spec, 'roster-model low');
+    assert.ok(asked[0].files.includes('SKILL.md') && asked[0].files.includes('canvas-now.html') && !asked[0].files.includes('gate.txt'));
+    assert.ok(asked[1].files.includes('gate.txt') && asked[1].prompt.includes('gate.txt'));
+    assert.equal(fs.readFileSync(canvasFile('one-example'), 'utf8'), '<title>round 3</title>\n');
+    assert.match(out.text, /model-that-ran answered/);
+
+    asked.length = 0;
+    problems = [2, 2, 0];
+    assert.equal(run('extract', 'https://two.example', '--finish', '--engine', 'opus high'), 1);
+    assert.equal(asked.length, 2);
+    assert.equal(asked[0].spec, 'opus high');
+    assert.match(out.text, /round 2 did not shorten the gate's list/);
+
+    asked.length = 0;
+    problems = ['partial', 5, 3, 0];
+    assert.equal(run('extract', 'https://five.example', '--finish'), 0);
+    assert.equal(asked.length, 4);
+    assert.match(out.text, /gate said 0\nfinished: the canvas "five-example" passes the gate after 4 rounds/);
+
+    asked.length = 0;
+    down = true;
+    assert.equal(run('extract', 'https://six.example', '--finish'), 1);
+    assert.match(out.text, /the engine run did not complete \(timed_out\)[^]*still the starter/);
+    assert.doesNotMatch(out.text.split('six-example').pop(), /answered/);
+    down = false;
+
+    asked.length = 0;
+    problems = ['crash', 0];
+    assert.equal(run('extract', 'https://four.example', '--finish'), 1);
+    assert.equal(asked.length, 1);
+    assert.match(out.text, /the gate could not run on round 1's canvas[^]*the browser fell over/);
+
+    asked.length = 0;
+    assert.equal(run('extract', 'https://one.example', '--finish'), 2);
+    assert.equal(asked.length, 0);
+    assert.equal(run('extract', 'https://three.example', '--engine', 'opus'), 2);
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// The one place the suite runs the taste gate for real: the skill's own measuring tool, in a real
+// browser, on the skill's own starter canvas. Every test above stubs the gate.
+const SKILL = path.join(__dirname, '..', 'atris', 'skills', 'extract-taste');
+const HEADER = `<!--
+TASTE · fixture
+Source:   a made-up page · captured 2026-12-10
+Feels:    plain and warm, nearly no colour
+Rules:    - Display type 500 at 64/64, tracking -0.03em, sentence case
+          - Ink #111 on #fafaf9, one accent #ff4f00 for the main action only
+          - Text column 40% of the width, set left
+Swaps:    none
+Avoid:    gradients and bold weights
+Take:     the single accent
+Skip:     none
+-->`;
+const APPLICATION = `<template id="application" data-name="Application · an empty state" data-w="420">
+  <style>:host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 15px/22px var(--taste-sans); } p, pre { margin: 0; padding: 20px 32px; }</style>
+  <p>Nothing here yet.</p>
+  <pre>&lt;img src="hero.png"&gt; "cover.png"</pre>
+</template>
+</body>`;
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+// The starter as a person would fill it in: its own title and header, no example marks, one more piece.
+function filledStarter(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(SKILL, 'canvas', 'canvas.js'), path.join(dir, 'canvas.js'));
+  const starter = fs.readFileSync(path.join(SKILL, 'canvas', 'index.html'), 'utf8');
+  const from = starter.indexOf('<!--\nTASTE · SOURCE');
+  const to = starter.indexOf('-->', from) + 3;
+  const filled = (starter.slice(0, from) + HEADER + starter.slice(to))
+    .replace('<title>Taste · SOURCE</title>', '<title>Taste · fixture</title>')
+    .replaceAll('<!-- TEMPLATE EXAMPLE -->', '')
+    .replace('</body>', APPLICATION);
+  fs.writeFileSync(path.join(dir, 'index.html'), filled);
+  return filled;
+}
+
+test('the real gate, in a real browser, passes the filled starter and names each fault put into a copy', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-taste-gate-'));
+  try {
+    const good = path.join(root, 'good');
+    const filled = filledStarter(good);
+    const passed = gate(path.join(good, 'index.html'), path.join(good, 'shots'));
+    if (/^No Chrome/m.test(passed.output)) return t.skip('no browser on this machine, so the gate did not run');
+    assert.equal(passed.status, 0, passed.output);
+    assert.deepEqual(passed.problems, []);
+    assert.equal(passed.partial, false);
+    assert.match(passed.output, /7 items\n\nNo problems\./);
+    assert.match(passed.output, /7 of 7 pieces stayed still/);
+    assert.ok(fs.existsSync(path.join(good, 'shots', 'application.png')));
+
+    const bad = path.join(root, 'bad');
+    filledStarter(bad);
+    fs.writeFileSync(path.join(bad, 'source.png'), PIXEL);
+    fs.writeFileSync(path.join(bad, 'index.html'), filled
+      .replace('Take:     the single accent\n', '')
+      .replace('<p>Nothing here yet.</p>', '<p>Nothing here yet.</p><img srcset="source.png 2x" alt="" width="8"><b style="display:block;animation:spin 1s linear infinite">x</b><style>@keyframes spin { to { transform: rotate(360deg) } }</style>'));
+    const failed = gate(path.join(bad, 'index.html'), path.join(bad, 'shots'));
+    assert.equal(failed.status, 1, failed.output);
+    assert.ok(failed.problems.length >= 4, failed.output);
+    for (const named of [/Take/, /application uses source\.png/, /application: still moving when the device asks for reduced motion/, /Add a \.gitignore beside the canvas/]) {
+      assert.ok(failed.problems.some((line) => named.test(line)), `${named} in ${failed.output}`);
+    }
+  } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

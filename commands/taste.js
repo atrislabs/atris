@@ -13,7 +13,8 @@ function usage(stdout = process.stdout) {
   stdout.write([
     'usage: atris taste keep|kill|more "<subject>" --why "<reason>" [--scope writing|design|code|any] [--example path]',
     '       atris taste list [--scope writing|design|code|any]',
-    '       atris taste extract <web address|picture> [--name <name>] [--ours] [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
+    '       atris taste extract <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
+    '                           [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
     '       atris taste check <canvas name|folder>',
     '       atris taste canvases',
     '',
@@ -55,18 +56,22 @@ function renderTaste(entries, stdout = process.stdout, filtered = false) {
 const SITE_OPTIONS = new Set(['--slices', '--phone', '--depth', '--click']);
 
 // Measures a look and starts its canvas in the right home. Filling the canvas in is the skill's work.
-function extractCanvas(rest, { root, stdout, measure }) {
+function extractCanvas(rest, { root, stdout, measure, gate, engine, designEngine }) {
   const sources = [];
   const siteOptions = [];
   let name = '';
   let ours = false;
+  let finish = false;
+  let spec = '';
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
     if (arg === '--ours') ours = true;
-    else if (arg === '--name' || SITE_OPTIONS.has(arg)) {
+    else if (arg === '--finish') finish = true;
+    else if (arg === '--name' || arg === '--engine' || SITE_OPTIONS.has(arg)) {
       const value = rest[index += 1];
       if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       if (arg === '--name') name = value;
+      else if (arg === '--engine') spec = value;
       else siteOptions.push(arg, value);
     } else if (arg.startsWith('--')) throw new Error(`unknown option: ${arg}`);
     else sources.push(arg);
@@ -80,6 +85,15 @@ function extractCanvas(rest, { root, stdout, measure }) {
 
   const homes = canvas.canvasHomes(root);
   const dir = path.join(ours ? homes.ours : homes.reference, name);
+  if (spec && !finish) throw new Error('--engine only applies with --finish');
+  if (finish) {
+    // settle both before any measuring, so a run that cannot finish costs nothing
+    if (fs.existsSync(path.join(dir, 'index.html')) && !canvas.isStarter(dir)) {
+      throw new Error(`the canvas "${name}" is already filled in and --finish only fills a starter; check it with: atris taste check ${name}`);
+    }
+    spec = spec || designEngine(root);
+    if (!spec) throw new Error('the roster names no worker for ui edits; name one with --engine "<model> [effort]"');
+  }
   const measured = fs.mkdtempSync(path.join(os.tmpdir(), `atris-taste-${name}-`));
   const status = measure([source.kind, source.target, measured, ...siteOptions]);
   if (status !== 0) {
@@ -99,11 +113,67 @@ function extractCanvas(rest, { root, stdout, measure }) {
     ours
       ? 'this canvas is the project\'s own look. commit it.'
       : 'this canvas is a reference. it lives in your home folder, outside every repo. pass --ours when the look is this project\'s own.',
-    'the canvas is a starter until its values, rules and pieces are filled in from the measurements.',
-    `next: have your agent follow ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')} from step 2, then run: atris taste check ${name}`,
+    ...(finish ? [] : [
+      'the canvas is a starter until its values, rules and pieces are filled in from the measurements.',
+      `next: have your agent follow ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')} from step 2, then run: atris taste check ${name}`,
+      `or let a worker fill it in: atris taste extract ${sources[0]} --finish`,
+    ]),
     '',
   ].join('\n'));
-  return 0;
+  return finish ? finishCanvas({ name, dir, measured, source: source.target, spec, root }, { stdout, gate, engine }) : 0;
+}
+
+// Fills a starter in: an engine reads the measurements and answers with the canvas, the gate reads
+// the canvas, and the gate's list goes back to the engine. It stops when the gate passes, when the
+// gate could not run, or when a round leaves a full list no shorter. The verdict is always the
+// gate's own and never the engine's.
+function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gate, engine }) {
+  const file = path.join(dir, 'index.html');
+  const shots = path.join(measured, 'gate-shots');
+  fs.copyFileSync(path.join(canvas.EXTRACT_SKILL, 'SKILL.md'), path.join(measured, 'SKILL.md'));
+  for (const [label, taste] of [['project', path.join(root, 'atris', 'taste', 'TASTE.md')], ['person', path.join(path.dirname(canvas.canvasHomes(root).reference), 'TASTE.md')]]) {
+    if (fs.existsSync(taste)) fs.copyFileSync(taste, path.join(measured, `TASTE-${label}.md`));
+  }
+  let shortest = Infinity;
+  let wasPartial = false;
+  for (let round = 1; ; round += 1) {
+    fs.copyFileSync(file, path.join(measured, 'canvas-now.html'));
+    stdout.write(`round ${round}: asking ${spec} to fill the canvas in. this can take many minutes and prints nothing until the answer is back.\n`);
+    const reply = engine(spec, canvas.finishBrief(source, round), measured);
+    const left = `the canvas in ${dir} is ${round === 1 ? 'still the starter' : `as round ${round - 1} left it`}`;
+    if (!reply.done) {
+      stdout.write(`stopped: the engine run did not complete (${reply.detail}). ${left}.\n`);
+      return 1;
+    }
+    stdout.write(reply.ran ? `round ${round}: ${reply.ran} answered.\n` : `round ${round}: the tool did not say which model answered; ${spec} was asked for.\n`);
+    const made = canvas.canvasFromAnswer(reply.answer);
+    if (!made) {
+      stdout.write(`stopped: the answer held no canvas between its marker lines. ${left}.\n`);
+      return 1;
+    }
+    fs.writeFileSync(file, made);
+    const read = gate(file, shots);
+    fs.writeFileSync(path.join(measured, 'gate.txt'), read.output);
+    if (read.status === 0) {
+      // the gate's full answer, as atris taste check shows it: what it watched, what it could not see, what to look at
+      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so open it beside the source: ${file}\n`);
+      return 0;
+    }
+    if (!read.problems.length) {
+      stdout.write(`stopped: the gate could not run on round ${round}'s canvas, so nothing is known about it. the canvas is in ${dir}. the gate said:\n${read.output}\n`);
+      return read.status;
+    }
+    stdout.write(`round ${round}: the gate lists ${read.problems.length} problem${read.problems.length === 1 ? '' : 's'}.\n`);
+    // a list that followed pieces not rendering was short of the truth, so a longer one after it can be progress
+    const stalled = read.problems.length >= shortest && !wasPartial;
+    wasPartial = read.partial;
+    if (stalled) {
+      stdout.write(`stopped: round ${round} did not shorten the gate's list. the canvas is in ${dir} and the gate's answer is in ${path.join(measured, 'gate.txt')}.\n`);
+      return read.status;
+    }
+    // a partial list is short of the truth, so it never becomes the mark a later round must beat
+    if (!read.partial) shortest = Math.min(shortest, read.problems.length);
+  }
 }
 
 // Runs the gate on a canvas, found by name in either home or by its folder or file.
@@ -149,7 +219,14 @@ function tasteCommand(args = [], options = {}) {
     }
 
     const measure = options.measure || canvas.measure;
-    if (subcommand === 'extract') return extractCanvas(rest, { root, stdout, measure });
+    if (subcommand === 'extract') {
+      return extractCanvas(rest, {
+        root, stdout, measure,
+        gate: options.gate || canvas.gate,
+        engine: options.engine || canvas.askEngine,
+        designEngine: options.designEngine || canvas.designEngine,
+      });
+    }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
     if (subcommand === 'canvases') {
       if (rest.length) throw new Error(`unknown option: ${rest[0]}`);
