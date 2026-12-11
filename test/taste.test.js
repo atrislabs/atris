@@ -206,3 +206,51 @@ test('taste extract measures a look, starts its canvas in the right home and nev
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('taste extract --finish hands the canvas to an engine and reruns the gate until it passes or stops improving', () => {
+  const root = makeRoot();
+  const realHome = process.env.HOME;
+  const realTmp = process.env.TMPDIR;
+  process.env.HOME = path.join(root, 'home');
+  process.env.TMPDIR = root;
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const measure = (args) => { fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png'); return 0; };
+  const asked = [];
+  let problems = [];
+  const engine = (spec, prompt, cwd) => {
+    asked.push({ spec, prompt, files: fs.readdirSync(cwd).sort() });
+    return { answer: `notes\n<<<CANVAS\n<title>round ${asked.length}</title>\nCANVAS>>>\n`, ran: 'model-that-ran', detail: '' };
+  };
+  const gate = () => {
+    const left = problems.shift();
+    return { status: left ? 1 : 0, output: `gate said ${left}`, problems: Array.from({ length: left }, () => '- x') };
+  };
+  const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure, gate, engine, designEngine: () => 'roster-model low' });
+  const canvasFile = (name) => path.join(root, 'home', '.atris', 'taste', 'canvases', name, 'index.html');
+  try {
+    problems = [3, 1, 0];
+    assert.equal(run('extract', 'https://one.example', '--finish'), 0);
+    assert.equal(asked.length, 3);
+    assert.equal(asked[0].spec, 'roster-model low');
+    assert.ok(asked[0].files.includes('SKILL.md') && asked[0].files.includes('canvas-now.html') && !asked[0].files.includes('gate.txt'));
+    assert.ok(asked[1].files.includes('gate.txt') && asked[1].prompt.includes('gate.txt'));
+    assert.equal(fs.readFileSync(canvasFile('one-example'), 'utf8'), '<title>round 3</title>\n');
+    assert.match(out.text, /model-that-ran answered/);
+
+    asked.length = 0;
+    problems = [2, 2, 0];
+    assert.equal(run('extract', 'https://two.example', '--finish', '--engine', 'opus high'), 1);
+    assert.equal(asked.length, 2);
+    assert.equal(asked[0].spec, 'opus high');
+    assert.match(out.text, /round 2 did not shorten the gate's list/);
+
+    asked.length = 0;
+    assert.equal(run('extract', 'https://one.example', '--finish'), 2);
+    assert.equal(asked.length, 0);
+    assert.equal(run('extract', 'https://three.example', '--engine', 'opus'), 2);
+  } finally {
+    process.env.HOME = realHome;
+    process.env.TMPDIR = realTmp;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
