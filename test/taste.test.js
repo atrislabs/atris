@@ -293,7 +293,7 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
   fs.mkdirSync(look, { recursive: true });
   fs.writeFileSync(path.join(look, 'index.html'), [
     '<title>Taste · ours</title><style>:root { --canvas: #eee; --taste-ground: #141110; --taste-ink: #EAE3D9;',
-    "--taste-line: rgba(255, 255, 255, .08); --taste-serif: 'Iowan Old Style', Georgia, serif; }</style>",
+    "--taste-line: rgba(255, 255, 255, .08); --taste-heading: 'Iowan Old Style', Georgia, serif; }</style>",
     '<body>\n<!--\nTaste · ours\nRules:    - Ink #eae3d9 on #141110\nSkip:     none\n-->',
     '<template id="palette" data-name="Palette · warm black" data-w="640"><p>x</p></template></body>',
   ].join('\n'));
@@ -302,7 +302,7 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
   const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, measure }); };
   try {
     assert.equal(run('use', 'our-look'), 0);
-    for (const part of ['this project\'s own look', 'Rules:    - Ink #eae3d9 on #141110', '--taste-ink: #EAE3D9;', "--taste-serif: 'Iowan Old Style', Georgia, serif;", 'palette  Palette · warm black', 'atris taste match our-look']) {
+    for (const part of ['this project\'s own look', 'Rules:    - Ink #eae3d9 on #141110', '--taste-ink: #EAE3D9;', "--taste-heading: 'Iowan Old Style', Georgia, serif;", 'palette  Palette · warm black', 'Build with a canvas', 'atris taste match our-look']) {
       assert.ok(out.text.includes(part), `${part} in ${out.text}`);
     }
     assert.ok(!out.text.includes('--canvas'));
@@ -315,13 +315,22 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     digest = {
       ink: [{ value: '#eae3d9', weight: 90 }, { value: '#ff0000', weight: 10 }],
       fill: [{ value: '#141110', weight: 50 }, { value: '#ffffff @8%', weight: 30 }, { value: 'oklab(0 0 0)', weight: 20 }],
-      fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'Iowan Old Style' }, { asked: 'Inter', drawnIn: 'Inter' }, { asked: 'Nope', drawnIn: null }],
+      fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'Iowan Old Style' }, { asked: 'Georgia', drawnIn: 'Times' }, { asked: 'Nope', drawnIn: null }],
     };
     assert.equal(run('match', 'our-look', 'https://built.example'), 1);
     assert.match(out.text, /text colours: 90% by characters[^]*not in the canvas: #ff0000 \(10\)/);
     assert.match(out.text, /fills: 80% by area[^]*cannot read, so not compared: oklab\(0 0 0\) \(20\)/);
-    assert.match(out.text, /fonts: 1 of 2 faces[^]*not in the canvas: Inter\n/);
+    assert.match(out.text, /fonts: 1 of 2 faces[^]*not in the canvas: Times \(drawn in place of Georgia\)\n[^]*so not compared: Nope\n/);
     assert.match(out.text, /not compared: layout/);
+
+    const held = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
+    for (const gap of [{ fill: [{ value: 'oklab(0 0 0)', weight: 5 }] }, { ink: [] }, { fontsInUse: [] }, { fontsInUse: [{ asked: 'Nope', drawnIn: null }] }]) {
+      digest = { ...held, ...gap };
+      assert.equal(run('match', 'our-look', 'https://gap.example'), 1, JSON.stringify(gap));
+    }
+    digest = { ink: [], fill: [], fontsInUse: [] };
+    assert.equal(run('match', 'our-look', 'https://blank.example'), 1);
+    assert.match(out.text, /so this is not a match/);
 
     digest = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
     fs.writeFileSync(path.join(root, 'page.html'), '<p>built</p>');

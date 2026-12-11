@@ -166,10 +166,24 @@ const settle = (depth) => `(async () => {
 // Runs in the page: tallies what is actually rendered
 const DIGEST = `(() => {
   const vw = innerWidth
+  // A colour written as lab(), oklab(), oklch() or color() is painted once, opaque, and read back as
+  // the red, green and blue the screen shows. Its see-through part is the number after the slash.
+  const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+  const painted = (c) => {
+    const fn = c.match(/^(lab|lch|oklab|oklch|color)\\((.*)\\)$/)
+    if (!fn) return null
+    const [solid, alpha] = fn[2].split('/').map((part) => part.trim())
+    const a = alpha === undefined ? 1 : alpha.endsWith('%') ? parseFloat(alpha) / 100 : Number(alpha)
+    paint.clearRect(0, 0, 1, 1)
+    paint.fillStyle = '#000'
+    paint.fillStyle = fn[1] + '(' + solid + ')'
+    paint.fillRect(0, 0, 1, 1)
+    return Number.isNaN(a) ? null : [...paint.getImageData(0, 0, 1, 1).data.slice(0, 3), a]
+  }
   const hex = (c) => {
     const m = c && c.match(/rgba?\\(([^)]+)\\)/)
-    if (!m) return c
-    const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number)
+    const p = m ? m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number) : c ? painted(c) : null
+    if (!p) return c
     const a = p.length > 3 ? p[3] : 1
     if (a === 0) return null
     const h = '#' + p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')

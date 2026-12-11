@@ -216,19 +216,17 @@ function useCanvas(rest, { root, stdout }) {
     'pieces, each one <template> in the file with css to reuse:',
     ...read.pieces.map(({ id, name }) => `  ${id}  ${name}`),
     '',
-    'how to build with it:',
-    '- read Palette, Fonts, Type scale and Signature, the pieces the work needs and the Application piece.',
-    '- hold every rule, every Avoid and every Skip. borrow what Take names.',
-    tasteFiles.length ? `- the taste files win where they disagree with the canvas: ${tasteFiles.join(', ')}` : '- no taste file exists yet, so the canvas stands alone.',
-    '- never bring in the source\'s name, words or pictures.',
-    `- when the page is built, see what it holds: atris taste match ${found.name} <web address>`,
+    `how to build with it: the four steps under "Build with a canvas" in ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')}`,
+    tasteFiles.length ? `the taste files win where they disagree with the canvas: ${tasteFiles.join(', ')}` : 'no taste file exists yet, so the canvas stands alone.',
+    `when the page is built, see what it holds: atris taste match ${found.name} <web address>`,
     '',
   ].join('\n'));
   return 0;
 }
 
-// Measures a built page and lists what it draws that the canvas does not hold. Exit 1 means the
-// list is not empty. It is a list for a person, never a pass mark.
+// Measures a built page and lists what it draws that the canvas does not hold. Exit 0 only when
+// text, fills and fonts were all found, all compared and all held. It is a list for a person,
+// never a pass mark.
 function matchCanvas(rest, { root, stdout, measure }) {
   if (rest.length !== 2 || rest.some((arg) => arg.startsWith('--'))) throw new Error('match needs a canvas name and a web address or html file');
   const found = namedCanvas(root, rest[0], 'match against');
@@ -256,9 +254,14 @@ function matchCanvas(rest, { root, stdout, measure }) {
   }
   lines.push(`fonts: ${result.faces - result.strayFaces.length} of ${result.faces} faces that draw the text are canvas faces.`);
   if (result.strayFaces.length) lines.push(`  not in the canvas: ${result.strayFaces.join(', ')}`);
+  if (result.unknownFaces.length) lines.push(`  asked for and not told apart from the device's default, so not compared: ${result.unknownFaces.join(', ')}`);
+  const tallies = [result.text, result.fills];
+  const empty = tallies.some((tally) => !tally.total) || !(result.faces + result.unknownFaces.length);
+  if (empty) lines.push('the page gave no text, no fills or no fonts to compare, so this is not a match.');
   lines.push('not compared: layout, spacing, type sizes, radii, motion, pictures and every rule written in the canvas header.', '');
   stdout.write(lines.join('\n'));
-  return result.text.strays.length || result.fills.strays.length || result.strayFaces.length ? 1 : 0;
+  const open = tallies.some((tally) => tally.strays.length || tally.unread.length) || result.strayFaces.length || result.unknownFaces.length;
+  return empty || open ? 1 : 0;
 }
 
 function renderCanvases(root, stdout) {
