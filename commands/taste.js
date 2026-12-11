@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { addTaste, listTaste, matchTaste } = require('../lib/taste-lessons');
+const { addTaste, listTaste, matchTaste, keywords } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
 
@@ -76,10 +76,12 @@ function showTaste(rest, { root, stdout }) {
       ? `the ${whose}'s taste, from ${file}:\n\n${fs.readFileSync(file, 'utf8').trim()}\n\n`
       : `no taste file for the ${whose} yet. it would be ${file}.\n\n`);
   }
+  const canvases = canvas.listCanvases(root);
+  const starters = canvases.filter((entry) => entry.starter).length;
   stdout.write([
     'the project\'s file is read first and wins where the two disagree.',
     `verdicts recorded here: ${listTaste({ root }).length} (atris taste list).`,
-    `canvases to build from: ${canvas.listCanvases(root).length} (atris taste canvases).`,
+    `canvases to build from: ${canvases.length - starters}${starters ? `, and ${starters} started but not filled in` : ''} (atris taste canvases).`,
     '',
   ].join('\n'));
   return 0;
@@ -97,6 +99,8 @@ function findTaste(rest, { root, stdout }) {
     else words.push(rest[index]);
   }
   if (!words.length) throw new Error('find needs a few words on what you are making');
+  // the matcher drops short and common words, and a search on none of them would compare nothing
+  if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; find reads words of three letters or more and skips common ones like the and with`);
   const all = listTaste({ root, scope });
   const found = matchTaste({ briefText: words.join(' '), scope, root });
   if (!all.length || found.length) renderTaste(found, stdout, !!scope);

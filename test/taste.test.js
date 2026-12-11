@@ -387,6 +387,8 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(run('find', 'headline', '--scope', 'writing'), 0);
     assert.match(out.text, /^none of the 1 recorded verdict in this scope shares a word with "headline"/);
     assert.equal(run('find'), 2);
+    assert.equal(run('find', 'ui'), 2);
+    assert.match(out.text, /nothing in "ui" can be compared/);
     assert.equal(run('find', 'headline', '--scope', 'music'), 2);
 
     const look = path.join(root, 'atris', 'taste', 'canvases', 'our-look');
@@ -398,7 +400,11 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(run('open', 'our-look'), 0);
     assert.deepEqual(opened.map((address) => path.basename(address)), ['index.html', 'index.html', 'source.png']);
     assert.ok(opened.every((address) => address.startsWith('file://')));
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /canvases to build from: 1 \(/);
     fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · SOURCE</title>');
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /canvases to build from: 0, and 1 started but not filled in/);
     assert.equal(run('open', 'our-look'), 2);
     assert.equal(run('open', 'missing'), 2);
     assert.equal(opened.length, 3);
