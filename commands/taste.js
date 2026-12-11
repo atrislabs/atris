@@ -112,13 +112,13 @@ function listVerdicts(rest, { root, stdout }) {
     } else if (rest[index].startsWith('--')) throw new Error(`unknown option: ${rest[index]}`);
     else words.push(rest[index]);
   }
+  readableVerdicts(root);
   if (!words.length) {
     renderTaste(listTaste({ root, scope }), stdout, !!scope);
     return 0;
   }
   // the matcher drops short and common words, and a search on none of them would compare nothing
   if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; list reads words of three letters or more and skips common ones like the and with`);
-  readableVerdicts(root);
   const all = listTaste({ root, scope });
   const found = matchTaste({ briefText: words.join(' '), scope, root, limit: Infinity });
   if (!all.length || found.length) renderTaste(found, stdout, !!scope);
@@ -391,18 +391,19 @@ function tasteCommand(args = [], options = {}) {
   const root = options.root || process.cwd();
   const [subcommand, ...rest] = args;
 
-  if (!subcommand) {
-    renderTaste(listTaste({ root }), stdout);
-    stdout.write('\n');
-    usage(stdout);
-    return 0;
-  }
   if (subcommand === 'help' || subcommand === '--help' || subcommand === '-h') {
     usage(stdout);
     return 0;
   }
 
   try {
+    if (!subcommand) {
+      readableVerdicts(root);
+      renderTaste(listTaste({ root }), stdout);
+      stdout.write('\n');
+      usage(stdout);
+      return 0;
+    }
     if (subcommand === 'list') return listVerdicts(rest, { root, stdout });
 
     if (subcommand === 'show') return showTaste(rest, { root, stdout });

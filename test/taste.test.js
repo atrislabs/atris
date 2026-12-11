@@ -417,7 +417,7 @@ test('taste show, list with words and open read back what is recorded and say so
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '[]');
     assert.equal(run('list', 'headline'), 2);
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json');
-    assert.equal(run('show'), 2);
+    assert.deepEqual([run(), run('list'), run('show')], [2, 2, 2]);
     assert.match(out.text, /cannot be read[^]*so its verdicts are unknown/);
   } finally {
     restore();
