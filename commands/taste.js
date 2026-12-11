@@ -127,8 +127,9 @@ function extractCanvas(rest, { root, stdout, measure, gate, engine, designEngine
 }
 
 // Fills a starter in: an engine reads the measurements and answers with the canvas, the gate reads
-// the canvas, and the gate's list goes back to the engine. It stops when the gate passes or when a
-// round leaves the list no shorter, so the verdict is always the gate's own and never the engine's.
+// the canvas, and the gate's list goes back to the engine. It stops when the gate passes, when the
+// gate could not run, or when a round leaves a full list no shorter. The verdict is always the
+// gate's own and never the engine's.
 function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gate, engine }) {
   const file = path.join(dir, 'index.html');
   const shots = path.join(measured, 'gate-shots');
@@ -137,9 +138,10 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
     if (fs.existsSync(taste)) fs.copyFileSync(taste, path.join(measured, `TASTE-${label}.md`));
   }
   let shortest = Infinity;
+  let wasPartial = false;
   for (let round = 1; ; round += 1) {
     fs.copyFileSync(file, path.join(measured, 'canvas-now.html'));
-    stdout.write(`round ${round}: asking ${spec} to fill the canvas in. this can take many minutes. follow it with: atris engine watch latest\n`);
+    stdout.write(`round ${round}: asking ${spec} to fill the canvas in. this can take many minutes and prints nothing until the answer is back.\n`);
     const reply = engine(spec, canvas.finishBrief(source, round), measured);
     const made = canvas.canvasFromAnswer(reply.answer);
     stdout.write(reply.ran ? `round ${round}: ${reply.ran} answered.\n` : `round ${round}: the tool did not say which model answered; ${spec} was asked for.\n`);
@@ -154,12 +156,19 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
       stdout.write(`finished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so open it beside the source: ${file}\n`);
       return 0;
     }
+    if (!read.problems.length) {
+      stdout.write(`stopped: the gate could not run on round ${round}'s canvas, so nothing is known about it. the canvas is in ${dir}. the gate said:\n${read.output}\n`);
+      return read.status;
+    }
     stdout.write(`round ${round}: the gate lists ${read.problems.length} problem${read.problems.length === 1 ? '' : 's'}.\n`);
-    if (read.problems.length >= shortest) {
+    // a list that followed pieces not rendering was short of the truth, so a longer one after it can be progress
+    const stalled = read.problems.length >= shortest && !wasPartial;
+    wasPartial = read.partial;
+    if (stalled) {
       stdout.write(`stopped: round ${round} did not shorten the gate's list. the canvas is in ${dir} and the gate's answer is in ${path.join(measured, 'gate.txt')}.\n`);
       return read.status;
     }
-    shortest = read.problems.length;
+    shortest = Math.min(shortest, read.problems.length);
   }
 }
 
