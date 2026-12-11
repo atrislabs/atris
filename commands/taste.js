@@ -14,8 +14,7 @@ const VALID_FLAGS = new Set(['--why', '--scope', '--example']);
 function usage(stdout = process.stdout) {
   stdout.write([
     'usage: atris taste keep|kill|more "<subject>" --why "<reason>" [--scope writing|design|code|any] [--example path]',
-    '       atris taste list [--scope writing|design|code|any]',
-    '       atris taste find <what you are making> [--scope writing|design|code|any]',
+    '       atris taste list [words on what you are making] [--scope writing|design|code|any]',
     '       atris taste show',
     '       atris taste learn <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
     '                         [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
@@ -66,9 +65,11 @@ function renderTaste(entries, stdout = process.stdout, filtered = false) {
 function readableVerdicts(root) {
   const file = tastePath(root);
   if (!fs.existsSync(file)) return;
-  try { JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
+  let held;
+  try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
     throw new Error(`the verdict file ${file} cannot be read (${error.message}), so its verdicts are unknown`);
   }
+  if (!held || typeof held !== 'object' || Array.isArray(held)) throw new Error(`the verdict file ${file} does not hold a set of named verdicts, so its verdicts are unknown`);
 }
 
 // The two taste files a builder reads before making anything: the project's first, the person's second.
@@ -99,8 +100,9 @@ function showTaste(rest, { root, stdout }) {
   return 0;
 }
 
-// Lists every verdict that shares a word with a piece of work. A miss means no shared word, not that no taste applies.
-function findTaste(rest, { root, stdout }) {
+// Lists the verdicts, or with words only those that share one with a piece of work. A miss means
+// no shared word, not that no taste applies.
+function listVerdicts(rest, { root, stdout }) {
   const words = [];
   let scope;
   for (let index = 0; index < rest.length; index += 1) {
@@ -110,9 +112,12 @@ function findTaste(rest, { root, stdout }) {
     } else if (rest[index].startsWith('--')) throw new Error(`unknown option: ${rest[index]}`);
     else words.push(rest[index]);
   }
-  if (!words.length) throw new Error('find needs a few words on what you are making');
+  if (!words.length) {
+    renderTaste(listTaste({ root, scope }), stdout, !!scope);
+    return 0;
+  }
   // the matcher drops short and common words, and a search on none of them would compare nothing
-  if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; find reads words of three letters or more and skips common ones like the and with`);
+  if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; list reads words of three letters or more and skips common ones like the and with`);
   readableVerdicts(root);
   const all = listTaste({ root, scope });
   const found = matchTaste({ briefText: words.join(' '), scope, root, limit: Infinity });
@@ -121,7 +126,7 @@ function findTaste(rest, { root, stdout }) {
     if (all.length) stdout.write(`none of the ${all.length} recorded verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} shares a word with "${words.join(' ')}". see them all with: atris taste list\n`);
     return 0;
   }
-  stdout.write(`${found.length} of ${all.length} verdict${all.length === 1 ? '' : 's'} found, by shared words only, strongest first. see every verdict with: atris taste list\n`);
+  stdout.write(`${found.length} of ${all.length} verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} found, by shared words only, strongest first. see every verdict with: atris taste list\n`);
   return 0;
 }
 
@@ -398,19 +403,13 @@ function tasteCommand(args = [], options = {}) {
   }
 
   try {
-    if (subcommand === 'list') {
-      rejectUnknownArgs(rest, 0);
-      const scope = flagValue(rest, '--scope');
-      renderTaste(listTaste({ root, scope }), stdout, !!scope);
-      return 0;
-    }
+    if (subcommand === 'list') return listVerdicts(rest, { root, stdout });
 
     if (subcommand === 'show') return showTaste(rest, { root, stdout });
-    if (subcommand === 'find') return findTaste(rest, { root, stdout });
 
     const measure = options.measure || canvas.measure;
     if (subcommand === 'learn' || subcommand === 'extract') {
-      if (subcommand === 'extract') stderr.write('atris taste extract is now atris taste learn. the old name still works.\n');
+      if (subcommand === 'extract') stderr.write('atris taste extract is now atris taste learn. the old name still works and goes away in atris 4.0.\n');
       return learnCanvas(rest, {
         root, stdout, measure,
         gate: options.gate || canvas.gate,

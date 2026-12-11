@@ -361,7 +361,7 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
   }
 });
 
-test('taste show, find and open read back what is recorded and say so when nothing is', () => {
+test('taste show, list with words and open read back what is recorded and say so when nothing is', () => {
   const root = makeRoot();
   const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
@@ -370,7 +370,7 @@ test('taste show, find and open read back what is recorded and say so when nothi
   try {
     assert.equal(run('show'), 0);
     assert.match(out.text, /no taste file for the project yet[^]*no taste file for the person yet[^]*verdicts recorded here: 0 [^]*canvases to build from: 0 /);
-    assert.equal(run('find', 'serif', 'headline'), 0);
+    assert.equal(run('list', 'serif', 'headline'), 0);
     assert.equal(out.text, 'no taste lessons have been recorded yet.\n');
 
     fs.mkdirSync(path.join(root, 'atris', 'taste'), { recursive: true });
@@ -381,15 +381,14 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.match(out.text, /the project's taste, from [^\n]*TASTE\.md:\n\n# Taste\n\n- Warm black, never pure black\.\n\nno taste file for the person yet[^]*verdicts recorded here: 2 /);
     assert.equal(run('show', '--all'), 2);
 
-    assert.equal(run('find', 'a', 'pricing', 'headline'), 0);
+    assert.equal(run('list', 'a', 'pricing', 'headline'), 0);
     assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*1 of 2 verdicts found, by shared words only/);
     assert.doesNotMatch(out.text, /Exclamation/);
-    assert.equal(run('find', 'headline', '--scope', 'writing'), 0);
+    assert.equal(run('list', 'headline', '--scope', 'writing'), 0);
     assert.match(out.text, /^none of the 1 recorded verdict in this scope shares a word with "headline"/);
-    assert.equal(run('find'), 2);
-    assert.equal(run('find', 'ui'), 2);
+    assert.equal(run('list', 'ui'), 2);
     assert.match(out.text, /nothing in "ui" can be compared/);
-    assert.equal(run('find', 'headline', '--scope', 'music'), 2);
+    assert.equal(run('list', 'headline', '--scope', 'music'), 2);
 
     const look = path.join(root, 'atris', 'taste', 'canvases', 'our-look');
     fs.mkdirSync(look, { recursive: true });
@@ -413,10 +412,11 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(opened.length, 5);
 
     for (const n of ['one', 'two', 'three', 'four', 'five']) addTaste({ verdict: 'keep', subject: `Headline ${n}`, why: 'x', added: '2026-12-11', root });
-    assert.equal(run('find', 'headline'), 0);
+    assert.equal(run('list', 'headline'), 0);
     assert.match(out.text, /6 of 7 verdicts found/);
+    fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '[]');
+    assert.equal(run('list', 'headline'), 2);
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json');
-    assert.equal(run('find', 'headline'), 2);
     assert.equal(run('show'), 2);
     assert.match(out.text, /cannot be read[^]*so its verdicts are unknown/);
   } finally {
