@@ -228,6 +228,8 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
   assert.match(note, /^sources:\n  - "https:\/\/example\.com\/incident"$/m);
   assert.match(note, /^last_verified: 2026-11-08$/m);
   assert.match(note, /^confidence: 0\.6$/m);
+  assert.match(note, /^actionability: "Check each tool call against an allow list, block the rest\."$/m);
+  assert.equal(note.split('Check each tool call against an allow list, block the rest.').length - 1, 1);
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
   assert.match(note, /^Related: \[Plant faults in tests\]\(plant-faults\.md\)\.$/m);
   assert.ok(!/\u2014/.test(note));
