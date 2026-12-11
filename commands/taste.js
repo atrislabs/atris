@@ -61,15 +61,18 @@ function renderTaste(entries, stdout = process.stdout, filtered = false) {
 }
 
 // A verdict file that cannot be read counts as empty everywhere else, so a command that reports
-// a count or a miss reads the file itself first and says so.
+// a count or a miss reads the file itself first and says so. Returns a line naming the entries
+// in it that are not whole verdicts and so are left out of every list, or nothing.
 function readableVerdicts(root) {
   const file = tastePath(root);
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) return '';
   let held;
   try { held = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
     throw new Error(`the verdict file ${file} cannot be read (${error.message}), so its verdicts are unknown`);
   }
   if (!held || typeof held !== 'object' || Array.isArray(held)) throw new Error(`the verdict file ${file} does not hold a set of named verdicts, so its verdicts are unknown`);
+  const dropped = Object.keys(held).length - listTaste({ root }).length;
+  return dropped ? `${dropped} entr${dropped === 1 ? 'y' : 'ies'} in ${file} could not be read as a verdict and ${dropped === 1 ? 'is' : 'are'} left out.\n` : '';
 }
 
 // The two taste files a builder reads before making anything: the project's first, the person's second.
@@ -83,7 +86,7 @@ function tasteFiles(root) {
 // Prints both taste files in the order they are read, then what else is recorded and where to see it.
 function showTaste(rest, { root, stdout }) {
   if (rest.length) throw new Error(`unknown option: ${rest[0]}`);
-  readableVerdicts(root);
+  const dropped = readableVerdicts(root);
   for (const [whose, file] of tasteFiles(root)) {
     stdout.write(fs.existsSync(file)
       ? `the ${whose}'s taste, from ${file}:\n\n${fs.readFileSync(file, 'utf8').trim()}\n\n`
@@ -95,7 +98,7 @@ function showTaste(rest, { root, stdout }) {
     'the project\'s file is read first and wins where the two disagree.',
     `verdicts recorded here: ${listTaste({ root }).length} (atris taste list).`,
     `canvases to build from: ${canvases.length - starters}${starters ? `, and ${starters} started but not filled in` : ''} (atris taste canvases).`,
-    '',
+    dropped,
   ].join('\n'));
   return 0;
 }
@@ -112,21 +115,26 @@ function listVerdicts(rest, { root, stdout }) {
     } else if (rest[index].startsWith('--')) throw new Error(`unknown option: ${rest[index]}`);
     else words.push(rest[index]);
   }
-  readableVerdicts(root);
+  const dropped = readableVerdicts(root);
   if (!words.length) {
     renderTaste(listTaste({ root, scope }), stdout, !!scope);
+    stdout.write(dropped);
     return 0;
   }
-  // the matcher drops short and common words, and a search on none of them would compare nothing
-  if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; list reads words of three letters or more and skips common ones like the and with`);
+  // the matcher drops short and common words, so the lines below name only the words it compared
+  const compared = keywords(words.join(' '));
+  const skipped = words.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word && !compared.includes(word));
+  const note = `${skipped.length ? `not compared, as too short or too common: ${[...new Set(skipped)].join(', ')}.\n` : ''}${dropped}`;
+  if (!compared.length) throw new Error(`nothing in "${words.join(' ')}" can be compared; list reads words of three letters or more and skips common ones like the and with`);
   const all = listTaste({ root, scope });
   const found = matchTaste({ briefText: words.join(' '), scope, root, limit: Infinity });
   if (!all.length || found.length) renderTaste(found, stdout, !!scope);
   if (!found.length) {
-    if (all.length) stdout.write(`none of the ${all.length} recorded verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} shares a word with "${words.join(' ')}". see them all with: atris taste list\n`);
+    if (all.length) stdout.write(`none of the ${all.length} recorded verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} shares a word with "${compared.join(' ')}". see them all with: atris taste list\n${note}`);
+    else stdout.write(dropped);
     return 0;
   }
-  stdout.write(`${found.length} of ${all.length} verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} found, by shared words only, strongest first. see every verdict with: atris taste list\n`);
+  stdout.write(`${found.length} of ${all.length} verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} found for "${compared.join(' ')}", by shared words only, strongest first. see every verdict with: atris taste list\n${note}`);
   return 0;
 }
 
@@ -398,9 +406,9 @@ function tasteCommand(args = [], options = {}) {
 
   try {
     if (!subcommand) {
-      readableVerdicts(root);
+      const dropped = readableVerdicts(root);
       renderTaste(listTaste({ root }), stdout);
-      stdout.write('\n');
+      stdout.write(`${dropped}\n`);
       usage(stdout);
       return 0;
     }

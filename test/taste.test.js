@@ -382,7 +382,7 @@ test('taste show, list with words and open read back what is recorded and say so
     assert.equal(run('show', '--all'), 2);
 
     assert.equal(run('list', 'a', 'pricing', 'headline'), 0);
-    assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*1 of 2 verdicts found, by shared words only/);
+    assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*1 of 2 verdicts found for "pricing headline", by shared words only[^]*not compared, as too short or too common: a\.\n$/);
     assert.doesNotMatch(out.text, /Exclamation/);
     assert.equal(run('list', 'headline', '--scope', 'writing'), 0);
     assert.match(out.text, /^none of the 1 recorded verdict in this scope shares a word with "headline"/);
@@ -414,6 +414,10 @@ test('taste show, list with words and open read back what is recorded and say so
     for (const n of ['one', 'two', 'three', 'four', 'five']) addTaste({ verdict: 'keep', subject: `Headline ${n}`, why: 'x', added: '2026-12-11', root });
     assert.equal(run('list', 'headline'), 0);
     assert.match(out.text, /6 of 7 verdicts found/);
+    const store = path.join(root, 'atris', 'taste.json');
+    fs.writeFileSync(store, JSON.stringify({ ...JSON.parse(fs.readFileSync(store, 'utf8')), half: { verdict: 'keep' } }));
+    assert.equal(run('list', 'ui', 'colour'), 0);
+    assert.match(out.text, /^none of the 7 recorded verdicts shares a word with "colour"[^]*not compared, as too short or too common: ui\.\n1 entry in [^\n]* could not be read as a verdict and is left out\.\n$/);
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '[]');
     assert.equal(run('list', 'headline'), 2);
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json');
