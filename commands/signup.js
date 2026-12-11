@@ -78,8 +78,9 @@ async function adoptSignupClient(client, handle, deps = {}) {
 }
 
 function printSignupUsage() {
-  console.error('Usage: atris signup <handle>');
+  console.error('Usage: atris signup <handle> [--full]');
   console.error('  handle: 3–30 characters, lowercase letters and digits only.');
+  console.error('  --full: grant REST + MCP scopes on your first key (for Claude Code and Codex).');
 }
 
 async function signupCommand(args = []) {
@@ -88,6 +89,7 @@ async function signupCommand(args = []) {
     return 2;
   }
   const handle = parseHandle(args);
+  const fullAccess = Array.isArray(args) && args.includes('--full');
 
   if (!handle) {
     printSignupUsage();
@@ -102,9 +104,10 @@ async function signupCommand(args = []) {
   console.log(`Claiming @${handle} … (solving proof-of-work)`);
   const pow = solvePow(handle);
 
+  const signupBody = fullAccess ? { handle, pow, full_access: true } : { handle, pow };
   const res = await apiRequestJson('/auth/agent/signup', {
     method: 'POST',
-    body: { handle, pow },
+    body: signupBody,
   });
 
   if (res.ok && res.data && res.data.token) {
@@ -126,6 +129,13 @@ async function signupCommand(args = []) {
       console.log('  This login lasts 30 days; after that, renewing it will need a fresh signup login.');
     }
     console.log('\nNext:');
+    if (res.data.mcp && res.data.mcp.url) {
+      console.log(`  MCP server: ${res.data.mcp.url}`);
+      if (res.data.mcp.claude_code) console.log(`  Claude Code: ${res.data.mcp.claude_code}`);
+      if (res.data.mcp.codex) console.log(`  Codex:       ${res.data.mcp.codex}`);
+      console.log('  atris join --public            # discover open public workspaces');
+      console.log('  atris join --public <slug>     # join a shared cloud computer');
+    }
     console.log('  atris play     # claim a starter mission and earn your first proof-backed rep');
     console.log('  atris xp       # see where you stand on the board');
     return 0;

@@ -3711,10 +3711,16 @@ if (command === 'guide') {
       .catch((err) => { console.error(`✗ Error: ${err.message || err}`); process.exit(1); });
   }
 } else if (command === 'join') {
+  // `atris join --public [slug]` discovers/joins a public workspace;
   // `atris join --name <name>` joins as an agent; `atris join <code>` accepts an invite.
   const joinArgs = process.argv.slice(3);
-  if (require('../commands/join').isAgentJoin(joinArgs)) {
-    Promise.resolve().then(() => require('../commands/join').joinAgentCommand(joinArgs))
+  const joinCmd = require('../commands/join');
+  if (joinCmd.isPublicJoin(joinArgs)) {
+    Promise.resolve().then(() => joinCmd.joinPublicCommand(joinArgs))
+      .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
+      .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+  } else if (joinCmd.isAgentJoin(joinArgs)) {
+    Promise.resolve().then(() => joinCmd.joinAgentCommand(joinArgs))
       .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
       .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
   } else {
