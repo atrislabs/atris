@@ -31,7 +31,38 @@ function fixture(t) {
   }
   git('init', '--quiet');
   git('commit', '--quiet', '--allow-empty', '-m', 'fixture');
-  return { repo: fs.realpathSync(repo), sha: git('rev-parse', 'HEAD') };
+  return { repo: fs.realpathSync(repo), sha: git('rev-parse', 'HEAD'), git };
+}
+
+function workCommit(fx) {
+  fx.git('checkout', '--quiet', '-b', 'job-work');
+  fs.writeFileSync(path.join(fx.repo, 'branch-only.py'), '# present only on the job commit\n');
+  fx.git('add', 'branch-only.py');
+  fx.git('commit', '--quiet', '-m', 'job work');
+  const work = fx.git('rev-parse', 'HEAD');
+  fx.git('checkout', '--quiet', 'master');
+  return work;
+}
+
+function executable(file, body) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `#!/bin/sh\n${body}\n`);
+  fs.chmodSync(file, 0o755);
+}
+
+function restrictedScratch(t) {
+  const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'job-code-scratch-root-'));
+  const previousTmp = process.env.TMPDIR;
+  const previousPath = process.env.PATH;
+  process.env.TMPDIR = scratchRoot;
+  process.env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin';
+  t.after(() => {
+    if (previousTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previousTmp;
+    if (previousPath === undefined) delete process.env.PATH;
+    else process.env.PATH = previousPath;
+    fs.rmSync(scratchRoot, { recursive: true, force: true });
+  });
 }
 
 test('checkedCodeSha falls back to checkout when no distinct work commit exists', (t) => {
@@ -71,4 +102,62 @@ test('queued commit takes precedence over a missing recorded work commit', (t) =
   } }));
   assert.strictEqual(checkedCodeSha({ id: 'queued-job', workspace_root: repo,
     metadata: { work_commit: 'a'.repeat(40) } }, repo), sha);
+});
+
+test('an exact-commit check uses the repository installed venv under a restricted scheduler PATH', (t) => {
+  const fx = fixture(t);
+  const work = workCommit(fx);
+  const python = path.join(fx.repo, 'venv', 'bin', 'python');
+  executable(python, [
+    '[ "$1" = "-m" ] && [ "$2" = "pytest" ] || exit 71',
+    '[ -f branch-only.py ] || exit 72',
+    '[ ! -f venv/bin/python ] || exit 73',
+    'exit 0',
+  ].join('\n'));
+  restrictedScratch(t);
+
+  const task = { id: 'python-job', workspace_root: fx.repo,
+    metadata: { start_commit: fx.sha, work_commit: work } };
+  const result = runVerifyAtJobCode(`${python} -m pytest -q branch-only.py`, task, { root: fx.repo });
+
+  assert.strictEqual(result.ok, true, JSON.stringify(result));
+  assert.strictEqual(result.status, 0);
+  assert.strictEqual(result.reason, 'verify_passed');
+  assert.strictEqual(result.code_sha, work);
+  assert.strictEqual(result.code_source, 'work_commit');
+});
+
+test('an exact-commit check refuses an arbitrary external venv interpreter', (t) => {
+  const fx = fixture(t);
+  const work = workCommit(fx);
+  const installed = path.join(fx.repo, 'venv', 'bin', 'python');
+  executable(installed, 'exit 0');
+  const externalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'job-code-external-python-'));
+  const external = path.join(externalRoot, 'venv', 'bin', 'python');
+  const marker = path.join(externalRoot, 'executed');
+  executable(external, `touch "${marker}"`);
+  t.after(() => fs.rmSync(externalRoot, { recursive: true, force: true }));
+  restrictedScratch(t);
+
+  const task = { id: 'external-python-job', workspace_root: fx.repo,
+    metadata: { start_commit: fx.sha, work_commit: work } };
+  const result = runVerifyAtJobCode(`${external} -m pytest -q branch-only.py`, task, { root: fx.repo });
+
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, 'verify_command_not_allowed');
+  assert.strictEqual(fs.existsSync(marker), false);
+});
+
+test('an exact-commit check refuses a project venv path when no dependency environment is installed', (t) => {
+  const fx = fixture(t);
+  const work = workCommit(fx);
+  const missing = path.join(fx.repo, 'venv', 'bin', 'python');
+  restrictedScratch(t);
+
+  const task = { id: 'missing-python-job', workspace_root: fx.repo,
+    metadata: { start_commit: fx.sha, work_commit: work } };
+  const result = runVerifyAtJobCode(`${missing} -m pytest -q branch-only.py`, task, { root: fx.repo });
+
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, 'verify_command_not_allowed');
 });
