@@ -9382,6 +9382,12 @@ async function memberChat(name, ...rest) {
     if (campaign.code !== 0) process.exitCode = campaign.code;
     return { ok: campaign.code === 0, campaign_id: campaign.id };
   }
+  if (home && inboxDir !== homeDir) {
+    // The main project has no such teammate, so nothing reads this copy's inbox.
+    console.error(`Not delivered: ${paths.storageName || name} is not a teammate in the main project (${home}). The note is saved in this copy only.`);
+    process.exitCode = 1;
+    return { ok: false };
+  }
   console.log(`Sent to ${paths.storageName || name}'s desk. It appears in Atris Desktop within about 15 seconds when the app is open.`);
   return { ok: true };
 }

@@ -124,6 +124,10 @@ test('a note sent from a work copy lands in the main project, signed by the team
   const sh = (cmd, cwd, env = {}) => spawnSync('sh', ['-c', cmd], { cwd, encoding: 'utf8', env: { ...scrubAgentEnv(process.env), ...env } });
   sh('git init -q main && cd main && mkdir -p atris/team/validator && echo "# v" > atris/team/validator/MEMBER.md && git add -A && git -c user.email=t@t -c user.name=t commit -qm seed && git worktree add -q ../copy -b work', root);
   sh(`node ${JSON.stringify(cliPath)} member chat validator "is main green?"`, path.join(root, 'copy'), { ATRIS_AGENT: 'Architect' });
+  sh('mkdir -p atris/team/newbie && echo "# n" > atris/team/newbie/MEMBER.md', path.join(root, 'copy'));
+  const stranded = sh(`node ${JSON.stringify(cliPath)} member chat newbie "hi"`, path.join(root, 'copy'));
+  assert.equal(stranded.status, 1, 'a note nobody will read is not reported as sent');
+  assert.match(stranded.stderr, /Not delivered: newbie is not a teammate in the main project/);
   assert.equal(fs.existsSync(path.join(root, 'copy/atris/team/validator/chat-inbox.jsonl')), false);
   assert.deepEqual((({ from, text }) => ({ from, text }))(JSON.parse(fs.readFileSync(path.join(root, 'main/atris/team/validator/chat-inbox.jsonl'), 'utf8'))), { from: 'architect', text: 'is main green?' });
 });
