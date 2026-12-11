@@ -183,6 +183,8 @@ test('exact fact capsules keep compact names numbers and paths from every source
   assert.match(routes, /Memory/);
   assert.match(routes, /limits/);
   assert.match(routes, /fees/);
+  assert.ok(learn.factRouteWords(capsules, 4).length <= 4);
+  assert.match(routes, /photographed/i);
 });
 
 test('args need a topic and sane numbers', () => {
@@ -223,8 +225,9 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
 
   const wiki = path.join(root, 'atris', 'wiki');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
-  assert.match(note, /^source: Agent security incident write-up$/m);
-  assert.ok(!/last_verified|confidence|https:\/\/example\.com\/incident/.test(note), 'dates and urls live once in the brief');
+  assert.match(note, /^sources:\n  - "https:\/\/example\.com\/incident"$/m);
+  assert.match(note, /^last_verified: 2026-11-08$/m);
+  assert.match(note, /^confidence: 0\.6$/m);
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
   assert.match(note, /^Related: \[Plant faults in tests\]\(plant-faults\.md\)\.$/m);
   assert.ok(!/\u2014/.test(note));
