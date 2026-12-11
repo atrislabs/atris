@@ -160,7 +160,7 @@ Copy `canvas/` into the canvas folder. Replace the example templates. Fill the v
 
 ### 6. Check and compare
 
-`M check <canvas>/index.html <tmp>` is the gate. Fix everything it lists.
+`M check <canvas>/index.html <tmp>` is the gate. Fix everything it lists. It also writes `result.json` in `<tmp>`: the same problems, warnings and piece counts as data.
 
 - It fails on placeholders, on a missing Take or Skip line, on rule and piece counts and on rules longer than a line or without a number or colour value. It also fails on fewer than 4 values and on pieces that did not render.
 - It fails on a missing Palette, Fonts, Type scale, Signature or Application piece, on pieces that are too wide and on the same large line in two pieces.
