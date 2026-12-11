@@ -18,7 +18,7 @@ function usage(stdout = process.stdout) {
     '                           [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
     '       atris taste check <canvas name|folder>',
     '       atris taste use <canvas name>',
-    '       atris taste match <canvas name> <web address|html file>',
+    '       atris taste match <canvas name> <web address|html file> [--depth px] [--click "label"]',
     '       atris taste canvases',
     '',
   ].join('\n'));
@@ -228,16 +228,28 @@ function useCanvas(rest, { root, stdout }) {
 // text, fills and fonts were all found, all compared and all held. It is a list for a person,
 // never a pass mark.
 function matchCanvas(rest, { root, stdout, measure }) {
-  if (rest.length !== 2 || rest.some((arg) => arg.startsWith('--'))) throw new Error('match needs a canvas name and a web address or html file');
-  const found = namedCanvas(root, rest[0], 'match against');
-  let page = rest[1];
+  // the two measuring options that change what the digest sees: how far the page is scrolled and a banner to close
+  const given = [];
+  const siteOptions = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === '--depth' || arg === '--click') {
+      const value = rest[index += 1];
+      if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+      siteOptions.push(arg, value);
+    } else if (arg.startsWith('--')) throw new Error(`unknown option: ${arg}`);
+    else given.push(arg);
+  }
+  if (given.length !== 2) throw new Error('match needs a canvas name and a web address or html file');
+  const found = namedCanvas(root, given[0], 'match against');
+  let page = given[1];
   if (!/^https?:\/\//i.test(page)) {
     const file = path.resolve(root, page);
     if (!fs.existsSync(file)) throw new Error(`there is no web address or file at ${page}`);
     page = pathToFileURL(file).href;
   }
   const measured = fs.mkdtempSync(path.join(os.tmpdir(), `atris-taste-match-${found.name}-`));
-  const status = measure(['site', page, measured], { quiet: true });
+  const status = measure(['site', page, measured, ...siteOptions], { quiet: true });
   if (status !== 0) {
     stdout.write(`the measuring run reported a problem, shown above. nothing was compared. what it did write is in ${measured}.\n`);
     return status;
@@ -246,7 +258,8 @@ function matchCanvas(rest, { root, stdout, measure }) {
   // rounded down to a tenth, so a page with a stray never reads as 100%
   const share = (tally) => (tally.total ? `${Math.floor((tally.held / tally.total) * 1000) / 10}%` : 'none found');
   const listed = (rows) => rows.map(({ value, weight }) => `${value} (${weight})`).join(', ');
-  const lines = [`matched ${rest[1]} against the canvas "${found.name}". the measurements are in ${measured}.`];
+  const lines = [`matched ${given[1]} against the canvas "${found.name}". the measurements are in ${measured}.`];
+  if (result.unreadCanvas.length) lines.push(`canvas colours written in a form this check cannot read, so a page colour equal to one shows as not in the canvas: ${result.unreadCanvas.join(', ')}`);
   for (const [label, unit, tally] of [['text colours', 'characters', result.text], ['fills', 'area', result.fills]]) {
     lines.push(`${label}: ${share(tally)} by ${unit} is in a canvas colour.`);
     if (tally.strays.length) lines.push(`  not in the canvas: ${listed(tally.strays)}`);
@@ -254,13 +267,13 @@ function matchCanvas(rest, { root, stdout, measure }) {
   }
   lines.push(`fonts: ${result.faces - result.strayFaces.length} of ${result.faces} faces that draw the text are canvas faces.`);
   if (result.strayFaces.length) lines.push(`  not in the canvas: ${result.strayFaces.join(', ')}`);
-  if (result.unknownFaces.length) lines.push(`  asked for and not told apart from the device's default, so not compared: ${result.unknownFaces.join(', ')}`);
+  if (result.unknownFaces.length) lines.push(`  drawn in the device's own default or not told apart from it, so not compared: ${result.unknownFaces.join(', ')}`);
   const tallies = [result.text, result.fills];
   const empty = tallies.some((tally) => !tally.total) || !(result.faces + result.unknownFaces.length);
   if (empty) lines.push('the page gave no text, no fills or no fonts to compare, so this is not a match.');
-  lines.push('not compared: layout, spacing, type sizes, radii, motion, pictures and every rule written in the canvas header.', '');
+  lines.push('not compared: the colours of borders, gradients, shadows and drawings, layout, spacing, type sizes, radii, motion, pictures and every rule written in the canvas header.', '');
   stdout.write(lines.join('\n'));
-  const open = tallies.some((tally) => tally.strays.length || tally.unread.length) || result.strayFaces.length || result.unknownFaces.length;
+  const open = tallies.some((tally) => tally.strays.length || tally.unread.length) || result.strayFaces.length || result.unknownFaces.length || result.unreadCanvas.length;
   return empty || open ? 1 : 0;
 }
 

@@ -321,10 +321,15 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     assert.match(out.text, /text colours: 90% by characters[^]*not in the canvas: #ff0000 \(10\)/);
     assert.match(out.text, /fills: 80% by area[^]*cannot read, so not compared: oklab\(0 0 0\) \(20\)/);
     assert.match(out.text, /fonts: 1 of 2 faces[^]*not in the canvas: Times \(drawn in place of Georgia\)\n[^]*so not compared: Nope\n/);
-    assert.match(out.text, /not compared: layout/);
+    assert.match(out.text, /not compared: the colours of borders[^\n]*layout/);
 
     const held = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
-    for (const gap of [{ fill: [{ value: 'oklab(0 0 0)', weight: 5 }] }, { ink: [] }, { fontsInUse: [] }, { fontsInUse: [{ asked: 'Nope', drawnIn: null }] }]) {
+    const gaps = [
+      { fill: [{ value: 'oklab(0 0 0)', weight: 5 }] }, { ink: [] }, { fontsInUse: [] }, { fontsInUse: [{ asked: 'Nope', drawnIn: null }] },
+      { fill: [...held.fill, { value: '#ff0000', weight: 0 }] },
+      { fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'serif', from: 'generic' }] },
+    ];
+    for (const gap of gaps) {
       digest = { ...held, ...gap };
       assert.equal(run('match', 'our-look', 'https://gap.example'), 1, JSON.stringify(gap));
     }
@@ -334,7 +339,11 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
 
     digest = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
     fs.writeFileSync(path.join(root, 'page.html'), '<p>built</p>');
-    assert.equal(run('match', 'our-look', 'page.html'), 0);
+    let measuredWith = [];
+    const keep = measure;
+    assert.equal(tasteCommand(['match', 'our-look', 'page.html', '--depth', '40000'], { root, stdout: out, stderr: out, measure: (args, options) => { measuredWith = args.slice(3); return keep(args, options); } }), 0);
+    assert.deepEqual(measuredWith, ['--depth', '40000']);
+    assert.equal(run('match', 'our-look', 'page.html', '--slices', '3'), 2);
     digest = { down: true };
     assert.equal(run('match', 'our-look', 'https://down.example'), 1);
     assert.match(out.text, /nothing was compared/);
