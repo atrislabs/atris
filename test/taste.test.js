@@ -21,6 +21,20 @@ function makeRoot() {
   return root;
 }
 
+// Points the home folder and the temp folder inside the test's own folder. Returns the undo, which
+// removes a name that was not set before instead of leaving the word "undefined" in it.
+function sandbox(root) {
+  const saved = { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR };
+  process.env.HOME = path.join(root, 'home');
+  process.env.TMPDIR = root;
+  return () => {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+}
+
 function runTaste(root, args) {
   return spawnSync(process.execPath, [CLI, 'taste', ...args], {
     cwd: root,
@@ -162,10 +176,7 @@ test('malformed taste.json degrades to empty without crashing', () => {
 
 test('taste extract measures a look, starts its canvas in the right home and never replaces one', () => {
   const root = makeRoot();
-  const realHome = process.env.HOME;
-  const realTmp = process.env.TMPDIR;
-  process.env.HOME = path.join(root, 'home');
-  process.env.TMPDIR = root; // the measurements land inside the test folder and leave with it
+  const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const calls = [];
   const measure = (args) => {
@@ -202,30 +213,29 @@ test('taste extract measures a look, starts its canvas in the right home and nev
     assert.deepEqual(calls.at(-1), ['check', path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'index.html')]);
     assert.equal(run('check', 'missing'), 2);
   } finally {
-    process.env.HOME = realHome;
-    process.env.TMPDIR = realTmp;
+    restore();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
 test('taste extract --finish hands the canvas to an engine and reruns the gate until it passes or stops improving', () => {
   const root = makeRoot();
-  const realHome = process.env.HOME;
-  const realTmp = process.env.TMPDIR;
-  process.env.HOME = path.join(root, 'home');
-  process.env.TMPDIR = root;
+  const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const measure = (args) => { fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png'); return 0; };
   const asked = [];
   let problems = [];
+  let down = false;
   const engine = (spec, prompt, cwd) => {
     asked.push({ spec, prompt, files: fs.readdirSync(cwd).sort() });
-    return { answer: `the file goes between <<<CANVAS and CANVAS>>> lines\n<<<CANVAS\n<title>round ${asked.length}</title>\nCANVAS>>>\n`, ran: 'model-that-ran', detail: '' };
+    return { done: !down, answer: `the file goes between <<<CANVAS and CANVAS>>> lines\n<<<CANVAS\n<title>round ${asked.length}</title>\nCANVAS>>>\n`, ran: 'model-that-ran', detail: 'timed_out' };
   };
   const gate = () => {
     const left = problems.shift();
     if (left === 'crash') return { status: 1, output: 'the browser fell over', problems: [], partial: false };
-    return { status: left ? 1 : 0, output: `gate said ${left}`, problems: Array.from({ length: left }, () => '- x'), partial: false };
+    const partial = left === 'partial';
+    const count = partial ? 2 : left;
+    return { status: count ? 1 : 0, output: `gate said ${left}`, problems: Array.from({ length: count }, () => '- x'), partial };
   };
   const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure, gate, engine, designEngine: () => 'roster-model low' });
   const canvasFile = (name) => path.join(root, 'home', '.atris', 'taste', 'canvases', name, 'index.html');
@@ -247,6 +257,19 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
     assert.match(out.text, /round 2 did not shorten the gate's list/);
 
     asked.length = 0;
+    problems = ['partial', 5, 3, 0];
+    assert.equal(run('extract', 'https://five.example', '--finish'), 0);
+    assert.equal(asked.length, 4);
+    assert.match(out.text, /gate said 0\nfinished: the canvas "five-example" passes the gate after 4 rounds/);
+
+    asked.length = 0;
+    down = true;
+    assert.equal(run('extract', 'https://six.example', '--finish'), 1);
+    assert.match(out.text, /the engine run did not complete \(timed_out\)[^]*still the starter/);
+    assert.doesNotMatch(out.text.split('six-example').pop(), /answered/);
+    down = false;
+
+    asked.length = 0;
     problems = ['crash', 0];
     assert.equal(run('extract', 'https://four.example', '--finish'), 1);
     assert.equal(asked.length, 1);
@@ -257,8 +280,7 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
     assert.equal(asked.length, 0);
     assert.equal(run('extract', 'https://three.example', '--engine', 'opus'), 2);
   } finally {
-    process.env.HOME = realHome;
-    process.env.TMPDIR = realTmp;
+    restore();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });

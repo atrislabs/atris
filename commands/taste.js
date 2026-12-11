@@ -143,17 +143,23 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
     fs.copyFileSync(file, path.join(measured, 'canvas-now.html'));
     stdout.write(`round ${round}: asking ${spec} to fill the canvas in. this can take many minutes and prints nothing until the answer is back.\n`);
     const reply = engine(spec, canvas.finishBrief(source, round), measured);
-    const made = canvas.canvasFromAnswer(reply.answer);
+    const left = `the canvas in ${dir} is ${round === 1 ? 'still the starter' : `as round ${round - 1} left it`}`;
+    if (!reply.done) {
+      stdout.write(`stopped: the engine run did not complete (${reply.detail}). ${left}.\n`);
+      return 1;
+    }
     stdout.write(reply.ran ? `round ${round}: ${reply.ran} answered.\n` : `round ${round}: the tool did not say which model answered; ${spec} was asked for.\n`);
+    const made = canvas.canvasFromAnswer(reply.answer);
     if (!made) {
-      stdout.write(`stopped: the answer held no canvas${reply.detail ? ` (${reply.detail})` : ''}. the canvas in ${dir} is ${round === 1 ? 'still the starter' : `as round ${round - 1} left it`}.\n`);
+      stdout.write(`stopped: the answer held no canvas between its marker lines. ${left}.\n`);
       return 1;
     }
     fs.writeFileSync(file, made);
     const read = gate(file, shots);
     fs.writeFileSync(path.join(measured, 'gate.txt'), read.output);
     if (read.status === 0) {
-      stdout.write(`finished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so open it beside the source: ${file}\n`);
+      // the gate's full answer, as atris taste check shows it: what it watched, what it could not see, what to look at
+      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so open it beside the source: ${file}\n`);
       return 0;
     }
     if (!read.problems.length) {
@@ -168,7 +174,8 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
       stdout.write(`stopped: round ${round} did not shorten the gate's list. the canvas is in ${dir} and the gate's answer is in ${path.join(measured, 'gate.txt')}.\n`);
       return read.status;
     }
-    shortest = Math.min(shortest, read.problems.length);
+    // a partial list is short of the truth, so it never becomes the mark a later round must beat
+    if (!read.partial) shortest = Math.min(shortest, read.problems.length);
   }
 }
 
