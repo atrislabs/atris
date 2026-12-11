@@ -9359,8 +9359,9 @@ async function memberChat(name, ...rest) {
   const words = rest.filter((a) => !String(a).startsWith('--'));
   const fromFlag = flags.find((f) => f.startsWith('--from='));
   // Signed by the teammate that is running (ATRIS_AGENT), else the person.
+  const agent = require('../lib/team-board').memberName();
   const from = fromFlag ? fromFlag.slice('--from='.length)
-    : (require('../lib/team-board').memberName() || process.env.USER || 'terminal');
+    : (agent || process.env.USER || 'terminal');
   const text = words.join(' ').trim();
   if (!text) {
     console.error('Usage: atris member chat <name> "your message" [--from=<sender>]');
@@ -9375,9 +9376,20 @@ async function memberChat(name, ...rest) {
   const homeDir = home ? path.join(home, 'atris', 'team', path.basename(paths.memberDir)) : '';
   const inboxDir = homeDir && fs.existsSync(homeDir) ? homeDir : paths.memberDir;
   fs.appendFileSync(path.join(inboxDir, 'chat-inbox.jsonl'), `${line}\n`, 'utf8');
-  // "start a campaign to <goal>": the member drafts a judge that fails today,
-  // starts the campaign and leads it (commands/campaign.js).
-  const campaign = await require('./campaign').campaignFromChat(paths.storageName || name, text);
+  // A teammate's note is never an order.
+  // Only a person's words can start a campaign.
+  const sender = from.replace(/^@/, '').toLowerCase();
+  const team = path.join(home || process.cwd(), 'atris', 'team');
+  let teammate = Boolean(agent);
+  if (!teammate && /^[a-z0-9][a-z0-9_-]*$/.test(sender) && fs.existsSync(team)) {
+    teammate = fs.readdirSync(team).some((folder) =>
+      folder.toLowerCase() === sender &&
+      fs.existsSync(path.join(team, folder, 'MEMBER.md'))
+    );
+  }
+  const campaign = !teammate && await require('./campaign').campaignFromChat(
+    paths.storageName || name, text
+  );
   if (campaign) {
     if (campaign.code !== 0) process.exitCode = campaign.code;
     return { ok: campaign.code === 0, campaign_id: campaign.id };
