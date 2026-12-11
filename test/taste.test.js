@@ -285,6 +285,81 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
   }
 });
 
+test('taste use prints a builder brief from a canvas and taste match lists what a page draws outside it', () => {
+  const root = makeRoot();
+  const restore = sandbox(root);
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const look = path.join(root, 'atris', 'taste', 'canvases', 'our-look');
+  fs.mkdirSync(look, { recursive: true });
+  fs.writeFileSync(path.join(look, 'index.html'), [
+    '<title>Taste · ours</title><style>:root { --canvas: #eee; --taste-ground: #141110; --taste-ink: #EAE3D9;',
+    "--taste-line: rgba(255, 255, 255, .08); --taste-heading: 'Iowan Old Style', Georgia, serif; }</style>",
+    '<body>\n<!--\nTaste · ours\nRules:    - Ink #eae3d9 on #141110\nSkip:     none\n-->',
+    '<template id="palette" data-name="Palette · warm black" data-w="640"><p>x</p></template></body>',
+  ].join('\n'));
+  let digest = {};
+  const measure = (args) => {
+    fs.writeFileSync(path.join(args[2], 'digest.json'), JSON.stringify(digest));
+    if (digest.warned) fs.writeFileSync(path.join(args[2], 'warnings.json'), JSON.stringify(digest.warned));
+    return digest.down ? 1 : 0;
+  };
+  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, measure }); };
+  try {
+    assert.equal(run('use', 'our-look'), 0);
+    for (const part of ['this project\'s own look', 'Rules:    - Ink #eae3d9 on #141110', '--taste-ink: #EAE3D9;', "--taste-heading: 'Iowan Old Style', Georgia, serif;", 'palette  Palette · warm black', 'Build with a canvas', 'atris taste match our-look']) {
+      assert.ok(out.text.includes(part), `${part} in ${out.text}`);
+    }
+    assert.ok(!out.text.includes('--canvas'));
+    assert.equal(run('use', 'missing'), 2);
+
+    const task = { display_id: 'CLI-2', scope: 'design', title: 'Build the pricing page. Done: it ships. Check: node --test test/taste.test.js.' };
+    assert.match(buildFleetPrompt(task, { worktreePath: root }), /## this project's look\n- The canvas "our-look" [^\n]*atris taste use our-look/);
+    assert.doesNotMatch(buildFleetPrompt({ ...task, scope: 'code' }, { worktreePath: root }), /this project's look/);
+
+    digest = {
+      ink: [{ value: '#eae3d9', weight: 90 }, { value: '#ff0000', weight: 10 }],
+      fill: [{ value: '#141110', weight: 50 }, { value: '#ffffff @8%', weight: 30 }, { value: 'oklab(0 0 0)', weight: 20 }],
+      fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'Iowan Old Style' }, { asked: 'Georgia', drawnIn: 'Times' }, { asked: 'Nope', drawnIn: null }],
+    };
+    assert.equal(run('match', 'our-look', 'https://built.example'), 1);
+    assert.match(out.text, /text colours: 90% by characters[^]*not in the canvas: #ff0000 \(10\)/);
+    assert.match(out.text, /fills: 80% by area[^]*cannot read, so not compared: oklab\(0 0 0\) \(20\)/);
+    assert.match(out.text, /fonts: 1 of 2 faces[^]*not in the canvas: Times \(drawn in place of Georgia\)\n[^]*so not compared: Nope\n/);
+    assert.match(out.text, /not compared: the colours of borders[^\n]*layout/);
+
+    const held = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
+    const gaps = [
+      { fill: [{ value: 'oklab(0 0 0)', weight: 5 }] }, { ink: [] }, { fontsInUse: [] }, { fontsInUse: [{ asked: 'Nope', drawnIn: null }] },
+      { fill: [...held.fill, { value: '#ff0000', weight: 0 }] },
+      { fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'serif', from: 'generic' }] },
+      { page: { background: '#ffffff' }, viewport: 1440, height: 900 },
+      { warned: ['The page is 30000px tall. It was measured down to 20000px only.'] },
+    ];
+    for (const gap of gaps) {
+      digest = { ...held, ...gap };
+      assert.equal(run('match', 'our-look', 'https://gap.example'), 1, JSON.stringify(gap));
+    }
+    digest = { ink: [], fill: [], fontsInUse: [] };
+    assert.equal(run('match', 'our-look', 'https://blank.example'), 1);
+    assert.match(out.text, /so this is not a match/);
+
+    digest = { ...held, page: { background: '#141110' }, viewport: 1440, height: 900 };
+    fs.writeFileSync(path.join(root, 'page.html'), '<p>built</p>');
+    let measuredWith = [];
+    const keep = measure;
+    assert.equal(tasteCommand(['match', 'our-look', 'page.html', '--depth', '40000'], { root, stdout: out, stderr: out, measure: (args, options) => { measuredWith = args.slice(3); return keep(args, options); } }), 0);
+    assert.deepEqual(measuredWith, ['--depth', '40000']);
+    assert.equal(run('match', 'our-look', 'page.html', '--slices', '3'), 2);
+    digest = { down: true };
+    assert.equal(run('match', 'our-look', 'https://down.example'), 1);
+    assert.match(out.text, /nothing was compared/);
+    assert.equal(run('match', 'our-look', 'no-such-page.html'), 2);
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // The one place the suite runs the taste gate for real: the skill's own measuring tool, in a real
 // browser, on the skill's own starter canvas. Every test above stubs the gate.
 const SKILL = path.join(__dirname, '..', 'atris', 'skills', 'extract-taste');

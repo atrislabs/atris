@@ -1,7 +1,7 @@
 // Measures a source so the taste canvas is built from numbers, not guesses. Node 18+, and Chrome, Chromium, Edge or Brave.
 //
 //   node measure.mjs site  <url> <dir> [--slices n|all] [--phone n|all] [--depth px] [--click "label"]
-//                                                      screenshots, hover states and a style digest
+//                                                      screenshots, hover states, a style digest and warnings.json
 //   node measure.mjs image <file> <dir>                palette with shares, and grid.png (a labelled pixel grid) to read sizes off
 //   node measure.mjs crop  <file> x,y,w,h <out.png> [--zoom 4]   a region enlarged, grid in source pixels
 //   node measure.mjs pick  <file> x,y [x,y …]          exact colours at points
@@ -20,6 +20,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+
+// Every warning this tool prints is also kept. site writes them to warnings.json beside the digest,
+// so a program reads them as data and never out of the printed text.
+const warned = []
+const say = console.log
+console.log = (...parts) => {
+  for (const line of parts.join(' ').split('\n')) if (line.includes('⚠')) warned.push(line.replace(/^[\s-]*⚠\s*/, ''))
+  say(...parts)
+}
 
 // Any Chromium works: CHROME_PATH, then the usual installs on macOS, Linux and Windows, then
 // the copies Playwright and Puppeteer download.
@@ -166,10 +175,27 @@ const settle = (depth) => `(async () => {
 // Runs in the page: tallies what is actually rendered
 const DIGEST = `(() => {
   const vw = innerWidth
+  // A colour written as lab(), oklab(), oklch() or color() is painted once, opaque, and read back as
+  // the red, green and blue the screen shows. Its see-through part is the number after the slash.
+  const paint = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true })
+  const painted = (c) => {
+    const fn = c.match(/^(lab|lch|oklab|oklch|color)\\((.*)\\)$/)
+    if (!fn) return null
+    const [solid, alpha] = fn[2].split('/').map((part) => part.trim())
+    const a = alpha === undefined ? 1 : alpha.endsWith('%') ? parseFloat(alpha) / 100 : Number(alpha)
+    // a value the browser cannot paint leaves the fill as it was. Two different fills are set first,
+    // so a refused value is told apart from one that happens to equal the first
+    const spec = fn[1] + '(' + solid + ')'
+    const taken = ['#010203', '#030201'].some((before) => { paint.fillStyle = before; paint.fillStyle = spec; return paint.fillStyle !== before })
+    if (!taken || Number.isNaN(a)) return null
+    paint.clearRect(0, 0, 1, 1)
+    paint.fillRect(0, 0, 1, 1)
+    return [...paint.getImageData(0, 0, 1, 1).data.slice(0, 3), a]
+  }
   const hex = (c) => {
     const m = c && c.match(/rgba?\\(([^)]+)\\)/)
-    if (!m) return c
-    const p = m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number)
+    const p = m ? m[1].split(/[ ,\\/]+/).filter(Boolean).map(Number) : c ? painted(c) : null
+    if (!p) return c
     const a = p.length > 3 ? p[3] : 1
     if (a === 0) return null
     const h = '#' + p.slice(0, 3).map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')
@@ -478,6 +504,7 @@ async function site(url, out, { slices: wantSlices = 8, phone: wantPhone = 2, de
       console.log(`\n⚠ The phone pass failed: ${phoneError} The desktop slices, hover shots and digest above were kept in ${out}. ${phonesDone ? `Only ${phonesDone} phone screen${phonesDone > 1 ? 's were' : ' was'} captured before it failed.` : 'No phone screens were captured.'}`)
       process.exitCode = 1
     }
+    writeFileSync(join(out, 'warnings.json'), JSON.stringify(warned, null, 2))
   })
 }
 
