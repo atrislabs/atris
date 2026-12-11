@@ -1960,7 +1960,22 @@ const PROBLEM_CONTEXT_FIELDS = [
   'blockers',
 ];
 
+// Shared master-loop and company-summary feeds serve every team. A row there is
+// work for this member only when it names the member; unassigned rows are skipped.
+const SHARED_SIGNAL_SOURCE = /(^|_)(master_loop_events|company_yc_wow_latest)$/;
+const SIGNAL_OWNER_FIELDS = ['member', 'member_name', 'owner', 'assigned_to', 'assignee', 'agent', 'scope.member'];
+
+function sharedSignalNamesMember(row, source, name) {
+  if (!SHARED_SIGNAL_SOURCE.test(String(source?.source || ''))) return true;
+  const wanted = lowerCompact(name);
+  return SIGNAL_OWNER_FIELDS.some((field) => {
+    const value = field.split('.').reduce((node, key) => (node && typeof node === 'object' ? node[key] : undefined), row);
+    return typeof value === 'string' && lowerCompact(value) === wanted;
+  });
+}
+
 function problemCandidateFromSignal(row, source, rowIndex, name, purpose) {
+  if (!sharedSignalNamesMember(row, source, name)) return null;
   const actionText = actionableProblemText(firstSignalText(row, PROBLEM_ACTION_FIELDS));
   const contextText = actionableProblemText(firstSignalText(row, PROBLEM_CONTEXT_FIELDS));
   const seedText = actionText || contextText;
