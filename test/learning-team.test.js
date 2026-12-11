@@ -157,6 +157,36 @@ test('paid api keys never reach the engine', () => {
   assert.deepEqual(env, { PATH: '/bin' });
 });
 
+test('exact fact capsules keep compact names numbers and paths from every source section', () => {
+  const sources = [{
+    title: 'Memory and town',
+    summary: [
+      '# Memory and town',
+      '## Memory limits',
+      'Standing decisions get at most 150 tokens.',
+      'A photographed page lands within about two minutes.',
+      '## Town fees',
+      'Source: Georgios Konstantopoulos (Paradigm CTO).',
+      'The fee switch is `TOWN_AGENT_CHAT_CREDITS`.',
+      'The reusable harness is at `backend/utils/dst.py`.',
+    ].join('\n'),
+  }];
+  const capsules = learn.exactFactCapsules(sources);
+  const text = JSON.stringify(capsules);
+  assert.match(text, /150 tokens/);
+  assert.match(text, /two minutes/);
+  assert.match(text, /TOWN_AGENT_CHAT_CREDITS/);
+  assert.match(text, /Georgios Konstantopoulos/);
+  assert.match(text, /backend\/utils\/dst\.py/);
+  assert.ok(capsules[0].sections.every((section) => section.facts.length <= 4));
+  const routes = learn.factRouteWords(capsules).join(' ');
+  assert.match(routes, /Memory/);
+  assert.match(routes, /limits/);
+  assert.match(routes, /fees/);
+  assert.ok(learn.factRouteWords(capsules, 4).length <= 4);
+  assert.match(routes, /photographed/i);
+});
+
 test('args need a topic and sane numbers', () => {
   assert.throws(() => learn.parseLearnArgs([]), /give a topic/);
   assert.throws(() => learn.parseLearnArgs(['x', '--days', '0']), /--days/);
@@ -195,8 +225,11 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
 
   const wiki = path.join(root, 'atris', 'wiki');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
-  assert.match(note, /^source: Agent security incident write-up$/m);
-  assert.ok(!/last_verified|confidence|https:\/\/example\.com\/incident/.test(note), 'dates and urls live once in the brief');
+  assert.match(note, /^sources:\n  - "https:\/\/example\.com\/incident"$/m);
+  assert.match(note, /^last_verified: 2026-11-08$/m);
+  assert.match(note, /^confidence: 0\.6$/m);
+  assert.match(note, /^actionability: "Check each tool call against an allow list, block the rest\."$/m);
+  assert.equal(note.split('Check each tool call against an allow list, block the rest.').length - 1, 1);
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
   assert.match(note, /^Related: \[Plant faults in tests\]\(plant-faults\.md\)\.$/m);
   assert.ok(!/\u2014/.test(note));
