@@ -9358,7 +9358,9 @@ async function memberChat(name, ...rest) {
   const flags = rest.filter((a) => String(a).startsWith('--'));
   const words = rest.filter((a) => !String(a).startsWith('--'));
   const fromFlag = flags.find((f) => f.startsWith('--from='));
-  const from = fromFlag ? fromFlag.slice('--from='.length) : (process.env.USER || 'terminal');
+  // Signed by the teammate that is running (ATRIS_AGENT), else the person.
+  const from = fromFlag ? fromFlag.slice('--from='.length)
+    : (require('../lib/team-board').memberName() || process.env.USER || 'terminal');
   const text = words.join(' ').trim();
   if (!text) {
     console.error('Usage: atris member chat <name> "your message" [--from=<sender>]');
@@ -9367,13 +9369,24 @@ async function memberChat(name, ...rest) {
   // Append-only inbox the Atris desktop polls into the member's desk chat.
   // Contract shared with obelisk src/lib/memberChatInbox.cjs: one JSON object per line.
   const line = JSON.stringify({ at: new Date().toISOString(), from, text });
-  fs.appendFileSync(path.join(paths.memberDir, 'chat-inbox.jsonl'), `${line}\n`, 'utf8');
+  // A teammate in its own copy of the project still reaches the team: the note
+  // is saved in the main project, where the desktop and the others read it.
+  const home = require('../lib/engine-registry').mainCheckoutRoot(process.cwd());
+  const homeDir = home ? path.join(home, 'atris', 'team', path.basename(paths.memberDir)) : '';
+  const inboxDir = homeDir && fs.existsSync(homeDir) ? homeDir : paths.memberDir;
+  fs.appendFileSync(path.join(inboxDir, 'chat-inbox.jsonl'), `${line}\n`, 'utf8');
   // "start a campaign to <goal>": the member drafts a judge that fails today,
   // starts the campaign and leads it (commands/campaign.js).
   const campaign = await require('./campaign').campaignFromChat(paths.storageName || name, text);
   if (campaign) {
     if (campaign.code !== 0) process.exitCode = campaign.code;
     return { ok: campaign.code === 0, campaign_id: campaign.id };
+  }
+  if (home && inboxDir !== homeDir) {
+    // The main project has no such teammate, so nothing reads this copy's inbox.
+    console.error(`Not delivered: ${paths.storageName || name} is not a teammate in the main project (${home}). The note is saved in this copy only.`);
+    process.exitCode = 1;
+    return { ok: false };
   }
   console.log(`Sent to ${paths.storageName || name}'s desk. It appears in Atris Desktop within about 15 seconds when the app is open.`);
   return { ok: true };
