@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { addTaste, listTaste } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
@@ -16,6 +17,8 @@ function usage(stdout = process.stdout) {
     '       atris taste extract <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
     '                           [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
     '       atris taste check <canvas name|folder>',
+    '       atris taste use <canvas name>',
+    '       atris taste match <canvas name> <web address|html file>',
     '       atris taste canvases',
     '',
   ].join('\n'));
@@ -171,6 +174,76 @@ function checkCanvas(rest, { root, stdout, measure }) {
   return measure(['check', file]);
 }
 
+function namedCanvas(root, name, verb) {
+  const found = canvas.listCanvases(root).find((entry) => entry.name === name);
+  if (!found) throw new Error(`no canvas named ${name}; see: atris taste canvases`);
+  if (found.starter) throw new Error(`the canvas "${name}" is a starter with nothing to ${verb} yet; fill it in first`);
+  return found;
+}
+
+// The brief a builder works from: what the canvas says, lifted from the file, with the standing rules.
+function useCanvas(rest, { root, stdout }) {
+  if (rest.length !== 1 || rest[0].startsWith('--')) throw new Error('use needs one canvas name');
+  const found = namedCanvas(root, rest[0], 'build from');
+  const read = canvas.readCanvas(found.dir);
+  const homes = canvas.canvasHomes(root);
+  const tasteFiles = [path.join(root, 'atris', 'taste', 'TASTE.md'), path.join(path.dirname(homes.reference), 'TASTE.md')].filter((file) => fs.existsSync(file));
+  stdout.write([
+    `canvas: ${found.name} (${found.home === 'ours' ? 'this project\'s own look' : 'a reference, someone else\'s work'})`,
+    `file:   ${path.join(found.dir, 'index.html')}`,
+    '',
+    read.header,
+    '',
+    'values, to copy as they are:',
+    ...read.values.map(({ name, value }) => `  ${name}: ${value};`),
+    '',
+    'pieces, each one <template> in the file with css to reuse:',
+    ...read.pieces.map(({ id, name }) => `  ${id}  ${name}`),
+    '',
+    'how to build with it:',
+    '- read Palette, Fonts, Type scale and Signature, the pieces the work needs and the Application piece.',
+    '- hold every rule, every Avoid and every Skip. borrow what Take names.',
+    tasteFiles.length ? `- the taste files win where they disagree with the canvas: ${tasteFiles.join(', ')}` : '- no taste file exists yet, so the canvas stands alone.',
+    '- never bring in the source\'s name, words or pictures.',
+    `- when the page is built, see what it holds: atris taste match ${found.name} <web address>`,
+    '',
+  ].join('\n'));
+  return 0;
+}
+
+// Measures a built page and lists what it draws that the canvas does not hold. Exit 1 means the
+// list is not empty. It is a list for a person, never a pass mark.
+function matchCanvas(rest, { root, stdout, measure }) {
+  if (rest.length !== 2 || rest.some((arg) => arg.startsWith('--'))) throw new Error('match needs a canvas name and a web address or html file');
+  const found = namedCanvas(root, rest[0], 'match against');
+  let page = rest[1];
+  if (!/^https?:\/\//i.test(page)) {
+    const file = path.resolve(root, page);
+    if (!fs.existsSync(file)) throw new Error(`there is no web address or file at ${page}`);
+    page = pathToFileURL(file).href;
+  }
+  const measured = fs.mkdtempSync(path.join(os.tmpdir(), `atris-taste-match-${found.name}-`));
+  const status = measure(['site', page, measured], { quiet: true });
+  if (status !== 0) {
+    stdout.write(`the measuring run reported a problem, shown above. nothing was compared. what it did write is in ${measured}.\n`);
+    return status;
+  }
+  const result = canvas.matchPage(JSON.parse(fs.readFileSync(path.join(measured, 'digest.json'), 'utf8')), canvas.readCanvas(found.dir));
+  const share = (tally) => (tally.total ? `${Math.round((tally.held / tally.total) * 100)}%` : 'none found');
+  const listed = (rows) => rows.map(({ value, weight }) => `${value} (${weight})`).join(', ');
+  const lines = [`matched ${rest[1]} against the canvas "${found.name}". the measurements are in ${measured}.`];
+  for (const [label, unit, tally] of [['text colours', 'characters', result.text], ['fills', 'area', result.fills]]) {
+    lines.push(`${label}: ${share(tally)} by ${unit} is in a canvas colour.`);
+    if (tally.strays.length) lines.push(`  not in the canvas: ${listed(tally.strays)}`);
+    if (tally.unread.length) lines.push(`  written in a form this check cannot read, so not compared: ${listed(tally.unread)}`);
+  }
+  lines.push(`fonts: ${result.faces - result.strayFaces.length} of ${result.faces} faces that draw the text are canvas faces.`);
+  if (result.strayFaces.length) lines.push(`  not in the canvas: ${result.strayFaces.join(', ')}`);
+  lines.push('not compared: layout, spacing, type sizes, radii, motion, pictures and every rule written in the canvas header.', '');
+  stdout.write(lines.join('\n'));
+  return result.text.strays.length || result.fills.strays.length || result.strayFaces.length ? 1 : 0;
+}
+
 function renderCanvases(root, stdout) {
   const found = canvas.listCanvases(root);
   if (!found.length) stdout.write('no canvases yet. start one with: atris taste extract <web address or picture>\n');
@@ -212,6 +285,8 @@ function tasteCommand(args = [], options = {}) {
       });
     }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
+    if (subcommand === 'use') return useCanvas(rest, { root, stdout });
+    if (subcommand === 'match') return matchCanvas(rest, { root, stdout, measure });
     if (subcommand === 'canvases') {
       if (rest.length) throw new Error(`unknown option: ${rest[0]}`);
       renderCanvases(root, stdout);
