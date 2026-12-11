@@ -383,6 +383,7 @@ test('the real gate, in a real browser, passes the filled starter and names each
     if (/^No Chrome/m.test(passed.output)) return t.skip('no browser on this machine, so the gate did not run');
     assert.equal(passed.status, 0, passed.output);
     assert.deepEqual(passed.problems, []);
+    assert.equal(passed.partial, false);
     assert.match(passed.output, /7 items\n\nNo problems\./);
     assert.match(passed.output, /7 of 7 pieces stayed still/);
     assert.ok(fs.existsSync(path.join(good, 'shots', 'application.png')));
