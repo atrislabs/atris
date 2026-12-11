@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { addTaste, listTaste } = require('../lib/taste-lessons');
+const { addTaste, listTaste, matchTaste } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
 
@@ -14,9 +14,12 @@ function usage(stdout = process.stdout) {
   stdout.write([
     'usage: atris taste keep|kill|more "<subject>" --why "<reason>" [--scope writing|design|code|any] [--example path]',
     '       atris taste list [--scope writing|design|code|any]',
-    '       atris taste extract <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
-    '                           [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
+    '       atris taste find <what you are making> [--scope writing|design|code|any]',
+    '       atris taste show',
+    '       atris taste learn <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
+    '                         [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
     '       atris taste check <canvas name|folder>',
+    '       atris taste open <canvas name>',
     '       atris taste use <canvas name>',
     '       atris taste match <canvas name> <web address|html file> [--depth px] [--click "label"]',
     '       atris taste canvases',
@@ -52,14 +55,63 @@ function renderTaste(entries, stdout = process.stdout, filtered = false) {
     stdout.write(`the reason is: ${entry.why}\n`);
     stdout.write(`this applies to ${entry.scope}.\n`);
     if (entry.example) stdout.write(`the example is ${entry.example}.\n`);
+    if (entry.why_matched) stdout.write(`it is listed because the ${entry.why_matched}.\n`);
     stdout.write(`this was added on ${entry.added}.\n\n`);
   }
+}
+
+// The two taste files a builder reads before making anything: the project's first, the person's second.
+function tasteFiles(root) {
+  return [
+    ['project', path.join(root, 'atris', 'taste', 'TASTE.md')],
+    ['person', path.join(path.dirname(canvas.canvasHomes(root).reference), 'TASTE.md')],
+  ];
+}
+
+// Prints both taste files in the order they are read, then what else is recorded and where to see it.
+function showTaste(rest, { root, stdout }) {
+  if (rest.length) throw new Error(`unknown option: ${rest[0]}`);
+  for (const [whose, file] of tasteFiles(root)) {
+    stdout.write(fs.existsSync(file)
+      ? `the ${whose}'s taste, from ${file}:\n\n${fs.readFileSync(file, 'utf8').trim()}\n\n`
+      : `no taste file for the ${whose} yet. it would be ${file}.\n\n`);
+  }
+  stdout.write([
+    'the project\'s file is read first and wins where the two disagree.',
+    `verdicts recorded here: ${listTaste({ root }).length} (atris taste list).`,
+    `canvases to build from: ${canvas.listCanvases(root).length} (atris taste canvases).`,
+    '',
+  ].join('\n'));
+  return 0;
+}
+
+// Lists the verdicts that share words with a piece of work, so a builder reads the ones that apply first.
+function findTaste(rest, { root, stdout }) {
+  const words = [];
+  let scope;
+  for (let index = 0; index < rest.length; index += 1) {
+    if (rest[index] === '--scope') {
+      scope = flagValue(rest, '--scope');
+      index += 1;
+    } else if (rest[index].startsWith('--')) throw new Error(`unknown option: ${rest[index]}`);
+    else words.push(rest[index]);
+  }
+  if (!words.length) throw new Error('find needs a few words on what you are making');
+  const all = listTaste({ root, scope });
+  const found = matchTaste({ briefText: words.join(' '), scope, root });
+  if (!all.length || found.length) renderTaste(found, stdout, !!scope);
+  if (!found.length) {
+    if (all.length) stdout.write(`none of the ${all.length} recorded verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} shares a word with "${words.join(' ')}". see them all with: atris taste list\n`);
+    return 0;
+  }
+  stdout.write('found by shared words only, strongest first, five at most. see every verdict with: atris taste list\n');
+  return 0;
 }
 
 const SITE_OPTIONS = new Set(['--slices', '--phone', '--depth', '--click']);
 
 // Measures a look and starts its canvas in the right home. Filling the canvas in is the skill's work.
-function extractCanvas(rest, { root, stdout, measure, gate, engine, designEngine }) {
+function learnCanvas(rest, { root, stdout, measure, gate, engine, designEngine }) {
   const sources = [];
   const siteOptions = [];
   let name = '';
@@ -79,7 +131,7 @@ function extractCanvas(rest, { root, stdout, measure, gate, engine, designEngine
     } else if (arg.startsWith('--')) throw new Error(`unknown option: ${arg}`);
     else sources.push(arg);
   }
-  if (sources.length !== 1) throw new Error('extract needs one web address or picture');
+  if (sources.length !== 1) throw new Error('learn needs one web address or picture');
 
   const source = canvas.readSource(sources[0], root);
   if (source.kind === 'image' && siteOptions.length) throw new Error(`${siteOptions[0]} only applies to a web address`);
@@ -119,7 +171,7 @@ function extractCanvas(rest, { root, stdout, measure, gate, engine, designEngine
     ...(finish ? [] : [
       'the canvas is a starter until its values, rules and pieces are filled in from the measurements.',
       `next: have your agent follow ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')} from step 2, then run: atris taste check ${name}`,
-      `or let a worker fill it in: atris taste extract ${sources[0]} --finish`,
+      `or let a worker fill it in: atris taste learn ${sources[0]} --finish`,
     ]),
     '',
   ].join('\n'));
@@ -134,7 +186,7 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
   const file = path.join(dir, 'index.html');
   const shots = path.join(measured, 'gate-shots');
   fs.copyFileSync(path.join(canvas.EXTRACT_SKILL, 'SKILL.md'), path.join(measured, 'SKILL.md'));
-  for (const [label, taste] of [['project', path.join(root, 'atris', 'taste', 'TASTE.md')], ['person', path.join(path.dirname(canvas.canvasHomes(root).reference), 'TASTE.md')]]) {
+  for (const [label, taste] of tasteFiles(root)) {
     if (fs.existsSync(taste)) fs.copyFileSync(taste, path.join(measured, `TASTE-${label}.md`));
   }
   let shortest = Infinity;
@@ -159,7 +211,7 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
     fs.writeFileSync(path.join(measured, 'gate.txt'), read.output);
     if (read.status === 0) {
       // the gate's full answer, as atris taste check shows it: what it watched, what it could not see, what to look at
-      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so open it beside the source: ${file}\n`);
+      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so see it beside the source with: atris taste open ${name}\n`);
       return 0;
     }
     if (!read.problems.length) {
@@ -202,8 +254,7 @@ function useCanvas(rest, { root, stdout }) {
   if (rest.length !== 1 || rest[0].startsWith('--')) throw new Error('use needs one canvas name');
   const found = namedCanvas(root, rest[0], 'build from');
   const read = canvas.readCanvas(found.dir);
-  const homes = canvas.canvasHomes(root);
-  const tasteFiles = [path.join(root, 'atris', 'taste', 'TASTE.md'), path.join(path.dirname(homes.reference), 'TASTE.md')].filter((file) => fs.existsSync(file));
+  const written = tasteFiles(root).map(([, file]) => file).filter((file) => fs.existsSync(file));
   stdout.write([
     `canvas: ${found.name} (${found.home === 'ours' ? 'this project\'s own look' : 'a reference, someone else\'s work'})`,
     `file:   ${path.join(found.dir, 'index.html')}`,
@@ -217,8 +268,24 @@ function useCanvas(rest, { root, stdout }) {
     ...read.pieces.map(({ id, name }) => `  ${id}  ${name}`),
     '',
     `how to build with it: the four steps under "Build with a canvas" in ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')}`,
-    tasteFiles.length ? `the taste files win where they disagree with the canvas: ${tasteFiles.join(', ')}` : 'no taste file exists yet, so the canvas stands alone.',
+    written.length ? `the taste files win where they disagree with the canvas: ${written.join(', ')}` : 'no taste file exists yet, so the canvas stands alone.',
     `when the page is built, see what it holds: atris taste match ${found.name} <web address>`,
+    '',
+  ].join('\n'));
+  return 0;
+}
+
+// Opens a canvas and the picture of its source, for the look that the gate cannot judge.
+function openCanvas(rest, { root, stdout, open }) {
+  if (rest.length !== 1 || rest[0].startsWith('--')) throw new Error('open needs one canvas name');
+  const found = namedCanvas(root, rest[0], 'look at');
+  const source = fs.readdirSync(found.dir).find((name) => name.startsWith('source.'));
+  const files = ['index.html', ...(source ? [source] : [])].map((name) => path.join(found.dir, name));
+  for (const file of files) open(pathToFileURL(file).href);
+  stdout.write([
+    `asked this computer to open the canvas "${found.name}": ${files[0]}`,
+    source ? `and the picture of its source to hold beside it: ${files[1]}` : 'this canvas has no picture of its source to hold beside it.',
+    'the gate checks the rules, not the look, so the look is yours to judge.',
     '',
   ].join('\n'));
   return 0;
@@ -283,7 +350,7 @@ function matchCanvas(rest, { root, stdout, measure }) {
 
 function renderCanvases(root, stdout) {
   const found = canvas.listCanvases(root);
-  if (!found.length) stdout.write('no canvases yet. start one with: atris taste extract <web address or picture>\n');
+  if (!found.length) stdout.write('no canvases yet. start one with: atris taste learn <web address or picture>\n');
   for (const entry of found) stdout.write(`${entry.name}\t${entry.home}\t${entry.dir}${entry.starter ? '\tstarter, not filled in' : ''}\n`);
 }
 
@@ -312,9 +379,13 @@ function tasteCommand(args = [], options = {}) {
       return 0;
     }
 
+    if (subcommand === 'show') return showTaste(rest, { root, stdout });
+    if (subcommand === 'find') return findTaste(rest, { root, stdout });
+
     const measure = options.measure || canvas.measure;
-    if (subcommand === 'extract') {
-      return extractCanvas(rest, {
+    if (subcommand === 'learn' || subcommand === 'extract') {
+      if (subcommand === 'extract') stderr.write('atris taste extract is now atris taste learn. the old name still works.\n');
+      return learnCanvas(rest, {
         root, stdout, measure,
         gate: options.gate || canvas.gate,
         engine: options.engine || canvas.askEngine,
@@ -322,6 +393,7 @@ function tasteCommand(args = [], options = {}) {
       });
     }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
+    if (subcommand === 'open') return openCanvas(rest, { root, stdout, open: options.open || require('../utils/auth').openBrowser });
     if (subcommand === 'use') return useCanvas(rest, { root, stdout });
     if (subcommand === 'match') return matchCanvas(rest, { root, stdout, measure });
     if (subcommand === 'canvases') {
