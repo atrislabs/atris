@@ -382,7 +382,7 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(run('show', '--all'), 2);
 
     assert.equal(run('find', 'a', 'pricing', 'headline'), 0);
-    assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*found by shared words only/);
+    assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*1 of 2 verdicts found, by shared words only/);
     assert.doesNotMatch(out.text, /Exclamation/);
     assert.equal(run('find', 'headline', '--scope', 'writing'), 0);
     assert.match(out.text, /^none of the 1 recorded verdict in this scope shares a word with "headline"/);
@@ -395,14 +395,14 @@ test('taste show, find and open read back what is recorded and say so when nothi
     fs.mkdirSync(look, { recursive: true });
     fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · ours</title>');
     assert.equal(run('open', 'our-look'), 0);
-    assert.match(out.text, /has no picture of its source/);
+    assert.match(out.text, /no picture of its source, since it has none/);
     fs.writeFileSync(path.join(look, 'source.png'), 'png');
     assert.equal(run('open', 'our-look'), 0);
     assert.deepEqual(opened.map((address) => path.basename(address)), ['index.html', 'index.html', 'source.png']);
     assert.ok(opened.every((address) => address.startsWith('file://')));
     fs.renameSync(path.join(look, 'source.png'), path.join(look, 'source.jpg'));
     assert.equal(run('open', 'our-look'), 1);
-    assert.match(out.text, /^could not open [^\n]*source\.jpg: no opener here\n/);
+    assert.match(out.text, /handed to this computer's opener: [^\n]*index\.html\n  could not open [^\n]*source\.jpg: no opener here\n/);
     assert.equal(run('show'), 0);
     assert.match(out.text, /canvases to build from: 1 \(/);
     fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · SOURCE</title>');
@@ -411,6 +411,14 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(run('open', 'our-look'), 2);
     assert.equal(run('open', 'missing'), 2);
     assert.equal(opened.length, 5);
+
+    for (const n of ['one', 'two', 'three', 'four', 'five']) addTaste({ verdict: 'keep', subject: `Headline ${n}`, why: 'x', added: '2026-12-11', root });
+    assert.equal(run('find', 'headline'), 0);
+    assert.match(out.text, /6 of 7 verdicts found/);
+    fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json');
+    assert.equal(run('find', 'headline'), 2);
+    assert.equal(run('show'), 2);
+    assert.match(out.text, /cannot be read[^]*so its verdicts are unknown/);
   } finally {
     restore();
     fs.rmSync(root, { recursive: true, force: true });

@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { spawnSync } = require('child_process');
-const { addTaste, listTaste, matchTaste, keywords } = require('../lib/taste-lessons');
+const { addTaste, listTaste, matchTaste, keywords, tastePath } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
 
@@ -61,6 +61,16 @@ function renderTaste(entries, stdout = process.stdout, filtered = false) {
   }
 }
 
+// A verdict file that cannot be read counts as empty everywhere else, so a command that reports
+// a count or a miss reads the file itself first and says so.
+function readableVerdicts(root) {
+  const file = tastePath(root);
+  if (!fs.existsSync(file)) return;
+  try { JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) {
+    throw new Error(`the verdict file ${file} cannot be read (${error.message}), so its verdicts are unknown`);
+  }
+}
+
 // The two taste files a builder reads before making anything: the project's first, the person's second.
 function tasteFiles(root) {
   return [
@@ -72,6 +82,7 @@ function tasteFiles(root) {
 // Prints both taste files in the order they are read, then what else is recorded and where to see it.
 function showTaste(rest, { root, stdout }) {
   if (rest.length) throw new Error(`unknown option: ${rest[0]}`);
+  readableVerdicts(root);
   for (const [whose, file] of tasteFiles(root)) {
     stdout.write(fs.existsSync(file)
       ? `the ${whose}'s taste, from ${file}:\n\n${fs.readFileSync(file, 'utf8').trim()}\n\n`
@@ -88,7 +99,7 @@ function showTaste(rest, { root, stdout }) {
   return 0;
 }
 
-// Lists the verdicts that share words with a piece of work, so a builder reads the ones that apply first.
+// Lists every verdict that shares a word with a piece of work. A miss means no shared word, not that no taste applies.
 function findTaste(rest, { root, stdout }) {
   const words = [];
   let scope;
@@ -102,14 +113,15 @@ function findTaste(rest, { root, stdout }) {
   if (!words.length) throw new Error('find needs a few words on what you are making');
   // the matcher drops short and common words, and a search on none of them would compare nothing
   if (!keywords(words.join(' ')).length) throw new Error(`nothing in "${words.join(' ')}" can be compared; find reads words of three letters or more and skips common ones like the and with`);
+  readableVerdicts(root);
   const all = listTaste({ root, scope });
-  const found = matchTaste({ briefText: words.join(' '), scope, root });
+  const found = matchTaste({ briefText: words.join(' '), scope, root, limit: Infinity });
   if (!all.length || found.length) renderTaste(found, stdout, !!scope);
   if (!found.length) {
     if (all.length) stdout.write(`none of the ${all.length} recorded verdict${all.length === 1 ? '' : 's'}${scope ? ' in this scope' : ''} shares a word with "${words.join(' ')}". see them all with: atris taste list\n`);
     return 0;
   }
-  stdout.write('found by shared words only, strongest first, five at most. see every verdict with: atris taste list\n');
+  stdout.write(`${found.length} of ${all.length} verdict${all.length === 1 ? '' : 's'} found, by shared words only, strongest first. see every verdict with: atris taste list\n`);
   return 0;
 }
 
@@ -280,8 +292,8 @@ function useCanvas(rest, { root, stdout }) {
   return 0;
 }
 
-// Hands one address to this computer's own opener and waits for its answer. Returns the reason it
-// failed, or nothing when it opened.
+// Hands one address to this computer's own opener and waits for its answer. Returns the reason the
+// opener gave for failing, or nothing when it took the address. Taking it is all an opener reports.
 function openAddress(address) {
   const [command, ...first] = { darwin: ['open'], win32: ['rundll32.exe', 'url.dll,FileProtocolHandler'] }[process.platform] || ['xdg-open'];
   const run = spawnSync(command, [...first, address], { encoding: 'utf8' });
@@ -295,18 +307,14 @@ function openCanvas(rest, { root, stdout, open }) {
   const found = namedCanvas(root, rest[0], 'look at');
   const source = fs.readdirSync(found.dir).find((name) => name.startsWith('source.'));
   const files = ['index.html', ...(source ? [source] : [])].map((name) => path.join(found.dir, name));
-  const failed = files.map((file) => [file, open(pathToFileURL(file).href)]).filter(([, reason]) => reason);
-  if (failed.length) {
-    stdout.write(`${failed.map(([file, reason]) => `could not open ${file}: ${reason}`).join('\n')}\nnothing else is wrong with the canvas. open the file yourself to see it.\n`);
-    return 1;
-  }
+  const reasons = files.map((file) => open(pathToFileURL(file).href));
   stdout.write([
-    `opened the canvas "${found.name}": ${files[0]}`,
-    source ? `and the picture of its source to hold beside it: ${files[1]}` : 'this canvas has no picture of its source to hold beside it.',
-    'the gate checks the rules, not the look, so the look is yours to judge.',
+    `the canvas "${found.name}" and ${source ? 'the picture of its source to hold beside it' : 'no picture of its source, since it has none'}:`,
+    ...files.map((file, at) => (reasons[at] ? `  could not open ${file}: ${reasons[at]}` : `  handed to this computer's opener: ${file}`)),
+    reasons.some(Boolean) ? 'open any file that failed yourself to see it.' : 'the gate checks the rules, not the look, so the look is yours to judge.',
     '',
   ].join('\n'));
-  return 0;
+  return reasons.some(Boolean) ? 1 : 0;
 }
 
 // Measures a built page and lists what it draws that the canvas does not hold. Exit 0 only when
