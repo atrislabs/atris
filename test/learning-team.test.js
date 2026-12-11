@@ -195,14 +195,14 @@ test('a full run writes linked notes that pass the wiki contract and keeps earli
 
   const wiki = path.join(root, 'atris', 'wiki');
   const note = fs.readFileSync(path.join(wiki, 'concepts', 'ai-agent-security', 'gate-tools.md'), 'utf8');
-  assert.match(note, /^sources:\n {2}- https:\/\/example\.com\/incident$/m);
-  assert.match(note, /^Sources: Agent security incident write-up, 2026-11-01\.$/m);
-  assert.match(note, /  - https:\/\/example\.com\/incident/);
+  assert.match(note, /^source: Agent security incident write-up$/m);
+  assert.ok(!/last_verified|confidence|https:\/\/example\.com\/incident/.test(note), 'dates and urls live once in the brief');
   assert.match(note, /Back to \[AI agent security\]\(\.\.\/\.\.\/briefs\/ai-agent-security\.md\)/);
-  assert.match(note, /\[Plant faults in tests\]\(plant-faults\.md\): open when you set up an agent review/);
+  assert.match(note, /^Related: \[Plant faults in tests\]\(plant-faults\.md\)\.$/m);
   assert.ok(!/\u2014/.test(note));
   const brief = fs.readFileSync(path.join(wiki, 'briefs', 'ai-agent-security.md'), 'utf8');
-  assert.match(brief, /Open when you give an agent a tool that changes things: \[Gate every tool call\]\(\.\.\/concepts\/ai-agent-security\/gate-tools\.md\)/);
+  assert.match(brief, /^- \[Gate every tool call\]\(\.\.\/concepts\/ai-agent-security\/gate-tools\.md\): Check each tool call/m);
+  assert.match(brief, /^- \[Agent security incident write-up\]\(https:\/\/example\.com\/incident\), 2026-11-01$/m);
   assert.match(brief, /## Could not read/);
   const index = fs.readFileSync(path.join(wiki, 'index.md'), 'utf8');
   assert.match(index, /## Learning\n\n- AI agent security \(2026-11-08\): Check each tool call/);
