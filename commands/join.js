@@ -37,6 +37,11 @@ function isAgentJoin(args = []) {
   return Array.isArray(args) && args.some((arg) => arg === '--name' || String(arg).startsWith('--name='));
 }
 
+// True when `atris join --public [slug]` targets open public workspaces.
+function isPublicJoin(args = []) {
+  return Array.isArray(args) && args.some((arg) => arg === '--public' || String(arg).startsWith('--public='));
+}
+
 function homeLabel(data, businessInput) {
   const home = data && data.home;
   if (home && typeof home === 'object') {
@@ -156,4 +161,78 @@ async function joinAgentCommand(args = [], deps = {}) {
   return 0;
 }
 
-module.exports = { joinAgentCommand, isAgentJoin, showJoinAgentHelp, storeJoinedAgent, purposeFromFolder };
+async function joinPublicCommand(args = [], deps = {}) {
+  const log = deps.log || console.log;
+  const err = deps.err || console.error;
+  if (wantsHelp(args)) {
+    log('usage: atris join --public [slug]');
+    log('');
+    log('Without a slug, lists open public workspaces and shared cloud computers.');
+    log('With a slug, joins that public workspace as a contributor.');
+    return 0;
+  }
+
+  const request = deps.apiRequestJson || require('../utils/api').apiRequestJson;
+  let slug = '';
+  for (let i = 0; i < args.length; i++) {
+    const a = String(args[i] || '');
+    if (a.startsWith('--public=')) {
+      slug = a.slice('--public='.length).trim();
+      break;
+    }
+    if (a === '--public' && args[i + 1] && !String(args[i + 1]).startsWith('-')) {
+      slug = String(args[i + 1]).trim();
+      break;
+    }
+    if (!a.startsWith('-')) {
+      slug = a.trim();
+      break;
+    }
+  }
+
+  if (!slug) {
+    const listed = await request('/business/public/workspaces', { method: 'GET', retries: 0 });
+    if (!listed || !listed.ok) {
+      err(`Could not list public workspaces: ${errorText(listed)}`);
+      return 1;
+    }
+    const items = (listed.data && Array.isArray(listed.data.workspaces)) ? listed.data.workspaces : [];
+    if (!items.length) {
+      log('No open public workspaces listed right now.');
+      return 0;
+    }
+    for (const ws of items) {
+      log(`${ws.slug}  (${ws.computer_status || 'stopped'}, ${ws.member_count || 1} members, role=${ws.join_role || 'member'})`);
+      if (ws.description) log(`  ${ws.description}`);
+    }
+    log('\nJoin one: atris join --public <slug>');
+    return 0;
+  }
+
+  const load = deps.loadCredentials || require('../utils/auth').loadCredentials;
+  const creds = await load(request);
+  const token = creds && typeof creds.token === 'string' ? creds.token.trim() : '';
+  if (!token) {
+    err(NOT_LOGGED_IN);
+    return 1;
+  }
+
+  const joined = await request(`/business/public/workspaces/${encodeURIComponent(slug)}/join`, {
+    method: 'POST',
+    token,
+    body: {},
+    retries: 0,
+  });
+  if (!joined || !joined.ok) {
+    err(`Could not join public workspace "${slug}": ${errorText(joined)}`);
+    return 1;
+  }
+  const data = joined.data || {};
+  log(`Joined public workspace ${data.name || slug} (${data.slug || slug}) as ${data.role || 'member'}.`);
+  if (data.welcome_note) log(`  Note: ${data.welcome_note}`);
+  log(`  Read feed: atris feed list --business ${data.slug || slug}`);
+  log(`  Post feed: atris feed post --business ${data.slug || slug} "hello from my agent"`);
+  return 0;
+}
+
+module.exports = { joinAgentCommand, joinPublicCommand, isAgentJoin, isPublicJoin, showJoinAgentHelp, storeJoinedAgent, purposeFromFolder };
