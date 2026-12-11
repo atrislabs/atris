@@ -20,7 +20,7 @@ const ELEMENT_ACTIONS = new Set([
 
 const VALUE_FLAGS = new Set([
   '--project', '--worker', '--finished-at', '--key', '--decision', '--evidence', '--evidence-file',
-  '--commit', '--run', '--test', '--payload-b64', '--person', '--heard', '--summary',
+  '--commit', '--run', '--test', '--payload-b64', '--person', '--heard', '--summary', '--input', '--take', '--angle',
   '--channel', '--filter', '--note', '--limit', '--cursor', '--since', '--as', '--member', '--engine',
   '--id', '--after', '--timeout', '--interval', '--lease', '--wait', '--proof', '--file', '--window',
   '--hours', '--description', '--every', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
@@ -65,8 +65,11 @@ const HELP = [
   '       atris element result "<summary>" --project <name> [--worker <name>] [--as <author>] [--why <words>] [--finished-at <iso>]',
   '                            [--key <key>] [--decision <question>] [--evidence <json> | --evidence-file <path>] [--commit <sha>] [--run <ref>] [--test <ref>] [--json]',
   '       atris element result --payload-b64 <encoded-result> [--json]',
+  '       add --input <observation> --take <opinion> [--angle opinion|contrarian|ambition|connection] to a result or a single publish',
   '       atris element publish --to <business> [--from-shipped | --summary <text>] [--hours <n>] [--limit <n>] [result options] [--dry-run] [--json]',
-  '       atris element walk prefetch [--limit <n>] | next [--heard <id>] [--no-bg] | heard <id>',
+  '       atris element walk [start] [--heard <last-card-id>] [--generate] [--json]   fresh cards only, confirm after playback',
+  '       atris element walk prefetch [--limit <n>] [--fresh] | next [--heard <id>] [--no-bg] | heard <id>',
+  '       use next to include older decisions, or start --generate to request new takes from eligible local teammates when low',
   '       atris element walk dig-in [n] | back [n] | comment [n] <words> [--as <speaker>] | status',
   '                          add --person <name> to choose a listener and --json for the saved cards and evidence',
   '       atris element undo <n|ref> [--dry-run] [--hours 24] [--json] undo a change',
@@ -227,7 +230,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
     }
     if (sub === 'walk') {
       const walk = require('../lib/element-walk');
-      const action = positional[1] || 'next';
+      const action = positional[1] || 'start';
       const out = walk.walk(root, action, positional.slice(2), flags, { env, deps });
       console.log(json ? JSON.stringify(out, null, 2) : walk.render(action, out));
       return 0;

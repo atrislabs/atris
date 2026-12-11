@@ -1,5 +1,6 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
+- Fresh walks check arrival even on resumed cards in `lib/element-walk.js:59`, then handle a confirmed handoff at line 156. Contributions are validated in `lib/feed-room.js:174`. The optional background request observes the team limits in `lib/feed-team.js:1394`. Run `node --test test/element-walk.test.js test/element-fresh.test.js`.
 - For Element voice walks, `lib/element-cycle.js` (`filterCycleCards`) limits the default feed by arrival time. `lib/feed-room.js` (`addResult`) saves the recap and evidence. `lib/element-publish.js` (`publish`) sends it to a business. `lib/element-walk.js` (`walk`, `formatSpokenCard`) handles playback, confirmation and offline evidence. The walkthrough runs in `test/element-walk.test.js`.
 
 - Endpoint speed checks: `commands/perf.js` (`perfCommand`), `lib/perf.js` (`measure`, `summarize`, `rankRuns`), `lib/perf-routes.js` (`fetchRoutes`, `rankRoutes`, `printRoutes`), `lib/perf-html.js` (`renderHtml`); runtime coverage in `test/perf.test.js`.
