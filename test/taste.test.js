@@ -287,10 +287,7 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
 
 test('taste use prints a builder brief from a canvas and taste match lists what a page draws outside it', () => {
   const root = makeRoot();
-  const realHome = process.env.HOME;
-  const realTmp = process.env.TMPDIR;
-  process.env.HOME = path.join(root, 'home');
-  process.env.TMPDIR = root;
+  const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const look = path.join(root, 'atris', 'taste', 'canvases', 'our-look');
   fs.mkdirSync(look, { recursive: true });
@@ -334,8 +331,7 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     assert.match(out.text, /nothing was compared/);
     assert.equal(run('match', 'our-look', 'no-such-page.html'), 2);
   } finally {
-    process.env.HOME = realHome;
-    process.env.TMPDIR = realTmp;
+    restore();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
