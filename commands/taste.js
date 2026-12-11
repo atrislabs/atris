@@ -225,8 +225,8 @@ function useCanvas(rest, { root, stdout }) {
 }
 
 // Measures a built page and lists what it draws that the canvas does not hold. Exit 0 only when
-// text, fills and fonts were all found, all compared and all held. It is a list for a person,
-// never a pass mark.
+// text, fills and fonts were all found, all compared and all held, and the measuring run warned
+// of nothing. It is a list for a person, never a pass mark.
 function matchCanvas(rest, { root, stdout, measure }) {
   // the two measuring options that change what the digest sees: how far the page is scrolled and a banner to close
   const given = [];
@@ -255,6 +255,9 @@ function matchCanvas(rest, { root, stdout, measure }) {
     return status;
   }
   const result = canvas.matchPage(JSON.parse(fs.readFileSync(path.join(measured, 'digest.json'), 'utf8')), canvas.readCanvas(found.dir));
+  // what the measuring run warned about: a page cut short, still loading, or partly drawn where it cannot see
+  let warnings = [];
+  try { warnings = JSON.parse(fs.readFileSync(path.join(measured, 'warnings.json'), 'utf8')); } catch { /* an older tool writes none */ }
   // rounded down to a tenth, so a page with a stray never reads as 100%
   const share = (tally) => (tally.total ? `${Math.floor((tally.held / tally.total) * 1000) / 10}%` : 'none found');
   const listed = (rows) => rows.map(({ value, weight }) => `${value} (${weight})`).join(', ');
@@ -271,10 +274,11 @@ function matchCanvas(rest, { root, stdout, measure }) {
   const tallies = [result.text, result.fills];
   const empty = tallies.some((tally) => !tally.total) || !(result.faces + result.unknownFaces.length);
   if (empty) lines.push('the page gave no text, no fills or no fonts to compare, so this is not a match.');
+  if (warnings.length) lines.push('the measuring run warned, so part of the page may not be in these numbers:', ...warnings.map((line) => `  ${line}`));
   lines.push('not compared: the colours of borders, gradients, shadows and drawings, layout, spacing, type sizes, radii, motion, pictures and every rule written in the canvas header.', '');
   stdout.write(lines.join('\n'));
   const open = tallies.some((tally) => tally.strays.length || tally.unread.length) || result.strayFaces.length || result.unknownFaces.length || result.unreadCanvas.length;
-  return empty || open ? 1 : 0;
+  return empty || open || warnings.length ? 1 : 0;
 }
 
 function renderCanvases(root, stdout) {

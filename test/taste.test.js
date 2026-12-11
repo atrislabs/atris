@@ -298,7 +298,11 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     '<template id="palette" data-name="Palette · warm black" data-w="640"><p>x</p></template></body>',
   ].join('\n'));
   let digest = {};
-  const measure = (args) => { fs.writeFileSync(path.join(args[2], 'digest.json'), JSON.stringify(digest)); return digest.down ? 1 : 0; };
+  const measure = (args) => {
+    fs.writeFileSync(path.join(args[2], 'digest.json'), JSON.stringify(digest));
+    if (digest.warned) fs.writeFileSync(path.join(args[2], 'warnings.json'), JSON.stringify(digest.warned));
+    return digest.down ? 1 : 0;
+  };
   const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, measure }); };
   try {
     assert.equal(run('use', 'our-look'), 0);
@@ -328,6 +332,8 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
       { fill: [{ value: 'oklab(0 0 0)', weight: 5 }] }, { ink: [] }, { fontsInUse: [] }, { fontsInUse: [{ asked: 'Nope', drawnIn: null }] },
       { fill: [...held.fill, { value: '#ff0000', weight: 0 }] },
       { fontsInUse: [{ asked: 'Iowan Old Style', drawnIn: 'serif', from: 'generic' }] },
+      { page: { background: '#ffffff' }, viewport: 1440, height: 900 },
+      { warned: ['The page is 30000px tall. It was measured down to 20000px only.'] },
     ];
     for (const gap of gaps) {
       digest = { ...held, ...gap };
@@ -337,7 +343,7 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     assert.equal(run('match', 'our-look', 'https://blank.example'), 1);
     assert.match(out.text, /so this is not a match/);
 
-    digest = { ink: [{ value: '#eae3d9', weight: 5 }], fill: [{ value: '#141110', weight: 5 }], fontsInUse: [{ asked: 'Georgia', drawnIn: 'Georgia' }] };
+    digest = { ...held, page: { background: '#141110' }, viewport: 1440, height: 900 };
     fs.writeFileSync(path.join(root, 'page.html'), '<p>built</p>');
     let measuredWith = [];
     const keep = measure;
