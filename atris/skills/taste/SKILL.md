@@ -1,7 +1,7 @@
 ---
 name: taste
 description: How an agent finds and keeps the taste of the people it works for. Use before making copy, pages, buttons, decks or anything a person will see. Also use it whenever someone corrects how something looks or reads.
-version: 2.1.0
+version: 2.2.0
 tags:
   - taste
   - design
@@ -27,6 +27,7 @@ Each file is a one-screen list. Every line gives the rule and links to a short n
 - When someone corrects how something looks or reads, write the reason down the same day. A correction about this project goes in `atris/taste/TASTE.md`. A correction about the person's own taste goes in `~/.atris/taste/TASTE.md`.
 - Never write a correction into this skill folder. Updates replace it and the correction would be lost.
 - A single verdict can also go in with `atris taste keep|kill "<thing>" --why "<reason>"`. Matching verdicts then flow into agent work automatically.
+- `atris taste show` prints both taste files in the order above. `atris taste list <what you are making>` lists the verdicts that share words with the work.
 
 Open [notes.md](notes.md) when you write a taste file, add a line or start a new note.
 

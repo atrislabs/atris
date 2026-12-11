@@ -174,7 +174,7 @@ test('malformed taste.json degrades to empty without crashing', () => {
   }
 });
 
-test('taste extract measures a look, starts its canvas in the right home and never replaces one', () => {
+test('taste learn measures a look, starts its canvas in the right home and never replaces one', () => {
   const root = makeRoot();
   const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
@@ -187,24 +187,25 @@ test('taste extract measures a look, starts its canvas in the right home and nev
   };
   const run = (...args) => tasteCommand(args, { root, stdout: out, stderr: out, measure });
   try {
-    assert.equal(run('extract', 'https://www.example.com/pricing', '--slices', 'all'), 0);
+    assert.equal(run('learn', 'https://www.example.com/pricing', '--slices', 'all'), 0);
     const reference = path.join(root, 'home', '.atris', 'taste', 'canvases', 'example-com');
     assert.deepEqual(calls[0].slice(0, 2).concat(calls[0].slice(3)), ['site', 'https://www.example.com/pricing', '--slices', 'all']);
     assert.deepEqual(fs.readdirSync(reference).sort(), ['.gitignore', 'canvas.js', 'index.html', 'source.png']);
     assert.equal(fs.readFileSync(path.join(reference, '.gitignore'), 'utf8'), 'source.*\n');
 
     fs.writeFileSync(path.join(reference, 'index.html'), 'filled in');
-    assert.equal(run('extract', 'https://example.com'), 0);
+    assert.equal(run('extract', 'https://example.com'), 0); // the old name still works and says the new one
+    assert.match(out.text, /taste extract is now atris taste learn/);
     assert.equal(fs.readFileSync(path.join(reference, 'index.html'), 'utf8'), 'filled in');
 
     fs.writeFileSync(path.join(root, 'poster.png'), 'png');
-    assert.equal(run('extract', 'poster.png', '--ours', '--name', 'our-look'), 0);
+    assert.equal(run('learn', 'poster.png', '--ours', '--name', 'our-look'), 0);
     assert.ok(fs.existsSync(path.join(root, 'atris', 'taste', 'canvases', 'our-look', 'source.png')));
 
-    assert.equal(run('extract', 'https://down.example'), 1);
+    assert.equal(run('learn', 'https://down.example'), 1);
     assert.equal(fs.existsSync(path.join(root, 'home', '.atris', 'taste', 'canvases', 'down-example')), false);
-    assert.equal(run('extract', 'https://example.com', '--name', '../up'), 2);
-    assert.equal(run('extract', 'poster.png', '--click', 'Accept'), 2);
+    assert.equal(run('learn', 'https://example.com', '--name', '../up'), 2);
+    assert.equal(run('learn', 'poster.png', '--click', 'Accept'), 2);
 
     out.text = '';
     assert.equal(run('canvases'), 0);
@@ -218,7 +219,7 @@ test('taste extract measures a look, starts its canvas in the right home and nev
   }
 });
 
-test('taste extract --finish hands the canvas to an engine and reruns the gate until it passes or stops improving', () => {
+test('taste learn --finish (once taste extract --finish) hands the canvas to an engine and reruns the gate until it passes or stops improving', () => {
   const root = makeRoot();
   const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
@@ -241,7 +242,7 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
   const canvasFile = (name) => path.join(root, 'home', '.atris', 'taste', 'canvases', name, 'index.html');
   try {
     problems = [3, 1, 0];
-    assert.equal(run('extract', 'https://one.example', '--finish'), 0);
+    assert.equal(run('learn', 'https://one.example', '--finish'), 0);
     assert.equal(asked.length, 3);
     assert.equal(asked[0].spec, 'roster-model low');
     assert.ok(asked[0].files.includes('SKILL.md') && asked[0].files.includes('canvas-now.html') && !asked[0].files.includes('gate.txt'));
@@ -258,27 +259,27 @@ test('taste extract --finish hands the canvas to an engine and reruns the gate u
 
     asked.length = 0;
     problems = ['partial', 5, 3, 0];
-    assert.equal(run('extract', 'https://five.example', '--finish'), 0);
+    assert.equal(run('learn', 'https://five.example', '--finish'), 0);
     assert.equal(asked.length, 4);
     assert.match(out.text, /gate said 0\nfinished: the canvas "five-example" passes the gate after 4 rounds/);
 
     asked.length = 0;
     down = true;
-    assert.equal(run('extract', 'https://six.example', '--finish'), 1);
+    assert.equal(run('learn', 'https://six.example', '--finish'), 1);
     assert.match(out.text, /the engine run did not complete \(timed_out\)[^]*still the starter/);
     assert.doesNotMatch(out.text.split('six-example').pop(), /answered/);
     down = false;
 
     asked.length = 0;
     problems = ['crash', 0];
-    assert.equal(run('extract', 'https://four.example', '--finish'), 1);
+    assert.equal(run('learn', 'https://four.example', '--finish'), 1);
     assert.equal(asked.length, 1);
     assert.match(out.text, /the gate could not run on round 1's canvas[^]*the browser fell over/);
 
     asked.length = 0;
-    assert.equal(run('extract', 'https://one.example', '--finish'), 2);
+    assert.equal(run('learn', 'https://one.example', '--finish'), 2);
     assert.equal(asked.length, 0);
-    assert.equal(run('extract', 'https://three.example', '--engine', 'opus'), 2);
+    assert.equal(run('learn', 'https://three.example', '--engine', 'opus'), 2);
   } finally {
     restore();
     fs.rmSync(root, { recursive: true, force: true });
@@ -354,6 +355,74 @@ test('taste use prints a builder brief from a canvas and taste match lists what 
     assert.equal(run('match', 'our-look', 'https://down.example'), 1);
     assert.match(out.text, /nothing was compared/);
     assert.equal(run('match', 'our-look', 'no-such-page.html'), 2);
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('taste show, list with words and open read back what is recorded and say so when nothing is', () => {
+  const root = makeRoot();
+  const restore = sandbox(root);
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const opened = [];
+  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, open: (address) => { opened.push(address); return address.includes('source.jpg') ? 'no opener here' : ''; } }); };
+  try {
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /no taste file for the project yet[^]*no taste file for the person yet[^]*verdicts recorded here: 0 [^]*canvases to build from: 0 /);
+    assert.equal(run('list', 'serif', 'headline'), 0);
+    assert.equal(out.text, 'no taste lessons have been recorded yet.\n');
+
+    fs.mkdirSync(path.join(root, 'atris', 'taste'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'atris', 'taste', 'TASTE.md'), '# Taste\n\n- Warm black, never pure black.\n');
+    addTaste({ verdict: 'keep', subject: 'The oversized serif headline', why: 'It feels confident.', scope: 'design', added: '2026-12-11', root });
+    addTaste({ verdict: 'kill', subject: 'Exclamation marks', why: 'They shout.', scope: 'writing', added: '2026-12-11', root });
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /the project's taste, from [^\n]*TASTE\.md:\n\n# Taste\n\n- Warm black, never pure black\.\n\nno taste file for the person yet[^]*verdicts recorded here: 2 /);
+    assert.equal(run('show', '--all'), 2);
+
+    assert.equal(run('list', 'a', 'pricing', 'headline'), 0);
+    assert.match(out.text, /verdict is keep for "The oversized serif headline"[^]*it is listed because the brief mentions headline\.[^]*1 of 2 verdicts found for "pricing headline", by shared words only[^]*not compared, as too short or too common: a\.\n$/);
+    assert.doesNotMatch(out.text, /Exclamation/);
+    assert.equal(run('list', 'headline', '--scope', 'writing'), 0);
+    assert.match(out.text, /^none of the 1 recorded verdict in this scope shares a word with "headline"/);
+    assert.equal(run('list', 'ui'), 2);
+    assert.match(out.text, /nothing in "ui" can be compared/);
+    assert.equal(run('list', 'headline', '--scope', 'music'), 2);
+
+    const look = path.join(root, 'atris', 'taste', 'canvases', 'our-look');
+    fs.mkdirSync(look, { recursive: true });
+    fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · ours</title>');
+    assert.equal(run('open', 'our-look'), 0);
+    assert.match(out.text, /no picture of its source, since it has none/);
+    fs.writeFileSync(path.join(look, 'source.png'), 'png');
+    assert.equal(run('open', 'our-look'), 0);
+    assert.deepEqual(opened.map((address) => path.basename(address)), ['index.html', 'index.html', 'source.png']);
+    assert.ok(opened.every((address) => address.startsWith('file://')));
+    fs.renameSync(path.join(look, 'source.png'), path.join(look, 'source.jpg'));
+    assert.equal(run('open', 'our-look'), 1);
+    assert.match(out.text, /handed to this computer's opener: [^\n]*index\.html\n  could not open [^\n]*source\.jpg: no opener here\n/);
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /canvases to build from: 1 \(/);
+    fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · SOURCE</title>');
+    assert.equal(run('show'), 0);
+    assert.match(out.text, /canvases to build from: 0, and 1 started but not filled in/);
+    assert.equal(run('open', 'our-look'), 2);
+    assert.equal(run('open', 'missing'), 2);
+    assert.equal(opened.length, 5);
+
+    for (const n of ['one', 'two', 'three', 'four', 'five']) addTaste({ verdict: 'keep', subject: `Headline ${n}`, why: 'x', added: '2026-12-11', root });
+    assert.equal(run('list', 'headline'), 0);
+    assert.match(out.text, /6 of 7 verdicts found/);
+    const store = path.join(root, 'atris', 'taste.json');
+    fs.writeFileSync(store, JSON.stringify({ ...JSON.parse(fs.readFileSync(store, 'utf8')), half: { verdict: 'keep' } }));
+    assert.equal(run('list', 'ui', 'colour'), 0);
+    assert.match(out.text, /^none of the 7 recorded verdicts shares a word with "colour"[^]*not compared, as too short or too common: ui\.\n1 entry in [^\n]* could not be read as a verdict and is left out\.\n$/);
+    fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '[]');
+    assert.equal(run('list', 'headline'), 2);
+    fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json');
+    assert.deepEqual([run(), run('list'), run('show')], [2, 2, 2]);
+    assert.match(out.text, /cannot be read[^]*so its verdicts are unknown/);
   } finally {
     restore();
     fs.rmSync(root, { recursive: true, force: true });

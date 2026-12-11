@@ -1,7 +1,7 @@
 ---
 name: extract-taste
-description: Turn any look worth learning from (a website, image, video or app) into a canvas of its taste in real code. The canvas holds the palette, fonts, type scale, signature moment and key elements, measured and ready to build from. Use when asked to extract, capture or study a style, to build in the style of something, or when a canvas already sits in a taste folder.
-version: 1.0.0
+description: Turn any look worth learning from (a website, image, video or app) into a canvas of its taste in real code. The canvas holds the palette, fonts, type scale, signature moment and key elements, measured and ready to build from. Use when asked to learn, extract, capture or study a style, to build in the style of something, or when a canvas already sits in a taste folder.
+version: 1.1.0
 tags:
   - taste
   - design
@@ -30,7 +30,7 @@ canvases/<name>/canvas.js    copied from canvas/, never edited
 
 A canvas that already exists for the source is updated in place. Keep its ids, names and positions.
 
-From the command line, `atris taste extract <web address or picture>` does step 1 and starts the folder: it measures the source, copies the starter canvas into the reference home (or the project's with `--ours`) and keeps a picture of the source with its ignore rule. `atris taste check <name>` runs the gate and `atris taste canvases` lists both homes. Steps 2 to 5 stay yours.
+From the command line, `atris taste learn <web address or picture>` does step 1 and starts the folder: it measures the source, copies the starter canvas into the reference home (or the project's with `--ours`) and keeps a picture of the source with its ignore rule. `atris taste check <name>` runs the gate and `atris taste canvases` lists both homes. `atris taste open <name>` opens a filled canvas in the browser with the picture of its source. Steps 2 to 5 stay yours. The older name `atris taste extract` still runs the same thing until atris 4.0.
 
 Add `--finish` and the roster's design worker (or the one named with `--engine`) does steps 2 to 5 from the measurements. It can read and change nothing. Its answer is the canvas. The gate reads each answer and its list goes back for the next round. The run ends when the gate passes or when a round leaves the list no shorter. The gate checks the rules, not the look: a person still opens the canvas beside the source.
 
