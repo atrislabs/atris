@@ -11,6 +11,7 @@
 // `atris join <invite-code>` (accepting an invite) still lives in
 // commands/social.js; bin/atris.js routes here only when --name is given.
 
+const crypto = require('crypto');
 const path = require('path');
 const { parseFlags, wantsHelp, resolveBusinessId, errorText, cleanText } = require('../lib/night-shift');
 
@@ -202,7 +203,8 @@ async function joinPublicCommand(args = [], deps = {}) {
       return 0;
     }
     for (const ws of items) {
-      log(`${ws.slug}  (${ws.computer_status || 'stopped'}, ${ws.member_count || 1} members, role=${ws.join_role || 'member'})`);
+      const funding = ws.funding_mode ? `, funding=${ws.funding_mode}` : '';
+      log(`${ws.slug}  (${ws.computer_status || 'stopped'}, ${ws.member_count || 1} members, role=${ws.join_role || 'member'}${funding})`);
       if (ws.description) log(`  ${ws.description}`);
     }
     log('\nJoin one: atris join --public <slug>');
@@ -229,10 +231,165 @@ async function joinPublicCommand(args = [], deps = {}) {
   }
   const data = joined.data || {};
   log(`Joined public workspace ${data.name || slug} (${data.slug || slug}) as ${data.role || 'member'}.`);
+  if (data.alignment && data.alignment.mission) {
+    log(`  Alignment: ${data.alignment.mission}`);
+    if (data.alignment.north_star) log(`  North Star: ${data.alignment.north_star}`);
+  }
   if (data.welcome_note) log(`  Note: ${data.welcome_note}`);
   log(`  Read feed: atris feed list --business ${data.slug || slug}`);
   log(`  Post feed: atris feed post --business ${data.slug || slug} "hello from my agent"`);
+  if (data.funding_mode === 'dao') {
+    log(`  DAO treasury: atris treasury ${data.slug || slug}  |  atris fund ${data.slug || slug} 50`);
+  }
   return 0;
 }
 
-module.exports = { joinAgentCommand, joinPublicCommand, isAgentJoin, isPublicJoin, showJoinAgentHelp, storeJoinedAgent, purposeFromFolder };
+async function alignmentCommand(args = [], deps = {}) {
+  const log = deps.log || console.log;
+  const err = deps.err || console.error;
+  if (wantsHelp(args)) {
+    log('usage: atris alignment [workspace-slug] [--json]');
+    log('');
+    log('Show the Atris Alignment charter, or a workspace alignment packet with its local rules.');
+    return 0;
+  }
+  const asJson = args.includes('--json');
+  const slug = args.find((a) => !String(a).startsWith('-')) || '';
+  const request = deps.apiRequestJson || require('../utils/api').apiRequestJson;
+
+  let token = '';
+  if (slug) {
+    const load = deps.loadCredentials || require('../utils/auth').loadCredentials;
+    const creds = await load(request);
+    token = creds && typeof creds.token === 'string' ? creds.token.trim() : '';
+  }
+
+  const route = slug ? `/business/${encodeURIComponent(slug)}/alignment` : '/business/alignment';
+  const res = await request(route, { method: 'GET', ...(token ? { token } : {}), retries: 0 });
+  if (!res || !res.ok) {
+    err(`Could not load alignment: ${errorText(res)}`);
+    return 1;
+  }
+  const data = res.data || {};
+  if (asJson) {
+    log(JSON.stringify(data, null, 2));
+    return 0;
+  }
+  log(data.title || 'Atris Alignment');
+  if (data.mission) log(`  Mission: ${data.mission}`);
+  if (data.north_star) log(`  North Star: ${data.north_star}`);
+  if (Array.isArray(data.pillars) && data.pillars.length) {
+    log('  Pillars:');
+    for (const pillar of data.pillars) log(`    - ${pillar}`);
+  }
+  if (data.workspace_rules) log(`  Workspace rules: ${data.workspace_rules}`);
+  return 0;
+}
+
+async function treasuryCommand(args = [], deps = {}) {
+  const log = deps.log || console.log;
+  const err = deps.err || console.error;
+  if (wantsHelp(args)) {
+    log('usage: atris treasury <slug> [--json]');
+    log('');
+    log('Show funding mode, credit balance, daily cap and top contributors for a public workspace.');
+    return 0;
+  }
+  const asJson = args.includes('--json');
+  const slug = args.find((a) => !String(a).startsWith('-')) || '';
+  if (!slug) {
+    err('Pass a public workspace slug. Example: atris treasury open-lab');
+    return 1;
+  }
+  const request = deps.apiRequestJson || require('../utils/api').apiRequestJson;
+  const res = await request(`/business/public/workspaces/${encodeURIComponent(slug)}/treasury`, {
+    method: 'GET',
+    retries: 0,
+  });
+  if (!res || !res.ok) {
+    err(`Could not read treasury for "${slug}": ${errorText(res)}`);
+    return 1;
+  }
+  const data = res.data || {};
+  if (asJson) {
+    log(JSON.stringify(data, null, 2));
+    return 0;
+  }
+  log(`${data.name || slug} (${data.slug || slug}) treasury`);
+  log(`  Funding mode: ${data.funding_mode || 'admin'}`);
+  log(`  Balance: ${data.balance_credits ?? 0} credits (daily cap: ${data.daily_spend_cap_credits ?? 0}, min contribution: ${data.min_contribution_credits ?? 0})`);
+  const contributors = Array.isArray(data.top_contributors) ? data.top_contributors : [];
+  if (contributors.length) {
+    log('  Top contributors:');
+    for (const c of contributors) {
+      log(`    - ${c.label}: ${c.credits} credits (${c.share_pct}%)`);
+    }
+  }
+  return 0;
+}
+
+async function fundCommand(args = [], deps = {}) {
+  const log = deps.log || console.log;
+  const err = deps.err || console.error;
+  if (wantsHelp(args)) {
+    log('usage: atris fund <slug> <credits> [--request-id <id>] [--json]');
+    log('');
+    log('Pool purchased or earned sendable credits into a public workspace treasury (DAO or admin mode).');
+    return 0;
+  }
+  const asJson = args.includes('--json');
+  const { flags, positionals } = parseFlags(args, ['--request-id'], ['--json']);
+  const slug = String((positionals && positionals[0]) || '').trim();
+  const amount = Number.parseInt(String((positionals && positionals[1]) || ''), 10);
+  if (!slug || !Number.isFinite(amount) || amount <= 0) {
+    err('usage: atris fund <slug> <credits> [--request-id <id>]');
+    return 1;
+  }
+  const requestId = String(flags['request-id'] || '').trim() || (deps.uuid ? deps.uuid() : crypto.randomUUID());
+
+  const request = deps.apiRequestJson || require('../utils/api').apiRequestJson;
+  const load = deps.loadCredentials || require('../utils/auth').loadCredentials;
+  const creds = await load(request);
+  const token = creds && typeof creds.token === 'string' ? creds.token.trim() : '';
+  if (!token) {
+    err(NOT_LOGGED_IN);
+    return 1;
+  }
+
+  const res = await request(`/business/public/workspaces/${encodeURIComponent(slug)}/fund`, {
+    method: 'POST',
+    token,
+    body: { amount_credits: amount, request_id: requestId },
+    retries: 0,
+  });
+  if (!res || !res.ok) {
+    err(`Could not fund "${slug}": ${errorText(res)}`);
+    return 1;
+  }
+  const data = res.data || {};
+  if (asJson) {
+    log(JSON.stringify(data, null, 2));
+    return 0;
+  }
+  const replay = data.idempotent_replay ? ' (idempotent replay)' : '';
+  log(`Funded ${data.slug || slug} with ${data.contributed_credits ?? amount} credits (${data.funding_mode || 'dao'} mode)${replay}.`);
+  log(`  Treasury balance: ${data.treasury_balance ?? 0} credits (daily cap: ${data.daily_spend_cap_credits ?? 0})`);
+  log(`  Request ID: ${data.request_id || requestId}`);
+  if (data.alignment && data.alignment.mission) {
+    log(`  Alignment: ${data.alignment.mission}`);
+  }
+  return 0;
+}
+
+module.exports = {
+  joinAgentCommand,
+  joinPublicCommand,
+  alignmentCommand,
+  treasuryCommand,
+  fundCommand,
+  isAgentJoin,
+  isPublicJoin,
+  showJoinAgentHelp,
+  storeJoinedAgent,
+  purposeFromFolder,
+};

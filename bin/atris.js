@@ -3552,6 +3552,18 @@ if (command === 'guide') {
   Promise.resolve().then(() => require('../commands/signup').signupCommand(process.argv.slice(3)))
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+} else if (command === 'alignment') {
+  Promise.resolve().then(() => require('../commands/join').alignmentCommand(process.argv.slice(3)))
+    .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
+    .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+} else if (command === 'treasury') {
+  Promise.resolve().then(() => require('../commands/join').treasuryCommand(process.argv.slice(3)))
+    .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
+    .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+} else if (command === 'fund') {
+  Promise.resolve().then(() => require('../commands/join').fundCommand(process.argv.slice(3)))
+    .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
+    .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'moves') {
   // Moves: your 3 next moves, approve one into the loop, kill, or skip.
   Promise.resolve().then(() => require('../commands/moves').movesCommand(process.argv.slice(3)))
