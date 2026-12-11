@@ -2752,6 +2752,11 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
   }
 
   const ctx = await resolveComputerCommandContext(token, cloudOptions);
+  if (sub === 'run' && cloudOptions.businessSlug && !ctx?.workspaceId) {
+    console.error('could not find the requested business computer.');
+    process.exitCode = 1;
+    return;
+  }
 
   if (sub === 'codeops') {
     const codeopsCtx = await resolveBusinessContextBySlug(token, 'atris-codeops');

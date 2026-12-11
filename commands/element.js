@@ -14,10 +14,13 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
+  'result', 'publish', 'walk',
   'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
 const VALUE_FLAGS = new Set([
+  '--project', '--worker', '--finished-at', '--key', '--decision', '--evidence', '--evidence-file',
+  '--commit', '--run', '--test', '--payload-b64', '--person', '--heard', '--summary',
   '--channel', '--filter', '--note', '--limit', '--cursor', '--since', '--as', '--member', '--engine',
   '--id', '--after', '--timeout', '--interval', '--lease', '--wait', '--proof', '--file', '--window',
   '--hours', '--description', '--every', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
@@ -59,6 +62,13 @@ const HELP = [
   '       atris element mirror on --channel <channel> | off | status | tick [--dry] [--limit 20]',
   '                                                                   mirror feed activity to one channel, only when a person turns it on',
   '       atris element shipped [--hours 24] [--json]                see what landed',
+  '       atris element result "<summary>" --project <name> [--worker <name>] [--as <author>] [--why <words>] [--finished-at <iso>]',
+  '                            [--key <key>] [--decision <question>] [--evidence <json> | --evidence-file <path>] [--commit <sha>] [--run <ref>] [--test <ref>] [--json]',
+  '       atris element result --payload-b64 <encoded-result> [--json]',
+  '       atris element publish --to <business> [--from-shipped | --summary <text>] [--hours <n>] [--limit <n>] [result options] [--dry-run] [--json]',
+  '       atris element walk prefetch [--limit <n>] | next [--heard <id>] [--no-bg] | heard <id>',
+  '       atris element walk dig-in [n] | back [n] | comment [n] <words> [--as <speaker>] | status',
+  '                          add --person <name> to choose a listener and --json for the saved cards and evidence',
   '       atris element undo <n|ref> [--dry-run] [--hours 24] [--json] undo a change',
   '       atris element inspect [--port 4100] [--no-open]             open the local Element web viewer on 127.0.0.1',
   '       atris element say | more | members | doctor | setup | theme all decision-feed commands work here too',
@@ -183,7 +193,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   const { positional, flags, json, help } = splitArgs(args);
   const sub = positional[0] || 'next';
 
-  if (help && (!positional.length || sub === 'help' || sub === 'next')) {
+  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk'].includes(sub))) {
     console.log(HELP.join('\n'));
     return 0;
   }
@@ -205,6 +215,23 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   }
 
   try {
+    if (sub === 'result' || sub === 'publish') {
+      if (flags['evidence-file']) flags['evidence-file'] = require('node:path').resolve(cwd, flags['evidence-file']);
+      const publisher = require('../lib/element-publish');
+      const out = sub === 'result' ? publisher.result(root, positional.slice(1).join(' '), flags, env)
+        : await publisher.publish(root, flags, { env, deps });
+      if (json || out.dry_run) console.log(JSON.stringify(out, null, 2));
+      else if (sub === 'result') console.log(out.replayed ? 'already published.' : 'result published.');
+      else console.log(`${out.published} sent.`);
+      return 0;
+    }
+    if (sub === 'walk') {
+      const walk = require('../lib/element-walk');
+      const action = positional[1] || 'next';
+      const out = walk.walk(root, action, positional.slice(2), flags, { env, deps });
+      console.log(json ? JSON.stringify(out, null, 2) : walk.render(action, out));
+      return 0;
+    }
     if (sub === 'shipped' || sub === 'undo') {
       const shipped = require('../lib/shipped-brief');
       const hours = flags.hours === undefined ? 24 : Number(flags.hours);
