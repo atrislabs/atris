@@ -100,11 +100,11 @@ test('a bad argument prints usage and calls nothing', async () => {
   }
 });
 
-test('help all lists environments and env reaches the same command', () => {
+test('help all lists environments and its help runs through the real program', () => {
   const cli = path.join(__dirname, '..', 'bin', 'atris.js');
   const env = { ...process.env, NO_COLOR: '1', ATRIS_SKIP_UPDATE_CHECK: '1' };
   const all = spawnSync(process.execPath, [cli, 'help', '--all'], { encoding: 'utf8', env });
   assert.equal(all.status, 0); assert.match(all.stdout, /  environments - Every place an agent or person can enter/);
-  const alias = spawnSync(process.execPath, [cli, 'env', '--help'], { encoding: 'utf8', env });
+  const alias = spawnSync(process.execPath, [cli, 'environments', '--help'], { encoding: 'utf8', env });
   assert.equal(alias.status, 0); assert.match(alias.stdout, /^usage: atris environments/);
 });

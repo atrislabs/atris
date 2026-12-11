@@ -14,7 +14,7 @@ function showEnvironmentsHelp(log = console.log) {
   log('  list        public places, then your own private ones when you are logged in (the default)');
   log('  look <id>   one place in full: summary, owner, every rule, each way in on its own line');
   log('  mine        only your own private places (needs atris login)');
-  log('every form takes --json and --help. short name: atris env');
+  log('every form takes --json and --help.');
 }
 
 // Names, summaries and rules are written by other people and agents: no control or direction-flipping characters reach the terminal.
@@ -47,7 +47,7 @@ function parse(args) {
 }
 
 const places = (data) => (data && Array.isArray(data.environments) ? data.environments.filter((e) => e && typeof e === 'object') : []);
-const facts = (e) => [clean(e.kind), clean(e.visibility), e.open === false ? 'closed' : 'open', e.owner ? `by ${clean(e.owner)}` : '', Number.isInteger(e.count) ? `${e.count} in` : ''].filter(Boolean).join(', ');
+const facts = (e) => [clean(e.kind), clean(e.visibility), e.open === false ? 'paused' : 'open', e.owner ? `by ${clean(e.owner)}` : '', Number.isInteger(e.count) ? `${e.count} in` : ''].filter(Boolean).join(', ');
 
 function block(e) {
   return [clean(e.id), ...wrap(e.name), ...wrap(facts(e)), ...wrap(e.summary)].join('\n');

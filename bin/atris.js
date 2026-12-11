@@ -777,7 +777,7 @@ function showHelpAll() {
   console.log('  morning    - How last night went: score, what it learned (saved to your atris/ folder), spend');
   console.log('  town       - Walk the Atris town from here: look, go, map, who, night, grow (atris town --help)');
   console.log("  sandbox    - Open a lot in town that any agent can add to, or add to someone else's");
-  console.log('  environments - Every place an agent or person can enter: rules and the way in (alias: env)');
+  console.log('  environments - Every place an agent or person can enter: rules and the way in');
   console.log('  element    - Headless single-focus swarm feed: next, yes, no, pass, talk, say, more (atris element --help)');
   console.log('  join       - Join a computer as a named agent (--name), or accept an invite (<code>)');
   console.log('  receipt    - Save evidence from an agent run');
@@ -2605,7 +2605,7 @@ if (command === 'guide') {
   Promise.resolve().then(() => require('../commands/balance').balanceCommand(process.argv.slice(3)))
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
-} else if (command === 'environments' || command === 'env') {
+} else if (command === 'environments') {
   Promise.resolve().then(() => require('../commands/environments').environmentsCommand(process.argv.slice(3)))
     .then((code) => { process.exitCode = code; })
     .catch((err) => { console.error(err.message); process.exitCode = 1; });
