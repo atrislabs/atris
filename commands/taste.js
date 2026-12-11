@@ -238,7 +238,8 @@ function matchCanvas(rest, { root, stdout, measure }) {
     return status;
   }
   const result = canvas.matchPage(JSON.parse(fs.readFileSync(path.join(measured, 'digest.json'), 'utf8')), canvas.readCanvas(found.dir));
-  const share = (tally) => (tally.total ? `${Math.round((tally.held / tally.total) * 100)}%` : 'none found');
+  // rounded down to a tenth, so a page with a stray never reads as 100%
+  const share = (tally) => (tally.total ? `${Math.floor((tally.held / tally.total) * 1000) / 10}%` : 'none found');
   const listed = (rows) => rows.map(({ value, weight }) => `${value} (${weight})`).join(', ');
   const lines = [`matched ${rest[1]} against the canvas "${found.name}". the measurements are in ${measured}.`];
   for (const [label, unit, tally] of [['text colours', 'characters', result.text], ['fills', 'area', result.fills]]) {
