@@ -389,7 +389,4 @@ module.exports = {
   fundCommand,
   isAgentJoin,
   isPublicJoin,
-  showJoinAgentHelp,
-  storeJoinedAgent,
-  purposeFromFolder,
 };
