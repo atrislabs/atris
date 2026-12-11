@@ -685,7 +685,7 @@ function showHelpAll() {
   console.log('  rating     - The Atris Rating, 25 to 99: how much real work each engine and member finishes (atris rating opus)');
   console.log('  brain      - Compile MAP/TODO/wiki/state into a loadable agent brain');
   console.log('  lesson     - atris lesson add <slug> <pass|fail> "<text>" (mine/sweep/resolve/revert/ledger; --detector validates the falsifier at write time)');
-  console.log('  taste      - Record the operator\'s keep, kill, and more creative verdicts; turn a look into a canvas (atris taste extract <web address>)');
+  console.log('  taste      - Record the operator\'s keep, kill, and more creative verdicts; turn a look into a finished canvas and check a page against it (atris taste extract <web address> --finish)');
   console.log('  teach      - Turn a bad turn into a failing benchmark, then a permanent guard (red gate: no promotion without a proven failure)');
   console.log('  ingest     - Local-first wiki ingest into atris/wiki/');
   console.log('  query      - Local-first wiki query against atris/wiki/');
