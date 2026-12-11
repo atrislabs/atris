@@ -114,12 +114,21 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - name: Check preinstalled Node
+        id: node
+        run: |
+          if command -v node >/dev/null 2>&1; then
+            node --version
+            if [ "$(node -p 'process.versions.node.split(".")[0]')" = 24 ]; then
+              echo 'ready=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - uses: actions/setup-node@v6
+        if: steps.node.outputs.ready != 'true'
         with:
           node-version: '24'
           package-manager-cache: false
-
-      - run: npm ci
 
       - name: Lint shipped deck specs
         run: npm run lint:decks
