@@ -366,7 +366,7 @@ test('taste show, find and open read back what is recorded and say so when nothi
   const restore = sandbox(root);
   const out = { text: '', write(chunk) { this.text += chunk; } };
   const opened = [];
-  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, open: (address) => opened.push(address) }); };
+  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, open: (address) => { opened.push(address); return address.includes('source.jpg') ? 'no opener here' : ''; } }); };
   try {
     assert.equal(run('show'), 0);
     assert.match(out.text, /no taste file for the project yet[^]*no taste file for the person yet[^]*verdicts recorded here: 0 [^]*canvases to build from: 0 /);
@@ -400,6 +400,9 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.equal(run('open', 'our-look'), 0);
     assert.deepEqual(opened.map((address) => path.basename(address)), ['index.html', 'index.html', 'source.png']);
     assert.ok(opened.every((address) => address.startsWith('file://')));
+    fs.renameSync(path.join(look, 'source.png'), path.join(look, 'source.jpg'));
+    assert.equal(run('open', 'our-look'), 1);
+    assert.match(out.text, /^could not open [^\n]*source\.jpg: no opener here\n/);
     assert.equal(run('show'), 0);
     assert.match(out.text, /canvases to build from: 1 \(/);
     fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · SOURCE</title>');
@@ -407,7 +410,7 @@ test('taste show, find and open read back what is recorded and say so when nothi
     assert.match(out.text, /canvases to build from: 0, and 1 started but not filled in/);
     assert.equal(run('open', 'our-look'), 2);
     assert.equal(run('open', 'missing'), 2);
-    assert.equal(opened.length, 3);
+    assert.equal(opened.length, 5);
   } finally {
     restore();
     fs.rmSync(root, { recursive: true, force: true });

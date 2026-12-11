@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
+const { spawnSync } = require('child_process');
 const { addTaste, listTaste, matchTaste, keywords } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
@@ -279,15 +280,28 @@ function useCanvas(rest, { root, stdout }) {
   return 0;
 }
 
+// Hands one address to this computer's own opener and waits for its answer. Returns the reason it
+// failed, or nothing when it opened.
+function openAddress(address) {
+  const [command, ...first] = { darwin: ['open'], win32: ['rundll32.exe', 'url.dll,FileProtocolHandler'] }[process.platform] || ['xdg-open'];
+  const run = spawnSync(command, [...first, address], { encoding: 'utf8' });
+  if (run.error) return run.error.message;
+  return run.status === 0 ? '' : (run.stderr || '').trim() || `${command} ended with status ${run.status}`;
+}
+
 // Opens a canvas and the picture of its source, for the look that the gate cannot judge.
 function openCanvas(rest, { root, stdout, open }) {
   if (rest.length !== 1 || rest[0].startsWith('--')) throw new Error('open needs one canvas name');
   const found = namedCanvas(root, rest[0], 'look at');
   const source = fs.readdirSync(found.dir).find((name) => name.startsWith('source.'));
   const files = ['index.html', ...(source ? [source] : [])].map((name) => path.join(found.dir, name));
-  for (const file of files) open(pathToFileURL(file).href);
+  const failed = files.map((file) => [file, open(pathToFileURL(file).href)]).filter(([, reason]) => reason);
+  if (failed.length) {
+    stdout.write(`${failed.map(([file, reason]) => `could not open ${file}: ${reason}`).join('\n')}\nnothing else is wrong with the canvas. open the file yourself to see it.\n`);
+    return 1;
+  }
   stdout.write([
-    `asked this computer to open the canvas "${found.name}": ${files[0]}`,
+    `opened the canvas "${found.name}": ${files[0]}`,
     source ? `and the picture of its source to hold beside it: ${files[1]}` : 'this canvas has no picture of its source to hold beside it.',
     'the gate checks the rules, not the look, so the look is yours to judge.',
     '',
@@ -397,7 +411,7 @@ function tasteCommand(args = [], options = {}) {
       });
     }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
-    if (subcommand === 'open') return openCanvas(rest, { root, stdout, open: options.open || require('../utils/auth').openBrowser });
+    if (subcommand === 'open') return openCanvas(rest, { root, stdout, open: options.open || openAddress });
     if (subcommand === 'use') return useCanvas(rest, { root, stdout });
     if (subcommand === 'match') return matchCanvas(rest, { root, stdout, measure });
     if (subcommand === 'canvases') {
