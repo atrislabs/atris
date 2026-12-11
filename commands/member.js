@@ -9387,9 +9387,8 @@ async function memberChat(name, ...rest) {
       fs.existsSync(path.join(team, folder, 'MEMBER.md'))
     );
   }
-  const campaign = !teammate && await require('./campaign').campaignFromChat(
-    paths.storageName || name, text
-  );
+  const campaigns = require('./campaign');
+  const campaign = !teammate && await campaigns.campaignFromChat(paths.storageName || name, text);
   if (campaign) {
     if (campaign.code !== 0) process.exitCode = campaign.code;
     return { ok: campaign.code === 0, campaign_id: campaign.id };
@@ -9401,6 +9400,9 @@ async function memberChat(name, ...rest) {
     return { ok: false };
   }
   console.log(`Sent to ${paths.storageName || name}'s desk. It appears in Atris Desktop within about 15 seconds when the app is open.`);
+  if (teammate && campaigns.goalFromChat(text)) {
+    console.log(`No campaign was started, because this note was sent by a teammate (${agent || sender}). A person starts one with: atris campaign new "<goal>" --lead ${paths.storageName || name}`);
+  }
   return { ok: true };
 }
 

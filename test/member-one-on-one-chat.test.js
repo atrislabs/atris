@@ -131,7 +131,7 @@ test('a note sent from a work copy lands in the main project, signed by the team
   for (const res of [send('', 'Architect'), send('--from=@builder'), send('--from=person', 'Architect')]) {
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /^Sent to validator/);
-    assert.doesNotMatch(res.stdout, /leads it/);
+    assert.match(res.stdout, /No campaign was started, because this note was sent by a teammate \((architect|builder)\)/);
   }
   const notes = fs.readFileSync(path.join(root, 'main/atris/team/validator/chat-inbox.jsonl'), 'utf8').trim().split('\n');
   assert.deepEqual(notes.map(line => JSON.parse(line)).map(({ from, text }) => [from, text]), [['architect', text], ['@builder', text], ['person', text]]);

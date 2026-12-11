@@ -1225,4 +1225,4 @@ async function campaignFromChat(member, words, deps = {}) {
   return { goal, id, code };
 }
 
-module.exports = { campaignCommand, campaignFromChat, renderShow, runJudgeCommand };
+module.exports = { campaignCommand, campaignFromChat, goalFromChat, renderShow, runJudgeCommand };
