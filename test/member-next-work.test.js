@@ -215,13 +215,13 @@ test('a mission suggests one checkable step and an empty mission leaves no pick'
 
 test('marks money, outbound messages, deleting data and releases for human authority', (t) => {
   const f = fixture(t);
-  for (const title of ['Pay the hosting invoice', 'Email customers the updated hours', 'Send the update to Alice', 'Wipe archived data', 'Deploy the billing change', 'Release the new app']) {
+  for (const title of ['Wire funds to the vendor', 'Wire $500 to a bank', 'Wire Astra 6.3 into the model registry and deploy', 'Wire Astra 6.3 into the model picker then wire money', 'Pay the hosting invoice', 'Email customers the updated hours', 'Send the update to Alice', 'Wipe archived data', 'Deploy the billing change', 'Release the new app']) {
     f.tasks([row(1, title, { claimed_by: member })]);
     const result = f.pick();
     assert.equal(result.pick.needsPerson, true, title);
     assert.match(result.line, /approval/);
   }
-  for (const title of ['Check links in a local map', 'Repair the payload parser', 'Check the payment form', 'Read the email from customers']) {
+  for (const title of ['Wire Astra 6.3 into Atris computer lanes and rate table', 'Wire GPT-5.4 into the model picker', 'Check links in a local map', 'Repair the payload parser', 'Check the payment form', 'Read the email from customers']) {
     f.tasks([row(1, title, { claimed_by: member })]);
     assert.equal(f.pick().pick.needsPerson, false, title);
   }
