@@ -2,6 +2,8 @@
 
 Member runs, wake announcements, goal loops, assigned jobs and member maintenance. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- Team status reads local results in `commands/team-status.js:27` and cloud status in `commands/team-status.js:72`. Test both with `node --test test/team-status.test.js`.
+
 ## Quick Reference Index
 
 | Route | Paths | Purpose |
