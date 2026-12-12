@@ -13,6 +13,7 @@ const WORKTREE_INSTRUCTION = /atris worktree start[\s\S]*atris worktree ship/;
 const FORBIDDEN_COMMANDS = ['git reset', 'git checkout --', 'git clean', 'stash'];
 
 function assertContract(prompt, variant) {
+  assert.match(prompt, /Read in place for questions.*Reuse your own assigned copy/);
   assert.match(
     prompt,
     WORKTREE_INSTRUCTION,

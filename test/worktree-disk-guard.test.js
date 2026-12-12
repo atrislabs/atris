@@ -398,3 +398,76 @@ test('the waiter removes a real merged copy', (t) => {
   assert.equal(fs.existsSync(copy), false);
   assert.match(git(app, ['branch', '--list', 'codex/shipped']), /codex\/shipped/, 'the branch survives');
 });
+
+test('read-only starts stay here without fetching, claiming a branch or cleaning other copies', t => {
+  const ws = workspace(t);
+  const app = makeRepo(ws, 'app');
+  const done = addCopy(app, 'done');
+  const before = git(app, ['worktree', 'list', '--porcelain']);
+  const run = (...flags) => spawnSync(process.execPath, [
+    path.join(__dirname, '..', 'bin', 'atris.js'), 'worktree', 'start', '--read-only', '--json', ...flags,
+  ], { cwd: app, encoding: 'utf8', env: { ...process.env, ATRIS_WORKTREE_MIN_FREE_GB: '999999', ATRIS_SKIP_UPDATE_CHECK: '1' } });
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), { readOnly: true, created: false, path: app });
+  assert.notEqual(run('--branch', 'build').status, 0);
+  assert.equal(git(app, ['worktree', 'list', '--porcelain']), before);
+  assert.equal(fs.existsSync(done), true);
+});
+
+test('hourly cleanup and low disk starts share one workspace pass, even when the floor refuses a copy', t => {
+  const ws = workspace(t);
+  const app = makeRepo(ws, 'app');
+  const other = makeRepo(ws, 'other');
+  const done = addCopy(other, 'done');
+  const { acquireFileLock } = require('../lib/file-lock');
+  const lock = acquireFileLock(path.join(ws, '.agent-worktrees', '.sweep.lock'));
+  assert.ok(lock.ok);
+  try {
+    const overlap = sweepWorkspace({ workspace: ws, apply: true });
+    assert.equal(overlap.busy, true);
+    assert.equal(fs.existsSync(done), true);
+    assert.throws(() => start(app, 'floor', { spaceGuard: true, freeSpace: () => 1 }), { code: 'ATRIS_LOW_DISK' });
+    assert.equal(fs.existsSync(path.join(ws, '.agent-worktrees', '.low-disk-sweep.json')), false);
+  } finally { lock.release(); }
+  const timer = sweepSchedulePlan({ workspace: ws });
+  assert.equal(timer.every_seconds, 3600);
+  const run = () => sweepWorkspace({ workspace: ws, apply: true, automatic: true, activeCwds: [], freeSpace: () => 15e9 });
+  assert.equal(run().repos.find(r => r.name === 'other').removed[0].path, done);
+  assert.equal(run().repos.flatMap(r => r.removed || []).length, 0);
+  const next = start(app, 'next', { spaceGuard: true, freeSpace: () => 15e9 });
+  assert.ok(next.space.sweepSkipped);
+});
+
+test('automatic cleanup keeps old unmerged, locked, dirty and freshly completed work', t => {
+  const ws = workspace(t);
+  const app = makeRepo(ws, 'app');
+  const local = addCopy(app, 'local', { commit: true, hoursOld: 240 });
+  const locked = addCopy(app, 'locked');
+  git(app, ['worktree', 'lock', '--reason', 'initializing', locked]);
+  const dirty = addCopy(app, 'dirty');
+  fs.writeFileSync(path.join(dirty, 'draft'), 'keep');
+  const fresh = addCopy(app, 'fresh', { hoursOld: 0.25 });
+  const result = sweepWorkspace({ workspace: ws, automatic: true, apply: true, activeCwds: [] });
+  assert.deepEqual(result.repos[0].removed, []);
+  for (const copy of [local, locked, dirty, fresh]) assert.ok(fs.existsSync(copy));
+});
+
+test('an independent build started inside another copy stays visible to workspace cleanup', t => {
+  const ws = workspace(t);
+  const app = makeRepo(ws, 'app');
+  const parent = addCopy(app, 'parent', { hoursOld: 0 });
+  const child = start(parent, 'independent job');
+  assert.equal(path.dirname(child.path), path.dirname(parent));
+  assert.ok(fs.existsSync(parent));
+  assert.equal(fs.existsSync(path.join(path.dirname(parent), '.agent-worktrees')), false);
+});
+
+test('a linked copy area never receives the workspace lock or a cleanup stamp', t => {
+  const ws = workspace(t);
+  const outside = workspace(t);
+  fs.symlinkSync(outside, path.join(ws, '.agent-worktrees'));
+  const run = sweepWorkspace({ workspace: ws, apply: true, automatic: true });
+  assert.match(run.error, /linked/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});
