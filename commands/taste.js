@@ -303,7 +303,19 @@ function remixCanvas(rest, { root, stdout, gate, engine, designEngine }) {
     ours ? 'this canvas is the project\'s own look. commit it.' : 'this canvas lives in your home folder, outside every repo. pass --ours when the look is this project\'s own.',
     '',
   ].join('\n'));
-  return finishCanvas({ name, dir, measured: work, brief: (round) => canvas.remixBrief(parents, recipe, round), spec, root }, { stdout, gate, engine });
+  const status = finishCanvas({ name, dir, measured: work, brief: (round) => canvas.remixBrief(parents, recipe, round), spec, root }, { stdout, gate, engine });
+  if (status !== 0) return status;
+  // the gate does not read the Remix line, the one lasting record of the parents, so it is read here:
+  // the line and the lines that carry it on, up to the next labelled line
+  const header = canvas.readCanvas(dir).header.split('\n');
+  const at = header.findIndex((line) => /^\s*Remix:/.test(line));
+  const more = at === -1 ? [] : header.slice(at + 1);
+  const end = more.findIndex((line) => /^\s*[A-Z][a-z]+:/.test(line));
+  const record = at === -1 ? '' : [header[at], ...more.slice(0, end === -1 ? more.length : end)].join(' ');
+  const unnamed = parents.filter((parent) => !record.includes(parent));
+  if (!unnamed.length) return 0;
+  stdout.write(`the gate passed, but the header of the canvas has no "Remix:" line that names ${unnamed.join(' and ')}, so the canvas does not say what it was mixed from. add the line by hand in ${path.join(dir, 'index.html')}.\n`);
+  return 1;
 }
 
 // Runs the gate on a canvas, found by name in either home or by its folder or file.
