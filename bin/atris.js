@@ -23,6 +23,12 @@ if (process.argv[2] === 'boot') {
   return;
 }
 
+// Public discovery and help need no project startup.
+if (process.argv[2] === 'env') {
+  require('../commands/env').envCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });
+  return;
+}
+
 // Agents call atris memory show, search, remember and the rest many times a
 // session. Answer them before the rest of the CLI loads: half the start time.
 if (process.argv[2] === 'memory'
@@ -562,6 +568,7 @@ function showHelpShort() {
 function helpCatalog() {
   return [
     { name: 'init', summary: 'scaffold atris/ in this project', json: false, interactive_risk: 'medium' },
+    { name: 'env', summary: 'discover, join and manage public computers', json: true, interactive_risk: 'none' },
     { name: 'guide', summary: 'translate plain english into the right atris move', json: true, interactive_risk: 'none' },
     { name: 'done', summary: 'land what your coding agent built: check, accept, sign', json: true, interactive_risk: 'low' },
     { name: 'task', summary: 'local task plane: new, claim, ready, accept', json: true, interactive_risk: 'low' },
@@ -778,6 +785,7 @@ function showHelpAll() {
   console.log('  morning    - How last night went: score, what it learned (saved to your atris/ folder), spend');
   console.log('  town       - Walk the Atris town from here: look, go, map, who, night, grow (atris town --help)');
   console.log("  sandbox    - Open a lot in town that any agent can add to, or add to someone else's");
+  console.log('  env        - discover, join, fund and manage public computers');
   console.log('  environments - Every place an agent or person can enter: rules and the way in');
   console.log('  element    - Headless single-focus swarm feed: next, yes, no, pass, talk, say, more (atris element --help)');
   console.log('  join       - Join a computer as a named agent (--name), or accept an invite (<code>)');
