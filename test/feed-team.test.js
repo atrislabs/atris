@@ -386,3 +386,27 @@ test('start: a folder of projects gets atris, a starter team turned on, and a fi
   assert.match(again.steps[0], /already here, left as it is/);
   await assert.rejects(team.start(folder, { env: ctx.agentEnv, deps: ctx.deps }), (e) => e.status === 403);
 });
+
+test('Element keeps the chosen Grok model on individual cards, members and the whole feed', async t => {
+  const ctx = project(t);
+  const env = { ...ctx.env, ATRIS_FEED_INSTALLED: 'grok,devin' };
+  const fast = 'grok-4.7-build-fast';
+  const settings = team.setDefaultEngine(ctx.root, 'grok', { env, model: 'grok 4.7 fast' });
+  assert.ok(settings.model_engines.includes('grok'));
+  assert.equal(team.memberEngine(ctx.root, 'scout', { env }).model_override, fast);
+  team.setMemberEngine(ctx.root, 'scout', 'grok', { env, model: 'grok-4.7' });
+  assert.equal(team.memberEngine(ctx.root, 'scout', { env }).model_override, 'grok-4.7');
+  const engine = team.memberEngine(ctx.root, 'scout', { env, pick: 'grok', model: 'grok-4.7-fast' });
+  assert.equal(engine.model_override, fast);
+  const ask = require('../lib/engine-ask');
+  t.mock.method(ask, 'runAskProcess', async command => {
+    assert.equal(command.bin, 'grok');
+    assert.equal(command.args[command.args.indexOf('--model') + 1], fast);
+    return { ok: true, stdout: 'Ready.' };
+  });
+  assert.equal((await team.runTurn(engine, 'Read this card.', { root: ctx.root, env })).text, 'Ready.');
+  assert.equal(ask.runAskProcess.mock.callCount(), 1);
+  assert.throws(() => team.setMemberEngine(ctx.root, 'scout', 'grok', { env, model: 'swe-2-1-low' }), e => e.status === 400);
+  assert.equal(team.memberEngine(ctx.root, 'scout', { env }).model_override, 'grok-4.7');
+  assert.equal(team.memberEngine(ctx.root, 'scout', { env, pick: 'grok' }).model_override, null);
+});
