@@ -14,7 +14,7 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
-  'result', 'publish', 'walk',
+  'result', 'publish', 'walk', 'listen',
   'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
@@ -67,6 +67,7 @@ const HELP = [
   '       atris element result --payload-b64 <encoded-result> [--json]',
   '       add --input <observation> --take <opinion> [--angle opinion|contrarian|ambition|connection] to a result or a single publish',
   '       atris element publish --to <business> [--from-shipped | --summary <text>] [--hours <n>] [--limit <n>] [result options] [--dry-run] [--json]',
+  '       atris element listen [--limit 1..20] [--person NAME]   macOS reads up to 5 fresh cards by default. Ctrl+C stops. --json previews one.',
   '       atris element walk [start] [--heard <last-card-id>] [--generate] [--json]   fresh cards only, confirm after playback',
   '       atris element walk prefetch [--limit <n>] [--fresh] | next [--heard <id>] [--no-bg] | heard <id>',
   '       use next to include older decisions, or start --generate to request new takes from eligible local teammates when low',
@@ -196,7 +197,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   const { positional, flags, json, help } = splitArgs(args);
   const sub = positional[0] || 'next';
 
-  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk'].includes(sub))) {
+  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk', 'listen'].includes(sub))) {
     console.log(HELP.join('\n'));
     return 0;
   }
@@ -226,6 +227,11 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       if (json || out.dry_run) console.log(JSON.stringify(out, null, 2));
       else if (sub === 'result') console.log(out.replayed ? 'already published.' : 'result published.');
       else console.log(`${out.published} sent.`);
+      return 0;
+    }
+    if (sub === 'listen') {
+      const out = await require('../lib/element-listen').listen(root, flags, { env, deps, json });
+      console.log(json ? JSON.stringify(out, null, 2) : out);
       return 0;
     }
     if (sub === 'walk') {
