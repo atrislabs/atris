@@ -143,6 +143,10 @@ test('a legacy heading alone cannot authorize overwriting project instructions',
     const entry = findPlan(plan, oldRepo);
     assert.strictEqual(entry.isBusiness, false);
     assert.strictEqual(entry.isCustomized, true);
+    const starter = mkProject(root, 'empty-starter', '# atris.md\n\n> Drop this file anywhere. AI agent team activates.\n');
+    const fresh = findPlan(buildSyncAllPlan({ root, pkgRoot: PKG_ROOT }).plan, starter);
+    assert.strictEqual(fresh.isCustomized, false);
+    assert.ok(fresh.changes.includes('atris.md'));
   } finally {
     cleanup(root);
   }
