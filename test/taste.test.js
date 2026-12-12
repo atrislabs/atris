@@ -358,7 +358,7 @@ test('taste make asks for shapes, designs each page in its own run and shows eve
     assert.equal(await run('make', 'warm', 'a page about looks', '--words', 'Learn any look.', '--out', 'pages'), 1);
     assert.deepEqual(runs.map((args) => args.slice(4, 8)), [['--shape', 'a shop window', '--out', path.join(root, 'pages', '1')], ['--shape', 'a desk from above', '--out', path.join(root, 'pages', '2')], ['--shape', 'one full picture', '--out', path.join(root, 'pages', '3')]]);
     assert.deepEqual(runs[0].slice(8), ['--looks', '2', '--engine', 'roster-model low', '--words', 'Learn any look.']);
-    assert.match(out.text, /2 of 3 pages made in /);
+    assert.match(out.text, /2 of 3 pages finished in [^\n]*page 2 stopped early/);
     answers = ['only one shape'];
     assert.equal(run('make', 'warm', 'a page about looks'), 1);
     assert.match(out.text, /3 shapes were asked for and 1 came back\. no page was made/);
@@ -369,8 +369,8 @@ test('taste make asks for shapes, designs each page in its own run and shows eve
     assert.equal(fs.readFileSync(path.join(root, 'one', 'index.html'), 'utf8'), '<p>third</p>\n');
     assert.ok(['SKILL.md', 'canvas.html'].every((name) => asked[0].files.includes(name)) && !asked[0].prompt.includes('page-now.html'));
     assert.match(asked[0].prompt, /No words were given[^]*The shape of this page: a shop window\n/);
-    assert.ok(asked[2].files.includes('look-2') && asked[2].prompt.includes('look-2/desktop-1.png'));
-    assert.match(out.text, /looked at 2 times\. pictures of it as it stands are in [^\n]*look-3/);
+    assert.ok(asked[2].files.includes('look-2') && asked[2].prompt.includes('in the folder look-2 '));
+    assert.match(out.text, /shown pictures of it 2 times[^\n]*pictures of it as it stands are in [^\n]*look-3/);
 
     answers = ['<p>kept</p>', 'down'];
     assert.equal(run('make', 'warm', 'x', '--shape', 's', '--out', 'two', '--looks', '1'), 1);
@@ -379,7 +379,7 @@ test('taste make asks for shapes, designs each page in its own run and shows eve
     chrome = 1;
     answers = ['<p>blind</p>'];
     assert.equal(run('make', 'warm', 'x', '--shape', 's', '--out', 'three'), 1);
-    assert.match(out.text, /no pictures of the page could be taken, so it was never looked at/);
+    assert.match(out.text, /no pictures of the page could be taken, so the worker was never shown its page/);
     for (const bad of [['warm'], ['missing', 'x'], ['warm', 'x', '--count', '0'], ['warm', 'x', '--looks', 'many'], ['warm', 'x', '--slices', '2']]) {
       assert.equal(run('make', ...bad), 2, bad.join(' '));
     }

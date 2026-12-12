@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { spawn, spawnSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { addTaste, listTaste, matchTaste, keywords, tastePath } = require('../lib/taste-lessons');
 const { localDay } = require('../lib/local-day');
 const canvas = require('../lib/taste-notes');
@@ -21,7 +21,7 @@ function usage(stdout = process.stdout) {
     '       atris taste remix <canvas name> <canvas name> [more] [--recipe "<what comes from which>"] [--name <name>] [--ours]',
     '                         [--engine "<model> [effort]"]',
     '       atris taste make <canvas name> "<what the page is about>" [--words "<every word on the page>"] [--count n] [--looks n]',
-    '                        [--out <folder>] [--engine "<model> [effort]"]',
+    '                        [--out <folder>] [--engine "<model> [effort]"] [--shape "<one shape, to design one page>"]',
     '       atris taste check <canvas name|folder>',
     '       atris taste open <canvas name>',
     '       atris taste use <canvas name>',
@@ -320,20 +320,10 @@ function remixCanvas(rest, { root, stdout, gate, engine, designEngine }) {
   return 1;
 }
 
-// Runs this tool again as its own process and passes on what it prints, each line marked with
-// which page it is about. Several pages are designed at once this way.
-function runSelf(args, { root, mark, stdout }) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [path.join(__dirname, '..', 'bin', 'atris.js'), ...args], { cwd: root, stdio: ['ignore', 'pipe', 'inherit'] });
-    child.stdout.on('data', (chunk) => stdout.write(String(chunk).replace(/^(?=.)/gm, `${mark}: `)));
-    child.on('error', (error) => { stdout.write(`${mark}: could not start: ${error.message}\n`); resolve(1); });
-    child.on('close', (status) => resolve(status === null ? 1 : status));
-  });
-}
-
 // Designs pages in a look. With --shape it designs one page: a worker answers with the page, the
-// measuring tool takes pictures of it, and the worker looks at them and improves it, once per look.
-// Without --shape it first asks for one shape per page, then designs them all at the same time.
+// measuring tool takes pictures of it, and the worker is shown them and asked to improve it, once
+// per look. Without --shape it first asks for one shape per page, then designs them all at the
+// same time, each as its own run of this tool.
 function makePages(rest, { root, stdout, measure, engine, designEngine, self }) {
   const given = {};
   const said = [];
@@ -390,9 +380,9 @@ function makePages(rest, { root, stdout, measure, engine, designEngine, self }) 
     const pass = ['--looks', String(looks), '--engine', spec, ...(given['--words'] ? ['--words', given['--words']] : [])];
     return Promise.all(shapes.map((shape, at) => self(['taste', 'make', name, about, '--shape', shape, '--out', path.join(out, String(at + 1)), ...pass], { root, mark: at + 1, stdout })))
       .then((ends) => {
-        const failed = ends.filter((status) => status !== 0).length;
-        stdout.write(`${count - failed} of ${count} page${count === 1 ? '' : 's'} made in ${out}. the look is yours to judge.\n`);
-        return failed ? 1 : 0;
+        const stopped = ends.map((status, at) => (status === 0 ? '' : `page ${at + 1} ${status === null ? 'ended with no exit status, so something outside stopped it' : 'stopped early, for the reason on its lines above'}.`)).filter(Boolean);
+        stdout.write(`${count - stopped.length} of ${count} page${count === 1 ? '' : 's'} finished in ${out}. ${stopped.join(' ')}${stopped.length ? ' ' : ''}the look is yours to judge.\n`);
+        return stopped.length ? 1 : 0;
       });
   }
 
@@ -410,11 +400,11 @@ function makePages(rest, { root, stdout, measure, engine, designEngine, self }) 
     shots = `look-${round + 1}`;
     fs.mkdirSync(path.join(work, shots));
     if (measure(['site', pathToFileURL(file).href, path.join(work, shots)], { quiet: true }) !== 0) {
-      stdout.write(`stopped: no pictures of the page could be taken, so it was ${round ? `looked at ${round} time${round === 1 ? '' : 's'} of ${looks}` : 'never looked at'}. the page is ${file}.\n`);
+      stdout.write(`stopped: no pictures of the page could be taken, so the worker was ${round ? `shown its page ${round} time${round === 1 ? '' : 's'} of ${looks}` : 'never shown its page'}. the page is ${file}.\n`);
       return 1;
     }
   }
-  stdout.write(`made ${file}, looked at ${looks} time${looks === 1 ? '' : 's'}. pictures of it as it stands are in ${path.join(work, shots)}.\n`);
+  stdout.write(`made ${file}. the worker was shown pictures of it ${looks} time${looks === 1 ? '' : 's'} and asked to improve it. pictures of it as it stands are in ${path.join(work, shots)}.\n`);
   return 0;
 }
 
@@ -598,7 +588,8 @@ function tasteCommand(args = [], options = {}) {
         root, stdout, measure,
         engine: options.engine || canvas.askEngine,
         designEngine: options.designEngine || canvas.designEngine,
-        self: options.self || runSelf,
+        // each page is its own run of this tool, and its lines come back marked with which page they are about
+        self: options.self || ((args, at) => require('../lib/campaign-loop').runCli(args, { cwd: at.root, onLine: (line) => at.stdout.write(`${at.mark}: ${line}\n`) }).then(({ code }) => code)),
       });
     }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
