@@ -294,9 +294,19 @@ function makeContext(args, deps) {
   return { asJson, store, actor, judge, holdoutRoot, out, fail, append, forgedHuman, folder, loopDeps: deps.loopDeps, keepDeps: deps.keep, cloud: deps.cloud || {} };
 }
 
-function requireCampaign(ctx, id) {
+// Share the selected history between validation and ratings in this report.
+// Other campaigns stream through the store. A later command reads afresh.
+function reportReader(store, id) {
+  const events = store.read(id);
+  return {
+    campaignIds: () => store.campaignIds(),
+    read: key => key === id ? events : store.read(key),
+  };
+}
+
+function requireCampaign(ctx, id, reader = ctx.store) {
   if (!id) return { error: ctx.fail('name the campaign: atris campaign <verb> <id>') };
-  const view = getCampaign(ctx.store, id);
+  const view = getCampaign(reader, id);
   if (!view) return { error: ctx.fail(`no campaign ${id}. See them all with: atris campaign`, 1) };
   if (view.error) return { error: ctx.fail(`campaign ${id} cannot be read: ${view.error}`, 1) };
   return { view };
@@ -326,7 +336,7 @@ function renderList(views) {
   return lines.join('\n');
 }
 
-function renderShow(view) {
+function renderShow(view, reader) {
   const next = nextMove(view).text;
   const lines = [`${clip(view.title)}  (${view.id})`, ''];
   const row = (label, value) => lines.push(`${label.padEnd(9)} ${value}`);
@@ -346,9 +356,8 @@ function renderShow(view) {
   // Ratings read the full campaign history. Only seated views display them.
   if (view.seats.length) {
     try {
-      const { openCampaignStore: openStore } = require('../lib/campaign-store');
       const { summarizeStoreRsi } = require('../lib/campaign-rsi');
-      const summary = summarizeStoreRsi(openStore(process.cwd()));
+      const summary = summarizeStoreRsi(reader || openCampaignStore(process.cwd()));
       for (const m of summary.members || []) {
         if (m && m.member && typeof m.overall === 'number') ovrByMember.set(m.member, m.overall);
       }
@@ -578,10 +587,11 @@ function describeCloudRun(data) {
 function cmdShow(args, ctx) {
   const id = parseCampaignSelector(positionals(args)[1]);
   if (!id) return ctx.fail('use atris campaign show with a campaign id or dashboard link');
-  const { view, error } = requireCampaign(ctx, id);
+  const reader = ctx.asJson ? ctx.store : reportReader(ctx.store, id);
+  const { view, error } = requireCampaign(ctx, id, reader);
   if (error !== undefined) return error;
   const schedule = schedules.readSchedule(ctx.campaignHome, view.id);
-  const text = ctx.asJson ? '' : renderShow(view) + (schedule ? `\nschedule  ${schedules.describe(schedule)}` : '');
+  const text = ctx.asJson ? '' : renderShow(view, reader) + (schedule ? `\nschedule  ${schedules.describe(schedule)}` : '');
   ctx.out(text, { ok: true, campaign: view, next: decide(view), schedule });
   return 0;
 }
@@ -628,8 +638,9 @@ async function cmdJudge(args, ctx) {
 
 async function cmdRsi(args, ctx) {
   const id = positionals(args)[1] || null;
+  const reader = id && args.includes('--no-write') && !args.includes('--loop') ? reportReader(ctx.store, id) : ctx.store;
   if (id) {
-    const { error } = requireCampaign(ctx, id);
+    const { error } = requireCampaign(ctx, id, reader);
     if (error !== undefined) return error;
   }
   const {
@@ -665,7 +676,7 @@ async function cmdRsi(args, ctx) {
     return res.ok ? 0 : 1;
   }
   const rsi = args.includes('--no-write')
-    ? summarizeStoreRsi(ctx.store, id)
+    ? summarizeStoreRsi(reader, id)
     : writeRsiSnapshot(process.cwd(), ctx.store, id);
   if (args.includes('--next')) {
     const nextList = selectNextCampaigns(ctx.store, rsi);
