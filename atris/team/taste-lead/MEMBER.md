@@ -49,7 +49,7 @@ Five. Ship the guide change only after the pictures show it helps. Three review 
 
 ## Where things stand
 
-Read `handoff.md` in this folder first. It holds what shipped, what is open and where every test page lives.
+Read `MISSION.md` in this folder first. It holds what shipped, what is open and where every test page lives.
 
 ## Proof standard
 

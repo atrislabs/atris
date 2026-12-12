@@ -1,4 +1,4 @@
-# Taste lead handoff
+# Taste lead mission
 
 Last updated 2026-12-11. Start here.
 
