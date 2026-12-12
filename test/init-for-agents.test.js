@@ -76,6 +76,15 @@ test('init writes FOR_AGENTS and the AGENTS adapter breadcrumb', () => {
     assert.match(result.stdout, /no commands to learn\. tell your agent what you want in plain words\./);
 
     const policyContent = fs.readFileSync(path.join(tempDir, 'atris', 'atris.md'), 'utf8');
+    // The installed protocol and the agent's first read must agree about authority.
+    const packageRoot = path.join(__dirname, '..');
+    assert.equal(policyContent, fs.readFileSync(path.join(packageRoot, 'atris.md'), 'utf8'));
+    assert.equal(policyContent, fs.readFileSync(path.join(packageRoot, 'atris', 'atris.md'), 'utf8'));
+    const agency = policyContent.split('\n').find(line => line.startsWith('- **Agency.**'));
+    assert.match(agency, /push .*branch for review/);
+    assert.match(agency, /financial/);
+    assert.ok(agentsContent.includes(agency));
+    assert.doesNotMatch(agentsContent, /approval, do it for them|display its full output/i);
     assert.match(policyContent, /The three plain fields are the default face on every task view/);
     assert.match(policyContent, /exact\ntitle, context, requirements, files, events, proof, and verifier stay beneath\nthem unchanged/);
   } finally {

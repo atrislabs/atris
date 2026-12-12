@@ -16,7 +16,7 @@ Follow `atris/atris.md` for claims, reviews and approval. A dispatched worker fo
 
 Run the named check directly and exercise the affected runtime. Record changed files, exact command, exit status and observed result. Use `atris task ready <id> --proof "<receipt>" --result "<what changed for the person and why it matters>"` before completing the native goal. Leave `atris task accept <id>` to the human. If interrupted, preserve the copy and leave a handoff.
 
-Stage only intended paths. Use `atris worktree ship --message "<change>" --verify "<check>"` against the published base. A review request, a merge and an npm release are separate outcomes.
+Push routine, reversible work to a review branch after checks without waiting for another prompt. Respect local-only requests and required reviews. Bring unresolved product direction, design, taste or financial decisions to the owner. Stage only intended paths. Use `atris worktree ship --message "<change>" --verify "<check>"` against the published base. A review request, a merge and an npm release are separate outcomes.
 
 <!-- ATRIS_BRAIN_COMPILE:START -->
 ## Atris start-up notes

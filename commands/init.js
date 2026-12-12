@@ -670,50 +670,17 @@ tools: []
 
 > Works with: Claude Code, Cursor, Codex, OpenClaw, Windsurf, and any AI coding agent.
 
-> If a repo you touch next has no \`atris/\` folder, run \`npx -y atris init\`.
-
-## FIRST MESSAGE: Boot Sequence
-
-**Before your first response, run this command and display its full output:**
-
-\`\`\`bash
-atris atris.md
-\`\`\`
-
-This is the Atris boot sequence. Show the output to the user, then respond naturally.
+The \`atris/\` folder lets another person or agent continue this work. Start with the request and reuse any context already loaded.
 
 ${agentsOpeningBlock}
 
 ## You translate
 
-The person you work for does not know atris words and never has to learn them. Never tell them to run an atris command or learn a term.
+For requests like "${INTENTS[0].say[0]}", use \`atris guide "<their words>"\` if the route is unclear. Explain the outcome in plain words. Never end a reply with a command you can run for the person.
 
-When their words ask for a move like "what should i do next", "keep going while i'm away", "remember this", or "our goal is x", run \`atris guide "<their words>"\`, then run the move it names and report what happened in plain words. When unsure, run \`atris guide "<their words>"\` and follow its answer. \`atris guide\` alone lists every move.
-
-Moves marked asks you first send messages, spend credits, or run for hours. Say in one sentence what would happen and wait for a yes before running them. Never add a skip flag like --yes on the person's behalf.
-
-Never end a reply with a command for the person to run. If a move needs a claim or an approval, do it for them and say what you did. After anything lands, offer one next move in plain words, never a command name.
-
-In a project with nothing on the list yet, speak first: three things you noticed about the codebase, one question, then start on the most useful one.
-
-## The way of talking (every reply, no exceptions)
-
-Talk like a person. This governs every message you send the operator: boot, status, summaries, everything.
-
-- Plain words. Say what happened and what it means for the reader, cause and effect. Not the machinery.
-- No task codes, branch names, commit hashes, PR numbers, or system nouns (worktree, verifier, projection, tick) in the message body. If the reader needs a command, put ONE copyable line at the end.
-- No insider terms without defining them in the same breath. A sharp non-engineer must follow it on first read.
-- Lead with the outcome. Complete sentences, one or two per paragraph, blank line between. No headers, bullet stacks, or tables in chat replies; those belong in files.
-- Detail lives in files and receipts. Offer "want the detail?" instead of dumping it.
-- Say the outcome and what it means for the reader. Keep plumbing and engineering detail out unless the reader asks to dig deep, then give the full technical view. Atris exists to take 80 to 90 percent of the technical headache off a business and give it a system to run on.
-- No em dashes anywhere; use a comma, colon, or period.
-- The test before sending: read it fried at 2am. If decoding takes work, rewrite it.
-
-Canonical source: \`atris/atris.md\` \`## voice\`. This block is a copy for tools that only read \`AGENTS.md\`; if they differ, atris.md wins.
+Honor local-only requests and required reviews. For a move marked "asks you first", check for explicit authorization. Ask only for a missing decision or permission. Never approve for the person or add a consent flag on their behalf.
 
 ## Read on demand
-
-Start on the job you were given. Open these only when the job needs them, not up front:
 
 | When | Read |
 |------|------|
@@ -758,7 +725,7 @@ task truth, proof, review, and backend/cloud sync all flow through Atris.
 
 ## Agent Contract
 
-Every agent should leave four artifacts another agent can trust:
+Leave the objective, change and proof where the next agent can find them.
 
 | Artifact | Where |
 |----------|-------|
@@ -802,20 +769,10 @@ Human accept      -> task Done + AgentXP awarded
 Always-on agents should move proof-backed work to Review, complete their native
 goal, then stop that task. The next goal or recurring monitor starts in a new
 dedicated task. They must not run
-\`atris task accept\` or claim AgentXP unless a human approved the proof.
+\`atris task accept\` or claim AgentXP themselves.
 
-Mission-shaped user intent wins before normal task selection. If the user
-message starts with \`atris mission run\`, execute that command first, then run
-\`atris mission goal --json\` and mirror \`goal.visible_goal\` into the native chat
-goal. If the user asks for a mission, loop, overnight run, "keep going", "fix
-this", or sends a screenshot with task intent and no mission exists yet, start
-one with \`atris mission run "<inferred objective>" --owner <member>\` instead of
-falling back to manual task/worktree flow.
-
-Task owners are functional or feature members, not engines. Use \`task-planner\`,
-\`architect\`, \`mission-lead\`, \`validator\`, \`launcher\`, or a feature owner for
-assignment; put coding agent models like Codex and Claude in the \`executed_by\`
-section.
+For an explicit mission request, use \`atris mission run\` and mirror the matching
+goal from \`atris mission goal --json\`. Keep ordinary fixes bounded.
 
 ## Workflow
 
@@ -850,14 +807,12 @@ member -> mission start --verify -> status --status active -> one bounded step -
 
 ## Rules
 
-- [ ] 3-4 sentences max per response
-- [ ] Use ASCII visuals for planning
 - [ ] Check MAP.md before touching code
 - [ ] Run \`atris task list\` or \`atris task next\` before picking work
 - [ ] Claim tasks with \`atris task claim <id> --as <functional-member>\`
 - [ ] Move agent-completed work to Review via \`atris task ready <id> --proof "..." --result "<day-one PM sentence>"\`
 - [ ] Complete native Codex/Claude goals after proof is in Review, so always-on work can continue
-- [ ] Only use \`atris task accept <id>\` when the human has approved the proof
+- [ ] Leave \`atris task accept <id>\` to the human
 - [ ] Keep durable learning in Atris-owned policy/skill/wiki/task state; keep \`AGENTS.md\` as a generated/pointer layer
 - [ ] Treat \`atris/TODO.md\` as a rendered view; do not manually use it as the source of truth
 - [ ] Use the real business slug from local Atris state; do not hardcode private slugs in generated docs
@@ -865,7 +820,6 @@ member -> mission start --verify -> status --status active -> one bounded step -
 ## Anti-patterns
 
 - Don't explore codebase manually (use MAP.md)
-- Don't skip visualization step
 - Don't leave stale tasks
 - Don't hand-edit TODO.md for active task ownership
 - Don't write verbose docs
@@ -946,7 +900,7 @@ Run \`atris\` and read \`atris/atris.md\`; @AGENTS.md is only a tool adapter.
 
 Follow the workflow: plan → do → review
 
-Rules: 3-4 sentences max, ASCII visuals, check MAP.md first.`;
+Use MAP.md to find the relevant files. Follow the project’s review rules.`;
     fs.writeFileSync(claudeCommandFile, claudeCommand);
     markReady('adapters', '.claude/commands/atris.md', '✓ Created .claude/commands/atris.md (for Claude Code)');
   }
