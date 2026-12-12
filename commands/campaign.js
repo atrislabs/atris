@@ -342,15 +342,18 @@ function renderShow(view) {
   if (view.lead) row('lead', view.lead);
   if (view.bet) row('bet', `${view.bet.text}${view.bet.wrong_if ? ` · wrong if ${view.bet.wrong_if}` : ''}`);
   if (view.parent) row('parent', view.parent);
-  let ovrByMember = new Map();
-  try {
-    const { openCampaignStore: openStore } = require('../lib/campaign-store');
-    const { summarizeStoreRsi } = require('../lib/campaign-rsi');
-    const summary = summarizeStoreRsi(openStore(process.cwd()));
-    for (const m of summary.members || []) {
-      if (m && m.member && typeof m.overall === 'number') ovrByMember.set(m.member, m.overall);
-    }
-  } catch {}
+  const ovrByMember = new Map();
+  // Ratings read the full campaign history. Only seated views display them.
+  if (view.seats.length) {
+    try {
+      const { openCampaignStore: openStore } = require('../lib/campaign-store');
+      const { summarizeStoreRsi } = require('../lib/campaign-rsi');
+      const summary = summarizeStoreRsi(openStore(process.cwd()));
+      for (const m of summary.members || []) {
+        if (m && m.member && typeof m.overall === 'number') ovrByMember.set(m.member, m.overall);
+      }
+    } catch {}
+  }
   const formatSeat = (s) => {
     const ovr = ovrByMember.has(s.member) ? `${ovrByMember.get(s.member)} ovr` : '';
     const detail = [s.role, ovr].filter(Boolean).join(' · ');
@@ -578,7 +581,7 @@ function cmdShow(args, ctx) {
   const { view, error } = requireCampaign(ctx, id);
   if (error !== undefined) return error;
   const schedule = schedules.readSchedule(ctx.campaignHome, view.id);
-  const text = schedule ? `${renderShow(view)}\nschedule  ${schedules.describe(schedule)}` : renderShow(view);
+  const text = ctx.asJson ? '' : renderShow(view) + (schedule ? `\nschedule  ${schedules.describe(schedule)}` : '');
   ctx.out(text, { ok: true, campaign: view, next: decide(view), schedule });
   return 0;
 }
