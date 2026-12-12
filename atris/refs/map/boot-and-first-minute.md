@@ -2,6 +2,8 @@
 
 What runs when a session starts: activate, brain, setup, the first-minute view and the context gatherer. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- Guide updates use `syncGuide` for init and sync. `refreshInstalledGuide` also runs after npm upgrades and at packaged startup. Both live in `lib/project-guide.js`. When changing the root guide, run `node --test test/project-guide.test.js` and add the printed fingerprint to `lib/guide-history.json`. Keep past entries so older guides can update directly.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash
