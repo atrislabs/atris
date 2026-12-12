@@ -541,3 +541,78 @@ test('element repeating message schedules fire on due clock ticks and never doub
   assert.equal(secondOut.fired[0].card_id, dueOut.fired[0].card_id);
   assert.equal(secondOut.fired[0].run_count, 2);
 });
+
+test('Element review pages by one or three and never acts on piped input', async t => {
+  const ctx = project(t);
+  for (const title of ['Review pricing', 'Review stock', 'Review orders', 'Review returns']) {
+    feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Customers are waiting', env: ctx.env });
+  }
+  const read = (...args) => JSON.parse(execFileSync(process.execPath, [BIN, 'element', 'review', ...args, '--json'], {
+    cwd: ctx.root, env: { ...process.env, ...ctx.env }, input: 'no\nyes\n', encoding: 'utf8',
+  }));
+  const first = read();
+  assert.equal(first.cards.length, 1);
+  const three = read('3');
+  assert.equal(three.cards.length, 3);
+  assert.equal(three.cards[0].id, first.cards[0].id);
+  const last = read('--limit', '3', '--cursor', three.next_cursor);
+  assert.equal(last.cards.length, 1);
+  assert.ok(!three.cards.some(c => c.id === last.cards[0].id));
+  assert.equal(last.next_cursor, null);
+  const invalid = await captureRun(['review', '2', '--json'], { cwd: ctx.root, env: ctx.env });
+  assert.equal(invalid.code, 1);
+});
+
+test('review pins decisions to the original card and done leaves the rest alone', async t => {
+  const ctx = project(t);
+  const add = title => feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Customers are waiting', env: ctx.env }).card;
+  ['Review pricing', 'Review stock', 'Review orders'].forEach(add);
+  const opts = { cwd: ctx.root, env: ctx.env };
+  const { cards } = JSON.parse((await captureRun(['review', '3', '--json'], opts)).stdout);
+  let arrival;
+  const answers = ['yes 4', 'no 2', 'no 2', 'approve', 'done'];
+  const result = await captureRun(['review', '3'], { ...opts, deps: {
+    startRun: () => ({ started: true, run_id: 'sim-review' }),
+    reviewAsk: () => {
+      arrival ??= add('Review new prices');
+      assert.ok(answers.length);
+      return answers.shift();
+    },
+  } });
+  assert.equal(result.code, 0, result.stdout);
+  assert.equal(answers.length, 0);
+  const current = card => feed.readCard(ctx.root, card.id, { env: ctx.env });
+  assert.equal(current(cards[0]).decision.choice, 'approve');
+  assert.equal(current(cards[2]).needs_decision, true);
+  assert.equal(current(arrival).needs_decision, true);
+  assert.ok(!feed.listCards(ctx.root, { env: ctx.env }).cards.some(c => c.id === cards[1].id));
+});
+
+test('Element review lets agents read but keeps approvals with people', async t => {
+  const ctx = project(t);
+  const { card } = feed.proposeCard(ctx.root, { as: 'scout', title: 'Review inventory', why: 'Buyers need stock', env: ctx.env });
+  const replies = ['yes', 'done'];
+  const result = await captureRun(['review'], {
+    cwd: ctx.root, env: { ...ctx.env, CODEX_THREAD_ID: 'fixture' },
+    deps: { reviewAsk: () => replies.shift(), startRun: () => assert.fail('agent started work') },
+  });
+  assert.match(result.stdout, /Review inventory/);
+  assert.match(result.stdout, /Only a person/);
+  assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).needs_decision, true);
+});
+
+test('Element stops when another person acts on the displayed card', async t => {
+  const ctx = project(t);
+  const { card } = feed.proposeCard(ctx.root, { as: 'scout', title: 'Review the estimate', why: 'Prices changed', env: ctx.env });
+  const result = await captureRun(['review'], {
+    cwd: ctx.root, env: ctx.env, deps: {
+      reviewAsk() {
+        feed.dismissCards(ctx.root, [card.id], { env: ctx.env });
+        return 'yes';
+      },
+      startRun: () => assert.fail('stale approval'),
+    },
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /card changed/);
+});
