@@ -59,6 +59,7 @@ test('business deploy reports failed workspace uploads and exits nonzero after t
       env: {
         ...process.env,
         HOME: home,
+        ATRIS_APP_URL: 'https://atris.ai/',
         ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`,
         ATRIS_SKIP_UPDATE_CHECK: '1',
       },
@@ -67,7 +68,7 @@ test('business deploy reports failed workspace uploads and exits nonzero after t
     assert.equal(res.status, 1, res.stderr || res.stdout);
     assert.match(res.stdout, /  Failed: bad\.txt \(workspace is read only\)/);
     assert.match(res.stdout, /  Uploaded: good\.txt/);
-    assert.match(res.stdout, /  Dashboard: https:\/\/atris\.ai\/dashboard\/gm\/biz-1/);
+    assert.match(res.stdout, /  Dashboard: https:\/\/atris\.ai\/dashboard\/biz-1/);
     assert.match(res.stdout, /  1 of 2 files failed to upload/);
     assert.equal(requests.length, 3);
   } finally {

@@ -17,12 +17,13 @@
  *   atris computer recruiting      : Open the recruiting workflow shortcut
  */
 
+const { businessDashboardUrl } = require('../lib/dashboard-links');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { loadCredentials } = require('../utils/auth');
 const api = require('../utils/api');
-const { getApiBaseUrl, getAppBaseUrl } = api;
+const { getApiBaseUrl } = api;
 const { businessWorkspaceBase, loadBusinesses, saveBusinesses } = require('./business');
 const {
   engineLoginSeatError,
@@ -426,7 +427,6 @@ async function computerCreate(token, args = [], defaults = {}) {
   });
   await bootstrapBusinessComputerRuntime(token, { ...ctx, workspaceId }, 'computer-create');
 
-  const appBase = getAppBaseUrl();
   console.log('');
   console.log(`Computer created: ${workspaceId}`);
   console.log(`  Name:      ${workspace.name || options.name}`);
@@ -434,7 +434,7 @@ async function computerCreate(token, args = [], defaults = {}) {
   console.log(`  Business:  ${ctx.businessName}`);
   console.log(`  Status:    ${status}`);
   if (endpoint) console.log(`  Endpoint:  ${endpoint}`);
-  console.log(`  Dashboard: ${appBase}/dashboard/gm/${ctx.businessId}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(ctx.businessId)}`);
   const owner = ctx.slug || ctx.businessId;
   if (options.setDefault || !ctx.workspaceId) {
     console.log(`  Default:   now ${workspaceId}`);

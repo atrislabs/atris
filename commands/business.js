@@ -1,3 +1,4 @@
+const { accountSettingsUrl, businessDashboardUrl } = require('../lib/dashboard-links');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -1015,7 +1016,7 @@ async function createBusinessInternal(name, flags = [], mode = 'auto') {
   if (kind && noHire) console.log(`  Team: ${kind} (six seats)`);
   else if (kind) await hireBusinessTeam(biz.id, kind, schedule, creds.token);
   console.log(`  Agent:     ${biz.agent_id || '(none)'}`);
-  console.log(`  Dashboard: https://atris.ai/dashboard/gm/${biz.id}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(biz.id)}`);
   if (shouldCreateCanonicalWorkspace) {
     console.log(renderBusinessCreatedNextSteps(biz, workspaceRoot));
   }
@@ -1220,6 +1221,7 @@ async function shipBusiness(...args) {
 
   console.log('');
   console.log(`  ${label}${slug ? ` (${slug})` : ''}`);
+  if (payload.business_id) console.log(`  Dashboard: ${businessDashboardUrl(payload.business_id)}`);
   if (pageUrl) console.log(`  Public page: ${pageUrl}`);
   if (kind && noHire) console.log(`  Team: ${kind} (six seats)`);
   else if (kind) await hireBusinessTeam(payload.business_id, kind, schedule, creds.token);
@@ -1263,6 +1265,7 @@ async function businessStatus(slug) {
   console.log(`  Apps:     ${apps}`);
   if (biz.workspace_id) console.log(`  Workspace: ${biz.workspace_id.slice(0, 12)}...`);
   console.log(`  Created:  ${biz.created_at ? biz.created_at.split('T')[0] : '?'}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(resolved.business_id)}`);
   console.log('');
 }
 
@@ -1523,7 +1526,7 @@ async function deployBusiness(slug) {
   }
 
   console.log(`\n  Deployed ${uploadCount} files to ${bizConfig.name}`);
-  console.log(`  Dashboard: https://atris.ai/dashboard/gm/${bizConfig.business_id}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(bizConfig.business_id)}`);
   if (uploadFailureCount > 0) {
     console.log(`  ${uploadFailureCount} of ${uploadTotal} files failed to upload`);
     process.exitCode = 1;
@@ -1667,7 +1670,7 @@ async function quickstart() {
   Optional:
      atris sync --watch
      atris business connect slack --business my-company
-     atris business connect github --business my-company
+     connect github at ${accountSettingsUrl()}
 
      atris business notify digest --business my-company
      (get 1 email/day instead of every notification)
@@ -1727,6 +1730,10 @@ async function businessCommand(subcommand, ...args) {
   // takes a positional name/slug.
   if (!subcommand || isHelpToken(subcommand)) {
     printBusinessHelp();
+    return;
+  }
+  if (subcommand === 'connect' && isHelpToken(args[0])) {
+    require('./business-connect').showConnectHelp();
     return;
   }
   if (subcommand === 'begin' && args.some(isHelpToken)) {

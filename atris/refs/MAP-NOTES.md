@@ -1,5 +1,6 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
+- Web destinations use `lib/dashboard-links.js` (`businessDashboardUrl`, `accountSettingsUrl`) with the app host from `utils/api.js` (`getAppBaseUrl`). Test with `node --test test/dashboard-links.test.js test/business-connect.test.js test/business-deploy.test.js test/computer-create.test.js test/business-ship.test.js`.
 - Fresh walks check arrival even on resumed cards in `lib/element-walk.js:59`, then handle a confirmed handoff at line 156. Contributions are validated in `lib/feed-room.js:174`. The optional background request observes the team limits in `lib/feed-team.js:1394`. Run `node --test test/element-walk.test.js test/element-fresh.test.js`.
 - For Element voice walks, `lib/element-cycle.js` (`filterCycleCards`) limits the default feed by arrival time. `lib/feed-room.js` (`addResult`) saves the recap and evidence. `lib/element-publish.js` (`publish`) sends it to a business. `lib/element-walk.js` (`walk`, `formatSpokenCard`) handles playback, confirmation and offline evidence. The walkthrough runs in `test/element-walk.test.js`.
 
