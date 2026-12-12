@@ -275,9 +275,10 @@ async function help() {
   console.log('');
   console.log('Subcommands:');
   console.log('  create <slug> [--recipe <name>] [--surfaces web,ios] [--json]  plan an app locally');
+  console.log('  link <slug> --app-id <uuid> [--cloud-slug <name>] [--json]  verify ownership and save a local link');
   console.log('  review <slug> [--json]          review local aggregate readings');
-  console.log('  recipes  neighborhood, concert, venue, agent, site, custom');
-  console.log('  surfaces  web, ios, android, site, agent, api, desktop, device');
+  console.log('  --recipe choices    neighborhood, concert, venue, agent, site, custom');
+  console.log('  --surfaces choices  web, ios, android, site, agent, api, desktop, device');
   console.log('  init <slug> [--runtime <kind>]  Scaffold a new app folder');
   console.log('  list                            List apps in this workspace');
   console.log('  show <slug>                     Print the APP.md for an app');
@@ -292,9 +293,10 @@ async function appCommand(subcommand, ...args) {
   try {
     switch (subcommand) {
       case 'create':
+      case 'link':
       case 'review':
         if (args.includes('--help') || args.includes('-h')) return help();
-        return require('../lib/app-product').run(subcommand, args, workspaceRoot(), templateFor, readmeFor);
+        return await require('../lib/app-product').run(subcommand, args, workspaceRoot(), templateFor, readmeFor);
       case 'init':
         await init(args[0], parseRuntimeFlag(args));
         break;

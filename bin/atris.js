@@ -159,7 +159,7 @@ const helpRequested = updateCommand === 'help'
   || updateArgs[0] === 'help';
 const jsonRequested = process.argv.slice(2).includes('--json');
 const dryRunRequested = updateArgs.includes('--dry-run');
-const localAppPlan = updateCommand === 'app' && ['create', 'review'].includes(updateArgs[0]);
+const localAppPlan = updateCommand === 'app' && ['create', 'review', 'link'].includes(updateArgs[0]);
 const skipUpdateCheck = Boolean(localAppPlan || dryRunRequested || updateCommand === 'upgrade' || process.env.ATRIS_SKIP_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || helpRequested || jsonRequested);
 // Local-only commands make no registry call and start no background install.
 // sentinel prints its own one-line notice at the end of the run instead.

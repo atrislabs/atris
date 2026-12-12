@@ -36,18 +36,25 @@ function fixture(t) {
 }
 
 test('offline concert plan works with the existing app manifest and aggregate review', t => {
-  const { cwd, apps, ok } = fixture(t);
+  const { cwd, apps, ok, invoke } = fixture(t);
   const plan = JSON.parse(ok('create', 'encore', '--recipe', 'concert', '--surfaces', 'ios,web', '--json'));
   const dir = path.join(apps, 'encore');
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'atris.product.json'))), plan);
   assert.equal(plan.app_id, null);
+  const args = ['link', 'encore', '--app-id', 'ab2a00f6-df67-4ea8-8583-6f638a107954'];
+  assert.match(invoke(...args).stderr, /--cloud-slug/);
+  assert.match(invoke(...args, '--cloud-slug', 'encore-music').stderr, /atris login/);
   assert.equal(plan.discovery, 'off');
   assert.equal(plan.agentAccess, 'off');
   assert.deepEqual(plan.surfaces, ['ios', 'web']);
   assert.ok(plan.capabilities.includes('Network') && plan.capabilities.includes('Media'));
   const manifest = ok('show', 'encore', '--json');
   assert.match(manifest, /^---\nschema_version: 1/);
-  assert.match(manifest, /surfaces: \[ios, web\]/);
+  const header = require('../lib/member-core').parseFrontmatter(manifest);
+  assert.equal(header.slug, 'encore');
+  assert.equal(header.runtime, 'local');
+  assert.deepEqual(header.surfaces, ['ios', 'web']);
+  assert.match(manifest, /\n---\n# Encore\n/);
   assert.match(manifest, /https:\/\/atris.ai\/kit\/index.md/);
   assert.match(ok('list', '--json'), /encore/);
   assert.match(fs.readFileSync(path.join(dir, '.gitignore'), 'utf8'), /metrics\.json/);

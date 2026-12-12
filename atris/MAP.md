@@ -17,7 +17,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 
 | Task | Primary path | Notes |
 |------|--------------|-------|
-| plan and review an app offline | `commands/app.js`, `lib/app-product.js`, `lib/app-review.js` | `app create` writes a local plan under apps. `app review` reads aggregate measurements. |
+| plan, link and review an app | `commands/app.js`, `lib/app-product.js`, `lib/app-link.js`, `lib/app-review.js` | `app create` and `app review` run offline. `app link` checks ownership before saving a local app ID. |
 | shipped brief and undo | `lib/shipped-brief.js`, `commands/element.js`, `lib/element-inspect.js`, `lib/orb-context.js`, `commands/orb.js` | recent changes, held decisions, safe revert, local viewer and Orb suggestion |
 | publish a result for a voice walk | `commands/element.js`, `lib/element-publish.js`, `lib/feed-room.js`, `lib/shipped-brief.js`, `commands/computer.js` | `element result` saves a recap, worker and linked evidence. `element publish --to <business> --from-shipped` sends landed changes once per destination. Add `--dry-run` to preview. |
 | start a fresh voice walk | `commands/element.js`, `lib/element-walk.js`, `lib/feed-team.js`, `test/element-fresh.test.js` | Use `element walk start --person <listener> --json` on one destination. Keep the listener stable across hosts. Read only card.spoken. After playback, confirm with `walk heard <id>` or pass `--heard <id>` on the next start. Never confirm merely prefetched cards. Retry an interrupted handoff. An old decision stays in review until a member publishes what changed as a fresh update. With no cycle configured the window is 12 hours. |
