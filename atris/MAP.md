@@ -26,6 +26,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 | cli entrypoint and command router | `bin/atris.js` | dispatch chain, knownCommands, help |
 | known commands list | `lib/known-commands.js` | command names and typo suggestions defined via `suggestCommands` |
 | plain english to a command | `lib/intents.js`, `commands/guide.js` | `atris guide`; maps natural phrases to CLI commands |
+| project guide updates | `lib/project-guide.js`, `commands/update.js`, `commands/sync.js` | refresh shipped guides on upgrade, sync or next packaged boot and preserve local notes |
 | project initialization | `commands/init.js`, `commands/sync.js`, `lib/gitignore.js`, `lib/init-commit.js` | project initialization implemented here; `init` and `update` scaffold user projects and initial setup commit |
 | first minute boot flow | `lib/first-minute.js`, `commands/activate.js`, `lib/context-gatherer.js` | bare `atris` screen, context activation, and first-contact gatherer |
 | start-up status screen | `bin/atris.js` (`showWelcomeVisualization`), `lib/plain-status.js`, `lib/team-lineup.js` | the `atris atris.md` screen agents and people read at session start, written as whole sentences |

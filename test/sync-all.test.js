@@ -9,6 +9,7 @@ const { buildSyncAllPlan, syncWorkspaceTemplate, SYNC_ALL_FILES } = require('../
 // The atris-cli package root is the real source of truth. We pass it in
 // as pkgRoot so tests use the live canonical files for content comparison.
 const PKG_ROOT = path.resolve(__dirname, '..');
+const shipped = fs.readFileSync(path.join(PKG_ROOT, 'atris.md'), 'utf8');
 
 function cleanup(cwd) {
   try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {}
@@ -63,7 +64,7 @@ test('atris-business/* with canonical atris.md → still skipped', () => {
     const customer = mkProject(
       root,
       'atris-business/acme',
-      '# atris\n\nAtris exists because agents make work fast but unsafe\n'
+      shipped
     );
     const { plan } = buildSyncAllPlan({ root, pkgRoot: PKG_ROOT });
     const entry = findPlan(plan, customer);
@@ -82,7 +83,7 @@ test('business.json + canonical atris.md (dev repo like atris-cli) → syncs', (
     const devRepo = mkProject(
       root,
       'some-dev-repo',
-      '# atris\n\nAtris exists because agents make work fast but unsafe\n',
+      shipped,
       { businessJson: true }
     );
     const { plan } = buildSyncAllPlan({ root, pkgRoot: PKG_ROOT });
@@ -130,33 +131,37 @@ test('customized atris.md title → flagged as customized, skipped', () => {
   }
 });
 
-test('old generic template → not customized, syncs', () => {
+test('a legacy heading alone cannot authorize overwriting project instructions', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-sync-oldgeneric-'));
   try {
     const oldRepo = mkProject(
       root,
       'legacy-repo',
-      '# atris.md\n\n> Drop this file anywhere. AI agent team activates.\n'
+      '# atris.md\n\n> Drop this file anywhere. AI agent team activates.\n\nLocal rules only.\n'
     );
     const { plan } = buildSyncAllPlan({ root, pkgRoot: PKG_ROOT });
     const entry = findPlan(plan, oldRepo);
     assert.strictEqual(entry.isBusiness, false);
-    assert.strictEqual(entry.isCustomized, false, 'old generic template must sync');
+    assert.strictEqual(entry.isCustomized, true);
   } finally {
     cleanup(root);
   }
 });
 
-test('new canonical atris.md → not customized, syncs', () => {
+test('canonical atris.md with appended notes gets a guide update', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-sync-canonical-'));
   try {
     const newRepo = mkProject(
       root,
       'new-repo',
-      '# atris\n\nAtris exists because agents make work fast but unsafe\n'
+      shipped + '\n## Project notes\n'
     );
-    const { plan } = buildSyncAllPlan({ root, pkgRoot: PKG_ROOT });
+    const pkgRoot = path.join(root, 'package');
+    fs.mkdirSync(pkgRoot);
+    fs.writeFileSync(path.join(pkgRoot, 'atris.md'), '# Next release\n');
+    const { plan } = buildSyncAllPlan({ root, pkgRoot });
     const entry = findPlan(plan, newRepo);
+    assert.deepStrictEqual(entry.changes, ['atris.md']);
     assert.strictEqual(entry.isBusiness, false);
     assert.strictEqual(entry.isCustomized, false);
   } finally {

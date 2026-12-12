@@ -135,15 +135,17 @@ test('atris update gives a legacy project the four lines in AGENTS.md and CLAUDE
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-update-four-lines-legacy-'));
   try {
     const { home, project } = makeLegacyProject(dir);
+    const file = path.join(project, 'atris', 'atris.md');
+    // The synthetic edit above removed text from inside the guide. Adapters
+    // should still get their fallback rules, but the edited guide is private.
+    const edited = fs.readFileSync(file, 'utf8');
     runAtris(project, home, ['update', '--yes']);
     assertLegacyUpgraded(project);
-    assert.deepEqual(
-      extractOpeningLines(fs.readFileSync(path.join(project, 'atris', 'atris.md'), 'utf8')).split('\n'),
-      sourceBullets,
-      'update refreshes atris/atris.md itself',
-    );
+    assert.equal(fs.readFileSync(file, 'utf8'), edited);
+    fs.unlinkSync(file);
     runAtris(project, home, ['update', '--yes']);
     assertLegacyUpgraded(project);
+    assert.deepEqual(extractOpeningLines(fs.readFileSync(file, 'utf8')).split('\n'), sourceBullets);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

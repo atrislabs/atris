@@ -1,4 +1,5 @@
 const fs = require('fs');
+const { syncGuide } = require('../lib/project-guide');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
 const { syncAllHarnessHooks } = require('../lib/harness-hooks');
 const path = require('path');
@@ -601,6 +602,18 @@ function syncAtris(options = {}) {
       return;
     }
 
+    if (target === 'atris.md') {
+      const action = syncGuide(process.cwd(), { dryRun, create: true });
+      if (action === 'updated') {
+        console.log(`${dryRun ? 'Would update' : '✓ Updated'} ${target}`);
+        updated++;
+      } else {
+        if (action === 'custom') console.log('- kept your custom atris/atris.md');
+        skipped++;
+      }
+      return;
+    }
+
     const currentContent = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, 'utf8') : '';
     const newContent = fs.readFileSync(sourceFile, 'utf8');
 
@@ -966,17 +979,14 @@ function buildSyncAllPlan({ root, pkgRoot, filesToSync = SYNC_ALL_FILES } = {}) 
         if (!/^#\s+Atris Boot Protocol/i.test(head)) isBusiness = false;
       } catch {}
     }
-    let isCustomized = false;
-    if (!isSelf && !isBusiness) {
-      try {
-        const head = fs.readFileSync(path.join(atrisDir, 'atris.md'), 'utf8').slice(0, 500);
-        const isNewCanonical = /^#\s+atris\s*\n\nAtris exists because/m.test(head);
-        const isOldGeneric = /^#\s+atris\.md\s*\n\n>\s+Drop this file anywhere/m.test(head);
-        if (!isNewCanonical && !isOldGeneric) isCustomized = true;
-      } catch {}
-    }
+    const guide = isBusiness || isSelf ? null : syncGuide(projectRoot, { pkgRoot, dryRun: true });
+    const isCustomized = guide === 'custom' || guide === 'missing';
     const changes = [];
     for (const { source, target } of filesToSync) {
+      if (target === 'atris.md' && guide) {
+        if (guide === 'updated') changes.push(target);
+        continue;
+      }
       const sourceFile = path.join(pkgRoot, source);
       const targetFile = path.join(atrisDir, target);
       if (!fs.existsSync(sourceFile)) continue;
@@ -1056,6 +1066,10 @@ function _executeSyncAll(plan, pkgRoot, filesToSync, root) {
     if (p.isBusiness || p.isCustomized || p.changes.length === 0) continue;
     const atrisDir = path.join(p.projectRoot, 'atris');
     for (const { source, target } of filesToSync) {
+      if (target === 'atris.md') {
+        if (p.changes.includes(target)) syncGuide(p.projectRoot, { pkgRoot });
+        continue;
+      }
       const sourceFile = path.join(pkgRoot, source);
       const targetFile = path.join(atrisDir, target);
       if (!fs.existsSync(sourceFile)) continue;
