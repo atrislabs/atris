@@ -1,5 +1,6 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
+- Offline app plans use `commands/app.js` (appCommand), `lib/app-product.js` (run) and `lib/app-review.js` (reviewProduct). `lib/app-link.js` (linkProduct) verifies a cloud owner by GET. Run `node --test test/app-command.test.js test/app-product.test.js test/app-review.test.js test/app-link.test.js`.
 - Fresh walks check arrival even on resumed cards in `lib/element-walk.js:59`, then handle a confirmed handoff at line 156. Contributions are validated in `lib/feed-room.js:174`. The optional background request observes the team limits in `lib/feed-team.js:1394`. Run `node --test test/element-walk.test.js test/element-fresh.test.js`.
 - For Element voice walks, `lib/element-cycle.js` (`filterCycleCards`) limits the default feed by arrival time. `lib/feed-room.js` (`addResult`) saves the recap and evidence. `lib/element-publish.js` (`publish`) sends it to a business. `lib/element-walk.js` (`walk`, `formatSpokenCard`) handles playback, confirmation and offline evidence. The walkthrough runs in `test/element-walk.test.js`.
 

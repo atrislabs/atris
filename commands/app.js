@@ -56,13 +56,13 @@ function parseRuntimeFlag(args) {
   return val;
 }
 
-function templateFor(slug, runtime) {
+function templateFor(slug, runtime, plan) {
   const header = [
     '---',
     'schema_version: 1',
     `name: ${slug}`,
     `slug: ${slug}`,
-    `description: One-line description of what ${slug} does.`,
+    `description: ${plan?.mission || `One-line description of what ${slug} does.`}`,
     'access: business',
     `runtime: ${runtime}`,
     'vault: atris-kms',
@@ -92,7 +92,7 @@ function templateFor(slug, runtime) {
       '# schedule: "0 9 * * *"  # uncomment for cron',
       '# member: treasury        # optional inherit',
       '# skills: []              # optional inherit',
-      'surfaces: [web]',
+      `surfaces: [${plan ? plan.surfaces.join(', ') : 'web'}]`,
       'render: inline',
       'monetization:',
       '  price_credits: 0',
@@ -168,7 +168,7 @@ function templateFor(slug, runtime) {
     );
   }
 
-  return header.join('\n') + body;
+  return header.join('\n') + (plan ? require('../lib/app-product').instructions(plan) : body);
 }
 
 function readmeFor(slug) {
@@ -274,6 +274,11 @@ async function help() {
   console.log('atris app, manage APP.md manifests');
   console.log('');
   console.log('Subcommands:');
+  console.log('  create <slug> [--recipe <name>] [--surfaces web,ios] [--json]  plan an app locally');
+  console.log('  link <slug> --app-id <uuid> [--cloud-slug <name>] [--json]  verify ownership and save a local link');
+  console.log('  review <slug> [--json]          review local aggregate readings');
+  console.log('  --recipe choices    neighborhood, concert, venue, agent, site, custom');
+  console.log('  --surfaces choices  web, ios, android, site, agent, api, desktop, device');
   console.log('  init <slug> [--runtime <kind>]  Scaffold a new app folder');
   console.log('  list                            List apps in this workspace');
   console.log('  show <slug>                     Print the APP.md for an app');
@@ -287,6 +292,11 @@ async function help() {
 async function appCommand(subcommand, ...args) {
   try {
     switch (subcommand) {
+      case 'create':
+      case 'link':
+      case 'review':
+        if (args.includes('--help') || args.includes('-h')) return help();
+        return await require('../lib/app-product').run(subcommand, args, workspaceRoot(), templateFor, readmeFor);
       case 'init':
         await init(args[0], parseRuntimeFlag(args));
         break;
