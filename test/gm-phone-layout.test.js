@@ -566,3 +566,50 @@ test('layout: on the team card the footer does not offer the team again; on ever
   const rows = (await measurePhoneCards()).filter(r => cases.includes(r.case));
   assert.deepEqual(rows.map(r => [r.case, r.probe.teamLink]), [['home', true], ['idea', true], ['team', false], ['member', true], ['deck', true], ['swap', true], ['wait', true]]);
 });
+
+// the Orb 1-on-1: a flow reply keeps its box open, shows the turns above it,
+// the team it handed work to, an off-screen nudge, and the model in the footer
+test('layout: a flow reply shows the thread, delegated work, the irl nudge, an open box, and the orb model in the footer', { skip, timeout: 90000 }, async () => {
+  const card = {
+    id: 'flow-1', kind: 'reply', flow: true, title: 'sure. builder has the pricing page.', options: [],
+    thread: [{ who: 'owner', text: 'can someone fix pricing' }, { who: 'orb', text: 'on it' }],
+    delegated: [{ member: 'builder', task: 'fix the pricing page', status: 'started' }, { member: 'writer', task: '<b>x</b>', status: 'failed' }],
+    irl: { action: 'call Sam about the renewal', why: 'it closes friday' },
+    input: { placeholder: 'say something', max: 2000, action: 'say' },
+  };
+  const env = () => ({ ok: true, card, status: 'ready', queue: 0, team_working: 0, needs_you: 0, orb_model: { engine: 'claude', model: 'opus-5.5', label: 'opus 5.5', source: 'roster' } });
+  const desk = { card: () => env(), act: async () => { return { status: 200, body: env() }; } };
+  const out = await trace.onPhone(desk, CHROME, async (p) => {
+    await p.until("Boolean(document.querySelector('#bet .irl-card'))", 'the flow card', 8000);
+    const seen = await p.run(`(function () {
+      var m = document.getElementById('orb-model'), b = document.getElementById('bet');
+      var t = b.querySelector('.thread.flow'), h = b.querySelector('h1');
+      return {
+        model: m.hidden ? null : m.textContent, aria: m.getAttribute('aria-label'),
+        threadAbove: Boolean(t && (t.compareDocumentPosition(h) & 4)),
+        rows: Array.prototype.map.call(b.querySelectorAll('.delegated li'), function (li) { return li.textContent; }),
+        bold: b.querySelectorAll('.delegated b').length,
+        irl: b.querySelector('.irl-card .irl-action').textContent, why: b.querySelector('.irl-card .irl-why').textContent,
+        open: Boolean(b.querySelector('.sayline .field.stay input')), max: (b.querySelector('.sayline input') || {}).maxLength,
+      };
+    })()`);
+    await new Promise(r => setTimeout(r, 1500));
+    // the server side of { open: 'orb_model' } belongs to gm-phone.js; here, the tap's request
+    await p.run("(function () { var f = window.fetch; window.__sent = []; window.fetch = function (u, o) { if (o && o.body) window.__sent.push(JSON.parse(o.body)); return f.apply(this, arguments); }; document.getElementById('orb-model').click(); })()");
+    await new Promise(r => setTimeout(r, 300));
+    seen.sent = await p.run("window.__sent.map(function (b) { return b.open; })");
+    return seen;
+  }, { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  const show = JSON.stringify(out, null, 1);
+  assert.equal(out.model, 'opus 5.5', show);
+  assert.equal(out.aria, 'orb model: opus 5.5. tap to change', show);
+  assert.equal(out.threadAbove, true, show);
+  assert.equal(out.rows.length, 2, show);
+  assert.equal(out.bold, 0, show);
+  assert.match(out.rows[0], /builder.*fix the pricing page.*started/, show);
+  assert.equal(out.irl, 'call Sam about the renewal', show);
+  assert.equal(out.why, 'it closes friday', show);
+  assert.equal(out.open, true, show);
+  assert.equal(out.max, 2000, show);
+  assert.deepEqual(out.sent, ['orb_model'], show);
+});

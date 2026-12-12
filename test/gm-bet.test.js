@@ -996,7 +996,7 @@ const tick = () => new Promise(r => setImmediate(r));
 
 // the installs the question cards stand on: 1,400 last week, 1,300 the week before, best 1,550
 const QBUNDLE = { sources: { installs: { data: { last_week: 1400, week_before: 1300 }, best: { best: 1550, weeks: 8 } } } };
-const FALLBACK_CHOICES = [{ id: 'using', label: 'more people using it' }, { id: 'money', label: 'making money from it' }, { id: 'better', label: 'making it better' }];
+const FALLBACK_CHOICES = [{ id: 'push', label: 'kick off a big team push' }, { id: 'unblock', label: 'pick the one thing that matters' }, { id: 'jam', label: 'jam with me on the biggest lever' }];
 
 // the owner answered every question card this week
 function answerEveryQuestion(ledgerFile, root, at) {
@@ -1293,12 +1293,16 @@ test('questions: with none written yet, one generic question shows at once; once
   const h = desk(root, { questions: false });
   const q = h.d.next();
   assert.deepEqual([q.status, q.kind], ['ready', 'question']);
-  assert.deepEqual(q.question, { ask: 'what matters most for this project this month?', line: 'installs rose to 1,400 last week, up from 1,300.', choices: FALLBACK_CHOICES });
-  assert.equal(h.d.answer({ choice: 'money' }).ack, 'got it: making money from it.');
+  // the chief of staff opens from real state: a grounded line, a sharp ask, three moves
+  assert.equal(q.question.ask, 'what should the idle team take on today?');
+  assert.match(q.question.line, /teammates are running/);
+  assert.deepEqual(q.question.choices, FALLBACK_CHOICES);
+  assert.equal(h.d.answer({ choice: 'unblock' }).ack, 'got it: pick the one thing that matters.');
   assert.deepEqual([h.d.next().kind, h.d.view().job], ['wait', { what: 'writing your next idea.' }]);
   // no npm numbers in this workspace: the question stands alone, with no made-up fact
   const plain = desk(workspace(), { questions: false, bundle: null });
-  assert.equal(plain.d.next().question.line, null);
+  // no goal, no installs: the line is the team's real state, never a made-up fact
+  assert.equal(plain.d.next().question.line, '0 of 3 teammates are running and 3 sit idle.');
   // a week later the generic question can come back
   const later = desk(root, { questions: false, ledgerFile: h.ledgerFile, start: NOW + 8 * 24 * 60 * 60 * 1000 });
   assert.equal(later.d.next().kind, 'question');
@@ -1341,14 +1345,14 @@ test('questions: the real writer reads the project files and earlier answers; a 
   const model = list => async (prompt) => { prompts.push(prompt); return { ok: true, text: JSON.stringify(list[prompts.length - 1]) }; };
   const out = await gmBet.generateQuestion({ ...base, deps: { ...fixtureDeps, runModel: model([worded, good]) } });
   assert.deepEqual(out, { ok: true, question: good });
-  assert.match(prompts[0], /Write exactly ONE question for the owner about the product or the business of this project/);
+  assert.match(prompts[0], /Write exactly ONE question that moves this project forward today/);
   assert.match(prompts[0], /- who uses it most\? solo founders/);
   assert.match(prompts[0], /an operating system for small teams of ai agents/);
   assert.match(prompts[0], /never use these words: bet, bets, check date/);
   // the fact gives the reason for its question, or is left out; no talk of how answers are used
   assert.match(prompts[0], /- fact: the plain reason this question matters now/);
   assert.match(prompts[0], /if nothing in the files gives a reason for this question, set fact to ""/);
-  assert.match(prompts[0], /never mention ideas, the team, or what happens to his answer/);
+  assert.match(prompts[0], /never mention what happens to his answer/);
   assert.match(prompts[1], /^Your last question broke only these limits:\n- ask uses "bet"/);
   // the rewrite still uses one: dropped
   prompts.length = 0;
@@ -1365,7 +1369,9 @@ test('questions: the real writer reads the project files and earlier answers; a 
   const bare = await gmBet.generateQuestion({ ...base, deps: { ...fixtureDeps, runModel: model([{ ...good, ask: 'who do you most want using this?', fact: '' }]) } });
   assert.deepEqual(bare, { ok: true, question: { ask: 'who do you most want using this?', fact: null, choices: good.choices } });
   // our process in the question is dropped like a banned word
-  assert.match(gmBet.validateQuestion({ ask: 'what should the next idea be about?', fact: '', choices: ['a', 'b'] }, { source: '' }).reasons.join(' | '), /ask talks about our ideas/);
+  // our own pipeline in the question is dropped like a banned word; ideas and the team are fair game now
+  assert.match(gmBet.validateQuestion({ ask: 'what happens to your answer in our pipeline?', fact: '', choices: ['a', 'b'] }, { source: '' }).reasons.join(' | '), /ask talks about our own pipeline/);
+  assert.equal(gmBet.validateQuestion({ ask: 'what should the next idea be about?', fact: '', choices: ['a', 'b'] }, { source: '' }).ok, true);
   prompts.length = 0;
   const repeat = await gmBet.generateQuestion({ ...base, deps: { ...fixtureDeps, runModel: model([{ ...good, ask: 'who uses it most?' }]) } });
   assert.match(repeat.reason, /already asked/);
@@ -1379,7 +1385,7 @@ test('questions: a question writer that keeps failing rests on the timer, and ta
   await tick();
   assert.equal(qgen.calls.length, 2, 'two misses, then it rests');
   assert.ok(timers.some(t => t.ms === gmBet.BACKOFF_MS));
-  assert.equal(h.d.next().question.ask, 'what matters most for this project this month?');
+  assert.equal(h.d.next().question.ask, 'what should the idle team take on today?');
 });
 
 test('owner words: no fixed page string, card template, or question uses our internal words', async () => {
@@ -1394,7 +1400,7 @@ test('owner words: no fixed page string, card template, or question uses our int
   said.push(F.ask, ...F.choices.map(c => c.label));
   const h = desk(workspace(), { questions: false });
   const v = h.d.next();
-  said.push(v.question.ask, v.question.line, h.d.answer({ choice: 'using' }).ack);
+  said.push(v.question.ask, v.question.line, h.d.answer({ choice: 'push' }).ack);
   // the plain card, the yes and done templates, and every ack
   const w = h.d.next();
   said.push(w.job.what, ...(w.job.why ? [w.job.why] : []));
@@ -1477,20 +1483,20 @@ test('question: the answer is saved next to the ledger, only for this workspace,
   const h = desk(root, { questions: false });
   const q = h.d.next();
   // an answer from a page that missed the next card is saved against nothing, and the words say the new card is already there
-  const stale = h.d.answer({ choice: 'money', card: 'question:old' });
+  const stale = h.d.answer({ choice: 'unblock', card: 'question:old' });
   assert.deepEqual(stale, { ok: false, reason: 'gone', message: 'that card changed, so nothing was saved. here is the one on screen now.' });
   assert.ok(q && q.id !== 'question:old');
   assert.deepEqual(h.d.answer({ choice: 'nope' }), { ok: false, reason: 'bad_choice', message: 'that is not one of the answers.' });
-  assert.equal(h.d.answer({ choice: 'money' }).ok, true);
-  assert.deepEqual(h.d.answer({ choice: 'money' }), { ok: false, reason: 'gone', message: 'there is no question on screen.' });
+  assert.equal(h.d.answer({ choice: 'unblock' }).ok, true);
+  assert.deepEqual(h.d.answer({ choice: 'unblock' }), { ok: false, reason: 'gone', message: 'there is no question on screen.' });
   const file = path.join(path.dirname(h.ledgerFile), 'gm-focus.jsonl');
   assert.equal(gmBet.focusPath(path.dirname(h.ledgerFile)), file);
   const focus = gmBet.readFocus(file, root);
-  assert.deepEqual([focus.focus.answer, focus.focus.label, focus.focus.at], ['money', 'making money from it', new Date(NOW).toISOString()]);
+  assert.deepEqual([focus.coo_open.answer, focus.coo_open.label, focus.coo_open.at], ['unblock', 'pick the one thing that matters', new Date(NOW).toISOString()]);
   assert.deepEqual(gmBet.readFocus(file, '/some/other/workspace'), {});
   const bundle = await gmBet.readBundle(root, { deps: fixtureDeps, ledgerFile: h.ledgerFile });
   const prompt = gmBet.buildPrompt(bundle, { today: TODAY });
-  assert.match(prompt, /what matters most for this project this month\? making money from it/);
+  assert.match(prompt, /what should the idle team take on today\? pick the one thing that matters/);
   assert.match(prompt, /the bet must serve what the owner asked for/);
 });
 
@@ -1524,7 +1530,7 @@ test('a writer that dies (exit 143) never leaves the desk thinking, through shar
   assert.equal(tap({ sharper: true }).kind, 'question');
   await gen.release();
   seen.push(h.d.view().status);
-  assert.equal(h.d.answer({ choice: 'money' }).ok, true);
+  assert.equal(h.d.answer({ choice: 'unblock' }).ok, true);
   assert.equal(tap().kind, 'wait');
   await gen.release();
   seen.push(h.d.view().status);
@@ -1646,7 +1652,7 @@ test('say something: on any card free text does the plain thing, capped and logg
   const q = desk(qroot, { questions: false });
   q.d.next();
   assert.deepEqual(await q.d.say({ text: 'paying customers in schools' }), { ok: true, ack: 'got it: paying customers in schools.' });
-  assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(q.ledgerFile)), qroot).focus.label, 'paying customers in schools');
+  assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(q.ledgerFile)), qroot).coo_open.label, 'paying customers in schools');
   // on the calm line: a note for the idea being written, and the card stays
   assert.equal(q.d.next().kind, 'wait');
   assert.deepEqual(await q.d.say({ text: 'something for schools' }), { ok: true, noted: true, ack: 'got it, i\'ll fold that in.' });
@@ -1656,7 +1662,7 @@ test('say something: on any card free text does the plain thing, capped and logg
   assert.equal(q.gen.calls[q.gen.calls.length - 1].ownerNote, 'something for schools');
   // limits
   assert.equal((await q.d.say({ text: '  ' })).reason, 'empty');
-  assert.equal((await q.d.say({ text: 'x'.repeat(281) })).reason, 'too_long');
+  assert.equal((await q.d.say({ text: 'x'.repeat(2001) })).reason, 'too_long');
   assert.ok(h.logs.some(l => l.choice === 'say' && l.kind === 'bet' && l.chars === 41));
   // nothing on screen
   const none = desk(workspace());
@@ -1861,9 +1867,9 @@ test('free text: each card is a short conversation; "why?" after "what do you me
   assert.deepEqual(seen[1].thread, [{ who: 'owner', text: 'what do you mean?' }, { who: 'orb', text: first }]);
   assert.equal(two.reply, 'because the one number you would check each week tells you if the week worked.');
   assert.deepEqual(two.thread.map(t => t.who), ['owner', 'orb', 'owner', 'orb']);
-  // the thread keeps the last 6 turns
-  for (let i = 0; i < 4; i += 1) await h.d.say({ text: `and then ${i}?` });
-  assert.equal(h.d.view().thread.length, 6);
+  // the thread keeps the last 24 turns
+  for (let i = 0; i < 12; i += 1) await h.d.say({ text: `and then ${i}?` });
+  assert.equal(h.d.view().thread.length, 24);
   // something real ends it: an answer saved clears the thread
   const kinds = ['question', 'answer'];
   const sRoot = workspace();
@@ -2019,7 +2025,7 @@ test('free text: the real reader is one quick subscription call on the roster mo
   assert.deepEqual(out, { ok: true, kind: 'question', reply: 'it is the number you watch each week.' });
   assert.equal(calls[0].opts.timeoutMs, 30000);
   assert.deepEqual(calls[0].opts.command.args('P').slice(0, 4), ['-p', 'P', '--model', 'claude-haiku-5-5']);
-  assert.match(calls[0].prompt, /\{"kind": "question" \| "answer" \| "instruction" \| "unclear", "reply": "\.\.\."\}/);
+  assert.match(calls[0].prompt, /\{"kind": "discuss" \| "question" \| "delegate" \| "answer" \| "instruction" \| "unclear", "reply": "\.\.\."/);
   assert.match(calls[0].prompt, /what number tells you this is going well\?/);
   assert.match(calls[0].prompt, /his message: "what do you mean\?"/);
   // the wrong shape is a failed read, from a model that did answer
@@ -2704,7 +2710,7 @@ test('team table: a talk card steers a member through atris member steer, capped
   assert.deepEqual(h.cli[h.cli.length - 1], ['member', 'steer', 'builder', '--detach', '--json', '--', 'the owner says: do the readme first']);
   assert.equal((await h.d.steer({ member: 'nobody', text: 'hi' })).reason, 'gone');
   assert.equal((await h.d.steer({ member: 'builder', text: '   ' })).reason, 'empty');
-  assert.equal((await h.d.steer({ member: 'builder', text: 'x'.repeat(281) })).reason, 'too_long');
+  assert.equal((await h.d.steer({ member: 'builder', text: 'x'.repeat(2001) })).reason, 'too_long');
   assert.ok(h.logs.some(l => /^steer/.test(l.choice) && l.member === 'builder' && !/do the readme first/.test(l.command)), 'logged by length, never by its words');
 });
 
