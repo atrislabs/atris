@@ -23,6 +23,7 @@
  *   atris slack search <query> [--limit 20] - Search Slack messages
  */
 
+const { accountSettingsUrl } = require('../lib/dashboard-links');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -118,7 +119,7 @@ async function gmailInbox(options = {}) {
   if (!result.ok) {
     if (result.status === 400 || result.status === 401) {
       console.error(`Gmail not connected for ${email}.`);
-      console.error('Connect at: https://atris.ai/dashboard/settings');
+      console.error(`Connect at: ${accountSettingsUrl()}`);
       console.error(`Make sure you're signed in as ${email} on the web.`);
     } else {
       console.error(`Error: ${result.error || 'Failed to fetch inbox'}`);
@@ -741,7 +742,7 @@ async function calendarRange(label, { timeMin, timeMax, days } = {}) {
   if (!result.ok) {
     if (result.status === 400 || result.status === 401) {
       console.error(`Calendar not connected for ${email}.`);
-      console.error('Connect at: https://atris.ai/dashboard/settings');
+      console.error(`Connect at: ${accountSettingsUrl()}`);
       console.error(`Make sure you're signed in as ${email} on the web.`);
     } else {
       console.error(`Error: ${result.error || 'Failed to fetch events'}`);
@@ -795,7 +796,7 @@ async function calendarSearch(args = []) {
     if (result.status === 400 || result.status === 401) {
       formatCalendarSearchError(
         query,
-        `Calendar not connected for ${email}. Connect at: https://atris.ai/dashboard/settings`,
+        `Calendar not connected for ${email}. Connect at: ${accountSettingsUrl()}`,
         { json, status: result.status },
       );
     } else {
@@ -993,7 +994,7 @@ async function twitterPost(args = []) {
     if (result.status === 400 || result.status === 401) {
       const { email } = await getAuth();
       console.error(`Twitter not connected for ${email}.`);
-      console.error('Connect at: https://atris.ai/dashboard/settings');
+      console.error(`Connect at: ${accountSettingsUrl()}`);
       console.error(`Make sure you're signed in as ${email} on the web.`);
     } else {
       console.error(`Error: ${result.error || 'Failed to post tweet'}`);
@@ -1037,7 +1038,7 @@ async function slackChannels() {
     if (result.status === 400 || result.status === 401) {
       const { email } = await getAuth();
       console.error(`Slack not connected for ${email}.`);
-      console.error('Connect at: https://atris.ai/dashboard/settings');
+      console.error(`Connect at: ${accountSettingsUrl()}`);
       console.error(`Make sure you're signed in as ${email} on the web.`);
     } else {
       console.error(`Error: ${result.error || 'Failed to fetch channels'}`);
@@ -1330,7 +1331,7 @@ async function integrationsStatus(args = []) {
   console.log(`  ${imessage.connected ? '✅' : '❌'} iMessage (local Mac)`);
   rows.push({ name: 'imessage', connected: Boolean(imessage.connected) });
 
-  console.log('\nConnect integrations at: https://atris.ai/dashboard/settings');
+  console.log(`\nConnect integrations at: ${accountSettingsUrl()}`);
   if (json) {
     console.log(JSON.stringify({ scope: 'global', integrations: rows }, null, 2));
   }

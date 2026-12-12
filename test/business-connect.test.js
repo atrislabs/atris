@@ -86,3 +86,12 @@ test('--json prints one object', async () => {
   assert.strictEqual(payload.ok, true);
   assert.strictEqual(payload.business, 'sunset-ink');
 });
+
+test('personal integrations point to Settings even outside a business folder', async () => {
+  const help = await run(['--help']);
+  const personal = await run(['github'], { slug: null });
+  assert.match(help.out, /\/dashboard\/settings/);
+  assert.match(personal.err, /\/dashboard\/settings/);
+  assert.equal(personal.calls.length, 0);
+  assert.equal(personal.opened.length, 0);
+});
