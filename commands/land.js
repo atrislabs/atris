@@ -405,6 +405,7 @@ function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_S
     }
     worktrees.push({
       path: wt.path,
+      ...(wt.locked ? { locked: true } : {}),
       branch,
       dirty,
       ahead,
@@ -593,11 +594,12 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
   const worktreeTargets = [];
   const current = path.resolve(root);
   for (const w of candidateWorktrees) {
-    // Only the fresh-worktree grace protects here. Dirty worktrees are NOT
-    // skipped: reap's salvage (bundle + patches + untracked copies below)
-    // exists precisely so dirty residue can be cleared loss-free. Blanket
-    // dirty protection lives in the janitor's cleanupWorktrees, which has
-    // no salvage machinery.
+    // Git refuses removal of a locked copy. Exclude its branch before
+    // bundling or each pass will back up the same stranded work again.
+    if (w.locked) {
+      protectedWorktrees.push({ ...w, reason: 'locked' });
+      continue;
+    }
     if (protectCurrent && path.resolve(w.path) === current) {
       protectedWorktrees.push({ ...w, reason: 'current_checkout' });
       continue;
@@ -698,7 +700,16 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
     (w) => targetNames.has(w.branch) || (includeDetached && w.state === 'detached')
   );
   const activeAtRemoval = survivingWorktreeTargets.length ? readActiveCwds() : [];
+  // An owner can lock a copy while the bundle is being built.
+  const registrations = new Map(survivingWorktreeTargets.length
+    ? listWorktrees(root).map(w => [w.path, w]) : []);
   for (const w of survivingWorktreeTargets) {
+    const registration = registrations.get(w.path);
+    if (!registration || registration.locked) {
+      receipt.keptWorktrees.push(`${w.path} (${registration ? 'locked' : 'registration_missing'})`);
+      if (w.branch) targetNames.delete(w.branch);
+      continue;
+    }
     // A run can start in the folder while the bundle is built; look again.
     if (worktreeHasActiveProcess(w.path, activeAtRemoval)) {
       receipt.keptWorktrees.push(`${w.path} (${activeAtRemoval ? 'active_process' : 'process_scan_failed'})`);
@@ -729,9 +740,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       receipt.removedWorktrees.push(w.path);
       recordWorktreeRemoval(root, { path: w.path, branch: w.branch, by, reason: reapReason(w, board, ttlDays, force) });
     } else {
-      // A locked worktree fails here and, unreported, reap re-salvages the
-      // same patches every pass forever. Say what blocked it so a human can
-      // unlock (or a dead lock can be challenged) instead of looping.
+      // Report late refusals, including a lock acquired after the last scan.
       const reason = String(removed.stderr || removed.stdout || 'remove failed').trim().slice(0, 160);
       receipt.keptWorktrees.push(`${w.path} (${reason})`);
       if (w.branch) targetNames.delete(w.branch);

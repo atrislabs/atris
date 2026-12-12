@@ -558,3 +558,33 @@ test('land with commits but no master or main prints one sentence and no stack',
     cleanupTempDir(dir);
   }
 });
+
+test('reap skips locked copies before bundling or writing daily backups', () => {
+  const { base, repo } = makeTempRepo();
+  try {
+    commitOnBranch(repo, 'locked-work', 'edit.txt', { backdate: '2026-05-01T00:00:00' });
+    const wt = path.join(base, 'locked-copy');
+    runGit(['worktree', 'add', wt, 'locked-work'], repo);
+    runGit(['worktree', 'lock', '--reason', 'initializing', wt], repo);
+    fs.writeFileSync(path.join(wt, 'edit.txt'), 'local edit');
+    fs.writeFileSync(path.join(wt, 'notes'), 'untracked');
+    const old = new Date(Date.now() - 7200000);
+    fs.utimesSync(wt, old, old);
+    const { reap } = require('../commands/land');
+    for (const dryRun of [true, false, false]) {
+      const receipt = reap(repo, { remote: false, activeCwds: [], dryRun, force: true });
+      assert.deepEqual(receipt.removedWorktrees, []);
+      assert.deepEqual(receipt.deletedBranches, []);
+      assert.equal(receipt.bundle, null);
+      assert.deepEqual(receipt.patches, []);
+      assert.deepEqual(receipt.untracked, []);
+      assert.ok(receipt.keptWorktrees.some(line => line.endsWith('locked-copy (locked)')));
+    }
+    assert.equal(fs.existsSync(path.join(repo, '.atris', 'salvage')), false);
+    assert.equal(fs.readFileSync(path.join(wt, 'edit.txt'), 'utf8'), 'local edit');
+    assert.equal(fs.readFileSync(path.join(wt, 'notes'), 'utf8'), 'untracked');
+    assert.match(runGit(['worktree', 'list', '--porcelain'], repo).stdout, /locked initializing/);
+  } finally {
+    cleanupTempDir(base);
+  }
+});
