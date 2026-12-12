@@ -34,7 +34,7 @@ Do these in order, every time, for any kind of design.
 
 7. **Look at it.** Take a picture of your work at desktop and phone width and open the pictures. From a project: `node atris/skills/extract-taste/measure.mjs site <web address or file:// path> <empty folder>` writes `desktop-1.png` and `phone-1.png` there. It runs hidden and opens no window. Fix what you see, then look again. Do this twice or more. Ask each time: is one thing in charge, would a stranger get it in five seconds, does it have depth, can any word go, is every word easy to read. Work you have not looked at is not finished.
 
-8. **Run the check.** `atris slop detect <file>` names the binary tells. Fix every one.
+8. **Run the check.** `atris slop detect <file>` names the tells a machine can see. Fix every one. A clean run does not clear the Never list below: many of its lines have no check yet, and a run that read 0 files checked nothing. Hold the rest of the list by eye, on the pictures from step 7.
 
 ## Depth moves
 
@@ -61,7 +61,7 @@ The same method holds for a dashboard, an inbox, a settings screen or a card.
 - No card around every element, no card inside a card, no row of three alike cards.
 - Every control has all its states: rest, hover, focus, pressed, off, loading and failed. One button is the main one.
 - Touch targets are 44px or more. Text on a phone is 14px or more. Contrast is 4.5 to 1 for text.
-- For menus, pickers, tooltips and speed, read [interface.md](interface.md) when your work has them.
+- For menus, pickers, tooltips, speed and agent sessions, read [interface.md](interface.md) when your work has them.
 
 ## Never
 
@@ -75,7 +75,7 @@ These are binary. One of them on a screen fails it.
 
 ## Go deeper
 
-- [interface.md](interface.md): menus, pickers, tooltips, speed, hover, phone sizes and contrast.
+- [interface.md](interface.md): menus, pickers, tooltips, speed, agent sessions, hover, phone sizes and contrast.
 - [lessons.md](lessons.md): every typed lesson and how a lesson becomes a check.
 - `atris/policies/atris-design.md` in the project: the long policy, when it exists.
 - `atris taste make <look> "<what the page is about>"`: three pages in a saved look, each a different shape, made by the roster's design worker.
