@@ -155,6 +155,38 @@ test('untracked supporting source affects the result only when the reader used i
   }
 });
 
+// 2026-12-03 exam: two real reviews were thrown away as "could not verify the
+// source" because a reader cited a folder ("static/") or a 3 MB bundled file.
+test('a cited folder, a name that is no file, or a big file does not void the review', async (t) => {
+  const big = 'lib/bundle.cjs';
+  const cases = [
+    ['a folder', 'lib/', null, 'matched'],
+    ['a name that is no file', 'nowhere/gone.js', null, 'matched'],
+    ['a big file left alone', big, null, 'matched'],
+    ['a big file edited while reading', big, (root) => fs.appendFileSync(path.join(root, big), '// edited\n'), 'changed'],
+  ];
+  for (const [label, rel, mutate, expected] of cases) {
+    await t.test(label, async () => {
+      const home = freshHome();
+      const root = makeRepo(null, {'lib/view.js': 'function show(req,res) { return res.json(req.query.name); }\n', [big]: `// ${'x'.repeat(1024 * 1024)}\n`});
+      const reader = engines({clean:true});
+      const result = await capture(() => auditCommand(['--json','--no-upload'], deps(root,home,{runJobs:async (jobs) => {
+        const answers = await reader(jobs);
+        for (const answer of answers) {
+          const payload = JSON.parse(answer.stdout);
+          if (!Array.isArray(payload.units)) continue;
+          if (mutate) mutate(root);
+          for (const unit of payload.units) { unit.reviewed_paths.push(rel); unit.checks[0].reviewed_paths.push(rel); }
+          answer.stdout = JSON.stringify(payload);
+        }
+        return answers;
+      }})));
+      const run = JSON.parse(result.stdout);
+      assert.equal(run.meta.source_integrity.state, expected);
+    });
+  }
+});
+
 test('an unresolvable HEAD in a Git checkout cannot be treated as a verified plain folder', async () => {
   const home=freshHome();
   const root=makeRepo(null,{'lib/view.js':'function show(req,res) { return res.json(req.query.name); }\n'});
