@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { businessDashboardUrl, accountSettingsUrl } = require('../lib/dashboard-links');
+const { businessDashboardUrl, accountSettingsUrl, businessFromDashboard } = require('../lib/dashboard-links');
 
 test('dashboard links follow the configured app and encode one project segment', (t) => {
   const original = process.env.ATRIS_APP_URL;
@@ -30,5 +30,18 @@ test('the CLI routes connect help and quickstart to the same personal settings p
     assert.match(output, /http:\/\/app\.local\/dashboard\/settings/);
     assert.doesNotMatch(output, /business connect github/);
     if (args[0] === 'connect') assert.match(output, /usage: atris business connect/);
+  }
+});
+
+test('dashboard selectors keep the business and discard member, view and query', () => {
+  assert.equal(businessFromDashboard(businessDashboardUrl('biz-42')), 'biz-42');
+  assert.equal(businessFromDashboard('/dashboard/preview-lab/maya?view=element#work'), 'preview-lab');
+  assert.equal(businessFromDashboard('/dashboard/a%20b/scout'), 'a b');
+  assert.equal(businessFromDashboard('/dashboard/code/acme'), 'acme');
+  assert.equal(businessFromDashboard('/dashboard/gm/acme'), 'acme');
+  assert.equal(businessFromDashboard('/dashboard/99/scout'), '99');
+  for (const link of ['/dashboard', '/dashboard/99', '/dashboard/%73ettings', '/dashboard/apps/shop',
+    '/dashboard/nexus/1234', '/dashboard/personal', '/dashboard/acme/scout/more', '/dashboard/bad%']) {
+    assert.equal(businessFromDashboard(link), null, link);
   }
 });
