@@ -1,7 +1,7 @@
 ---
 name: extract-taste
 description: Turn any look worth learning from (a website, image, video or app) into a canvas of its taste in real code. The canvas holds the palette, fonts, type scale, signature moment and key elements, measured and ready to build from. Use when asked to learn, extract, capture or study a style, to build in the style of something, or when a canvas already sits in a taste folder.
-version: 1.2.0
+version: 1.3.0
 tags:
   - taste
   - design
@@ -58,6 +58,19 @@ When work should follow a canvas, look in both homes and then:
 4. Hold every rule, every Avoid and every Skip.
 
 The taste files win. Where a canvas and `TASTE.md` disagree, follow `TASTE.md`. Where the canvas is silent, choose what the Application piece would. Never bring in the source's name, words or pictures.
+
+## Make a page
+
+A canvas gives a page its values and pieces. It does not give the page a shape. The average shape is the failure: a centred headline, a line under it, two buttons, a product window and a row of three columns. Pages made that way look alike whatever canvas they use.
+
+1. Read the taste files first. They decide how many words the page may carry. With none, keep one short headline and one action. Cut every word the picture already says.
+2. Put one thing in charge and make the picture from the product itself. Draw it in code. Use no stock pictures and nothing from the source.
+3. Name the shape in one line before building: a shop window with one object, a desk seen from above, one full picture with the type woven into it. When several versions are made together, give each a different shape. A change of colour alone is not a second version.
+4. Build depth on purpose: three layers or more, things that lie on top of other things, one large jump in scale and light done the way the canvas allows.
+5. Look at it. `atris taste match <name> <file>` saves a picture at desktop and phone width. Open both, fix what you see and look again, twice or more. Ask each time whether one thing is in charge, whether a stranger gets it in five seconds and whether any word can go.
+6. The match numbers come second. Drawn art uses colours the canvas does not list. Never flatten the picture to raise a number.
+
+`atris taste make <name> "<what the page is about>"` does this with the roster's design worker (or the one named with `--engine`). It asks once for three shapes, then designs the three pages at the same time. Each worker answers with its page, gets pictures of it back and improves it, twice by default. `--words` fixes every word on the page, `--count` and `--looks` change the numbers and `--out` names the folder. The pages land in `~/.atris/taste/pages/`. Nobody but a person judges the look.
 
 ## Make a canvas
 

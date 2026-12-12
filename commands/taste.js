@@ -20,6 +20,8 @@ function usage(stdout = process.stdout) {
     '                         [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
     '       atris taste remix <canvas name> <canvas name> [more] [--recipe "<what comes from which>"] [--name <name>] [--ours]',
     '                         [--engine "<model> [effort]"]',
+    '       atris taste make <canvas name> "<what the page is about>" [--words "<every word on the page>"] [--count n] [--looks n]',
+    '                        [--out <folder>] [--engine "<model> [effort]"] [--shape "<one shape, to design one page>"]',
     '       atris taste check <canvas name|folder>',
     '       atris taste open <canvas name>',
     '       atris taste use <canvas name>',
@@ -318,6 +320,98 @@ function remixCanvas(rest, { root, stdout, gate, engine, designEngine }) {
   return 1;
 }
 
+// Designs pages in a look. With --shape it designs one page: a worker answers with the page, the
+// measuring tool takes pictures of it, and the worker is shown them and asked to improve it, once
+// per look. Without --shape it first asks for one shape per page, then designs them all at the
+// same time, each as its own run of this tool.
+function makePages(rest, { root, stdout, measure, engine, designEngine, self }) {
+  const given = {};
+  const said = [];
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (['--words', '--count', '--looks', '--out', '--engine', '--shape'].includes(arg)) {
+      const value = rest[index += 1];
+      if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+      given[arg] = value;
+    } else if (arg.startsWith('--')) throw new Error(`unknown option: ${arg}`);
+    else said.push(arg);
+  }
+  if (said.length !== 2) throw new Error('make needs a canvas name and, in quotes, what the page is about');
+  const [name, about] = said;
+  const found = namedCanvas(root, name, 'make a page from');
+  const whole = (flag, fallback, least) => {
+    const value = given[flag] === undefined ? fallback : Number(given[flag]);
+    if (!Number.isInteger(value) || value < least) throw new Error(`${flag} takes a whole number, ${least} or more`);
+    return value;
+  };
+  const count = whole('--count', 3, 1);
+  const looks = whole('--looks', 2, 0);
+  const spec = given['--engine'] || designEngine(root);
+  if (!spec) throw new Error('the roster names no worker for ui edits; name one with --engine "<model> [effort]"');
+  let out = given['--out'] ? path.resolve(root, given['--out']) : '';
+  for (let n = 1; !out; n += 1) {
+    const free = path.join(path.dirname(canvas.canvasHomes(root).reference), 'pages', `${name}-${localDay()}${n > 1 ? `-${n}` : ''}`);
+    if (!fs.existsSync(free)) out = free;
+  }
+
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), `atris-taste-make-${name}-`));
+  fs.copyFileSync(path.join(canvas.EXTRACT_SKILL, 'SKILL.md'), path.join(work, 'SKILL.md'));
+  fs.copyFileSync(path.join(found.dir, 'index.html'), path.join(work, 'canvas.html'));
+  for (const [label, taste] of tasteFiles(root)) {
+    if (fs.existsSync(taste)) fs.copyFileSync(taste, path.join(work, `TASTE-${label}.md`));
+  }
+  const ask = (prompt, what) => {
+    stdout.write(`asking ${spec} ${what}. this can take many minutes and prints nothing until the answer is back.\n`);
+    const reply = engine(spec, prompt, work);
+    if (!reply.done) return { stop: `the engine run did not complete (${reply.detail})` };
+    stdout.write(reply.ran ? `${reply.ran} answered.\n` : `the tool did not say which model answered; ${spec} was asked for.\n`);
+    const answer = canvas.canvasFromAnswer(reply.answer);
+    return answer ? { answer } : { stop: 'the answer held nothing between its marker lines' };
+  };
+
+  if (!given['--shape']) {
+    const plan = ask(canvas.shapesBrief(about, count), `for ${count} shape${count === 1 ? '' : 's'}`);
+    const shapes = plan.stop ? [] : plan.answer.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (shapes.length !== count) {
+      stdout.write(`stopped: ${plan.stop || `${count} shape${count === 1 ? ' was' : 's were'} asked for and ${shapes.length} came back`}. no page was made.\n`);
+      return 1;
+    }
+    shapes.forEach((shape, at) => stdout.write(`${at + 1}: ${shape}\n`));
+    const pass = ['--looks', String(looks), '--engine', spec, ...(given['--words'] ? ['--words', given['--words']] : [])];
+    return Promise.all(shapes.map((shape, at) => self(['taste', 'make', name, about, '--shape', shape, '--out', path.join(out, String(at + 1)), ...pass], { root, mark: at + 1, stdout })))
+      .then((ends) => {
+        const stopped = ends.map((status, at) => (status === 0 ? '' : `page ${at + 1} ${status === null ? 'ended with no exit status, so something outside stopped it' : 'stopped early, for the reason on its lines above'}.`)).filter(Boolean);
+        stdout.write(`${count - stopped.length} of ${count} page${count === 1 ? '' : 's'} finished in ${out}. ${stopped.join(' ')}${stopped.length ? ' ' : ''}the look is yours to judge.\n`);
+        return stopped.length ? 1 : 0;
+      });
+  }
+
+  const file = path.join(out, 'index.html');
+  let shots = '';
+  for (let round = 0; round <= looks; round += 1) {
+    const reply = ask(canvas.pageBrief({ about, shape: given['--shape'], words: given['--words'], shots }), round ? `to look at its page and improve it, look ${round} of ${looks}` : 'to design the page');
+    if (reply.stop) {
+      stdout.write(`stopped: ${reply.stop}. ${round ? `the page in ${file} is as ${round === 1 ? 'first made' : `look ${round - 1} left it`}` : 'no page was made'}.\n`);
+      return 1;
+    }
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(file, reply.answer);
+    fs.copyFileSync(file, path.join(work, 'page-now.html'));
+    shots = `look-${round + 1}`;
+    fs.mkdirSync(path.join(work, shots));
+    if (measure(['site', pathToFileURL(file).href, path.join(work, shots)], { quiet: true }) !== 0) {
+      if (round === looks && looks) {
+        stdout.write(`made ${file}. the worker was shown pictures of it ${looks} time${looks === 1 ? '' : 's'} and asked to improve it. the measuring run reported a problem, shown above, so there are no pictures of it as it stands.\n`);
+        return 0;
+      }
+      stdout.write(`stopped: the measuring run reported a problem, shown above, so the worker was ${round ? `shown its page ${round} time${round === 1 ? '' : 's'} of ${looks}` : 'never shown its page'}. the page is ${file}.\n`);
+      return 1;
+    }
+  }
+  stdout.write(`made ${file}. the worker was shown pictures of it ${looks} time${looks === 1 ? '' : 's'} and asked to improve it. pictures of it as it stands are in ${path.join(work, shots)}.\n`);
+  return 0;
+}
+
 // Runs the gate on a canvas, found by name in either home or by its folder or file.
 function checkCanvas(rest, { root, stdout, measure }) {
   if (rest.length !== 1 || rest[0].startsWith('--')) throw new Error('check needs one canvas name or folder');
@@ -355,6 +449,8 @@ function useCanvas(rest, { root, stdout }) {
     ...read.pieces.map(({ id, name }) => `  ${id}  ${name}`),
     '',
     `how to build with it: the four steps under "Build with a canvas" in ${path.join(canvas.EXTRACT_SKILL, 'SKILL.md')}`,
+    'a canvas gives a page its values and pieces, not its shape: read "Make a page" in the same file before you build one,',
+    `or have a worker design pages in this look: atris taste make ${found.name} "<what the page is about>"`,
     written.length ? `the taste files win where they disagree with the canvas: ${written.join(', ')}` : 'no taste file exists yet, so the canvas stands alone.',
     `when the page is built, see what it holds: atris taste match ${found.name} <web address>`,
     '',
@@ -489,6 +585,15 @@ function tasteCommand(args = [], options = {}) {
         gate: options.gate || canvas.gate,
         engine: options.engine || canvas.askEngine,
         designEngine: options.designEngine || canvas.designEngine,
+      });
+    }
+    if (subcommand === 'make') {
+      return makePages(rest, {
+        root, stdout, measure,
+        engine: options.engine || canvas.askEngine,
+        designEngine: options.designEngine || canvas.designEngine,
+        // each page is its own run of this tool, and its lines come back marked with which page they are about
+        self: options.self || ((args, at) => require('../lib/campaign-loop').runCli(args, { cwd: at.root, onLine: (line) => at.stdout.write(`${at.mark}: ${line}\n`) }).then(({ code }) => code)),
       });
     }
     if (subcommand === 'check') return checkCanvas(rest, { root, stdout, measure });
