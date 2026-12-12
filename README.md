@@ -516,6 +516,8 @@ atris engine roster                                   # who does what, with each
 atris engine assign build claude --model "opus 5.5"   # change a job's lead
 atris engine roster --available                       # tools and models on this machine
 atris team                                            # who really worked in the last 7 days, then quiet and idle
+atris team status                                     # local Always On results and blockers
+atris team status --business <slug>                    # add cloud check-ins, costs and blocked work
 atris team --record                                   # also save one row per member per day for the learning loop
 ```
 
