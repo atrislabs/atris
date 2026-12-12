@@ -68,8 +68,8 @@ The same method holds for a dashboard, an inbox, a settings screen or a card.
 These are binary. One of them on a screen fails it.
 
 - Words: a line under the headline that explains it, a small label above a headline, all caps, an em dash, a dot between words, numbered section marks like 01 and 02, a sentence of two words, made up numbers, the words "quiet" and "real" in copy.
-- Type: Inter, Roboto, Arial or Instrument Serif as the default face. One word of a headline in italics.
-- Colour and ground: purple or indigo gradients, a blurred glow behind the top of the page, gradient text, noise or dither, glass panels.
+- Type: Inter, Roboto, Arial or Instrument Serif as the default face. A serif headline over a sans body because it is the habit, when no taste file or token asks for it. A font you name and do not load. One word of a headline in italics.
+- Colour and ground: purple or indigo gradients, a blurred glow behind the top of the page, gradient text, noise or dither, glass panels. A cream ground with an orange button because it is the habit, when the project's own tokens do not ask for it.
 - Parts: a pill above the headline, an arrow on every button, a sparkle icon, a pulsing dot, a coloured left border on a card, an icon in a tinted square above a feature, a big number with a small label.
 - Motion: sections that fade in on scroll, anything that loops, a hover that lifts or moves content.
 
