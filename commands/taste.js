@@ -18,6 +18,8 @@ function usage(stdout = process.stdout) {
     '       atris taste show',
     '       atris taste learn <web address|picture> [--name <name>] [--ours] [--finish [--engine "<model> [effort]"]]',
     '                         [--slices n|all] [--phone n|all] [--depth px] [--click "label"]',
+    '       atris taste remix <canvas name> <canvas name> [more] [--recipe "<what comes from which>"] [--name <name>] [--ours]',
+    '                         [--engine "<model> [effort]"]',
     '       atris taste check <canvas name|folder>',
     '       atris taste open <canvas name>',
     '       atris taste use <canvas name>',
@@ -205,14 +207,14 @@ function learnCanvas(rest, { root, stdout, measure, gate, engine, designEngine }
     ]),
     '',
   ].join('\n'));
-  return finish ? finishCanvas({ name, dir, measured, source: source.target, spec, root }, { stdout, gate, engine }) : 0;
+  return finish ? finishCanvas({ name, dir, measured, brief: (round) => canvas.finishBrief(source.target, round), spec, root }, { stdout, gate, engine }) : 0;
 }
 
 // Fills a starter in: an engine reads the measurements and answers with the canvas, the gate reads
 // the canvas, and the gate's list goes back to the engine. It stops when the gate passes, when the
 // gate could not run, or when a round leaves a full list no shorter. The verdict is always the
 // gate's own and never the engine's.
-function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gate, engine }) {
+function finishCanvas({ name, dir, measured, brief, spec, root }, { stdout, gate, engine }) {
   const file = path.join(dir, 'index.html');
   const shots = path.join(measured, 'gate-shots');
   fs.copyFileSync(path.join(canvas.EXTRACT_SKILL, 'SKILL.md'), path.join(measured, 'SKILL.md'));
@@ -224,7 +226,7 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
   for (let round = 1; ; round += 1) {
     fs.copyFileSync(file, path.join(measured, 'canvas-now.html'));
     stdout.write(`round ${round}: asking ${spec} to fill the canvas in. this can take many minutes and prints nothing until the answer is back.\n`);
-    const reply = engine(spec, canvas.finishBrief(source, round), measured);
+    const reply = engine(spec, brief(round), measured);
     const left = `the canvas in ${dir} is ${round === 1 ? 'still the starter' : `as round ${round - 1} left it`}`;
     if (!reply.done) {
       stdout.write(`stopped: the engine run did not complete (${reply.detail}). ${left}.\n`);
@@ -241,7 +243,7 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
     fs.writeFileSync(path.join(measured, 'gate.txt'), read.output);
     if (read.status === 0) {
       // the gate's full answer, as atris taste check shows it: what it watched, what it could not see, what to look at
-      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so see it beside the source with: atris taste open ${name}\n`);
+      stdout.write(`${read.output}\nfinished: the canvas "${name}" passes the gate after ${round} round${round > 1 ? 's' : ''}. the gate checks the rules, not the look, so see it for yourself with: atris taste open ${name}\n`);
       return 0;
     }
     if (!read.problems.length) {
@@ -259,6 +261,49 @@ function finishCanvas({ name, dir, measured, source, spec, root }, { stdout, gat
     // a partial list is short of the truth, so it never becomes the mark a later round must beat
     if (!read.partial) shortest = Math.min(shortest, read.problems.length);
   }
+}
+
+// Makes one canvas out of finished ones. Nothing is measured: a worker reads the parents and the
+// recipe, answers with the new canvas, and the same gate and rounds as a learned canvas decide it.
+function remixCanvas(rest, { root, stdout, gate, engine, designEngine }) {
+  const parents = [];
+  const given = {};
+  let ours = false;
+  for (let index = 0; index < rest.length; index += 1) {
+    const arg = rest[index];
+    if (arg === '--ours') ours = true;
+    else if (['--name', '--recipe', '--engine'].includes(arg)) {
+      const value = rest[index += 1];
+      if (!value || value.startsWith('--')) throw new Error(`${arg} needs a value`);
+      given[arg] = value;
+    } else if (arg.startsWith('--')) throw new Error(`unknown option: ${arg}`);
+    else parents.push(arg);
+  }
+  if (parents.length < 2 || new Set(parents).size !== parents.length) throw new Error('remix needs two or more different canvas names');
+  const found = parents.map((parent) => namedCanvas(root, parent, 'remix'));
+  // two parents have a split that was tried and held up; three or more have none, so the person says it
+  if (parents.length > 2 && !given['--recipe']) throw new Error('with three or more canvases, say what comes from which with --recipe "<words>"');
+  const recipe = given['--recipe'] || `every size, spacing, shape and layout rule comes from ${parents[0]}; every colour, line and depth rule comes from ${parents[1]}.`;
+  const name = given['--name'] || parents.join('-x-');
+  if (!canvas.CANVAS_NAME.test(name)) throw new Error(`a canvas name uses lowercase letters, digits and dashes, and "${name}" does not`);
+  const homes = canvas.canvasHomes(root);
+  const dir = path.join(ours ? homes.ours : homes.reference, name);
+  if (fs.existsSync(path.join(dir, 'index.html')) && !canvas.isStarter(dir)) {
+    throw new Error(`the canvas "${name}" is already filled in and remix only fills a starter; give this one another name with --name`);
+  }
+  const spec = given['--engine'] || designEngine(root);
+  if (!spec) throw new Error('the roster names no worker for ui edits; name one with --engine "<model> [effort]"');
+
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), `atris-taste-remix-${name}-`));
+  for (const parent of found) fs.copyFileSync(path.join(parent.dir, 'index.html'), path.join(work, `parent-${parent.name}.html`));
+  canvas.startCanvas(dir);
+  stdout.write([
+    `remixing ${parents.join(' and ')} into the canvas "${name}" in ${dir}.`,
+    `the recipe: ${recipe}`,
+    ours ? 'this canvas is the project\'s own look. commit it.' : 'this canvas lives in your home folder, outside every repo. pass --ours when the look is this project\'s own.',
+    '',
+  ].join('\n'));
+  return finishCanvas({ name, dir, measured: work, brief: (round) => canvas.remixBrief(parents, recipe, round), spec, root }, { stdout, gate, engine });
 }
 
 // Runs the gate on a canvas, found by name in either home or by its folder or file.
@@ -421,6 +466,14 @@ function tasteCommand(args = [], options = {}) {
       if (subcommand === 'extract') stderr.write('atris taste extract is now atris taste learn. the old name still works and goes away in atris 4.0.\n');
       return learnCanvas(rest, {
         root, stdout, measure,
+        gate: options.gate || canvas.gate,
+        engine: options.engine || canvas.askEngine,
+        designEngine: options.designEngine || canvas.designEngine,
+      });
+    }
+    if (subcommand === 'remix') {
+      return remixCanvas(rest, {
+        root, stdout,
         gate: options.gate || canvas.gate,
         engine: options.engine || canvas.askEngine,
         designEngine: options.designEngine || canvas.designEngine,
