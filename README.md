@@ -670,11 +670,14 @@ atris release --dry-run
 ## Update
 
 ```bash
-atris upgrade     # Install latest from npm
-atris update      # Sync local workspace files to new version
+atris upgrade       # Install the latest CLI and refresh this project's guide
+atris update        # Preview all workspace changes
+atris update --yes  # Apply workspace changes
 ```
 
-Packaged npm installs check for new versions during normal commands and start a background update automatically. Git checkout installs stay manual so linked development copies are not overwritten unexpectedly.
+Packaged installs refresh `atris/atris.md` on `atris upgrade` or `atris update --self`. After a background or direct npm update, open each project with `atris`, `atris boot` or `atris atris.md` to pick up the new guide. No directory scan is needed. Use `atris update --all` to preview updates across a folder of projects.
+
+Put project notes **after** the shipped guide. Atris recognizes earlier versions by their full text and keeps appended notes. It leaves guides edited in the middle for manual review. Business workspaces have their own templates. Git installs, linked worktrees and CI skip automatic guide updates. Set `ATRIS_AUTO_UPDATE=off` to opt out of automatic updates.
 
 ---
 

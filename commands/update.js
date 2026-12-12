@@ -6,6 +6,8 @@ const {
   getNpmSelfUpdateSpawnArgs,
 } = require('../utils/update-check');
 
+const { refreshInstalledGuide } = require('../lib/project-guide');
+
 const DEFAULT_PACKAGE_ROOT = path.join(__dirname, '..');
 
 function updateSelf(options = {}) {
@@ -13,6 +15,11 @@ function updateSelf(options = {}) {
   const spawnImpl = options.spawnSync || spawnSync;
   const log = options.log || console.log;
   const errorLog = options.errorLog || console.error;
+
+  if (options.dryRun) {
+    log('would install the latest cli and refresh the project guide if it matches a shipped version.');
+    return { ok: true };
+  }
 
   if (isGitCheckout(packageRoot)) {
     errorLog('this atris install is a git checkout; use git to update the cli, not atris update --self.');
@@ -29,7 +36,9 @@ function updateSelf(options = {}) {
 
   if (result.status === 0) {
     log('atris updated successfully.');
-    log('run `atris update` in your projects to sync local files.');
+    const note = refreshInstalledGuide(options.cwd || process.cwd(), { pkgRoot: packageRoot });
+    if (note) log(note);
+    log('run `atris update` to preview other workspace changes or `atris update --yes` to apply them.');
     return { ok: true };
   }
 

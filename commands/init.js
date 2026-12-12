@@ -416,13 +416,19 @@ function initAtris() {
   const teamDir = path.join(targetDir, 'team');
   const legacyAgentTeamDir = path.join(targetDir, 'agent_team');
   const sourceFile = path.join(__dirname, '..', 'atris.md');
-  const targetFile = path.join(targetDir, 'atris.md');
 
   if (!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, { recursive: true });
     detail('✓ Created atris/ folder');
   } else {
     detail('✓ atris/ folder already exists');
+  }
+
+  // Refresh before generating adapters so they see the new operating rules.
+  if (fs.existsSync(sourceFile)) {
+    const guide = require('../lib/project-guide').syncGuide(cwd, { create: true });
+    if (guide === 'custom') detail('kept your custom atris/atris.md');
+    else markReady('workspace', 'atris.md', '✓ atris/atris.md is current');
   }
 
   // MIGRATION: agent_team/ → team/ (v2.0.x → v2.1.0)
@@ -1115,8 +1121,6 @@ Read atris/MAP.md. Begin iteration 1.`;
   }
 
   if (fs.existsSync(sourceFile)) {
-    fs.copyFileSync(sourceFile, targetFile);
-    markReady('workspace', 'atris.md', '✓ Copied atris.md to atris/ folder');
     printReadyCounts();
     if (gitSnapshot) {
       const saved = commitInitFiles(gitSnapshot);

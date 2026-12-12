@@ -160,7 +160,7 @@ const helpRequested = updateCommand === 'help'
 const jsonRequested = process.argv.slice(2).includes('--json');
 const dryRunRequested = updateArgs.includes('--dry-run');
 const localAppPlan = updateCommand === 'app' && ['create', 'review'].includes(updateArgs[0]);
-const skipUpdateCheck = Boolean(localAppPlan || process.env.ATRIS_SKIP_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || helpRequested || jsonRequested);
+const skipUpdateCheck = Boolean(localAppPlan || dryRunRequested || updateCommand === 'upgrade' || process.env.ATRIS_SKIP_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || helpRequested || jsonRequested);
 // Local-only commands make no registry call and start no background install.
 // sentinel prints its own one-line notice at the end of the run instead.
 // listen is polled by scripts every minute and its stdout is read by them.
@@ -339,7 +339,7 @@ const isBusinessSyncSafetyCommand = command === 'sync'
 const updateWriteYes = updateArgs.includes('--yes') || updateArgs.includes('-y');
 if (!helpRequested && !dryRunRequested && (
   ['init', 'upgrade'].includes(command)
-  || (command === 'update' && updateWriteYes)
+  || (command === 'update' && !updateArgs.includes('--self') && updateWriteYes)
   || (command === 'sync' && !isBusinessSyncSafetyCommand && updateWriteYes)
 )) {
   try {
@@ -1046,7 +1046,7 @@ function showUpdateHelp(commandName = 'update') {
   console.log('  --yes, -y    Apply the planned writes.');
   console.log('  --force      Overwrite existing template files where supported (with --yes).');
   if (commandName === 'update') {
-    console.log('  --self       Update the installed atris cli from npm (packaged installs only).');
+    console.log('  --self       Update the installed atris cli from npm and refresh the shipped project guide.');
   }
   console.log('  --help, -h       Show this help.');
   console.log('');
@@ -1058,7 +1058,9 @@ function showUpgradeHelp() {
   console.log('');
   console.log('Description:');
   console.log('  Check npm for the latest Atris CLI and install it globally if newer.');
+  console.log('  Refresh the project guide and keep any appended notes.');
   console.log('  Normal packaged installs also auto-update in the background.');
+  console.log('  --dry-run shows the steps without checking npm or changing files.');
   console.log('');
   console.log('Options:');
   console.log('  --help, -h       Show this help.');
@@ -1276,6 +1278,10 @@ function isSpecFile(cmd) {
   return cmd === 'atris.md' || cmd.endsWith('/atris.md') || cmd.endsWith('\\atris.md');
 }
 
+if ((!command || isSpecFile(command)) && !helpRequested && !dryRunRequested && !jsonRequested) {
+  const note = require('../lib/project-guide').refreshInstalledGuide(process.cwd(), { automatic: true });
+  if (note) console.log(note);
+}
 if (isSpecFile(command)) {
   showWelcomeVisualization();
   process.exit(0);
@@ -2448,7 +2454,7 @@ if (command === 'guide') {
   }
   if (command === 'update' && args.includes('--self')) {
     const { updateSelf } = require('../commands/update');
-    const result = updateSelf({ packageRoot: path.join(__dirname, '..') });
+    const result = updateSelf({ packageRoot: path.join(__dirname, '..'), dryRun: dryRunRequested });
     process.exit(result.ok ? 0 : 1);
   }
   if (isBusinessSync) {
@@ -2474,6 +2480,10 @@ if (command === 'guide') {
   const args = process.argv.slice(3);
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     showUpgradeHelp();
+    process.exit(0);
+  }
+  if (dryRunRequested) {
+    console.log('would check npm, install any newer version and refresh the project guide.');
     process.exit(0);
   }
   upgradeAtris().then(() => process.exit(0)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
@@ -3774,6 +3784,11 @@ if (command === 'guide') {
 }
 
 async function upgradeAtris() {
+  const { refreshInstalledGuide } = require('../lib/project-guide');
+  function refreshGuide() {
+    const note = refreshInstalledGuide(process.cwd());
+    if (note) console.log(note);
+  }
   console.log('');
   console.log('┌─────────────────────────────────────────────────────────────┐');
   console.log('│ Atris Upgrade                                               │');
@@ -3794,6 +3809,7 @@ async function upgradeAtris() {
   if (!updateInfo || !updateInfo.needsUpdate) {
     console.log('');
     console.log('✓ You are on the latest version!');
+    refreshGuide();
     console.log('');
     return;
   }
@@ -3813,8 +3829,9 @@ async function upgradeAtris() {
   if (result.status === 0) {
     console.log('');
     console.log('✓ Atris upgraded successfully!');
+    refreshGuide();
     console.log('');
-    console.log('Run `atris update` in your projects to sync local files.');
+    console.log('run `atris update` to preview other workspace changes or `atris update --yes` to apply them.');
     console.log('');
   } else {
     console.log('');

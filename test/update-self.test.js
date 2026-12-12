@@ -76,7 +76,7 @@ test('update --self runs npm install -g atris@latest for packaged installs', () 
       [
         'installing latest atris from npm...',
         'atris updated successfully.',
-        'run `atris update` in your projects to sync local files.',
+        'run `atris update` to preview other workspace changes or `atris update --yes` to apply them.',
       ]
     );
   } finally {
