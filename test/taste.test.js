@@ -379,7 +379,7 @@ test('taste make asks for shapes, designs each page in its own run and shows eve
     chrome = 1;
     answers = ['<p>blind</p>'];
     assert.equal(run('make', 'warm', 'x', '--shape', 's', '--out', 'three'), 1);
-    assert.match(out.text, /no pictures of the page could be taken, so the worker was never shown its page/);
+    assert.match(out.text, /the measuring run reported a problem, shown above, so the worker was never shown its page/);
     for (const bad of [['warm'], ['missing', 'x'], ['warm', 'x', '--count', '0'], ['warm', 'x', '--looks', 'many'], ['warm', 'x', '--slices', '2']]) {
       assert.equal(run('make', ...bad), 2, bad.join(' '));
     }

@@ -400,7 +400,11 @@ function makePages(rest, { root, stdout, measure, engine, designEngine, self }) 
     shots = `look-${round + 1}`;
     fs.mkdirSync(path.join(work, shots));
     if (measure(['site', pathToFileURL(file).href, path.join(work, shots)], { quiet: true }) !== 0) {
-      stdout.write(`stopped: no pictures of the page could be taken, so the worker was ${round ? `shown its page ${round} time${round === 1 ? '' : 's'} of ${looks}` : 'never shown its page'}. the page is ${file}.\n`);
+      if (round === looks && looks) {
+        stdout.write(`made ${file}. the worker was shown pictures of it ${looks} time${looks === 1 ? '' : 's'} and asked to improve it. the measuring run reported a problem, shown above, so there are no pictures of it as it stands.\n`);
+        return 0;
+      }
+      stdout.write(`stopped: the measuring run reported a problem, shown above, so the worker was ${round ? `shown its page ${round} time${round === 1 ? '' : 's'} of ${looks}` : 'never shown its page'}. the page is ${file}.\n`);
       return 1;
     }
   }
