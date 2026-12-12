@@ -1,4 +1,4 @@
-const { accountSettingsUrl, businessDashboardUrl, businessFromDashboard } = require('../lib/dashboard-links');
+const { accountSettingsUrl, businessDashboardUrl, parseBusinessSelector } = require('../lib/dashboard-links');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -1234,12 +1234,11 @@ async function shipBusiness(...args) {
 // The detail endpoint resolves IDs, slugs and aliases. Read it directly
 // instead of resolving a slug and then asking the server for the same row.
 async function readBusinessDetails(input, command) {
-  const raw = String(input ?? detectBusinessSlug() ?? '').trim();
-  const isLink = raw.startsWith('/') || /^https?:\/\//i.test(raw);
-  const key = isLink ? businessFromDashboard(raw) : raw;
-  if (!key || /^\.+$/.test(key) || /[/\\]/.test(key)) {
+  const selector = parseBusinessSelector(input ?? detectBusinessSlug());
+  if (!selector) {
     return businessOperationError(`usage: atris business ${command} <slug, id or dashboard link>`);
   }
+  const { key, isLink } = selector;
   const creds = loadCredentials();
   if (!creds?.token) return businessOperationError('Not logged in. Run: atris login');
 

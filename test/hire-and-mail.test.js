@@ -244,6 +244,52 @@ test('atris mail inboxes lists agent inboxes', async () => {
   assert.deepEqual(h.stdout, ['maya@atrismail.com  (Maya)\nrex@atrismail.com  (Rex)']);
 });
 
+test('mail reads use the project from a pasted dashboard link without looking up the business', async () => {
+  const link = require('../lib/dashboard-links').businessDashboardUrl('biz-42') + '/maya?view=element#inbox';
+  const h = mailHarness({ findBusiness: () => assert.fail('should not use this folder') });
+  assert.equal(await mailCommand(['inboxes', '--business', link], h.deps), 0);
+  assert.equal(await mailCommand(['read', 'maya', '--business=/dashboard/biz-42/maya'], h.deps), 0);
+  assert.deepEqual(h.calls.map(c => c.pathname), [
+    '/business/biz-42/mail/inboxes',
+    '/business/biz-42/mail/inboxes',
+    '/business/biz-42/mail/inboxes/i1/messages?limit=10',
+  ]);
+});
+
+test('mail unread returns the web badge count and only requests message metadata', async () => {
+  const h = mailHarness({}, [
+    { direction: 'inbound', read_at: null, subject: 'New message' },
+    { direction: 'inbound', read_at: '2026-12-01T00:00:00Z' },
+    { direction: 'inbound', is_read: true },
+    { direction: 'outbound', read_at: null },
+    null,
+  ]);
+  assert.equal(await mailCommand(['unread', 'maya', '--business', '/dashboard/acme/maya', '--json'], h.deps), 0, h.stderr.join('\n'));
+  assert.deepEqual(h.calls.map(c => [c.options.method, c.pathname]), [
+    ['GET', '/business/acme/mail/inboxes'],
+    ['GET', '/business/acme/mail/inboxes/i1/messages?limit=50&summary=true'],
+  ]);
+  assert.deepEqual(h.stdout.map(line => JSON.parse(line)), [{ unreadCount: 1 }]);
+  const empty = mailHarness();
+  assert.equal(await mailCommand(['unread', 'maya'], empty.deps), 0);
+  assert.match(empty.stdout[0], /0 unread/);
+});
+
+test('mail refuses an invalid project, missing inbox or invalid limit before login or network requests', async () => {
+  for (const args of [
+    ['inboxes', '--business', '/dashboard/settings'],
+    ['read', 'maya', '--business', 'https://elsewhere.test/dashboard/acme'],
+    ['unread', 'maya', '--business', '/dashboard/a%2Fb/maya'],
+    ['send', 'maya', '--business', '/dashboard/acme', '--yes', '--to', 'pat@example.com', '--subject', 'Hi', '--body', 'Hi'],
+    ['read'], ['unread'], ['read', 'maya', '--limit', '201'], ['unread', 'maya', '--yes'],
+  ]) {
+    const h = mailHarness({ token: '', ensureCredentials: () => assert.fail('should not attempt login') });
+    assert.equal(await mailCommand(args, h.deps), 1, args.join(' '));
+    assert.equal(h.calls.length, 0);
+    assert.ok(h.stderr[0]);
+  }
+});
+
 test('atris mail read shows newest messages with the limit passed through', async () => {
   const h = mailHarness({}, [
     { direction: 'inbound', from_address: 'pat@example.com', subject: 'Re: newsletter', body_text: 'Love it', created_at: '2026-10-01T08:00:00Z' },
