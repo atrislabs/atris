@@ -42,4 +42,4 @@ The short routing table is `atris/MAP.md`. This page points to one note per area
 
 New notes go in the area note that owns the code. Write a ref as the file and the function it points at, like `lib/map-refs.js` (`fixMapDocs`), with no line number. Line numbers move with every change. Each rewrite of a shared map line used to be a merge conflict for the next branch.
 
-- `atris element listen` in commands/element.js:231 uses local macOS speech in lib/element-listen.js:6 and confirms completed cards at lib/element-listen.js:32.
+- `atris element listen` in `commands/element.js` (run) hands a single fresh card to a voice agent through `lib/element-listen.js` (listen). Confirm only after playback.

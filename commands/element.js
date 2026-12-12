@@ -67,7 +67,7 @@ const HELP = [
   '       atris element result --payload-b64 <encoded-result> [--json]',
   '       add --input <observation> --take <opinion> [--angle opinion|contrarian|ambition|connection] to a result or a single publish',
   '       atris element publish --to <business> [--from-shipped | --summary <text>] [--hours <n>] [--limit <n>] [result options] [--dry-run] [--json]',
-  '       atris element listen [--limit 1..20] [--person NAME]   macOS reads up to 5 fresh cards by default. Ctrl+C stops. --json previews one.',
+  '       atris element listen [--person NAME] [--json]   give your voice agent one fresh card. After playback use listen --heard <id> to advance.',
   '       atris element walk [start] [--heard <last-card-id>] [--generate] [--json]   fresh cards only, confirm after playback',
   '       atris element walk prefetch [--limit <n>] [--fresh] | next [--heard <id>] [--no-bg] | heard <id>',
   '       use next to include older decisions, or start --generate to request new takes from eligible local teammates when low',
@@ -230,8 +230,8 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       return 0;
     }
     if (sub === 'listen') {
-      const out = await require('../lib/element-listen').listen(root, flags, { env, deps, json });
-      console.log(json ? JSON.stringify(out, null, 2) : out);
+      const out = require('../lib/element-listen').listen(root, flags, { env, deps });
+      console.log(json ? JSON.stringify(out, null, 2) : out.card?.spoken || 'Nothing new this cycle.');
       return 0;
     }
     if (sub === 'walk') {
