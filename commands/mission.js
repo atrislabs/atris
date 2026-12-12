@@ -3359,8 +3359,8 @@ function inheritedWorktreeBase(cwd) {
   }
 }
 
-// Dedup gate: the same objective + owner already active anywhere in the
-// workspace family (this store or any worktree's) is reused, never cloned.
+// Reuse an active objective and owner across the workspace family only
+// within the same campaign. An explicit proposal has its own identity.
 // Born 2026-07-02: an hourly alive loop spawned six identical auto-improver
 // missions in six fresh worktrees in one day, pure token burn. --duplicate
 // is the explicit escape hatch.
@@ -3379,7 +3379,7 @@ function lockCovered(existing, wanted) {
   return JSON.stringify(have) === JSON.stringify(want);
 }
 
-function findActiveTwinMission(objective, owner, root = process.cwd()) {
+function findActiveTwinMission(objective, owner, root = process.cwd(), { campaignId = '', proposedId } = {}) {
   const wantObjective = normalizedObjective(objective);
   const wantOwner = String(owner || '').trim().toLowerCase();
   if (!wantObjective) return null;
@@ -3389,6 +3389,7 @@ function findActiveTwinMission(objective, owner, root = process.cwd()) {
   ];
   for (const m of candidates) {
     if (!m || !TWIN_ACTIVE_STATUSES.has(m.status)) continue;
+    if ((m.campaign_id || '') !== campaignId || (proposedId && m.id !== proposedId)) continue;
     if (normalizedObjective(m.objective) !== wantObjective) continue;
     if (String(m.owner || '').trim().toLowerCase() !== wantOwner) continue;
     return m;
@@ -3414,6 +3415,9 @@ function startMission(args, options = {}) {
   const idLikeObjective = String(mission.objective || '').trim();
   if (/^mission-\d{4}-\d{2}-\d{2}-/.test(idLikeObjective)) {
     const existing = resolveMission(idLikeObjective);
+    if (existing && mission.campaign_id && mission.campaign_id !== existing.campaign_id) {
+      exitMissionError(`mission ${existing.id} does not belong to the requested campaign`, 2, asJson);
+    }
     if (existing && !lockCovered(existing, mission)) {
       // A start carrying a yes-lock never resumes a job under a weaker lock:
       // it would run without it. (Codex review round 4 on #1483.)
@@ -3435,7 +3439,10 @@ function startMission(args, options = {}) {
   // A start that carries a yes-lock never reuses a twin under a different
   // lock (or none): the reused job would run without it. It gets a fresh
   // job under the lock instead. (Codex review rounds 3 and 4 on #1483.)
-  const twinCandidate = hasFlag(args, '--duplicate') ? null : findActiveTwinMission(mission.objective, mission.owner);
+  const twinCandidate = hasFlag(args, '--duplicate') ? null : findActiveTwinMission(mission.objective, mission.owner, process.cwd(), {
+    campaignId: mission.campaign_id,
+    proposedId: mission.campaign_id && readFlag(args, '--mission-id', ''),
+  });
   const separateCheckout = twinCandidate && (twinCandidate.worktree_root || twinCandidate.worktree?.path);
   const sharedCheckoutConflict = hasFlag(args, '--shared-checkout') && separateCheckout
     && path.resolve(separateCheckout) !== path.resolve(process.cwd());
@@ -10732,6 +10739,17 @@ function tickMission(args) {
     if (['complete', 'stopped'].includes(mission.status)) {
       const { mission: saved } = saveMission({ ...mission, next_action: 'mission is closed' }, process.cwd(), 'mission_tick_skipped', { reason: mission.status });
       printJsonOrText({ ok: true, action: 'tick_skipped', mission: saved }, [`Skipped ${mission.id}: ${mission.status}`], asJson);
+      return;
+    }
+    // Match mission run before resuming a paused mission or running its verifier.
+    const campaignStop = mission.campaign_id && campaignMissions().campaignGate(process.cwd(), mission);
+    if (campaignStop) {
+      const detail = `skipped tick because the campaign is ${campaignStop.slice('campaign-'.length).replace(/-/g, ' ')}`;
+      const next = `atris campaign show ${mission.campaign_id}`;
+      printJsonOrText(compactErrorPayload({
+        reason: campaignStop, detail, selected_ref: mission.id, next_command: next,
+      }), [detail, next], asJson);
+      process.exitCode = 2;
       return;
     }
     if (returnIfCodexNativeGoalNotStarted(mission, asJson, nativeGoalOptions)) return;
