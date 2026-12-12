@@ -1010,6 +1010,7 @@ function helpText() {
     'atris team - one table, one row per member: job, tool and model from the roster, working now / this week / quiet, what it is doing, and when it last worked',
     'atris team --all - also list parked members in place',
     'atris team --record - also save one row per member per day to .atris/state/member_activity.jsonl',
+    'atris team status [--business <slug>] [--json] - check local and cloud work, limits and blockers without starting anything',
     'atris team presence - show who is awake and what they are doing',
     'atris team prune - flag members with no recent activity; deletes nothing',
     'atris team park <name> [--note "<reason>"] - hide a member from the team views; it still runs by name',
@@ -1205,6 +1206,9 @@ function teamPodCommand(args, deps = {}) {
 }
 
 function teamCommand(args = [], deps = {}) {
+  if (args[0] === 'status') {
+    return require('./team-status').teamStatus(args.slice(1), { ...deps, repoRoot });
+  }
   if (args.some((a) => a === '--business' || a.startsWith('--business='))) {
     return require('./computer').codeOpsTeamCommand(args);
   }

@@ -566,6 +566,7 @@ function helpCatalog() {
     { name: 'done', summary: 'land what your coding agent built: check, accept, sign', json: true, interactive_risk: 'low' },
     { name: 'task', summary: 'local task plane: new, claim, ready, accept', json: true, interactive_risk: 'low' },
     { name: 'review', summary: 'validate work and capture learnings', json: false, interactive_risk: 'low' },
+    { name: 'team', summary: 'team status checks local work, cloud timers and blockers', json: true, interactive_risk: 'none' },
     { name: 'recap', summary: 'what your ai agent and team did today', json: true, interactive_risk: 'low' },
     { name: 'mission', summary: 'durable goal + owner + verifier + tick', json: true, interactive_risk: 'medium' },
     { name: 'campaign', summary: 'long goal + judge + budget + seats, made of missions', json: true, interactive_risk: 'low' },
@@ -632,7 +633,7 @@ function showHelpAll() {
   console.log('  radar      - Show live agents joined with tasks, missions, and worktrees');
   console.log('  who        - Show local engines and team members working, waiting, done, or stale');
   console.log('  stream     - Watch the whole team work live in one terminal');
-  console.log('  team       - One team view: members, roles, engine assignments (presence for live)');
+  console.log('  team       - See the roster. Use team status [--business <slug>] for timers, costs and blockers');
   console.log('  gm         - Play your team as a front office: ratings, stuck jobs, league, replay, phone, walk');
   console.log('  host       - The Host: gets to know people, makes two-yes introductions (atris member install host)');
   console.log('  nexus      - Your people from the shared store: today, card, list, search, count, note, stage, add, due, paid, wall, goal, city, bring-over, mail, reply, pull, local, push-notes, rank, window, decides (--json for agents)');
