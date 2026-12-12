@@ -14,7 +14,7 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
-  'result', 'publish', 'walk', 'listen',
+  'result', 'publish', 'walk', 'listen', 'review',
   'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
@@ -28,6 +28,9 @@ const VALUE_FLAGS = new Set([
 
 const HELP = [
   'usage: atris element [--filter all|needs_decision|working|parked|done] [--json]',
+  '       atris element review [1|3] [--filter ...] [--cursor ...] [--json]',
+  '          yes approves, no dismisses, pass skips. Use yes 2 to pick card two, next to turn the page or done to exit.',
+  '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
   '       atris element yes [<card>] [--note "<text>"]                approve the top decision card (or <card>) and start work',
   '       atris element no [<card>] [--note "<text>"]                 dismiss the top card (or <card>)',
@@ -77,7 +80,7 @@ const HELP = [
   '       atris element inspect [--port 4100] [--no-open]             open the local Element web viewer on 127.0.0.1',
   '       atris element say | more | members | doctor | setup | theme all decision-feed commands work here too',
   '',
-  'Element runs headlessly in any terminal, pipe or agent chat. One card at a time.',
+  'Element runs headlessly in any terminal, pipe or agent chat. Review one or three cards at a time.',
 ];
 
 function isCardId(token) {
@@ -197,7 +200,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   const { positional, flags, json, help } = splitArgs(args);
   const sub = positional[0] || 'next';
 
-  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk', 'listen'].includes(sub))) {
+  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk', 'listen', 'review'].includes(sub))) {
     console.log(HELP.join('\n'));
     return 0;
   }
@@ -271,6 +274,9 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       return out.ok === false ? 1 : 0;
     }
 
+    if (sub === 'review') {
+      return await require('../lib/element-review').review(root, positional.slice(1), flags, json, { cwd, env, deps });
+    }
     if (sub === 'next') {
       const out = focusPayload(root, { filter: flags.filter || 'all', env });
       if (json) console.log(JSON.stringify(out, null, 2));
