@@ -286,6 +286,54 @@ test('taste learn --finish (once taste extract --finish) hands the canvas to an 
   }
 });
 
+test('taste remix hands finished canvases and a recipe to an engine and the gate decides the new canvas', () => {
+  const root = makeRoot();
+  const restore = sandbox(root);
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const home = path.join(root, 'home', '.atris', 'taste', 'canvases');
+  for (const [name, title] of [['warm', 'warm'], ['dark', 'dark'], ['loud', 'loud'], ['bare', 'SOURCE']]) {
+    fs.mkdirSync(path.join(home, name), { recursive: true });
+    fs.writeFileSync(path.join(home, name, 'index.html'), `<title>Taste · ${title}</title>`);
+  }
+  const asked = [];
+  const engine = (spec, prompt, cwd) => {
+    asked.push({ spec, prompt, files: fs.readdirSync(cwd).sort() });
+    return { done: true, answer: `<<<CANVAS\n<title>Taste · mixed</title><body>\n<!--\nRemix:    ${named}\n          and loud\nSkip:     none\n-->\nCANVAS>>>\n`, ran: 'model-that-ran' };
+  };
+  let named = 'warm, dark';
+  let problems = [];
+  const gate = () => ({ status: problems.length ? 1 : 0, output: 'gate spoke', problems: problems.splice(0), partial: false });
+  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, gate, engine, designEngine: () => 'roster-model low' }); };
+  try {
+    problems = ['- x'];
+    assert.equal(run('remix', 'warm', 'dark'), 0);
+    assert.match(fs.readFileSync(path.join(home, 'warm-x-dark', 'index.html'), 'utf8'), /^<title>Taste · mixed<\/title>/);
+    assert.equal(asked.length, 2);
+    assert.ok(['SKILL.md', 'canvas-now.html', 'parent-dark.html', 'parent-warm.html'].every((file) => asked[0].files.includes(file)));
+    assert.match(asked[0].prompt, /every size, spacing, shape and layout rule comes from warm; every colour, line and depth rule comes from dark\./);
+    assert.match(asked[1].prompt, /gate\.txt/);
+    assert.match(out.text, /remixing warm and dark into the canvas "warm-x-dark"[^]*passes the gate after 2 rounds/);
+
+    assert.equal(run('remix', 'warm', 'dark', 'loud', '--recipe', 'layout from warm, colour from dark, buttons from loud', '--name', 'three', '--ours', '--engine', 'opus high'), 0);
+    assert.ok(fs.existsSync(path.join(root, 'atris', 'taste', 'canvases', 'three', 'index.html')));
+    assert.equal(asked.at(-1).spec, 'opus high');
+    assert.match(asked.at(-1).prompt, /parent-loud\.html[^]*buttons from loud/);
+
+    named = 'warm';
+    assert.equal(run('remix', 'warm', 'dark', '--name', 'unsigned'), 1);
+    assert.match(out.text, /passes the gate[^]*no "Remix:" line that names dark,/);
+
+    const before = asked.length;
+    for (const bad of [['warm'], ['warm', 'warm'], ['warm', 'missing'], ['warm', 'bare'], ['warm', 'dark', 'loud'], ['warm', 'dark'], ['warm', 'dark', '--name', '../up'], ['warm', 'dark', '--slices', '2']]) {
+      assert.equal(run('remix', ...bad), 2, bad.join(' '));
+    }
+    assert.equal(asked.length, before);
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('taste use prints a builder brief from a canvas and taste match lists what a page draws outside it', () => {
   const root = makeRoot();
   const restore = sandbox(root);
