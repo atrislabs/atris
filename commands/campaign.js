@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 const { readFlag } = require('../lib/arg-parser');
 const { lostAmount } = require('../lib/feed-plain-words');
 const { CAMPAIGN_ID, isHumanActor, validateCampaign } = require('../lib/campaign-schema');
+const { parseCampaignSelector } = require('../lib/dashboard-links');
 const { decide, paysDollars } = require('../lib/campaign-core');
 const { campaignDbPath, getCampaign, listCampaigns, newCampaignId, openCampaignStore } = require('../lib/campaign-store');
 const { findHoldout, moveHoldoutBack, moveHoldoutIn, scrub } = require('../lib/campaign-holdout');
@@ -39,7 +40,7 @@ function printHelp() {
   console.log('        [--standing] [--parent <id>] [--id cmp-<name>] [--cloud [--basis atris_cloud]] [--protect <path>]... [--brief <file>] [--run]');
   console.log('        --protect saves paths agents must not touch, and the commit they start from');
   console.log('        --basis atris_cloud: Atris runs it on your Atris computer and bills its engines; the default is your own engines');
-  console.log('  atris campaign show <id>               bet, judge, answer, budget, seats, missions, asks');
+  console.log('  atris campaign show <id or dashboard link>   read a local campaign, its progress and next move');
   console.log('  atris campaign judge <id> [--timeout <seconds>]   run the judge now and record the reading');
   console.log('  atris campaign guard <id>              exits 1 naming any protected path changed since start');
   console.log('  atris campaign set-judge <id> "<cmd>"   change the judge (owner or a person; must fail first)');
@@ -572,7 +573,9 @@ function describeCloudRun(data) {
 }
 
 function cmdShow(args, ctx) {
-  const { view, error } = requireCampaign(ctx, positionals(args)[1]);
+  const id = parseCampaignSelector(positionals(args)[1]);
+  if (!id) return ctx.fail('use atris campaign show with a campaign id or dashboard link');
+  const { view, error } = requireCampaign(ctx, id);
   if (error !== undefined) return error;
   const schedule = schedules.readSchedule(ctx.campaignHome, view.id);
   const text = schedule ? `${renderShow(view)}\nschedule  ${schedules.describe(schedule)}` : renderShow(view);
