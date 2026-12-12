@@ -334,6 +334,61 @@ test('taste remix hands finished canvases and a recipe to an engine and the gate
   }
 });
 
+test('taste make asks for shapes, designs each page in its own run and shows every worker pictures of its page', async () => {
+  const root = makeRoot();
+  const restore = sandbox(root);
+  const out = { text: '', write(chunk) { this.text += chunk; } };
+  const look = path.join(root, 'home', '.atris', 'taste', 'canvases', 'warm');
+  fs.mkdirSync(look, { recursive: true });
+  fs.writeFileSync(path.join(look, 'index.html'), '<title>Taste · warm</title>');
+  const asked = [];
+  let answers = [];
+  const engine = (spec, prompt, cwd) => {
+    asked.push({ spec, prompt, files: fs.readdirSync(cwd).sort() });
+    const answer = answers.shift();
+    return { done: answer !== 'down', answer: `<<<CANVAS\n${answer}\nCANVAS>>>\n`, ran: 'model-that-ran', detail: 'timed_out' };
+  };
+  let chrome = 0;
+  const measure = (args) => { fs.writeFileSync(path.join(args[2], 'desktop-1.png'), 'png'); return chrome; };
+  const runs = [];
+  const self = (args, { mark }) => { runs.push(args); return Promise.resolve(mark === 2 ? 1 : 0); };
+  const run = (...args) => { out.text = ''; return tasteCommand(args, { root, stdout: out, stderr: out, measure, engine, self, designEngine: () => 'roster-model low' }); };
+  try {
+    answers = ['a shop window\n\na desk from above\none full picture'];
+    assert.equal(await run('make', 'warm', 'a page about looks', '--words', 'Learn any look.', '--out', 'pages'), 1);
+    assert.deepEqual(runs.map((args) => args.slice(4, 8)), [['--shape', 'a shop window', '--out', path.join(root, 'pages', '1')], ['--shape', 'a desk from above', '--out', path.join(root, 'pages', '2')], ['--shape', 'one full picture', '--out', path.join(root, 'pages', '3')]]);
+    assert.deepEqual(runs[0].slice(8), ['--looks', '2', '--engine', 'roster-model low', '--words', 'Learn any look.']);
+    assert.match(out.text, /2 of 3 pages made in /);
+    answers = ['only one shape'];
+    assert.equal(run('make', 'warm', 'a page about looks'), 1);
+    assert.match(out.text, /3 shapes were asked for and 1 came back\. no page was made/);
+
+    asked.length = 0;
+    answers = ['<p>first</p>', '<p>second</p>', '<p>third</p>'];
+    assert.equal(run('make', 'warm', 'a page about looks', '--shape', 'a shop window', '--out', 'one'), 0);
+    assert.equal(fs.readFileSync(path.join(root, 'one', 'index.html'), 'utf8'), '<p>third</p>\n');
+    assert.ok(['SKILL.md', 'canvas.html'].every((name) => asked[0].files.includes(name)) && !asked[0].prompt.includes('page-now.html'));
+    assert.match(asked[0].prompt, /No words were given[^]*The shape of this page: a shop window\n/);
+    assert.ok(asked[2].files.includes('look-2') && asked[2].prompt.includes('look-2/desktop-1.png'));
+    assert.match(out.text, /looked at 2 times\. pictures of it as it stands are in [^\n]*look-3/);
+
+    answers = ['<p>kept</p>', 'down'];
+    assert.equal(run('make', 'warm', 'x', '--shape', 's', '--out', 'two', '--looks', '1'), 1);
+    assert.match(out.text, /did not complete \(timed_out\)\. the page in [^\n]* is as first made/);
+    assert.equal(fs.readFileSync(path.join(root, 'two', 'index.html'), 'utf8'), '<p>kept</p>\n');
+    chrome = 1;
+    answers = ['<p>blind</p>'];
+    assert.equal(run('make', 'warm', 'x', '--shape', 's', '--out', 'three'), 1);
+    assert.match(out.text, /no pictures of the page could be taken, so it was never looked at/);
+    for (const bad of [['warm'], ['missing', 'x'], ['warm', 'x', '--count', '0'], ['warm', 'x', '--looks', 'many'], ['warm', 'x', '--slices', '2']]) {
+      assert.equal(run('make', ...bad), 2, bad.join(' '));
+    }
+  } finally {
+    restore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('taste use prints a builder brief from a canvas and taste match lists what a page draws outside it', () => {
   const root = makeRoot();
   const restore = sandbox(root);
