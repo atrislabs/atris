@@ -1,8 +1,6 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
 - Offline app plans use `commands/app.js` (appCommand), `lib/app-product.js` (run) and `lib/app-review.js` (reviewProduct). `lib/app-link.js` (linkProduct) verifies a cloud owner by GET. Run `node --test test/app-command.test.js test/app-product.test.js test/app-review.test.js test/app-link.test.js`.
-- Guide updates use `syncGuide` for init and sync. `refreshInstalledGuide` also runs after npm upgrades and at packaged startup. Both live in `lib/project-guide.js`. When changing the root guide, run `node --test test/project-guide.test.js` and add the printed fingerprint to `lib/guide-history.json`. Keep past entries so older guides can update directly.
-- Team status reads local results in `commands/team-status.js:27` and cloud status in `commands/team-status.js:72`. Test both with `node --test test/team-status.test.js`.
 - Fresh walks check arrival even on resumed cards in `lib/element-walk.js:59`, then handle a confirmed handoff at line 156. Contributions are validated in `lib/feed-room.js:174`. The optional background request observes the team limits in `lib/feed-team.js:1394`. Run `node --test test/element-walk.test.js test/element-fresh.test.js`.
 - For Element voice walks, `lib/element-cycle.js` (`filterCycleCards`) limits the default feed by arrival time. `lib/feed-room.js` (`addResult`) saves the recap and evidence. `lib/element-publish.js` (`publish`) sends it to a business. `lib/element-walk.js` (`walk`, `formatSpokenCard`) handles playback, confirmation and offline evidence. The walkthrough runs in `test/element-walk.test.js`.
 

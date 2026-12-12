@@ -106,6 +106,17 @@ function startWorktree(args) {
     if (process.env.ATRIS_TIMING === '1') console.error(`timing: ${step} ${Number(process.hrtime.bigint() - started) / 1e6 | 0}ms elapsed`);
   };
   const root = repoRoot();
+  // Never hand a shared path to a builder based on guesses about its title.
+  if (hasFlag(args, '--read-only')) {
+    if (args.some(arg => arg !== '--read-only' && arg !== '--json')) {
+      console.error('Use --read-only alone or with --json. For edits, start an isolated copy.');
+      return 2;
+    }
+    const info = { readOnly: true, created: false, path: root };
+    console.log(hasFlag(args, '--json') ? JSON.stringify(info)
+      : `Read here without edits: ${root}\nNo copy created. Start an isolated copy before editing.`);
+    return 0;
+  }
   const member = readFlag(args, '--member');
   const agent = readFlag(args, '--agent');
   const owner = member || agent;
@@ -166,7 +177,9 @@ function startWorktree(args) {
   if (created.cachePrunedBeforeStart.length) {
     console.log(`cleanup: pruned ${created.cachePrunedBeforeStart.length} generated ${created.cachePrunedBeforeStart.length === 1 ? 'cache' : 'caches'}`);
   }
-  if (created.space && created.space.sweepSkipped) {
+  if (created.space?.sweepBusy) {
+    console.log(`space: cleanup is already running, ${space.formatGb(created.space.free)} free`);
+  } else if (created.space && created.space.sweepSkipped) {
     const minutes = Math.max(1, Math.round(created.space.sweepSkipped.agoMs / 60000));
     console.log(`space: ${space.formatGb(created.space.free)} free; skipped the workspace sweep, the last one ${minutes} min ago found nothing to remove (atris worktree doctor shows what holds the space)`);
   } else if (created.space && created.space.removed.length) {
@@ -719,10 +732,22 @@ function sweep(args) {
   }
   const apply = hasFlag(args, '--apply');
   const rescue = hasFlag(args, '--rescue');
-  const report = sweepWorkspace({ workspace, apply, rescue, idleMs: idleHours * 3600000, rescueIdleMs: rescueDays * 86400000 });
+  const automatic = hasFlag(args, '--scheduled');
+  if (automatic && rescue) {
+    console.error('Scheduled cleanup cannot rescue or push work.');
+    return 2;
+  }
+  const free = automatic ? space.freeBytes(workspace) : null;
+  const pressure = Number.isFinite(free) && free < space.spaceLimits().reapBelow;
+  const idleMs = (automatic && !hasFlag(args, '--idle-hours') && pressure ? 1 : idleHours) * 3600000;
+  const report = sweepWorkspace({ workspace, apply, automatic, rescue, idleMs, rescueIdleMs: rescueDays * 86400000 });
   if (hasFlag(args, '--json')) {
     console.log(JSON.stringify({ ok: !report.error, ...report }, null, 2));
     return report.error ? 1 : 0;
+  }
+  if (report.busy) {
+    console.log('Cleanup is already running in this workspace.');
+    return 0;
   }
   console.log(`sweep: ${apply ? 'applied' : 'dry run'} in ${workspace}, ${space.formatGb(report.before)} free`);
   if (report.error) {
@@ -807,8 +832,8 @@ function cleanup(args) {
 function guide() {
   console.log('Atris worktree agent recipe');
   console.log('');
-  console.log('Default: stay in the current checkout for small, clean, single-agent fixes.');
-  console.log('Use a worktree for dirty launchers, parallel agents, risky edits, releases, or long proof runs.');
+  console.log('Default: stay in the current checkout for questions, reviews and planning. Use atris worktree start --read-only --json to locate this checkout.');
+  console.log('Reuse the copy assigned to this task. Isolate independent edits, builds and tests that write files.');
   console.log('');
   console.log('1. Start isolated work when needed:');
   console.log('   atris worktree start --member <member> --task "<task>" --claim');
@@ -834,7 +859,9 @@ function guide() {
   console.log('   atris worktree cleanup');
   console.log('   atris worktree cleanup --apply');
   console.log('   atris worktree sweep --apply              every repo in the workspace');
-  console.log('   atris worktree sweep --install            run the sweep every 3 hours');
+  console.log('   atris worktree sweep --install            run the sweep hourly');
+  console.log('   atris worktree sweep --scheduled          preview the timer with current disk pressure');
+  console.log('The timer keeps unmerged work. It waits two idle hours, or one below the low-space threshold.');
   console.log('');
   console.log('Notes: start uses the current upstream/default remote base, not dirty local HEAD.');
   console.log('Start reaps completed checkouts first. Cleanup preserves branches, source changes, and files git ignores, skips live work, and prunes only verified webpack caches.');
@@ -855,6 +882,7 @@ function help() {
   console.log('');
   console.log('  atris worktree guide');
   console.log('  atris worktree start --member <member>|--agent <name> --task "<task>" [--former-task "<older name>"] [--claim] [--force] [--no-deps]');
+  console.log('  atris worktree start --read-only [--json]  locate this checkout without making a branch or copy');
   console.log('    --force         start even when another recent flight shares a task word');
   console.log('    --former-task   the task\'s older name; a branch left unfinished under it is named, never resumed');
   console.log('    --no-deps       do not clone node_modules from a matching install');
@@ -873,7 +901,7 @@ function help() {
   console.log('  atris worktree cleanup [--apply] [--json] [--base origin/master]  reap completed checkouts and verified webpack caches');
   console.log('  atris worktree sweep [--apply] [--json] [--workspace <dir>] [--idle-hours 2] [--rescue] [--rescue-after-days 7]');
   console.log('    removes merged or pushed idle copies in every repo and reports abandoned ones; --rescue saves those to a new branch on origin, then removes them');
-  console.log('  atris worktree sweep --install [--every 3] | --uninstall  run the sweep on a timer');
+  console.log('  atris worktree sweep --install [--every 1] | --uninstall  run the sweep on a timer');
 }
 
 function worktreeCommand(args = []) {
