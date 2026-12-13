@@ -1,3 +1,4 @@
+const { accountSettingsUrl, businessDashboardUrl, parseBusinessSelector } = require('../lib/dashboard-links');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -1015,7 +1016,7 @@ async function createBusinessInternal(name, flags = [], mode = 'auto') {
   if (kind && noHire) console.log(`  Team: ${kind} (six seats)`);
   else if (kind) await hireBusinessTeam(biz.id, kind, schedule, creds.token);
   console.log(`  Agent:     ${biz.agent_id || '(none)'}`);
-  console.log(`  Dashboard: https://atris.ai/dashboard/gm/${biz.id}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(biz.id)}`);
   if (shouldCreateCanonicalWorkspace) {
     console.log(renderBusinessCreatedNextSteps(biz, workspaceRoot));
   }
@@ -1220,6 +1221,7 @@ async function shipBusiness(...args) {
 
   console.log('');
   console.log(`  ${label}${slug ? ` (${slug})` : ''}`);
+  if (payload.business_id) console.log(`  Dashboard: ${businessDashboardUrl(payload.business_id)}`);
   if (pageUrl) console.log(`  Public page: ${pageUrl}`);
   if (kind && noHire) console.log(`  Team: ${kind} (six seats)`);
   else if (kind) await hireBusinessTeam(payload.business_id, kind, schedule, creds.token);
@@ -1229,73 +1231,56 @@ async function shipBusiness(...args) {
   return payload;
 }
 
-async function businessStatus(slug) {
+// The detail endpoint resolves IDs, slugs and aliases. Read it directly
+// instead of resolving a slug and then asking the server for the same row.
+async function readBusinessDetails(input, command) {
+  const selector = parseBusinessSelector(input ?? detectBusinessSlug());
+  if (!selector) {
+    return businessOperationError(`usage: atris business ${command} <slug, id or dashboard link>`);
+  }
+  const { key, isLink } = selector;
   const creds = loadCredentials();
-  if (!creds || !creds.token) {
-    console.error('Not logged in. Run: atris login');
-    process.exit(1);
-  }
+  if (!creds?.token) return businessOperationError('Not logged in. Run: atris login');
 
-  const resolved = await resolveSlug(slug, creds);
-  if (!resolved) {
-    console.error('No business specified. Usage: atris business status <slug>');
-    process.exit(1);
-  }
-
-  const result = await apiRequestJson(`/business/${resolved.business_id}`, {
-    method: 'GET',
-    token: creds.token,
+  // A local nickname may refer to a different slug. A copied web address
+  // always refers to the web project, even when a nickname matches it.
+  const local = isLink ? null : loadBusinesses()[key];
+  const read = (id) => apiRequestJson(`/business/${encodeURIComponent(id)}`, {
+    method: 'GET', token: creds.token,
   });
-
-  if (!result.ok) {
-    console.error(`Failed to fetch business: ${result.errorMessage || result.status}`);
-    return;
+  let result = await read(local?.business_id || key);
+  if (result.status === 404 && !isLink && !local?.business_id) {
+    // Keep the older display-name fallback for people typing a name.
+    const list = await apiRequestJson('/business/', { method: 'GET', token: creds.token });
+    const match = list.ok && Array.isArray(list.data)
+      && list.data.find((row) => businessMatchesSlug(row, key, { includeName: true }));
+    if (match?.id && match.id !== key) result = await read(match.id);
   }
+  if (!result.ok || !result.data?.id) {
+    return businessOperationError(`Could not load business: ${result.errorMessage || (result.ok ? 'missing business details' : result.status)}`);
+  }
+  return result.data;
+}
 
-  const biz = result.data;
-  const agents = biz.member_count || 0;
-  const apps = biz.app_count || 0;
+async function businessStatus(slug) {
+  const biz = await readBusinessDetails(slug, 'status');
+  if (!biz) return;
+  const members = biz.member_count ?? biz.members?.length ?? 0;
+  const apps = biz.app_count ?? biz.apps?.length ?? 0;
 
-  // Quick status line
-  console.log(`\n  ${biz.name} (${biz.slug})`);
+  console.log(`\n  ${biz.name} (${biz.slug || biz.id})`);
   console.log(`  ${'─'.repeat(40)}`);
-  console.log(`  Agents:   ${agents}`);
+  console.log(`  Members:  ${members}`);
   console.log(`  Apps:     ${apps}`);
   if (biz.workspace_id) console.log(`  Workspace: ${biz.workspace_id.slice(0, 12)}...`);
   console.log(`  Created:  ${biz.created_at ? biz.created_at.split('T')[0] : '?'}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(biz.id)}`);
   console.log('');
 }
 
 async function businessTeam(slug) {
-  const requestedSlug = detectBusinessSlug(slug);
-  if (!requestedSlug) {
-    console.error('No business specified. Usage: atris business team <slug>');
-    process.exit(1);
-  }
-
-  const creds = loadCredentials();
-  if (!creds || !creds.token) {
-    console.error('Not logged in. Run: atris login');
-    process.exit(1);
-  }
-
-  const resolved = await resolveSlug(requestedSlug, creds);
-  if (!resolved) {
-    console.error(`Business "${requestedSlug}" not found.`);
-    process.exit(1);
-  }
-
-  const result = await apiRequestJson(`/business/${resolved.business_id}`, {
-    method: 'GET',
-    token: creds.token,
-  });
-
-  if (!result.ok) {
-    console.error(`Failed to fetch business team: ${result.errorMessage || result.status}`);
-    process.exit(1);
-  }
-
-  const biz = result.data || {};
+  const biz = await readBusinessDetails(slug, 'team');
+  if (!biz) return;
   const members = Array.isArray(biz.members) ? [...biz.members] : [];
   const roleOrder = { owner: 0, admin: 1, member: 2, agent: 3 };
   members.sort((a, b) => {
@@ -1319,9 +1304,10 @@ async function businessTeam(slug) {
     .join(', ');
 
   console.log('');
-  console.log(`Business Team: ${biz.name || resolved.name || requestedSlug} (${biz.slug || resolved.slug || requestedSlug})`);
-  console.log('━'.repeat(32 + (biz.name || resolved.name || requestedSlug).length));
+  console.log(`Business Team: ${biz.name || biz.id} (${biz.slug || biz.id})`);
+  console.log('━'.repeat(32 + (biz.name || biz.id).length));
   console.log('');
+  console.log(`  Dashboard: ${businessDashboardUrl(biz.id)}`);
   console.log(`  Members: ${members.length}`);
   console.log(`  Roles:   ${roleSummary || 'none'}`);
   console.log(`  Admins:  ${admins.length}`);
@@ -1523,7 +1509,7 @@ async function deployBusiness(slug) {
   }
 
   console.log(`\n  Deployed ${uploadCount} files to ${bizConfig.name}`);
-  console.log(`  Dashboard: https://atris.ai/dashboard/gm/${bizConfig.business_id}`);
+  console.log(`  Dashboard: ${businessDashboardUrl(bizConfig.business_id)}`);
   if (uploadFailureCount > 0) {
     console.log(`  ${uploadFailureCount} of ${uploadTotal} files failed to upload`);
     process.exitCode = 1;
@@ -1667,7 +1653,7 @@ async function quickstart() {
   Optional:
      atris sync --watch
      atris business connect slack --business my-company
-     atris business connect github --business my-company
+     connect github at ${accountSettingsUrl()}
 
      atris business notify digest --business my-company
      (get 1 email/day instead of every notification)
@@ -1703,8 +1689,9 @@ function printBusinessHelp() {
   console.log('  products [slug]      List store products');
   console.log('  orders [slug]        List store orders');
   console.log('  store on [slug]      Enable the store with its current catalog');
-  console.log('  team [slug]          Show members, roles, and admin access');
-  console.log('  status <slug>        Quick status check');
+  console.log('  team [project]       Show members, roles, and admin access');
+  console.log('  status [project]     Quick status check');
+  console.log('                       Use a slug, ID or dashboard link, or run from the project folder.');
   console.log('  health [slug]        Full health dashboard');
   console.log('  audit                Audit all businesses');
   console.log('  doctor [--fix]       Find stale business cache, alias, and folder bindings');
@@ -1727,6 +1714,10 @@ async function businessCommand(subcommand, ...args) {
   // takes a positional name/slug.
   if (!subcommand || isHelpToken(subcommand)) {
     printBusinessHelp();
+    return;
+  }
+  if (subcommand === 'connect' && isHelpToken(args[0])) {
+    require('./business-connect').showConnectHelp();
     return;
   }
   if (subcommand === 'begin' && args.some(isHelpToken)) {

@@ -9,6 +9,7 @@
  * approval page in the browser.
  */
 
+const { accountSettingsUrl } = require('../lib/dashboard-links');
 const { apiRequestJson } = require('../utils/api');
 const { loadCredentials, openBrowser } = require('../utils/auth');
 const { detectBusinessSlug } = require('../lib/business-core');
@@ -34,7 +35,7 @@ function showConnectHelp(log = console.log) {
   log('       atris business connect [business] whatsapp --access-token <token> --phone-id <id>');
   log('       atris business connect [business] <service> --off      disconnect it');
   log('the business comes from the folder you are in when you leave it out. --no-open prints the url instead of opening it.');
-  log('linear, notion, github and the rest connect to your own account, not a business: atris.ai/dashboard/integrations');
+  log(`connect personal services like linear, notion and github at ${accountSettingsUrl()}`);
 }
 
 function readFlags(args, names) {
@@ -96,11 +97,11 @@ async function connectCommand(args = [], deps = {}) {
     if (!service && (SERVICES[word] || PERSONAL_ONLY.includes(word))) service = word;
     else if (!business) business = word;
   }
+  if (service && PERSONAL_ONLY.includes(service)) {
+    return fail(`${service} connects to your own account, not to a business. open ${accountSettingsUrl()}`);
+  }
   business = (deps.detectBusinessSlug || detectBusinessSlug)(business);
   if (!business) return fail('say which business: atris business connect sunset-ink');
-  if (service && PERSONAL_ONLY.includes(service)) {
-    return fail(`${service} connects to your own account, not to a business. open atris.ai/dashboard/integrations`);
-  }
   const token = tokenFrom((deps.loadCredentials || loadCredentials)());
   if (!token) return fail(NOT_LOGGED_IN);
   const request = deps.apiRequestJson || apiRequestJson;

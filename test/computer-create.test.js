@@ -937,7 +937,7 @@ test('computer create creates workspace, activates it, wakes it, and prints next
 
     assert.equal(res.status, 0, res.stderr || res.stdout);
     assert.match(res.stdout, /Computer created: ws-new/);
-    assert.match(res.stdout, /Dashboard: http:\/\/app\.local\/dashboard\/gm\/biz-1/);
+    assert.match(res.stdout, /Dashboard: http:\/\/app\.local\/dashboard\/biz-1/);
     assert.match(res.stdout, /Start here:/);
     assert.match(res.stdout, /atris computer --business acme --workspace ws-new/);
     assert.match(res.stdout, /Org workspace:/);

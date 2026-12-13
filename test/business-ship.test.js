@@ -278,7 +278,7 @@ test('business create and ship send a valid kind and reject invalid kinds before
   const requests = [];
   const server = await startShipApi(requests);
   writeCreds(home);
-  const env = { ...process.env, HOME: home, ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const env = { ...process.env, HOME: home, ATRIS_APP_URL: 'http://app.local/', ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_SKIP_UPDATE_CHECK: '1' };
   try {
     for (const command of ['create', 'ship']) {
       const base = command === 'create'
@@ -293,6 +293,8 @@ test('business create and ship send a valid kind and reject invalid kinds before
       assert.equal(requests.length, 0);
       const noKind = await runCli(base, { cwd, env });
       assert.equal(noKind.status, 0, noKind.stderr || noKind.stdout);
+      const businessId = command === 'create' ? 'biz-1' : 'biz-ship-1';
+      assert.ok(noKind.stdout.includes(`Dashboard: http://app.local/dashboard/${businessId}`));
       assert.equal(Object.hasOwn(requests[0].body, 'template'), false);
       requests.length = 0;
       const withKind = await runCli([...base, '--kind=engineering'], { cwd, env });
@@ -361,7 +363,7 @@ test('business begin creates and hires, falls back on missing templates, and val
   const requests = [];
   const server = await startShipApi(requests, { pageUrl: 'https://example.com/coffee' });
   writeCreds(home);
-  const env = { ...process.env, HOME: home, ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const env = { ...process.env, HOME: home, ATRIS_APP_URL: 'https://atris.ai', ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`, ATRIS_SKIP_UPDATE_CHECK: '1' };
   try {
     const missing = await runCli(['business', 'begin', 'Make coffee', '--yes'], { cwd, env });
     assert.notEqual(missing.status, 0);
@@ -377,7 +379,10 @@ test('business begin creates and hires, falls back on missing templates, and val
     assert.equal((result.stdout.match(/First task: Write the opening offer/g) || []).length, 1);
     assert.equal((result.stdout.match(/Public page:/g) || []).length, 1);
     assert.doesNotMatch(result.stdout, /atris invite/);
-    assert.doesNotMatch(result.stdout + result.stderr, /\b(?:ai|agent|automate)\b/i);
+    // Check the domain separately so its .ai suffix isn't mistaken for prose.
+    const dashboard = 'https://atris.ai/dashboard/biz-ship-1';
+    assert.ok(result.stdout.includes(`Dashboard: ${dashboard}`));
+    assert.doesNotMatch(result.stdout.replace(dashboard, '') + result.stderr, /\b(?:ai|agent|automate)\b/i);
   } finally {
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(home, { recursive: true, force: true });

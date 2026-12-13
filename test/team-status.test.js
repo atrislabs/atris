@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { teamCommand } = require('../commands/team');
+const { businessDashboardUrl } = require('../lib/dashboard-links');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-status-'));
@@ -84,6 +85,72 @@ test('partial cloud results keep the other signals and never report a failed rea
   assert.equal(report.cloud.agent, null);
   assert.equal(report.cloud.blocked.count, 2);
   assert.ok(report.errors.length);
+});
+
+test('team status names only blocked approvals and opens the same project by stable id', async t => {
+  const { run, calls, replies } = fixture(t);
+  const url = businessDashboardUrl('b');
+  const rows = replies['/business/b/work/tasks?state=blocked'];
+  rows[0].title = '  Review   the revenue gap  ';
+  rows[0].metadata = { prompt: 'private context' };
+  rows[1].title = 'private regular task';
+  rows.push({ state: 'blocked', needs_approval: true, title: 'Connect the customer count' });
+  const { code, out } = await run('--business', 'lab');
+  assert.equal(code, 0);
+  assert.match(out, /3 blocked.*2 flagged for approval/);
+  assert.match(out, /Review the revenue gap/);
+  assert.match(out, /Connect the customer count/);
+  assert.ok(out.includes(url));
+  assert.doesNotMatch(out, /private/);
+  assert.equal(calls.length, 4);
+  const report = await run('--business', url + '/maya?view=element', '--json');
+  assert.equal(report.code, 0);
+  const cloud = JSON.parse(report.out).cloud;
+  assert.deepEqual(cloud.blocked, { count: 3, approvals: 2, approvalTitles: ['Review the revenue gap', 'Connect the customer count'] });
+  assert.equal(cloud.dashboardUrl, url);
+  assert.doesNotMatch(report.out, /private|maya/);
+  assert.deepEqual(calls.slice(4), calls.slice(0, 4));
+});
+
+test('missing titles, runner instructions and control text stay out of both bounded previews', async t => {
+  const { run, replies } = fixture(t);
+  const titles = [null, { content: 'private context' }, 'You are working as the Atris team member "private"',
+    'First read /atris/team/private/MEMBER.md', 'private [redacted_path]', 'private\nmessage',
+    'private\x1b[2J', '\u202eprivate', 'you are    working as a private agent',
+    'First choice', 'Second choice', 'Third choice ' + 'a'.repeat(180), 'Fourth choice'];
+  replies['/business/b/work/tasks?state=blocked'] = titles.map(title => ({
+    title, state: 'blocked', needs_approval: true, description: 'private context',
+  }));
+  const json = await run('--business=b', '--json');
+  const { blocked } = JSON.parse(json.out).cloud;
+  assert.equal(blocked.approvals, titles.length);
+  assert.equal(blocked.approvalTitles.length, 3);
+  assert.ok(blocked.approvalTitles.every(title => title.length <= 130));
+  const { out } = await run('--business', 'lab');
+  assert.match(out, /First choice[\s\S]*Second choice[\s\S]*Third choice/);
+  assert.doesNotMatch(out + json.out, /private|Fourth choice|redacted_path/);
+});
+
+test('a failed approval read never prints zero and a dashboard link never selects a different business', async t => {
+  const { run, calls, replies } = fixture(t);
+  for (const link of ['/dashboard/settings', 'https://elsewhere.invalid/dashboard/b']) {
+    assert.notEqual((await run('--business', link)).code, 0);
+  }
+  assert.deepEqual(calls, []);
+  delete replies['/business/b/work/tasks?state=blocked'];
+  const { code, out } = await run('--business', 'lab');
+  assert.equal(code, 1);
+  assert.doesNotMatch(out, /0 blocked|private|flagged for approval/);
+  assert.match(out, /could not read blocked tasks/);
+});
+
+test('with no approvals the report shows no titles or review prompt', async t => {
+  const { run, replies } = fixture(t);
+  replies['/business/b/work/tasks?state=blocked'] = [{ state: 'blocked', title: 'private regular task' }];
+  const result = await run('--business', 'lab');
+  assert.equal(result.code, 0);
+  assert.match(result.out, /1 blocked.*0 flagged for approval/);
+  assert.doesNotMatch(result.out, /private|review in project/);
 });
 
 test('bad flags and unknown businesses never fall back to a different team', async t => {

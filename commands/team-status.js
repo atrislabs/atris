@@ -7,11 +7,28 @@ const path = require('node:path');
 const { apiRequestJson } = require('../utils/api');
 const { loginToken, parseArgs, relativeTime, clip } = require('../lib/business-target');
 const { mainCheckoutRoot } = require('../lib/engine-registry');
+const { businessDashboardUrl, parseBusinessSelector } = require('../lib/dashboard-links');
 
 const usage = 'atris team status [--business <slug>] [--json]';
 const plain = text => clip(String(text || '').replace(/[\x00-\x1f\x7f-\x9f]/g, ' '), 130);
 const object = x => x && typeof x === 'object' && !Array.isArray(x);
 const time = value => Date.parse(value || '') || 0;
+
+// Match the three visible decisions on project home. Older task titles can
+// contain runner instructions. Keep their count, never fall back to the body.
+function blockedSummary(tasks) {
+  const waiting = tasks.filter(task => task.needs_approval === true);
+  const approvalTitles = [];
+  for (const { title } of waiting) {
+    if (typeof title !== 'string' || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(title)) continue;
+    const clean = title.replace(/\s+/g, ' ').trim();
+    if (/you are working as|first read (?:\/|atris\/)|\[redacted_path\]|\batris\/team\/|\b(?:member|mission|soul)\.md\b/i.test(clean)) continue;
+    const label = plain(require('../lib/owner-brief').redacted(clean));
+    if (label) approvalTitles.push(label);
+    if (approvalTitles.length === 3) break;
+  }
+  return { count: tasks.length, approvals: waiting.length, approvalTitles };
+}
 
 function read(file, errors) {
   try {
@@ -70,6 +87,8 @@ function localStatus(root, now, errors) {
 }
 
 async function cloudStatus(slug, deps, errors) {
+  const selector = parseBusinessSelector(slug);
+  if (!selector) { errors.push('use a business slug, id or project dashboard link'); return null; }
   const token = await loginToken(deps).catch(() => '');
   if (!token) { errors.push('sign in with atris login to check cloud work'); return null; }
   const request = deps.apiRequestJson || apiRequestJson;
@@ -83,7 +102,7 @@ async function cloudStatus(slug, deps, errors) {
   }
   const businesses = await get('/business/workspace-picker', 'businesses', Array.isArray);
   if (!businesses) return null;
-  const matches = businesses.filter(b => b?.id && (b.slug === slug || b.id === slug));
+  const matches = businesses.filter(b => b?.id && (b.slug === selector.key || b.id === selector.key));
   if (matches.length !== 1) { errors.push('check the business slug with atris business list'); return null; }
   const b = matches[0];
   const base = '/business/' + encodeURIComponent(b.id);
@@ -93,7 +112,8 @@ async function cloudStatus(slug, deps, errors) {
     b.agent_id ? get('/agent/' + encodeURIComponent(b.agent_id) + '/always-on?days=1', 'agent check-ins', x => typeof x?.on === 'boolean') : null,
   ]);
   return {
-    business: plain(b.name || b.slug || slug),
+    business: plain(b.name || b.slug || selector.key),
+    dashboardUrl: businessDashboardUrl(b.id),
     computer: plain(b.computer_status) || 'unknown',
     keptAwake: machine?.enabled ?? null,
     hourlyCredits: machine?.credits_per_hour ?? null,
@@ -104,7 +124,7 @@ async function cloudStatus(slug, deps, errors) {
       credits: agent.today?.credits ?? null, cap: agent.today?.cap_credits ?? null,
       acted: agent.bill?.acted ?? null, failed: agent.bill?.failed ?? null,
     },
-    blocked: tasks && { count: tasks.length, approvals: tasks.filter(t => t.needs_approval === true).length },
+    blocked: tasks && blockedSummary(tasks),
   };
 }
 
@@ -138,6 +158,10 @@ function render({ local, cloud, errors }, now) {
         + ' credits used' + (agent.acted == null ? '' : ' · ' + agent.acted + ' check-ins did work') + (agent.failed ? ' · ' + agent.failed + ' failed' : ''));
     }
     if (blocked) lines.push(blocked.count + ' blocked' + (blocked.count ? ' · ' + blocked.approvals + ' flagged for approval' : ''));
+    if (blocked?.approvals) {
+      for (const title of blocked.approvalTitles) lines.push('  · ' + title);
+      lines.push('review in project · ' + cloud.dashboardUrl);
+    }
   }
   return [...lines, ...errors].join('\n');
 }
@@ -146,7 +170,7 @@ async function teamStatus(args, deps) {
   const write = deps.write || process.stdout.write.bind(process.stdout);
   const { flags, pos, error } = parseArgs(args, {});
   if (flags.help) {
-    write(usage + '\nReads this project. Add --business to check cloud costs, timers and blocked tasks. Starts nothing.\n');
+    write(usage + '\nreads this project. use --business with a slug, id or dashboard link for costs, timers and approvals. starts nothing.\n');
     return 0;
   }
   if (error || pos.length) {

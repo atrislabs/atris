@@ -87,8 +87,28 @@ function startApi(requests) {
       });
       res.setHeader('Content-Type', 'application/json');
 
+      if (req.method === 'POST' && req.url === '/api/auth/validate') {
+        res.end(JSON.stringify({ valid: true }));
+        return;
+      }
+      if (req.method === 'GET' && ['/api/business/biz-1', '/api/business/acme'].includes(req.url)) {
+        res.end(JSON.stringify({ ...dashboard.business, members: dashboard.roster.members }));
+        return;
+      }
       if (req.method === 'GET' && req.url === '/api/business/biz-1/dashboard') {
         res.end(JSON.stringify(dashboard));
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/api/business/biz-1/mail/inboxes') {
+        res.end(JSON.stringify([{ id: 'i1', email_address: 'scout@atrismail.com' }]));
+        return;
+      }
+      if (req.method === 'GET' && req.url === '/api/business/biz-1/mail/inboxes/i1/messages?limit=50&summary=true') {
+        res.end(JSON.stringify([
+          { direction: 'inbound', read_at: '2026-12-11T00:00:00Z' },
+          { direction: 'inbound', read_at: null },
+          { direction: 'outbound', read_at: null },
+        ]));
         return;
       }
       if (req.method === 'GET' && /^\/api\/storefront\/biz-1\/orders\?limit=(5|50)$/.test(req.url)) {
@@ -109,6 +129,31 @@ function startApi(requests) {
     server.listen(0, '127.0.0.1', () => resolve(server));
   });
 }
+
+test('mail unread accepts a web member link and returns the same count as the badge', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mail-count-'));
+  const requests = [];
+  const server = await startApi(requests);
+  try {
+    writeCliState(home);
+    const env = {
+      ...process.env, HOME: home, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_APP_URL: 'https://app.local',
+      ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`,
+    };
+    const link = 'https://app.local/dashboard/biz-1/scout?view=element';
+    const result = await runCli(['mail', 'unread', 'scout', '--business', link, '--json'], { cwd: home, env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { unreadCount: 1 });
+    assert.deepEqual(requests.map(r => [r.method, r.url]), [
+      ['POST', '/api/auth/validate'],
+      ['GET', '/api/business/biz-1/mail/inboxes'],
+      ['GET', '/api/business/biz-1/mail/inboxes/i1/messages?limit=50&summary=true'],
+    ]);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
 
 test('business operation helpers preserve the web room data contract', () => {
   const normalized = normalizeOrdersPayload({
@@ -201,5 +246,44 @@ test('business CLI reads the live room and enables the store through the web end
     await new Promise(resolve => server.close(resolve));
     fs.rmSync(home, { recursive: true, force: true });
     fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('status and team read a web business in one request and report members including the owner', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-status-'));
+  const requests = [];
+  const server = await startApi(requests);
+  try {
+    writeCliState(home);
+    fs.writeFileSync(path.join(home, '.atris', 'business.json'), JSON.stringify({ slug: 'acme' }));
+    const env = {
+      ...process.env, HOME: home, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_APP_URL: 'https://app.local',
+      ATRIS_API_URL: `http://127.0.0.1:${server.address().port}/api`,
+    };
+    for (const [command, selector, key] of [
+      ['status', 'https://app.local/dashboard/biz-1?view=element', 'biz-1'],
+      ['team', '/dashboard/acme/scout', 'acme'],
+      ['status', '/dashboard/gm/biz-1', 'biz-1'],
+      ['team', 'biz-1', 'biz-1'],
+      ['status', null, 'biz-1'],
+    ]) {
+      requests.length = 0;
+      const result = await runCli(['business', command, ...(selector ? [selector] : []), '--account'], { cwd: home, env });
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Members:\s+2/);
+      assert.doesNotMatch(result.stdout, /Agents:/);
+      assert.ok(result.stdout.includes('Dashboard: https://app.local/dashboard/biz-1'));
+      assert.deepEqual(requests.map((r) => r.url), [`/api/business/${key}`]);
+    }
+    requests.length = 0;
+    for (const bad of ['https://elsewhere.test/dashboard/acme', '/dashboard/settings', '/dashboard']) {
+      const result = await runCli(['business', 'status', bad, '--account'], { cwd: home, env });
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /dashboard link/);
+    }
+    assert.equal(requests.length, 0);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

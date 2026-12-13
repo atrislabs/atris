@@ -1,12 +1,13 @@
 'use strict';
 
-// atris mail inboxes | read <inbox> | send <inbox> --to --subject --body
+// atris mail inboxes | unread <inbox> | read <inbox> | send <inbox> --to --subject --body
 // Your agents' own email inboxes (the @atrismail.com ones), not your Gmail.
 // For Gmail use `atris gmail`. Backend: /api/business/{id}/mail/...
 
 const readline = require('readline');
 const { apiRequestJson } = require('../utils/api');
 const { NOT_LOGGED_IN } = require('../lib/developer-api');
+const { parseBusinessSelector } = require('../lib/dashboard-links');
 const {
   parseArgs, businessOrSay, loginToken, errorText, clip,
 } = require('../lib/business-target');
@@ -14,20 +15,24 @@ const {
 // The only flags each subcommand takes (plus --help, --json, --business).
 const MAIL_FLAGS = {
   inboxes: {},
+  unread: {},
   read: { values: ['limit'] },
   send: { switches: ['yes', 'dry_run'], values: ['to', 'subject', 'body'] },
 };
 const ALL_MAIL_FLAGS = { switches: ['yes', 'dry_run'], values: ['limit', 'to', 'subject', 'body'] };
 
 function mailHelp(log = console.log) {
-  log(`usage: atris mail inboxes [--business <slug>] [--json]
+  log(`usage: atris mail inboxes [--business <project>] [--json]
+       atris mail unread <inbox> [--business <project>] [--json]
        atris mail read <inbox> [--limit 10] [--json]
        atris mail send <inbox> --to <address> --subject "<subject>" --body "<text>" [--yes] [--dry-run]
 
 your agents' own email inboxes (not your Gmail; for that use atris gmail).
 <inbox> is the address, the part before the @, or the inbox id.
+for inboxes, unread and read, --business accepts a slug, id or dashboard link.
 
   inboxes   list every agent inbox in this business
+  unread    count unread incoming mail in the latest 50 messages without opening any
   read      newest messages first (--limit 1 to 200, default 10)
   send      send one email from an agent inbox. asks before sending unless --yes.
             --dry-run prints the email and sends nothing.
@@ -88,8 +93,8 @@ async function mailCommand(args = [], deps = {}) {
   const { flags, pos } = parseArgs(args, ALL_MAIL_FLAGS);
   const sub = pos[0];
   if (flags.help || !sub || sub === 'help') { mailHelp(out.log); return sub || flags.help ? 0 : 1; }
-  if (!MAIL_FLAGS[sub]) {
-    out.err(`unknown mail command: ${sub}. try: atris mail inboxes | read | send`);
+  if (!Object.hasOwn(MAIL_FLAGS, sub)) {
+    out.err(`unknown mail command: ${sub}. try: atris mail inboxes | unread | read | send`);
     return 1;
   }
   // Checked against this subcommand's own flags, before any request: an
@@ -102,6 +107,18 @@ async function mailCommand(args = [], deps = {}) {
     return 1;
   }
 
+  if (sub !== 'inboxes' && !pos[1]?.trim()) { out.err(`which inbox? atris mail ${sub} <inbox>`); return 1; }
+  const limit = flags.limit == null ? 10 : Number(flags.limit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) { out.err('--limit must be a number from 1 to 200'); return 1; }
+  if (flags.business !== undefined) {
+    const selector = parseBusinessSelector(flags.business);
+    if (sub === 'send' && (!selector || selector.isLink)) {
+      out.err('to send mail, use --business with a slug or id');
+      return 1;
+    }
+    if (!selector) { out.err('--business needs a slug, id or project dashboard link'); return 1; }
+    flags.business = selector.key;
+  }
   const business = businessOrSay(flags, deps, out.err);
   if (!business) return 1;
   const token = await loginToken(deps);
@@ -118,16 +135,19 @@ async function mailCommand(args = [], deps = {}) {
     return 0;
   }
 
-  if (!pos[1]) { out.err(`which inbox? atris mail ${sub} <inbox>`); return 1; }
   const inbox = findInbox(inboxes, pos[1]);
   if (!inbox) { out.err(`No inbox matches "${pos[1]}". See them all: atris mail inboxes`); return 1; }
 
-  if (sub === 'read') {
-    const limit = flags.limit == null ? 10 : Number(flags.limit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 200) { out.err('--limit must be a number from 1 to 200'); return 1; }
-    const res = await request(`${base}/inboxes/${encodeURIComponent(inbox.id)}/messages?limit=${limit}`, { method: 'GET', token });
+  if (sub === 'read' || sub === 'unread') {
+    const query = sub === 'unread' ? 'limit=50&summary=true' : `limit=${limit}`;
+    const res = await request(`${base}/inboxes/${encodeURIComponent(inbox.id)}/messages?${query}`, { method: 'GET', token });
     if (!res || !res.ok) { out.err(`Could not read ${inbox.email_address}: ${errorText(res)}`); return 1; }
     const rows = Array.isArray(res.data) ? res.data : [];
+    if (sub === 'unread') {
+      const unreadCount = rows.filter(m => m?.direction === 'inbound' && !m.read_at && !m.is_read).length;
+      out.log(flags.json ? JSON.stringify({ unreadCount }) : `${unreadCount} unread in the latest 50 messages`);
+      return 0;
+    }
     out.log(flags.json ? JSON.stringify(rows) : renderMessages(inbox, rows));
     return 0;
   }
