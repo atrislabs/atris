@@ -2,7 +2,8 @@
 
 Member runs, wake announcements, goal loops, assigned jobs and member maintenance. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
-- Team status reads local results in `commands/team-status.js:27` and cloud status in `commands/team-status.js:72`. Test both with `node --test test/team-status.test.js`.
+- Team status reads local and cloud results in `commands/team-status.js` (`teamStatus`); `blockedSummary` previews approval titles from the blocked tasks it already reads, and the dashboard link uses the selected business ID. Test with `node --test test/team-status.test.js test/dashboard-links.test.js`.
+- For a member’s next task or idea, see `lib/member-next-work.js` (`pickMemberNextWork`). `commands/member.js` (`memberGoalFromMission` and `wakeRuleTerminalMissionGoal`) reports an ended mission. The command and both signals are exercised in `test/member-next-work.test.js`.
 
 ## Quick Reference Index
 
