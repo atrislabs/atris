@@ -2,6 +2,8 @@
 
 Autoland and its hourly pass, the landing contract, member worktrees and merge queues. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- For dependency seeding, `cloneInstall` in `lib/worktree-space.js` removes a stray `node_modules/node_modules` symlink only from fresh clones. Check package resolution with `node --test test/worktree-node-resolution.test.js test/worktree-space.test.js`.
+
 ## Search shortcuts: Modular commands
 
 ```bash

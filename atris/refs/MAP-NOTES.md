@@ -1,13 +1,5 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
-- Web destinations use `lib/dashboard-links.js` (`businessDashboardUrl`, `accountSettingsUrl`, `parseBusinessSelector`) with the app host from `utils/api.js` (`getAppBaseUrl`). Test with `node --test test/dashboard-links.test.js test/business-ops.test.js test/business-connect.test.js test/business-deploy.test.js test/computer-create.test.js test/business-ship.test.js`.
-- `commands/team-status.js` uses `blockedSummary` to preview approval titles from the blocked tasks it already reads. The dashboard link uses the selected business ID. Test with `node --test test/team-status.test.js test/dashboard-links.test.js`.
-- Agent inboxes use `commands/mail.js` (`mailCommand`). A dashboard link in `--business` selects a project for inboxes, read and unread. The unread count requests metadata only. Test with `node --test test/hire-and-mail.test.js test/business-ops.test.js`.
-- Fresh walks check arrival even on resumed cards in `lib/element-walk.js:59`, then handle a confirmed handoff at line 156. Contributions are validated in `lib/feed-room.js:174`. The optional background request observes the team limits in `lib/feed-team.js:1394`. Run `node --test test/element-walk.test.js test/element-fresh.test.js`.
-- For Element voice walks, `lib/element-cycle.js` (`filterCycleCards`) limits the default feed by arrival time. `lib/feed-room.js` (`addResult`) saves the recap and evidence. `lib/element-publish.js` (`publish`) sends it to a business. `lib/element-walk.js` (`walk`, `formatSpokenCard`) handles playback, confirmation and offline evidence. The walkthrough runs in `test/element-walk.test.js`.
-
-- Endpoint speed checks: `commands/perf.js` (`perfCommand`), `lib/perf.js` (`measure`, `summarize`, `rankRuns`), `lib/perf-routes.js` (`fetchRoutes`, `rankRoutes`, `printRoutes`), `lib/perf-html.js` (`renderHtml`); runtime coverage in `test/perf.test.js`.
-
 The short routing table is `atris/MAP.md`. This page points to one note per area, each with refs that name the file and the function, plus `rg` search shortcuts. Open only the note your work touches. `atris doc-health` checks every ref in these notes and `atris doc-health --fix-refs` pins old line refs to their function names.
 
 - How `bin/atris.js` routes commands, the plain-English entry, flag parsing, chat and the ax app. Open [cli-entry.md](map/cli-entry.md) when you change how a command is dispatched, parsed or named.
@@ -16,7 +8,6 @@ The short routing table is `atris/MAP.md`. This page points to one note per area
 - The task database, claims, the task plane, task production readiness and returned jobs. Open [tasks.md](map/tasks.md) when you change how tasks are created, claimed, released or closed.
 - Verification, code review, receipts, scorecards and the auto-accept gate. Open [review-and-receipts.md](map/review-and-receipts.md) when you change how work is checked, certified or proven.
 - Autoland and its hourly pass, the landing contract, member worktrees and merge queues. Open [landing.md](map/landing.md) when you change how finished work lands on main or how working copies are made and reaped.
-- For dependency seeding, `cloneInstall` in `lib/worktree-space.js` removes a stray `node_modules/node_modules` symlink only from fresh clones. Check package resolution with `node --test test/worktree-node-resolution.test.js test/worktree-space.test.js`.
 - Releases, version checks, publish and the balanced CI test groups. Open [release-and-tests.md](map/release-and-tests.md) when you cut a release or change how tests are grouped and run.
 - Open [missions.md](map/missions.md) for the mission runtime, rooms, runners, ledgers, protected lanes and late pings. In `commands/mission.js`, `findActiveTwinMission` matches campaign and proposal IDs. Manual ticks check `campaignGate` before running the verifier. Check with `node --test test/campaign-manual-missions.test.js test/mission-dedup.test.js`.
 - Human-facing missions, goals, the overnight runner and the Codex goal bridge. Open [human-missions-and-goals.md](map/human-missions-and-goals.md) when you work on goals a person sets or the overnight runner.
@@ -24,7 +15,6 @@ The short routing table is `atris/MAP.md`. This page points to one note per area
 - Autopilot and its legacy loop, the run front door, the pulse heartbeat, auto-advance and the wiki upkeep loop. Open [autopilot-and-loops.md](map/autopilot-and-loops.md) when you change an unattended loop or a tick.
 - Improve, RSI, experiments, bench, compile, lessons and project learnings. Open [improvement-and-learning.md](map/improvement-and-learning.md) when you change how the system scores itself, runs experiments or keeps lessons.
 - Member runs, wake announcements, goal loops, assigned jobs and member maintenance. Open [members.md](map/members.md) when you change how a team member is woken, run or handed work.
-- For a member’s next task or idea, see `lib/member-next-work.js` (`pickMemberNextWork`). `commands/member.js` (`memberGoalFromMission` and `wakeRuleTerminalMissionGoal`) reports an ended mission. The command and both signals are exercised in `test/member-next-work.test.js`.
 - The fleet that runs many members at once, the orb and zen. Open [fleet.md](map/fleet.md) when you change how parallel members are dispatched or summarized.
 - The engine registry, engine resource readings and cleanup, runner commands, model aliases, dispatch settings and independent mission reviews. Open [engines.md](map/engines.md) when you add an engine, change which model runs a job or debug a dispatch.
 - The idea inbox, idea ticks and scores, wishes, teammate names and decisions. Open [ideas-and-wishes.md](map/ideas-and-wishes.md) when you work on how a raw idea or wish becomes work.
@@ -44,5 +34,3 @@ The short routing table is `atris/MAP.md`. This page points to one note per area
 - Nexus people commands and map notes from member changes that no area has claimed yet. Open [member-notes.md](map/member-notes.md) for Today pagination or when no note above fits.
 
 New notes go in the area note that owns the code. Write a ref as the file and the function it points at, like `lib/map-refs.js` (`fixMapDocs`), with no line number. Line numbers move with every change. Each rewrite of a shared map line used to be a merge conflict for the next branch.
-
-- `atris element listen` in `commands/element.js` (run) hands a single fresh card to a voice agent through `lib/element-listen.js` (listen). Confirm only after playback.
