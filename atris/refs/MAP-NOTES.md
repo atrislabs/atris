@@ -46,3 +46,22 @@ The short routing table is `atris/MAP.md`. This page points to one note per area
 New notes go in the area note that owns the code. Write a ref as the file and the function it points at, like `lib/map-refs.js` (`fixMapDocs`), with no line number. Line numbers move with every change. Each rewrite of a shared map line used to be a merge conflict for the next branch.
 
 - `atris element listen` in `commands/element.js` (run) hands a single fresh card to a voice agent through `lib/element-listen.js` (listen). Confirm only after playback.
+
+## Daily Element scoreboard
+
+Run `atris element scoreboard --file receipts.json --day 2026-12-12 --zone America/Los_Angeles --json`.
+Read-only local estimates. This does not award Project 99 points or verify an external proof.
+Use a trusted JSON array containing the full history through the target date for correct incremental credit.
+Include stable outcome_id across cards for shared outcomes. A card_id is the fallback.
+Each recognized stage counts once per outcome. The first credited member at each threshold gets only the XP increase.
+Supply timestamps with offsets. Default reporting zone is UTC. Zero means no qualifying evidence in this input.
+Swarlo claim and blocked report rows supply starts and unresolved blockers. They never prove shipment.
+For native completion supply an accepted Element receipt under receipt with matching owner, card_id and an at timestamp.
+For normalized events use reviewed (0), accepted (5), approved/declined (10), completed (25), shipped/activated (50), paid (100).
+Example:
+
+```json
+[{"at":"2026-12-12T18:00:00Z","outcome_id":"demo-1","owner":"shannon","stage":"approved","verified":true,"proof":"decision-1"}]
+```
+
+Check with `node --test test/element-scoreboard.test.js`. Implementation lives in `lib/element-scoreboard.js`.

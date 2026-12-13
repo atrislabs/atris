@@ -15,10 +15,11 @@ const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
   'result', 'publish', 'walk', 'listen', 'review',
-  'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
+  'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'scoreboard', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
 const VALUE_FLAGS = new Set([
+  '--day', '--zone',
   '--project', '--worker', '--finished-at', '--key', '--decision', '--evidence', '--evidence-file',
   '--commit', '--run', '--test', '--payload-b64', '--person', '--heard', '--summary', '--input', '--take', '--angle',
   '--channel', '--filter', '--note', '--limit', '--cursor', '--since', '--as', '--member', '--engine',
@@ -55,6 +56,7 @@ const HELP = [
   '       atris element complete <card> --as <member> [--claim-id <id from handoff>] --proof "<what passed>" [--verify "<check>"] [--lesson "<kept>"] ["<summary>"]',
   '                                                                   hand in a checked result, save the lesson, release the card',
   '       atris element receipt <card> [--json]                       the saved chain: who asked, who took it, the result, proof and lesson',
+  '       atris element scoreboard --file <receipts.json> [--day YYYY-MM-DD] [--zone UTC] [--json]',
   '       atris element curve [--file <path>] [--limit 100] [--window 10] [--json]',
   '                                                                   loss curve, spend, p95 speed and slowest bottleneck',
   '       atris element cmd add <name> "<shell>" [--description "..."] | list | remove <name>',
@@ -420,6 +422,21 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
         for (const [name, ok] of Object.entries(out.steps)) console.log(`${ok ? 'yes' : 'no '}  ${name}`);
       }
       return out.complete ? 0 : 1;
+    }
+
+    if (sub === 'scoreboard') {
+      if (!flags.file) throw new feed.FeedError(400, 'provide --file with a json array of receipts');
+      const file = require('node:path').resolve(cwd, flags.file);
+      const out = require('../lib/element-scoreboard').replay(file, flags.day, flags.zone);
+      if (json) console.log(JSON.stringify(out, null, 2));
+      else {
+        console.log(`${out.day} (${out.zone}) · ${out.xp} xp`);
+        console.log(Object.entries(out.counts).map(([k, n]) => `${k} ${n}`).join(' · '));
+        for (const [member, xp] of Object.entries(out.members)) console.log(`${member} · ${xp} xp`);
+        for (const b of out.blockers) console.log(`blocked · ${b.owner} · ${b.next}`);
+        if (out.ignored) console.log(`ignored ${out.ignored} unscored records`);
+      }
+      return 0;
     }
 
     if (sub === 'curve') {
