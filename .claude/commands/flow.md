@@ -1,1 +1,1 @@
-/Users/keshavrao/arena/atris-cli/atris/skills/flow/SKILL.md
+../../atris/skills/flow/SKILL.md
