@@ -24,6 +24,8 @@ The calm-line checks in `test/gm-phone.test.js` overlap motion and reduced motio
 
 The detached mission check in `test/mission-status.test.js` uses a one-second cadence. The real child still runs past its first cycle and exits when its saved budget runs out.
 
+`test/mission-status.test.js` uses `test/helpers/test-part.js`, with sibling part files spreading its cases round-robin across the eight full-suite workers. Local and focused pull-request checks still run the parent file whole.
+
 The phone checks for words kept after a failed send, replies that keep the card's action, and returning to the orb in `test/gm-phone.test.js` run up to two card cases together. Each still has its own Chrome session and desk.
 
 `test/gm-phone-health.test.js` shares the identical screen reader capture between announcement and refusal checks, and the identical keyboard capture between focus ring checks. Each check can still run on its own.

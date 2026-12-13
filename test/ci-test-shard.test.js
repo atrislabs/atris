@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { discover, assign } = require('../scripts/ci-test-shard');
+const { discover, assign, splitParent } = require('../scripts/ci-test-shard');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-test-groups-'));
@@ -78,14 +78,22 @@ test('recorded GitHub costs are balanced without losing a discovered file', () =
   assert.deepEqual(shards.flatMap(s => s.files).sort(), files);
   const costs = shards.map(s => s.milliseconds);
   assert.ok(Math.max(...costs) / Math.min(...costs) < 1.05, costs.join(', '));
-  // largest first onto the lightest shard puts the eight heaviest files on eight different shards
+  // Largest first onto the lightest shard puts the eight heaviest unsplit
+  // files on eight different shards. Split families are checked separately:
+  // their parent no longer carries the whole-file cost on one worker.
   const durations = require('./ci-file-durations.json');
-  const expensive = Object.keys(durations).filter(f => files.includes(f)).sort((x, y) => durations[y] - durations[x]).slice(0, 8);
+  const splitParents = new Set(files.map(f => splitParent(f)).filter(Boolean));
+  const expensive = Object.keys(durations)
+    .filter(f => files.includes(f) && !splitParent(f) && !splitParents.has(f))
+    .sort((x, y) => durations[y] - durations[x])
+    .slice(0, 8);
   assert.equal(expensive.length, 8);
   assert.equal(new Set(expensive.map(f => shards.findIndex(s => s.files.includes(f)))).size, expensive.length, expensive.join(', '));
-  const autolandParts = files.filter(f => /(^|\/)autoland(?:\.part-\d+)?\.test\.js$/.test(f));
-  assert.equal(autolandParts.length, 8);
-  assert.equal(new Set(autolandParts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, autolandParts.join(', '));
+  for (const family of ['autoland', 'mission-status']) {
+    const parts = files.filter(f => new RegExp(`(^|/)${family}(?:\\.part-\\d+)?\\.test\\.js$`).test(f));
+    assert.equal(parts.length, 8);
+    assert.equal(new Set(parts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, parts.join(', '));
+  }
 });
 
 test('unsplit groups count a split parent at its whole-file cost', () => {
