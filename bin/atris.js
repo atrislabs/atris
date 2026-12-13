@@ -97,54 +97,7 @@ const {
 } = require('../lib/account-bound');
 const { isHelpToken, argsWantHelp, hasYesFlag, envForcesNonInteractive } = require('../lib/noninteractive');
 
-// State detection for smart default
-const { detectWorkspaceState, loadContext } = require('../lib/state-detection');
-const {
-  saveContextProfile,
-  createStarterTask,
-  shouldGatherContext,
-  isAtrisMetaQuestion,
-  isFlagLikeAnswer,
-  renderPrompt: renderContextGathererPrompt,
-} = require('../lib/context-gatherer');
-const {
-  buildFirstMinute,
-  firstTalkJson,
-  folderName,
-  freshMinuteJson,
-  isBareAtrisFlag,
-  isFirstTalkLine,
-  isLeftoverVerbLook,
-  isWhatsNextLine,
-  listUserVisibleWork,
-  loadLocalTasks,
-  personName,
-  renderFirstTalk,
-  renderWhatsNextAsk,
-  firstTalkBuilder,
-  shippedHumanStarter,
-  shouldAutoInitFresh,
-} = require('../lib/first-minute');
-
-// Journal & config utilities (canonical modules)
-const { getLogPath, ensureLogDirectory, createLogFile } = require('../lib/file-ops');
-const { loadConfig, saveConfig } = require('../utils/config');
-
-// Auth & API (canonical modules, eliminates duplicate inline code)
-const {
-  ensureValidCredentials: _ensureValidCredentials,
-  promptUser,
-} = require('../utils/auth');
-const {
-  getApiBaseUrl,
-  apiRequestJson, streamProChat,
-} = require('../utils/api');
-const missionRuntime = require('../lib/mission-runtime-loop');
 const { knownCommands, suggestCommands } = require('../lib/known-commands');
-const { recordUsage } = require('../lib/usage');
-
-// Bind DI wrappers (utils/auth uses dependency injection for apiRequestJson)
-const ensureValidCredentials = (opts) => _ensureValidCredentials(apiRequestJson, opts);
 
 // Run update check in background (non-blocking).
 // Skip for machine-readable JSON and help commands to avoid corrupting stdout.
@@ -1247,20 +1200,12 @@ if (command === 'help' || command === '--help' || command === '-h') {
   return;
 }
 
-// Core command handlers, loaded eagerly (used by interactiveEntry default path)
-const { initAtris: initCmd } = require('../commands/init');
-const { syncAtris: syncCmd, syncAtrisAll: syncAllCmd } = require('../commands/sync');
-const { logAtris: logCmd } = require('../commands/log');
-const { activateAtris: activateCmd } = require('../commands/activate');
-const { statusAtris: statusCmd } = require('../commands/status');
-const { planAtris: planCmd, doAtris: doCmd, reviewAtris: reviewCmd } = require('../commands/workflow');
-const { runOrb: orbCmd } = require('../commands/orb');
-
-// All other commands are lazy-loaded inline (require() only when invoked)
+// Command handlers load at their dispatch or interactive use, so lightweight
+// commands do not pay for the workflow, sync, task-store and orb dependency trees.
 
 if (command === '2' && ['fast', 'pro'].includes(String(firstCommandArg || '').toLowerCase())) {
   const userInput = process.argv.slice(2).join(' ');
-  planCmd(userInput)
+  require('../commands/workflow').planAtris(userInput)
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Atris 2 failed: ${error.message || error}`);
@@ -1346,6 +1291,7 @@ if (!command || !knownCommands.includes(command)) {
 }
 
 if (!command || !knownCommands.includes(command)) {
+  const { isBareAtrisFlag } = require('../lib/bare-atris-flag');
   const rawNaturalArgs = process.argv.slice(2);
   const natural = parseNaturalEntryArgs(rawNaturalArgs);
   const leadingBareFlag = Boolean(command && isBareAtrisFlag(command));
@@ -1434,7 +1380,7 @@ if (!command || !knownCommands.includes(command)) {
 // Help and previews promise a write-free workspace. Business workspaces
 // already have .atris/, so ordinary usage telemetry would break that promise.
 if (!(helpRequested || dryRunRequested)) {
-  recordUsage(command, process.cwd());
+  require('../lib/usage').recordUsage(command, process.cwd());
 }
 
 function printAtrisOverview() {
@@ -1474,6 +1420,7 @@ function runMinimalInit({ silent = false } = {}) {
 }
 
 function printFirstMinuteScreen(options) {
+  const { buildFirstMinute } = require('../lib/first-minute');
   const screen = buildFirstMinute(options);
   console.log('');
   console.log(screen.text);
@@ -1481,6 +1428,33 @@ function printFirstMinuteScreen(options) {
 }
 
 async function interactiveEntry(userInput, options = {}) {
+  const { detectWorkspaceState, loadContext } = require('../lib/state-detection');
+  const {
+    saveContextProfile,
+    createStarterTask,
+    shouldGatherContext,
+    isAtrisMetaQuestion,
+    isFlagLikeAnswer,
+  } = require('../lib/context-gatherer');
+  const {
+    buildFirstMinute,
+    firstTalkJson,
+    folderName,
+    freshMinuteJson,
+    isFirstTalkLine,
+    isLeftoverVerbLook,
+    isWhatsNextLine,
+    listUserVisibleWork,
+    loadLocalTasks,
+    personName,
+    renderFirstTalk,
+    renderWhatsNextAsk,
+    firstTalkBuilder,
+    shippedHumanStarter,
+    shouldAutoInitFresh,
+  } = require('../lib/first-minute');
+  const { getLogPath, ensureLogDirectory, createLogFile } = require('../lib/file-ops');
+  const { planAtris: planCmd } = require('../commands/workflow');
   const workspaceDir = process.cwd();
   const state = detectWorkspaceState(workspaceDir);
   const trimmedInput = String(userInput || '').trim();
@@ -1756,7 +1730,8 @@ async function interactiveEntry(userInput, options = {}) {
 }
 
 async function askContextGatherer(workspaceDir) {
-  console.log(renderContextGathererPrompt({ projectName: path.basename(workspaceDir) }));
+  const { renderPrompt } = require('../lib/context-gatherer');
+  console.log(renderPrompt({ projectName: path.basename(workspaceDir) }));
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout
@@ -2071,10 +2046,10 @@ if (command === 'guide') {
   // and before interactiveEntry (which loads workspace context).
   const initArgs = process.argv.slice(3);
   if (initArgs.includes('-h') || initArgs.includes('--help') || initArgs[0] === 'help') {
-    initCmd();
+    require('../commands/init').initAtris();
     process.exit(0);
   }
-  initCmd();
+  require('../commands/init').initAtris();
   // Flow directly into interactive prompt
   interactiveEntry()
     .then(() => exitAfterStdoutDrain(0))
@@ -2227,7 +2202,7 @@ if (command === 'guide') {
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'orb') {
-  Promise.resolve().then(() => orbCmd(process.argv.slice(3)))
+  Promise.resolve().then(() => require('../commands/orb').runOrb(process.argv.slice(3)))
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(`\nError: ${err.message || err}`); process.exit(1); });
 } else if (command === 'radar' || command === 'ctop') {
@@ -2380,7 +2355,7 @@ if (command === 'guide') {
     console.log('  atris wish "..."         Headless inbox write; add --json --no-mission for agents');
     process.exit(0);
   } else {
-    logCmd();
+    require('../commands/log').logAtris();
   }
 } else if (command === 'logs') {
   const logsArgs = process.argv.slice(3);
@@ -2428,7 +2403,7 @@ if (command === 'guide') {
     showActivateHelp();
     process.exit(0);
   }
-  activateCmd();
+  require('../commands/activate').activateAtris();
 } else if (command === 'watch') {
   require('../commands/watch').watchAtris();
 } else if (command === 'sync-checkout') {
@@ -2464,11 +2439,11 @@ if (command === 'guide') {
     const dryRun = process.argv.includes('--dry-run');
     const yes = process.argv.includes('--yes') || process.argv.includes('-y');
     const force = process.argv.includes('--force') || yes;
-    Promise.resolve().then(() => syncAllCmd({ dryRun, force, yes }))
+    Promise.resolve().then(() => require('../commands/sync').syncAtrisAll({ dryRun, force, yes }))
       .then(() => exitAfterStdoutDrain(0))
       .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
   } else {
-    syncCmd({
+    require('../commands/sync').syncAtris({
       preserveCustomClaudeStart: command === 'update',
       dryRun: args.includes('--dry-run'),
       yes: args.includes('--yes') || args.includes('-y'),
@@ -2997,7 +2972,7 @@ if (command === 'guide') {
     showPlanHelp();
     process.exit(0);
   }
-  planCmd()
+  require('../commands/workflow').planAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Plan failed: ${error.message || error}`);
@@ -3009,7 +2984,7 @@ if (command === 'guide') {
     showDoHelp();
     process.exit(0);
   }
-  doCmd()
+  require('../commands/workflow').doAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Do failed: ${error.message || error}`);
@@ -3021,7 +2996,7 @@ if (command === 'guide') {
     showReviewHelp();
     process.exit(0);
   }
-  reviewCmd()
+  require('../commands/workflow').reviewAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Review failed: ${error.message || error}`);
@@ -3042,7 +3017,7 @@ if (command === 'guide') {
     const isQuick = process.argv.includes('--quick') || process.argv.includes('-q');
     const isJson = process.argv.includes('--json');
     const verbose = process.argv.includes('--verbose') || process.argv.includes('-v');
-    statusCmd(isQuick, isJson, verbose);
+    require('../commands/status').statusAtris(isQuick, isJson, verbose);
   }
 } else if (command === 'perf') {
   require('../commands/perf').perfCommand(process.argv.slice(3))
@@ -3935,6 +3910,25 @@ function agentDoctor() {
   process.exit(ok ? 0 : 1);
 }
 
+function authApi() {
+  const {
+    ensureValidCredentials: ensure,
+    promptUser,
+  } = require('../utils/auth');
+  const {
+    getApiBaseUrl,
+    apiRequestJson,
+    streamProChat,
+  } = require('../utils/api');
+  return {
+    getApiBaseUrl,
+    apiRequestJson,
+    streamProChat,
+    promptUser,
+    ensureValidCredentials: (opts) => ensure(apiRequestJson, opts),
+  };
+}
+
 async function agentAtris() {
   // Respect -h / --help / help before any auth/state work
   const firstArg = process.argv[3];
@@ -4003,6 +3997,8 @@ async function agentAtris() {
   printAtrisGoalBanner(process.cwd());
 
   // Check if logged in (with token refresh)
+  const { ensureValidCredentials, apiRequestJson, promptUser } = authApi();
+  const { loadConfig, saveConfig } = require('../utils/config');
   const ensured = await ensureValidCredentials();
   if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
@@ -4169,6 +4165,8 @@ async function chatAtris() {
   printAtrisGoalBanner(process.cwd());
 
   // Check agent selected
+  const { loadConfig } = require('../utils/config');
+  const { ensureValidCredentials } = authApi();
   const config = loadConfig();
   if (!config.agent_id) {
     console.error('✗ Error: No agent selected. Run "atris agent" first.');
@@ -4198,6 +4196,7 @@ async function chatAtris() {
 }
 
 async function chatOnce(config, credentials, message) {
+  const { getApiBaseUrl, streamProChat } = authApi();
   console.log(`\nAgent: ${config.agent_name || config.agent_id}`);
   console.log('');
 
@@ -4274,6 +4273,7 @@ async function chatInteractive(config, credentials) {
 
       // Send to pro-chat
       console.log('');
+      const { getApiBaseUrl, streamProChat } = authApi();
       const apiUrl = getApiBaseUrl().replace(/\/api$/, '');
       const endpoint = `${apiUrl}/api/agent/${agentId}/pro-chat`;
 
@@ -4321,11 +4321,11 @@ function atrisFastMessageFromArgs() {
 }
 
 function missionRunIntentFromFastMessage(message) {
-  return missionRuntime.missionRunIntentFromMessage(message);
+  return require('../lib/mission-runtime-loop').missionRunIntentFromMessage(message);
 }
 
 async function runLocalFastMission(intent) {
-  const result = await missionRuntime.runRuntimeMissionLoop(intent, {
+  const result = await require('../lib/mission-runtime-loop').runRuntimeMissionLoop(intent, {
     cwd: process.cwd(),
     cliPath: __filename,
     onProgress: (line) => {
@@ -4384,6 +4384,7 @@ async function atrisFastChat() {
 
   printAtrisGoalBanner(process.cwd());
 
+  const { ensureValidCredentials } = authApi();
   const ensured = await ensureValidCredentials();
   if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
@@ -4399,6 +4400,7 @@ async function atrisFastChat() {
 }
 
 async function atrisFastOnce(credentials, message) {
+  const { getApiBaseUrl, streamProChat } = authApi();
   console.log('\nAtris2 Fast');
   console.log('');
 
