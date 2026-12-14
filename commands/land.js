@@ -4,7 +4,7 @@ const gitSpawn = require('../lib/git-spawn');
 const { compactErrorPayload, printCliJson } = require('../lib/cli-json');
 const {
   listWorktrees, statusCounts, defaultMainlineBase, listActiveProcessPaths, worktreeHasActiveProcess,
-  automaticReapKeepReason, saveAtrisRecords, recordWorktreeRemoval,
+  automaticReapKeepReason, cleanWorktreeRemoveArgs, saveAtrisRecords, recordWorktreeRemoval,
 } = require('./worktree');
 
 const DEFAULT_TTL_DAYS = 7;
@@ -754,7 +754,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       continue;
     }
     // Let Git veto a change that arrived even after the final scan.
-    const removeArgs = automatic ? ['worktree', 'remove', w.path] : ['worktree', 'remove', '--force', w.path];
+    const removeArgs = automatic ? cleanWorktreeRemoveArgs(w.path) : ['worktree', 'remove', '--force', w.path];
     const removed = runGit(removeArgs, { cwd: root, check: false });
     if (removed.status === 0) {
       receipt.removedWorktrees.push(w.path);

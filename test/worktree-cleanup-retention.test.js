@@ -51,6 +51,7 @@ test('cleanup preserves an untracked file even when it resembles agent output', 
   const worktree = `${root}-merged-output`;
   try {
     git(root, ['worktree', 'add', '-q', '-b', 'merged-output', worktree, 'HEAD']);
+    git(root, ['config', 'status.showUntrackedFiles', 'no']);
     const output = path.join(worktree, '.codex-last-message.txt');
     fs.writeFileSync(output, 'finished\n');
     backdate(output, 2);
@@ -58,6 +59,7 @@ test('cleanup preserves an untracked file even when it resembles agent output', 
 
     const dryRun = cleanupWorktrees({ root, base: 'HEAD' });
     assert.equal(dryRun.candidates.length, 0);
+    assert.ok(dryRun.kept.some(item => item.reason === 'dirty' && item.untracked === 1));
 
     const applied = cleanupWorktrees({ root, base: 'HEAD', apply: true });
     assert.equal(applied.removed.length, 0);

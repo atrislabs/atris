@@ -1560,6 +1560,8 @@ test('tick janitor and landing sweep remove only old clean copies', () => {
     runGit(['worktree', 'add', '-b', 'fresh-residue', freshWt, 'master'], repo);
     runGit(['worktree', 'add', '-b', 'old-residue', oldWt, 'master'], repo);
     runGit(['worktree', 'add', '-b', 'dirty-residue', dirtyWt, 'master'], repo);
+    // Git's own removal check obeys this display preference too.
+    runGit(['config', 'status.showUntrackedFiles', 'no'], repo);
     fs.writeFileSync(path.join(dirtyWt, 'scratch.txt'), 'unsaved\n');
     const oldStamp = new Date(Date.now() - 61 * 60 * 1000);
     fs.utimesSync(oldWt, oldStamp, oldStamp);

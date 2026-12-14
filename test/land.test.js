@@ -642,6 +642,7 @@ test('automatic reap rechecks after bundling and lets git refuse last-moment edi
     const during = path.join(base, 'during');
     const ignored = path.join(base, 'ignored');
     const late = path.join(base, 'late');
+    runGit(['config', 'status.showUntrackedFiles', 'no'], repo);
     fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '\nlocal-data/\n');
     commitOnBranch(repo, 'during', 'expired.txt', { backdate: '2026-05-01T00:00:00' });
     runGit(['worktree', 'add', during, 'during'], repo);
@@ -654,8 +655,8 @@ test('automatic reap rechecks after bundling and lets git refuse last-moment edi
         fs.writeFileSync(path.join(during, 'README.md'), 'started during backup\n');
         fs.writeFileSync(path.join(ignored, 'local-data', 'data.db'), 'local data\n');
       }
-      if (args[0] === 'worktree' && args[1] === 'remove' && path.basename(args.at(-1)) === 'late') {
-        fs.writeFileSync(path.join(late, 'README.md'), 'started after checks\n');
+      if (args.at(-3) === 'worktree' && args.at(-2) === 'remove' && path.basename(args.at(-1)) === 'late') {
+        fs.writeFileSync(path.join(late, 'new.txt'), 'started after checks\n');
       }
       return realGit(args, opts);
     });
@@ -668,7 +669,7 @@ test('automatic reap rechecks after bundling and lets git refuse last-moment edi
     assert.ok(receipt.keptWorktrees.some(line => line.includes('/late (')));
     assert.equal(fs.readFileSync(path.join(during, 'README.md'), 'utf8'), 'started during backup\n');
     assert.equal(fs.readFileSync(path.join(ignored, 'local-data', 'data.db'), 'utf8'), 'local data\n');
-    assert.equal(fs.readFileSync(path.join(late, 'README.md'), 'utf8'), 'started after checks\n');
+    assert.equal(fs.readFileSync(path.join(late, 'new.txt'), 'utf8'), 'started after checks\n');
     for (const wt of [during, ignored, late]) assert.equal(runGit(['branch', '--show-current'], wt).stdout.trim(), path.basename(wt));
   } finally {
     cleanupTempDir(base);
