@@ -5,7 +5,7 @@ Slop checks, voice, design checks, outbound gates, local HTTP server safety and 
 ## Search shortcuts: Modular commands
 
 ```bash
-rg "syncAtris|upsertAtrisClaudeBootBlock|upsertClaudeVoiceHook|upsertCursorVoiceCard|upsertAgentVoiceCard" commands/sync.js lib/claude-boot-block.js lib/voice-card.js test/claude-boot-block.test.js test/voice-card.test.js  # Update/sync command, shared root CLAUDE.md block updater, and idempotent voice-card refresh that preserves user settings and marker-external text
+rg "syncAtris|upsertAtrisClaudeBootBlock|upsertClaudeVoiceHook|upsertCursorVoiceCard|upsertAgentVoiceCard" commands/sync.js lib/claude-boot-block.js lib/voice-card.js test/generated-line-regressions.test.js test/voice-card.test.js  # Update/sync command, shared root CLAUDE.md block updater, and idempotent voice-card refresh that preserves user settings and marker-external text
 rg "brainCommand|collectState|countStateRows|certifiedReviewTasks|latestTaskEpisodes|latestScorecard|isActionableScorecardNextMove|operatorActivationNextMove|normalizeMemberSlug|memberProfileIssues|renderMissingMemberCard|renderPlaceholderMemberCard|recordTaskEpisodeScorecards|renderActivationCard|modeNextMove|renderActivationGallery|readMemberContext|rememberOperator|recordFeedback|recordApproval|voiceCardForRoot|brain --help" commands/brain.js lib/voice-card.js test/commands-1.test.js test/voice-card.test.js  # Brain compile/activate/gallery/feedback/approval/scorecard, certified review routing, workspace-free help, and doctrine-driven AGENTS/Cursor voice-card refresh
 ```
 

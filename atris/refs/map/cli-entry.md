@@ -19,7 +19,7 @@ rg "computeRevisionMetric|appendDailySummary|revisionsCommand|showRevisionsHelp|
 ## Search shortcuts: Modular commands
 
 ```bash
-rg "hasFlag|readFlag|readIntFlag|readNumberFlag" lib/arg-parser.js commands test/arg-parser.test.js test/repo-hygiene.test.js  # Shared CLI flag parsing, explicit per-command quirk wrappers, focused behavior tests, and dead-export ratchet
+rg "hasFlag|readFlag|readIntFlag|readNumberFlag" lib/arg-parser.js commands test/generated-line-regressions.test.js test/repo-hygiene.test.js  # Shared CLI flag parsing, explicit per-command quirk wrappers, focused behavior tests, and dead-export ratchet
 - **Plain-English concierge:** `lib/intents.js:3` owns the intent map and `lib/intents.js:158` scores normalized token overlap; `commands/guide.js:16` prints the list, match, and JSON forms; `bin/atris.js:489` exposes help, `bin/atris.js:1790` adds the empty-project suggestion, and `bin/atris.js:1819` dispatches the command; `commands/init.js:15` renders the shared table and `commands/init.js:662` adds the generated `## You translate` rules.
   **Search:** `rg "INTENTS|matchIntent|guideCommand|## You translate|your agent translates" lib/intents.js commands/guide.js commands/init.js bin/atris.js test/guide.test.js test/init-for-agents.test.js`
 rg "valuesForRoot|extractValues|values" lib/values.js bin/atris.js atris.md test/four-a-values.test.js  # the four values (acceleration, accuracy, ambition, agency): shipped in atris.md, copied by atris init, and shown on every boot with their first sentence, falling back to the package copy for a workspace that predates them
