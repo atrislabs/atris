@@ -2531,11 +2531,25 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     return 0;
   }
 
-  if (sub === 'login') {
+  if (sub === 'setup' && (args[1] === 'help' || argv.includes('--help') || argv.includes('-h'))) {
+    const log = deps.log || console.log;
+    log('usage: atris computer setup');
+    log('choose a computer and follow the prompts to connect ChatGPT (Codex) or Claude accounts.');
+    log('see connected subscriptions with atris computer login --status --business <project>');
+    log('manage model accounts in settings → models');
+    log(require('../lib/dashboard-links').modelSettingsUrl());
+    return 0;
+  }
+
+  const readingStatus = argv.includes('--status') || args[1] === 'status';
+  if (sub === 'login' || (sub === 'setup' && readingStatus)) {
     const { computerLogin } = require('./computer-login');
-    // The shared option reader takes --business wherever it sits, so hand it
-    // on; otherwise a flag typed before `login` would be dropped silently.
-    const code = await computerLogin(argv.slice(argv.indexOf('login') + 1), {
+    // Preserve empty and repeated status selectors on either side of the
+    // command. The shared reader otherwise keeps only the last value.
+    const at = argv.indexOf(sub);
+    const after = argv.slice(at + 1);
+    const loginArgs = readingStatus ? [...argv.slice(0, at), ...after] : after;
+    const code = await computerLogin(loginArgs, {
       readBusinessBinding,
       business: cloudOptions.businessSlug || '',
       ...deps,
@@ -2673,7 +2687,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     console.log('');
     console.log('Modes:');
     console.log('  (default)       Choose CLOUD vs LOCAL when both are available');
-    console.log('  setup           Connect named Codex or Claude accounts to a computer');
+    console.log('  setup           Connect ChatGPT (Codex) or Claude accounts to a computer');
     console.log('  card            Show the local owner/computer card, no login required');
     console.log('  local           Open LOCAL Atris mode; cloud brain edits this folder');
     console.log('  proof           Run the local-edit + cloud-isolation + audit proof');

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { businessDashboardUrl, accountSettingsUrl, businessFromDashboard } = require('../lib/dashboard-links');
+const { businessDashboardUrl, accountSettingsUrl, modelSettingsUrl, businessFromDashboard } = require('../lib/dashboard-links');
 
 test('dashboard links follow the configured app and encode one project segment', (t) => {
   const original = process.env.ATRIS_APP_URL;
@@ -13,9 +13,11 @@ test('dashboard links follow the configured app and encode one project segment',
   delete process.env.ATRIS_APP_URL;
   assert.equal(businessDashboardUrl('biz-42'), 'https://atris.ai/dashboard/biz-42');
   assert.equal(accountSettingsUrl(), 'https://atris.ai/dashboard/settings');
+  assert.equal(modelSettingsUrl(), 'https://atris.ai/dashboard/settings?focus=models');
   process.env.ATRIS_APP_URL = 'http://localhost:3456/';
   assert.equal(businessDashboardUrl('a/b + c'), 'http://localhost:3456/dashboard/a%2Fb%20%2B%20c');
   assert.equal(accountSettingsUrl(), 'http://localhost:3456/dashboard/settings');
+  assert.equal(modelSettingsUrl('a/b + c'), 'http://localhost:3456/dashboard/settings?focus=models&computer=a%2Fb%20%2B%20c');
   assert.equal(businessDashboardUrl(null), 'http://localhost:3456/dashboard');
 });
 

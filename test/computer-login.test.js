@@ -234,6 +234,139 @@ test('--status lists computers without signing in', async () => {
   assert.match(h.text(), /Beta\s+claude subscription/);
 });
 
+test('setup help exits before loading the account, choosing a computer or starting a login', async () => {
+  for (const flag of ['--help', '-h', 'help']) {
+    const h = harness();
+    h.deps.loadCredentials = h.deps.prompt = () => assert.fail('help must stay local');
+    assert.equal(await runComputer(['setup', flag], h.deps), 0);
+    assert.match(h.text(), /atris computer setup/);
+    assert.match(h.text(), /ChatGPT \(Codex\) or Claude/);
+    assert.match(h.text(), /atris computer login --status --business/);
+    assert.match(h.text(), /settings → models/i);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test('the codex command and status use the ChatGPT account name from Settings', async () => {
+  const h = harness({ responses: { 'GET /ai-computer/subscription': { ok: true, data: {
+    computers: [{ name: 'Studio', linked: true, engine: 'codex', business_id: 'studio' }],
+  } } } });
+  assert.equal(await computerLogin(['--help'], h.deps), 0);
+  assert.match(h.text(), /atris computer login codex\s+connect a ChatGPT subscription through Codex/);
+  assert.equal(h.calls.length, 0);
+  assert.equal(await computerLogin(['--status', '--business', 'studio'], h.deps), 0);
+  assert.match(h.text(), /Studio\s+codex subscription \(ChatGPT\)/);
+});
+
+test('the CLI can show setup help with no account and no input', (t) => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const cwd = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'computer-help-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const text = execFileSync(process.execPath, [require.resolve('../bin/atris.js'), 'computer', 'setup', '--help'], {
+    cwd, encoding: 'utf8', input: '', timeout: 10000,
+    env: { ...process.env, HOME: cwd, ATRIS_APP_URL: 'https://app.local/', ATRIS_SKIP_UPDATE_CHECK: '1' },
+  });
+  assert.match(text, /https:\/\/app\.local\/dashboard\/settings\?focus=models/);
+  assert.doesNotMatch(text, /which computer\?|which coding accounts|run: atris login/i);
+});
+
+test('status filters by one project, including selectors before the command and member links', async () => {
+  for (const args of [
+    ['login', '--status', '--business', 'Beta'],
+    ['--business=biz-b', 'login', '--status'],
+    ['-b', 'beta', 'login', 'status'],
+    ['login', '-b', 'beta', '--status'],
+    ['login', '--status', '--business', '/dashboard/beta/sam?view=files'],
+    ['setup', '--status', '--business', 'beta'],
+  ]) {
+    const h = harness();
+    h.deps.prompt = h.deps.claudeSignIn = h.deps.codexSignIn = h.deps.runTest = () => assert.fail('read only');
+    assert.equal(await runComputer(args, h.deps), 0);
+    assert.match(h.text(), /Beta\s+claude subscription/);
+    assert.doesNotMatch(h.text(), /Alpha|Gamma|biz-a|biz-c/);
+    assert.match(h.text(), /dashboard\/settings\?focus=models&computer=biz-b/);
+    assert.deepEqual(h.calls.map(c => [c.options.method, c.pathname]), [['GET', '/ai-computer/subscription']]);
+  }
+});
+
+test('a missing, ambiguous or invalid project never falls back to unrelated subscriptions', async () => {
+  const computers = [...COMPUTERS, { name: 'Beta', slug: 'other', business_id: 'biz-d', linked: true }];
+  for (const key of ['missing', 'beta', 'https://example.org/dashboard/beta', '/dashboard/settings']) {
+    const h = harness({ responses: { 'GET /ai-computer/subscription': { ok: true, data: { computers } } } });
+    assert.equal(await computerLogin(['--status', '--business', key], h.deps), 1);
+    assert.deepEqual(h.out, []);
+    assert.doesNotMatch(h.text(), /Alpha|Beta|Gamma|biz-|subscription|example.org/);
+    if (key === 'beta') assert.match(h.text(), /more than one/i);
+    if (key === 'missing') assert.match(h.text(), /project owner/i);
+    assert.ok(h.calls.every(c => c.options.method === 'GET'));
+  }
+});
+
+test('missing or repeated selectors cannot launch setup, sign in or list every project', async () => {
+  for (const args of [
+    ['login', '--business', '--status'],
+    ['--business=', 'login', '--status'],
+    ['login', '--status', '--business='],
+    ['login', '--status', '-b'],
+    ['-b', 'alpha', 'login', '--status', '--business', 'beta'],
+  ]) {
+    const h = harness();
+    h.deps.loadCredentials = () => assert.fail('invalid request must stay local');
+    const before = process.exitCode;
+    try { assert.equal(await runComputer(args, h.deps), 1); }
+    finally { process.exitCode = before; }
+    assert.deepEqual(h.out, []);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test('status keeps a failed or incomplete response private', async () => {
+  for (const response of [
+    { ok: false, status: 403, error: 'private@example.org' },
+    { ok: true, data: { computers: [null] } },
+    { ok: true, data: { computers: [{ name: 'private@example.org' }] } },
+  ]) {
+    const h = harness({ responses: { 'GET /ai-computer/subscription': response } });
+    assert.equal(await computerLogin(['--status', '--business', 'beta'], h.deps), 1);
+    assert.deepEqual(h.out, []);
+    assert.doesNotMatch(h.text(), /@|no subscription/);
+  }
+});
+
+test('a disconnected project gets the exact settings link and a clear next step', async () => {
+  const h = harness();
+  assert.equal(await computerLogin(['--status', '--business', 'alpha'], h.deps), 0);
+  assert.match(h.text(), /Alpha\s+no subscription/);
+  assert.match(h.text(), /connect or manage accounts in settings → models/i);
+  assert.match(h.text(), /settings\?focus=models&computer=biz-a/);
+  assert.doesNotMatch(h.text(), /Beta|Gamma/);
+});
+
+test('connected models use only subscription fields and never expose contact details or inactive accounts', async () => {
+  const computers = [{
+    business_id: 'a+b', name: 'Lab', slug: 'lab', linked: true, engine: 'codex', model: 'gpt-5.4',
+    engines: [
+      { engine: 'claude', model: 'claude-sonnet-4-6', account_email: 'private@example.org' },
+      { engine: 'codex', model: 'gpt-5.4', account_email: 'hidden@example.org' },
+      { engine: 'unknown', model: 'private-model' },
+    ],
+  }, { name: 'Older', linked: true, engine: 'claude', model: 'claude-opus-4-6' },
+  { name: 'Off', linked: false, engine: 'codex', model: 'gpt-old' },
+  { name: 'Quiet', linked: true, engine: 'codex', model: 'private@example.org' }];
+  const h = harness({ responses: { 'GET /ai-computer/subscription': { ok: true, data: { computers } } } });
+  assert.equal(await computerLogin(['--status'], h.deps), 0);
+  assert.equal(h.text().match(/gpt-5\.4/g)?.length, 1);
+  assert.match(h.text(), /Lab.*codex.*gpt-5\.4/);
+  assert.match(h.text(), /Lab.*claude.*claude-sonnet-4-6/);
+  assert.match(h.text(), /Older.*claude.*claude-opus-4-6/);
+  assert.match(h.text(), /Off\s+no subscription/);
+  assert.doesNotMatch(h.text(), /@|unknown|private|gpt-old/);
+  const scoped = harness({ responses: { 'GET /ai-computer/subscription': { ok: true, data: { computers } } } });
+  assert.equal(await computerLogin(['--status', '--business=lab'], scoped.deps), 0);
+  assert.match(scoped.text(), /settings\?focus=models&computer=a%2Bb/);
+});
+
 test('--check proves an already signed-in computer without a new sign-in', async () => {
   let signedIn = false;
   const h = harness();
