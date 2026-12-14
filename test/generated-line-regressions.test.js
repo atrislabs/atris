@@ -8822,3 +8822,827 @@ test('firstTalkBuildCommand handles empty and non-string wants', () => {
   assert.equal(firstTalkBuildCommand('claude', 42), 'claude "42"');
 });
 }
+
+// ---- test/arg-parser.test.js ----
+{
+const { hasFlag, readFlag, readIntFlag, readNumberFlag } = require('../lib/arg-parser');
+
+test('hasFlag matches only a standalone flag token', () => {
+  assert.equal(hasFlag(['--json'], '--json'), true);
+  assert.equal(hasFlag(['--json=true'], '--json'), false);
+});
+
+test('readFlag accepts split and inline values and removes paired quotes', () => {
+  assert.equal(readFlag(['--owner', 'codex'], '--owner', ''), 'codex');
+  assert.equal(readFlag(['--owner', '"codex"'], '--owner', ''), 'codex');
+  assert.equal(readFlag(['--owner="codex"'], '--owner', ''), 'codex');
+  assert.equal(readFlag(["--owner='codex'"], '--owner', ''), 'codex');
+});
+
+test('readFlag rejects a following flag and preserves the requested fallback', () => {
+  assert.equal(readFlag(['--owner', '--json'], '--owner', 'fallback'), 'fallback');
+  assert.equal(readFlag([], '--owner', null), null);
+});
+
+test('numeric readers distinguish missing, valid, and invalid values', () => {
+  assert.equal(readIntFlag(['--ticks', '12px'], '--ticks', 3), 12);
+  assert.equal(readIntFlag([], '--ticks', 3), 3);
+  assert.equal(readIntFlag(['--ticks', 'nope'], '--ticks', 3), null);
+  assert.equal(readNumberFlag(['--hours=1.5'], '--hours', 2), 1.5);
+  assert.equal(readNumberFlag([], '--hours', 2), 2);
+  assert.equal(readNumberFlag(['--hours', 'nope'], '--hours', 2), null);
+});
+}
+
+// ---- test/business-simulate.test.js ----
+{
+const {
+  buildRoleSet,
+  buildSimulationPlan,
+  deriveBusinessName,
+  parseRoleNames,
+  parseSimulationArgs,
+  renderDryRun,
+  renderEndgame,
+  renderMemberMarkdown,
+  slugify,
+} = require('../lib/business-simulate');
+
+const IDEA = 'a t-shirt brand for sunset lovers';
+const CREATED_AT = '2026-07-30T02:40:00.000Z';
+
+test('deriveBusinessName returns at most three meaningful title-case words with a fallback', () => {
+  assert.equal(deriveBusinessName(IDEA), 'T-Shirt Brand Sunset');
+  assert.equal(deriveBusinessName('build a neighborhood coffee subscription service'), 'Neighborhood Coffee Subscription');
+  assert.equal(deriveBusinessName('the and for'), 'Business Simulation');
+  assert.equal(deriveBusinessName('espresso cart at farmers markets'), 'Espresso Cart Farmers');
+  assert.equal(deriveBusinessName('!!!'), 'Business Simulation');
+});
+
+test('slugify produces stable CLI business and member slugs', () => {
+  assert.equal(slugify('  Sunset Ink & Co.  '), 'sunset-ink-co');
+  assert.equal(slugify('T-Shirt Brand Sunset'), 't-shirt-brand-sunset');
+  assert.equal(slugify('---'), '');
+});
+
+test('parseSimulationArgs reads idea, name, roles, and dry-run without side effects', () => {
+  assert.deepEqual(parseSimulationArgs([
+    IDEA,
+    '--name',
+    'Sunset Ink',
+    '--roles=designer,brand,storefront,fulfillment',
+    '--dry-run',
+  ]), {
+    idea: IDEA,
+    businessName: 'Sunset Ink',
+    businessSlug: 'sunset-ink',
+    roleNames: ['designer', 'brand', 'storefront', 'fulfillment'],
+    dryRun: true,
+  });
+});
+
+test('parseRoleNames requires four distinct role names', () => {
+  assert.deepEqual(parseRoleNames(), ['maker', 'voice', 'builder', 'ops']);
+  assert.throws(() => parseRoleNames('maker,voice,ops'), /exactly 4/);
+  assert.throws(() => parseRoleNames('maker,voice,ops,ops'), /distinct/);
+});
+
+test('role templating creates four idea-specific Mission, Goals, Done when, and Rules bodies', () => {
+  const roles = buildRoleSet(IDEA);
+  assert.deepEqual(roles.map((role) => role.name), ['maker', 'voice', 'builder', 'ops']);
+  assert.deepEqual(roles.map((role) => role.key), ['maker', 'voice', 'builder', 'ops']);
+
+  for (const role of roles) {
+    assert.equal(role.goals.length, 3);
+    assert.match(role.mission, /t-shirt brand for sunset lovers/);
+    const markdown = renderMemberMarkdown(role);
+    assert.match(markdown, /^## Mission$/m);
+    assert.match(markdown, /^## Goals$/m);
+    assert.match(markdown, /^## Done when$/m);
+    assert.match(markdown, /^## Rules$/m);
+    assert.equal((markdown.match(/^- /gm) || []).length, 5);
+  }
+});
+
+test('custom role names keep the deterministic four responsibility templates', () => {
+  const roles = buildRoleSet(IDEA, ['designer', 'brand', 'storefront', 'fulfillment']);
+  assert.deepEqual(roles.map((role) => role.name), ['designer', 'brand', 'storefront', 'fulfillment']);
+  assert.equal(roles[0].role, 'Product and design');
+  assert.equal(roles[3].role, 'Numbers and fulfillment');
+  assert.match(roles[0].goals[2], /brand and storefront roles/);
+  assert.match(roles[1].goals[1], /storefront role/);
+  assert.match(roles[2].doneWhen, /customer can open the surface/);
+});
+
+test('ENDGAME generation has one numbered item per role, one integration item, and a seeded tick log', () => {
+  const roles = buildRoleSet(IDEA);
+  const endgame = renderEndgame({
+    businessName: 'Sunset Ink',
+    idea: IDEA,
+    roles,
+    createdAt: CREATED_AT,
+  });
+
+  assert.match(endgame, /^# Sunset Ink - Endgame$/m);
+  assert.match(endgame, /One night, one goal:/);
+  assert.equal((endgame.match(/^\d+\. \[ \]/gm) || []).length, 5);
+  for (const role of roles) assert.match(endgame, new RegExp(`\\(${role.name}\\):`));
+  assert.match(endgame, /^5\. \[ \] Integration:/m);
+  assert.match(endgame, /^## Tick log$/m);
+  assert.match(endgame, /2026-07-30 02:40 UTC - business created, team hired, missions written/);
+});
+
+test('simulation plan and dry-run enumerate every member, mission, endgame file, and command', () => {
+  const plan = buildSimulationPlan({
+    idea: IDEA,
+    businessName: 'Sunset Ink',
+    roleNames: ['designer', 'brand', 'storefront', 'fulfillment'],
+    createdAt: CREATED_AT,
+    homeDir: '/tmp/sim-home',
+  });
+
+  assert.equal(plan.businessSlug, 'sunset-ink');
+  assert.equal(plan.workspacePath, '/tmp/sim-home/arena/atris-business/sunset-ink');
+  assert.equal(plan.files.length, 9);
+  assert.equal(plan.files.filter((file) => file.kind === 'member').length, 4);
+  assert.equal(plan.files.filter((file) => file.kind === 'mission').length, 4);
+  assert.equal(plan.files.filter((file) => file.kind === 'endgame').length, 1);
+  assert.equal(plan.commands.length, 9);
+
+  const output = renderDryRun(plan);
+  assert.match(output, /dry run: no cloud calls made and no files written\./);
+  assert.match(output, /atris business init "Sunset Ink"/);
+  assert.match(output, /--- atris\/team\/designer\/MEMBER\.md ---/);
+  assert.match(output, /--- atris\/team\/fulfillment\/MISSION\.md ---/);
+  assert.match(output, /--- atris\/ENDGAME\.md ---/);
+});
+}
+
+// ---- test/claude-boot-block.test.js ----
+{
+const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
+
+const START = '<!-- ATRIS:START - Auto-generated, do not edit -->';
+const END = '<!-- ATRIS:END -->';
+
+test('empty source gets just the block', () => {
+  const { content, action } = upsertAtrisClaudeBootBlock('');
+  assert.equal(action, 'created');
+  assert.ok(content.startsWith(START));
+  assert.ok(content.trimEnd().endsWith(END));
+  assert.match(content, /execute `atris atris\.md`/);
+});
+
+test('existing CLAUDE.md without a block gets the block prepended', () => {
+  const { content, action } = upsertAtrisClaudeBootBlock('\n\n# My project\nrules\n');
+  assert.equal(action, 'prepended');
+  assert.ok(content.startsWith(START));
+  assert.ok(content.endsWith(`${END}\n\n# My project\nrules\n`));
+});
+
+test('running twice is a no-op', () => {
+  const first = upsertAtrisClaudeBootBlock('# Project\n').content;
+  const second = upsertAtrisClaudeBootBlock(first);
+  assert.equal(second.action, 'unchanged');
+  assert.equal(second.content, first);
+});
+
+test('a stale block is replaced and moved to the top, keeping user text', () => {
+  const source = `# Intro\n${START}\nold boot text\n${END}\n\n# Rules\n`;
+  const { content, action } = upsertAtrisClaudeBootBlock(source);
+  assert.equal(action, 'updated');
+  assert.ok(content.startsWith(START));
+  assert.doesNotMatch(content, /old boot text/);
+  assert.ok(content.endsWith(`${END}\n\n# Intro\n# Rules\n`));
+  assert.equal(content.split(START).length, 2);
+});
+
+test('a block missing its end marker is repaired, keeping only the text before it', () => {
+  const source = `# Keep me\n${START}\nhalf written`;
+  const { content, action } = upsertAtrisClaudeBootBlock(source);
+  assert.equal(action, 'repaired');
+  assert.doesNotMatch(content, /half written/);
+  assert.ok(content.endsWith(`${END}\n\n# Keep me\n`));
+});
+
+test('default argument behaves like an empty file', () => {
+  assert.equal(upsertAtrisClaudeBootBlock().action, 'created');
+});
+}
+
+// ---- test/cli-json.test.js ----
+{
+const { wantsJson, compactErrorPayload, compactSuccessPayload, printCliJson } = require('../lib/cli-json');
+
+test('wantsJson only fires on an exact --json token in an array', () => {
+  assert.equal(wantsJson(['x', '--json']), true);
+  assert.equal(wantsJson(['--json=1']), false);
+  assert.equal(wantsJson('--json'), false);
+  assert.equal(wantsJson(), false);
+});
+
+test('compactErrorPayload fills defaults and stringifies fields', () => {
+  assert.deepEqual(compactErrorPayload(), {
+    ok: false, reason: 'error', detail: null, selected_ref: null, next_command: null,
+  });
+  assert.deepEqual(compactErrorPayload({ reason: '', detail: 404, selected_ref: 7, next_command: 'atris x' }), {
+    ok: false, reason: 'error', detail: '404', selected_ref: '7', next_command: 'atris x',
+  });
+});
+
+test('compactSuccessPayload drops empty ids and keeps real ones', () => {
+  assert.deepEqual(compactSuccessPayload({ action: 'claimed', ids: { task: 'T1', run: null, lane: '', n: 0 } }), {
+    ok: true, action: 'claimed', task: 'T1', n: 0,
+  });
+  assert.deepEqual(compactSuccessPayload(), { ok: true, action: 'ok' });
+  assert.deepEqual(compactSuccessPayload({ action: 'a', ids: null, next_command: 'atris next' }), {
+    ok: true, action: 'a', next_command: 'atris next',
+  });
+});
+
+test('printCliJson prints the compact body by default and the full one on --full or --verbose', () => {
+  const printed = [];
+  const print = (text) => printed.push(text);
+  const full = { ok: true, everything: [1, 2, 3] };
+  const compact = { ok: true };
+  assert.equal(printCliJson(full, compact, ['--json'], print), compact);
+  assert.equal(printCliJson(full, compact, ['--json', '--full'], print), full);
+  assert.equal(printCliJson(full, compact, ['--verbose'], print), full);
+  assert.deepEqual(printed.map((t) => JSON.parse(t)), [compact, full, full]);
+  assert.equal(printed[0], '{\n  "ok": true\n}');
+});
+}
+
+// ---- test/deck-lint-summary.test.js ----
+{
+// deck compose's one-line lint tally must use singular nouns for a count of 1
+// ("1 error, 1 warning") instead of the machine-plural "1 errors, 1 warnings".
+
+const { countLabel, lintSummary } = require('../commands/deck');
+
+test('countLabel uses the singular noun for exactly one', () => {
+  assert.equal(countLabel(1, 'slide'), '1 slide');
+  assert.equal(countLabel(1, 'error'), '1 error');
+});
+
+test('countLabel pluralizes zero and many', () => {
+  assert.equal(countLabel(0, 'slide'), '0 slides');
+  assert.equal(countLabel(3, 'warning'), '3 warnings');
+});
+
+test('lintSummary reports singular error and warning at a count of one', () => {
+  const findings = [
+    { severity: 'error', slide: 1, rule: 'r', message: 'm' },
+    { severity: 'warn', slide: 2, rule: 'r', message: 'm' },
+  ];
+  assert.equal(lintSummary(findings), '1 error, 1 warning');
+});
+
+test('lintSummary pluralizes zero and many', () => {
+  assert.equal(lintSummary([]), '0 errors, 0 warnings');
+  const findings = [
+    { severity: 'error', slide: 1, rule: 'r', message: 'm' },
+    { severity: 'error', slide: 2, rule: 'r', message: 'm' },
+    { severity: 'warn', slide: 3, rule: 'r', message: 'm' },
+    { severity: 'warn', slide: 4, rule: 'r', message: 'm' },
+  ];
+  assert.equal(lintSummary(findings), '2 errors, 2 warnings');
+});
+}
+
+// ---- test/feed-key-check.test.js ----
+{
+// The precise key check for a person's own words (lib/feed-plain-words.js
+// holdsKey). It must catch what is shaped like a credential and let through
+// what real teams paste all day: commit hashes, document links, UUIDs.
+// Every key below is fake and built at run time, so no scanner reads one here.
+
+const { holdsKey, secretLike } = require('../lib/feed-plain-words');
+
+const fake = (prefix, body) => `${prefix}${body}`;
+const MIXED = 'FAKEa1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6';
+
+const MUST_CATCH = [
+  ['an OpenAI style key', `use ${fake('sk-proj-', MIXED)} for now`],
+  ['a test-prefixed key', `the login is ${fake('sk-test-', '0123456789abcdef'.repeat(3))}`],
+  ['an Anthropic style key', fake('sk-ant-', 'api03-FAKEfakeFAKEfakeFAKE0123')],
+  ['a GitHub token', `token ${fake('ghp_', 'FAKE'.repeat(9))}`],
+  ['a Slack token', fake('xoxb-', '1234567890-FAKEfakeFAKE')],
+  ['an AWS access key id', `aws ${fake('AKIA', 'FAKEFAKEFAKE1234')}`],
+  ['a Stripe live key', fake('sk_live_', 'FAKEfake0123456789FAKE')],
+  ['a Google API key', fake('AIza', 'SyFAKE-fake_FAKEfakeFAKEfake0123456')],
+  ['a private key block', '-----BEGIN RSA PRIVATE KEY----- MIIEFAKE'],
+  ['an OpenSSH private key block', '-----BEGIN OPENSSH PRIVATE KEY-----'],
+  ['password= assignment', 'set password=hunter22 on the staging box'],
+  ['env style assignment', 'DB_PASSWORD=notreal99'],
+  ['token= assignment', 'token=abcd1234efgh'],
+  ['quoted password with a colon', 'password: "hunter2-not-real"'],
+  ['secret: value with a digit', 'secret: Tr0ub4dor-fake'],
+  ['a link with a login', 'https://admin:notreal99@db.example.com/shop'],
+  ['a link with a token value', 'https://example.com/hook?token=FAKEfake0123456789'],
+  ['a link with a signature', 'https://bucket.example.com/file.csv?X-Amz-Signature=fakefakefake0123456789'],
+  ['a bearer token', `Bearer ${'FAKEfake0123'.repeat(3)}`],
+  ['a JWT', `eyJ${'hbGciOiJIUzI1NiJ9'}.eyJzdWIiOiJmYWtlIn0.FAKEfakeFAKEfake`],
+  ['a long random run', 'here it is wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY ok'],
+  ['a base64 secret', 'Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg'],
+  ['a mixed random run', 'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY'],
+  ['a license key split with dashes', 'ABCD1-EFGH2-IJKL3-MNOP4-QRST5'],
+  ['a Slack webhook', fake('https://hooks.slack.com/services/', 'T000FAKE/B000FAKE/FAKEfakeFAKEfake0123')],
+];
+
+const MUST_ALLOW = [
+  ['a 40 character commit hash', 'Fixed in 523d8abeb1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6, see the change.'],
+  ['a 64 character hash', `the file sum is ${'9f86d081884c7d659a2feaa0c55ad015'.repeat(2)}`],
+  ['an uppercase hash', 'DA39A3EE5E6B4B0D3255BFEF95601890AFD80709'],
+  ['a short commit', 'Fixed in 523d8abeb.'],
+  ['a Google Doc link', 'https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing'],
+  ['a Google Drive link', 'see https://drive.google.com/file/d/1aB2cD3eF4gH5iJ6kL7mN8oP9qR0sT1uV/view'],
+  ['a Notion link', 'https://www.notion.so/Team-Plan-1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d'],
+  ['a Figma link', 'https://www.figma.com/file/AbCdEfGhIjKlMnOpQrStUv9x/Shop-Design?node-id=12-34&t=FAKEfake0123-1'],
+  ['a GitHub pull request link', 'https://github.com/atrislabs/atris/pull/1995'],
+  ['a GitHub commit link', 'https://github.com/atrislabs/atris/commit/4db12910a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'],
+  ['a link with plain query values', 'https://atris.ai/pricing?plan=pro&ref=feed'],
+  ['a UUID', 'the order is 550e8400-e29b-41d4-a716-446655440000'],
+  ['an uppercase UUID', '550E8400-E29B-41D4-A716-446655440000'],
+  ['a long number', 'tracking 1234567890123456789012345678901234567890'],
+  ['a base64-looking image name', 'attached Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZg.png'],
+  ['a screenshot name', 'Screenshot_2026-11-17_at_9.41.22_PM.png'],
+  ['words that name a key', 'The key point is speed, and the password reset page can wait.'],
+  ['token: with words', 'token: remember to rotate it monthly'],
+  ['a vault reminder', 'Our API key lives in the vault, never paste it here.'],
+  ['a long slug', 'the post is how-we-grew-the-candle-shop-in-fremont-2026-edition'],
+  ['a long file path', 'it lives in /Users/keshav/arena/atris/logs/2026/2026-11-17.md'],
+  ['a mixed case path', 'Users/Keshav/Projects/App2/Source/Main'],
+  ['a long camel name', 'ThisIsMyLongCamelCaseIdentifier2026Name'],
+  ['a date and money', 'On 2026-11-17 we charged $50 for 24/7 help.'],
+  ['nothing', ''],
+];
+
+test('holdsKey: catches every credential shape', () => {
+  assert.ok(MUST_CATCH.length >= 15);
+  for (const [name, text] of MUST_CATCH) assert.equal(holdsKey(text), true, `should catch ${name}`);
+});
+
+test('holdsKey: lets through hashes, ordinary links, UUIDs, numbers and file names', () => {
+  assert.ok(MUST_ALLOW.length >= 15);
+  for (const [name, text] of MUST_ALLOW) assert.equal(holdsKey(text), false, `should allow ${name}`);
+});
+
+test('secretLike stays eager for the plain-words check: a full hash and a long link id are still plumbing there', () => {
+  assert.equal(secretLike('523d8abeb1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6'), true);
+  assert.equal(secretLike('https://docs.google.com/document/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit'), true);
+});
+}
+
+// ---- test/interview.test.js ----
+{
+const { parseSimpleFlags, runPlainInterview } = require('../commands/interview');
+
+test('parseSimpleFlags reads separated and inline values', () => {
+  const parsed = parseSimpleFlags(['--name', 'test dj', '--want=more gigs', 'extra'], ['--name', '--want']);
+  assert.deepEqual(parsed.values, {
+    '--name': 'test dj',
+    '--want': 'more gigs',
+  });
+  assert.deepEqual(parsed.positionals, ['extra']);
+});
+
+test('runPlainInterview returns flag answers without prompting', async () => {
+  const result = await runPlainInterview({
+    args: ['--name', 'test dj', '--want', 'more gigs'],
+    fields: [
+      { key: 'name', flag: '--name', question: 'who are you?\n> ' },
+      { key: 'want', flag: '--want', question: 'what do you want?\n> ' },
+    ],
+    input: { isTTY: false },
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.answers, {
+    name: 'test dj',
+    want: 'more gigs',
+  });
+});
+}
+
+// ---- test/member-identity.test.js ----
+{
+const { memberIdentityLine, missionObjectiveLine, readMemberLaunch } = require('../lib/member-identity');
+
+test('mission prompts read back the member and objective written by the same lines', () => {
+  const prompt = [
+    memberIdentityLine('validator'),
+    missionObjectiveLine('Check the login flow end to end'),
+    '**Budget:** 3 runs',
+  ].join('\n');
+  assert.deepEqual(readMemberLaunch(prompt), { member: 'validator', doing: 'Check the login flow end to end' });
+});
+
+test('an objective stops at a markdown heading', () => {
+  const prompt = `${memberIdentityLine('qa-bot')}\n${missionObjectiveLine('Fix flaky test')}\n# Context\nmore`;
+  assert.deepEqual(readMemberLaunch(prompt), { member: 'qa-bot', doing: 'Fix flaky test' });
+});
+
+test('a mission prompt without an objective uses the whole prompt', () => {
+  const prompt = memberIdentityLine('Navigator');
+  assert.deepEqual(readMemberLaunch(prompt), { member: 'navigator', doing: prompt });
+});
+
+test('escaped newlines from shell logs are treated as spaces', () => {
+  const prompt = `${memberIdentityLine('validator')}\\n${missionObjectiveLine('Ship it')}`;
+  assert.deepEqual(readMemberLaunch(prompt), { member: 'validator', doing: 'Ship it' });
+});
+
+test('dispatch briefs name the member and the work after it', () => {
+  assert.deepEqual(readMemberLaunch('You are acting as the executor. Build the page.'), {
+    member: 'executor',
+    doing: 'Build the page.',
+  });
+  assert.deepEqual(readMemberLaunch('You are acting as navigator'), {
+    member: 'navigator',
+    doing: 'You are acting as navigator',
+  });
+});
+
+test('prompts with no member come back unchanged but whitespace-normalized', () => {
+  assert.deepEqual(readMemberLaunch('  just   do\nthe thing '), { member: null, doing: 'just do the thing' });
+  assert.deepEqual(readMemberLaunch(null), { member: null, doing: '' });
+});
+
+test('member names with regex characters in the objective are matched literally', () => {
+  const prompt = `${memberIdentityLine('a1')} ${missionObjectiveLine('Fix (a+b)* parsing')}`;
+  assert.deepEqual(readMemberLaunch(prompt), { member: 'a1', doing: 'Fix (a+b)* parsing' });
+});
+}
+
+// ---- test/member-lab.test.js ----
+{
+const { roundSummaries, summarize } = require('../scripts/member-lab-summary');
+
+test('summaries calculate build times and project changes per round', () => {
+  const rows = [
+    { arm: 'member', rep: 1, task: '06-test', passed: true, secs: 12, build_seconds: [10], code_lines_changed: 5 },
+    { arm: 'member', rep: 1, task: '09-test', passed: false, secs: 32, build_seconds: [30], code_lines_changed: 5 },
+    { arm: 'member', rep: 2, task: '06-test', passed: true, secs: 8, build_seconds: [7, 3, 5], code_lines_changed: 0 },
+    { arm: 'bare', rep: 1, task: '06-test', passed: false, infra_error: 'rate limit', secs: 90 },
+  ];
+  assert.deepEqual(roundSummaries(rows), [
+    { arm: 'member', rep: 1, build_median_seconds: 20, build_average_seconds: 20, tasks: [{ task: '06-test', code_lines_changed: 5 }, { task: '09-test', code_lines_changed: 5 }] },
+    { arm: 'member', rep: 2, build_median_seconds: 5, build_average_seconds: 5, tasks: [{ task: '06-test', code_lines_changed: 0 }] },
+    { arm: 'bare', rep: 1, build_median_seconds: null, build_average_seconds: null, tasks: [{ task: '06-test', code_lines_changed: null }] },
+  ]);
+  const output = summarize(rows);
+  assert.match(output, /member: 2\/3 passed \(67%\)/);
+  assert.match(output, /bare: 0\/0 passed \(0%\), 1 engine failures left out/);
+  assert.match(output, /member round 1: build median 20s, average 20s; code lines changed: 06-test 5, 09-test 5/);
+  assert.match(output, /bare round 1: build median unavailable, average unavailable; code lines changed: 06-test unknown/);
+});
+}
+
+// ---- test/member-standup-table.test.js ----
+{
+const { memberStandupLines } = require('../commands/member');
+
+const standup = [
+  { member: 'builder', role: 'Builder', status: 'running', engine: 'claude', latest_update: 'shipped the board', next_push: 'the standup table' },
+  { member: 'scout', role: 'Team Member', status: 'idle', engine: 'auto', latest_update: 'looked around', next_push: 'look again' },
+];
+// the team page's cells, as gm-bet teamCells gives them
+const cells = new Map([
+  ['builder', { role: 'ships features', ovr: '84', engine: 'claude opus 5.5', parked: false }],
+  ['scout', { role: '··', ovr: '··', engine: '··', parked: false }],
+]);
+
+test('standup is the team table in a terminal: member, role, ovr, engine, status', () => {
+  const text = memberStandupLines(standup, { bordered: true, width: 120, cells }).join('\n');
+  assert.match(text, /^ {2}│ member +│ role +│ ovr +│ engine +│ status +│$/m);
+  assert.match(text, /^ {2}│ builder +│ ships features +│ 84 +│ claude opus 5\.5 +│ running +│$/m);
+  assert.match(text, /^ {2}│ scout +│ ·· +│ ·· +│ ·· +│ idle +│$/m);
+  assert.match(text, /^ {2}┌─+┬/m);
+  assert.match(text, /^ {4}found: shipped the board$/m);
+  assert.match(text, /^ {4}push: {2}the standup table$/m);
+  assert.doesNotMatch(text, /\+-{10}/);
+});
+
+test('standup box fits an 80 column terminal by wrapping the role', () => {
+  const long = new Map([['builder', { role: 'keeps customer commitments visible, spots retention…', ovr: '84', engine: 'claude opus 5.5' }]]);
+  const lines = memberStandupLines(standup.slice(0, 1), { bordered: true, width: 80, cells: long });
+  const box = lines.filter(line => /^ {2}[┌│├└]/.test(line));
+  assert.ok(box.length > 5, 'the long role wraps onto more lines');
+  assert.ok(box.every(line => line.length <= 80), box.find(line => line.length > 80));
+  assert.match(lines.join('\n'), /│ claude opus 5\.5 │/);
+});
+
+test('standup keeps the old boxes when the terminal is too narrow, output is piped, or no cells were read', () => {
+  const narrow = memberStandupLines(standup, { bordered: true, width: 30, cells });
+  const piped = memberStandupLines(standup, { bordered: false, width: 120, cells });
+  const unread = memberStandupLines(standup, { bordered: true, width: 120 });
+  for (const lines of [narrow, piped, unread]) {
+    assert.equal(lines[1], '| 1. BUILDER (Builder) · running · engine:claude');
+    assert.equal(lines[2], '|    Found:   shipped the board');
+    assert.doesNotMatch(lines.join('\n'), /│/);
+  }
+});
+}
+
+// ---- test/merge-queue-outcome.test.js ----
+{
+const { readMergeQueueOutcome } = require('../lib/merge-queue-outcome');
+
+const head = 'a'.repeat(40);
+const base = 'b'.repeat(40);
+const group = 'c'.repeat(40);
+const at = '2026-11-17T12:25:42Z';
+
+function example(event, extra = {}) {
+  return {
+    state: 'OPEN', headRefOid: head, baseRefName: 'master', isInMergeQueue: false, autoMergeRequest: null,
+    timelineItems: { nodes: event ? [event] : [] }, ...extra,
+  };
+}
+function removed(reason, commit) {
+  return { __typename: 'RemovedFromMergeQueueEvent', createdAt: at, reason, beforeCommit: commit };
+}
+function failedCommit(checks) {
+  return { oid: group, parents: { nodes: [{ oid: base }, { oid: head }] }, statusCheckRollup: { contexts: { nodes: checks } } };
+}
+function outcome(pr) {
+  const runGh = () => ({ ok: true, stdout: JSON.stringify({ data: { repository: { pullRequest: pr } } }) });
+  return readMergeQueueOutcome(runGh, '.', {}, 7, head);
+}
+
+test('a failed group identifies the tested base, PR head, failing checks and a later retry request', () => {
+  const commit = failedCommit([
+    { name: 'unit', conclusion: 'FAILURE', detailsUrl: 'https://github.com/test/unit' },
+    { context: 'lint', state: 'ERROR', targetUrl: 'https://github.com/test/lint' },
+    { name: 'quick', conclusion: 'SUCCESS' },
+  ]);
+  const pr = example(removed('failed_checks', commit), { autoMergeRequest: { enabledAt: '2026-11-17T13:15:25Z' } });
+  assert.deepEqual(outcome(pr), {
+    kind: 'failed', baseRefName: 'master', reason: 'failed_checks', at, requested: true, group, base,
+    checks: [{ name: 'unit', link: 'https://github.com/test/unit' }, { name: 'lint', link: 'https://github.com/test/lint' }],
+  });
+  pr.autoMergeRequest.enabledAt = '2026-11-17T12:15:20Z';
+  assert.equal(outcome(pr).requested, false);
+  commit.statusCheckRollup = null;
+  assert.deepEqual(outcome(pr).checks, []);
+});
+
+test('current queue membership supersedes old failures and each non-failure retains its reason', () => {
+  const event = removed('invalid_merge_commit', null);
+  assert.deepEqual(outcome(example(event, { isInMergeQueue: true })), { kind: 'queued', baseRefName: 'master' });
+  assert.deepEqual(outcome(example(event)), { kind: 'removed', baseRefName: 'master', reason: 'invalid_merge_commit', at, requested: false });
+  assert.deepEqual(outcome(example(null)), { kind: 'outside', baseRefName: 'master', requested: false });
+});
+
+test('different heads, ambiguous parents, contradictory and unreadable replies never establish a group failure', () => {
+  const commit = failedCommit([]);
+  const pr = example(removed('failed_checks', commit));
+  assert.equal(outcome({ ...pr, headRefOid: base }).kind, 'unknown');
+  assert.equal(outcome({ ...pr, state: 'CLOSED' }).kind, 'unknown');
+  commit.parents.nodes.reverse();
+  assert.equal(outcome(pr).kind, 'unknown');
+  assert.equal(outcome(example({ __typename: 'AddedToMergeQueueEvent' })).kind, 'unknown');
+  for (const read of [{ ok: false }, { ok: true, stdout: '{' }, { ok: true, stdout: '{"errors":[{}]}' }]) {
+    assert.deepEqual(readMergeQueueOutcome(() => read, '.', {}, 7, head), { kind: 'unknown' });
+  }
+});
+}
+
+// ---- test/merge-time.test.js ----
+{
+const { mergeTimes } = require('../scripts/merge-time');
+
+test('measures open to merge separately from the successful final queue entry', () => {
+  const entry = { __typename: 'AddedToMergeQueueEvent', createdAt: '2026-11-18T04:01:12Z' };
+  const pr = { createdAt: '2026-11-18T04:00:00Z', mergedAt: '2026-11-18T04:02:30Z', timelineItems: { nodes: [entry] } };
+  assert.deepEqual(mergeTimes(pr), { open_to_merge_seconds: 150, final_queue_seconds: 78 });
+  pr.timelineItems.nodes.push({ __typename: 'RemovedFromMergeQueueEvent', reason: 'merged' });
+  assert.deepEqual(mergeTimes(pr), { open_to_merge_seconds: 150, final_queue_seconds: 78 });
+  pr.timelineItems.nodes = [entry, { __typename: 'RemovedFromMergeQueueEvent', reason: 'failed_checks' }];
+  assert.deepEqual(mergeTimes(pr), { open_to_merge_seconds: 150, final_queue_seconds: null });
+  assert.throws(() => mergeTimes({ ...pr, mergedAt: null }), /has not merged/);
+});
+}
+
+// ---- test/mission-human-asks.test.js ----
+{
+const { normalizeHumanAsks, openHumanAsks } = require('../lib/mission-human-asks');
+
+test('normalizeHumanAsks turns strings and objects into one shape', () => {
+  assert.deepEqual(normalizeHumanAsks([
+    'Approve the spend?',
+    { text: 'Which logo?', answered_at: '2026-10-01', id: 'a2' },
+    { text: 42 },
+    null,
+  ]), [
+    { text: 'Approve the spend?', answered_at: null },
+    { text: 'Which logo?', answered_at: '2026-10-01', id: 'a2' },
+    { text: '42', answered_at: null },
+    { text: '', answered_at: null },
+  ]);
+});
+
+test('normalizeHumanAsks returns [] for anything that is not an array', () => {
+  assert.deepEqual(normalizeHumanAsks(undefined), []);
+  assert.deepEqual(normalizeHumanAsks('ask'), []);
+  assert.deepEqual(normalizeHumanAsks({ text: 'x' }), []);
+});
+
+test('openHumanAsks keeps only unanswered asks with real text', () => {
+  const open = openHumanAsks([
+    'Pick a name',
+    '   ',
+    { text: 'Done already', answered_at: '2026-10-02' },
+    { text: 'Still waiting', answered_at: '' },
+  ]);
+  assert.deepEqual(open.map((ask) => ask.text), ['Pick a name', 'Still waiting']);
+});
+}
+
+// ---- test/one-lap-validator.test.js ----
+{
+const {
+  buildOneLapValidatorPrompt,
+  parseOneLapValidatorVerdict,
+} = require('../lib/one-lap-validator');
+
+test('one-lap validator prompt requires an independent read-only diff and verifier pass', () => {
+  const prompt = buildOneLapValidatorPrompt({ display_id: 'CLI-939', title: 'fix the auth bug' }, {
+    executorEngine: 'codex',
+    baseRef: 'origin/main',
+    verifierCommand: 'node --test',
+  });
+  assert.match(prompt, /independent validator/);
+  assert.match(prompt, /git diff origin\/main\.\.\.HEAD/);
+  assert.match(prompt, /git diff HEAD/);
+  assert.match(prompt, /Required verifier: node --test/);
+  assert.match(prompt, /Do not edit files/);
+  assert.match(prompt, /SIGNOFF: <specific evidence> or REJECT:/);
+});
+
+test('one-lap validator parser accepts only one final signoff line', () => {
+  assert.deepEqual(parseOneLapValidatorVerdict('reviewed diff\nSIGNOFF: auth regression passed'), {
+    passed: true,
+    verdict: 'signoff',
+    reason: 'auth regression passed',
+  });
+  assert.deepEqual(parseOneLapValidatorVerdict('REJECT: unrelated file changed'), {
+    passed: false,
+    verdict: 'reject',
+    reason: 'unrelated file changed',
+  });
+  assert.equal(parseOneLapValidatorVerdict('SIGNOFF: early\nmore text').passed, false);
+  assert.equal(parseOneLapValidatorVerdict('SIGNOFF: yes\nREJECT: no').passed, false);
+  assert.equal(parseOneLapValidatorVerdict('looks good').passed, false);
+});
+}
+
+// ---- test/second-check-reads-exit-line.test.js ----
+{
+// The second check finds a check written as "<command>, exit 0".
+//
+// 2026-11-15: six atrisos-web jobs, all merged, wrote their check as
+// "Verifier result at that commit: node scripts/verify-vitest.mjs ..., exit 0"
+// with no --verify on record. No second actor ever found the command, so
+// they sat in review for days. The proof below is one of them, word for word
+// apart from the commit and pull request numbers.
+
+
+const { certifyVerifyCandidate } = require('../commands/task');
+
+const job = (proof) => ({ metadata: {}, review: { proof } });
+
+test('a check named before ", exit 0" is the one the second actor re-runs', () => {
+  const proof = 'Merged as commit 1111111 (PR 1000). Changed files: app/dashboard/preview/lanes/OrbOnDemand.tsx, lanes/BusinessLane.tsx, on-demand.ts. '
+    + 'Verifier result at that commit: node scripts/verify-vitest.mjs app/dashboard/orb app/dashboard/preview/lanes app/dashboard/preview/on-demand, exit 0, 16 new tests pass. '
+    + 'Builder measured the first screen at 376 ms.';
+  assert.equal(certifyVerifyCandidate(job(proof)),
+    'node scripts/verify-vitest.mjs app/dashboard/orb app/dashboard/preview/lanes app/dashboard/preview/on-demand');
+});
+
+test('a comma inside a list of tests is never cut into a smaller check', () => {
+  const proof = 'Checks: node --test test/a.test.js, test/b.test.js passed.';
+  const found = certifyVerifyCandidate(job(proof));
+  assert.notEqual(found, 'node --test test/a.test.js');
+});
+
+// A fresh reviewer found the cut also fired when the next test file name
+// starts with "exit", so the second check re-ran fewer tests than the
+// builder named. The cut now needs a number after "exit".
+test('a test file whose name starts with "exit" is never cut off the check', () => {
+  for (const proof of [
+    'Checks: node --test test/a.test.js, exit-codes.test.js passed.',
+    'Checks: node --test test/a.test.js, exit.test.js test/b.test.js passed.',
+    'Checks: node --test test/a.test.js, exit0.test.js passed.',
+  ]) {
+    assert.notEqual(certifyVerifyCandidate(job(proof)), 'node --test test/a.test.js', proof);
+  }
+});
+
+test('the exit line is cut when a number follows, in each way builders write it', () => {
+  for (const tail of [', exit 0', ', exit code 0', ', exited 0', ', exit status 0', ', exit: 0', ', exit=0']) {
+    const proof = `Verifier result at that commit: node --test test/a.test.js${tail}, 3 tests pass.`;
+    assert.equal(certifyVerifyCandidate(job(proof)), 'node --test test/a.test.js', tail);
+  }
+});
+}
+
+// ---- test/skill-audit-plural.test.js ----
+{
+// skill audit's score line must use singular nouns for a count of 1
+// ("1 error", "1 warning") — not the machine-plural "1 errors, 1 warnings".
+
+const { countLabel } = require('../commands/skill');
+
+test('countLabel uses the singular noun for exactly one', () => {
+  assert.equal(countLabel(1, 'error'), '1 error');
+  assert.equal(countLabel(1, 'warning'), '1 warning');
+});
+
+test('countLabel pluralizes zero and many', () => {
+  assert.equal(countLabel(0, 'error'), '0 errors');
+  assert.equal(countLabel(2, 'warning'), '2 warnings');
+});
+}
+
+// ---- test/spec-packet.test.js ----
+{
+const { compileSpecPacket, parseSpecPacketPrompt, checkScopeDrift, hasPipedVerify, normalizeRepoPath } = require('../lib/spec-packet');
+
+const base = { goal: 'Build a bounded feature', files: ['./lib/a.js', 'lib\\a.js', 'test/a.js'], contract: ['Keep it small'], verify: 'node --test test/a.js', antiGoals: ['other.js'] };
+
+test('compiles and round trips a bounded packet', () => {
+  const result = compileSpecPacket(base);
+  assert.equal(result.ok, true);
+  assert.equal(result.packet.effort, 'low');
+  assert.equal(result.packet.weightClass, 'worker');
+  assert.deepEqual(result.packet.files, ['lib/a.js', 'test/a.js']);
+  for (const section of ['Goal', 'Files in scope', 'Exact contract', 'Do not touch', 'Verify (run bare, never piped)', 'Routing']) assert.ok(result.prompt.includes(`## ${section}`));
+  assert.deepEqual(parseSpecPacketPrompt(result.prompt), { goal: base.goal, files: result.packet.files, verify: base.verify });
+  assert.equal(compileSpecPacket({ ...base, job: 'search' }).packet.weightClass, 'sprinter');
+  assert.equal(normalizeRepoPath('  ./lib//a.js  '), 'lib/a.js');
+});
+
+test('routes explicit effort and rejects invalid values', () => {
+  assert.equal(compileSpecPacket({ ...base, effort: ' HIGH ' }).packet.effort, 'high');
+  assert.equal(compileSpecPacket({ ...base, effort: 'high', engine: 'devin' }).packet.effort, null);
+  assert.deepEqual(compileSpecPacket({ ...base, effort: 'huge' }).errors, ['invalid effort: huge']);
+});
+
+test('rejects pipes but accepts shell chains', () => {
+  assert.equal(compileSpecPacket({ ...base, verify: 'node --test a.js | tail -n 20' }).ok, false);
+  for (const command of ['node --test a.js && node --test b.js', 'cmd1 || cmd2']) {
+    assert.equal(hasPipedVerify(command), false);
+    assert.equal(compileSpecPacket({ ...base, verify: command }).ok, true);
+  }
+});
+
+test('rejects unsafe paths in packets and drift checks', () => {
+  const unsafe = ['../secret.js', '/etc/passwd', '.atris/state/foo.json', 'atris/TODO.md', 'C:\\secret', 'x/../secret'];
+  const result = compileSpecPacket({ ...base, files: unsafe });
+  assert.equal(result.ok, false);
+  assert.equal(result.errors.length, unsafe.length);
+  assert.deepEqual(checkScopeDrift(unsafe, unsafe).forbidden, unsafe.map(normalizeRepoPath));
+});
+
+test('checks unexpected and missing files', () => {
+  assert.equal(checkScopeDrift(['./lib/a.js'], ['lib/a.js', 'test/a.js']).ok, true);
+  assert.deepEqual(checkScopeDrift(['lib/a.js', 'other.js'], ['lib/a.js']).unexpected, ['other.js']);
+  const missing = checkScopeDrift(['lib/a.js'], ['lib/a.js', 'test/a.js'], { requireAll: true });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.missing, ['test/a.js']);
+});
+}
+
+// ---- test/tool-result-encode.test.js ----
+{
+const { buildToolResultBody } = require('../lib/tool-result-encode');
+
+test('tool result request body is encoded and flagged by default', () => {
+  const result = {
+    status: 'error',
+    stdout: '$(cat /etc/passwd)\nSELECT * FROM tasks;\n<script>alert(1)</script>',
+    exit_code: 1,
+  };
+
+  const body = buildToolResultBody('call-1', result, {});
+
+  assert.deepEqual(body, {
+    call_id: 'call-1',
+    result: body.result,
+    output_encoding: 'base64',
+  });
+  assert.deepEqual(JSON.parse(Buffer.from(body.result, 'base64').toString('utf8')), result);
+  assert.equal(JSON.stringify(body).includes('$(cat /etc/passwd)'), false);
+  assert.deepEqual(buildToolResultBody('call-1', result, { ATRIS_TOOL_RESULT_B64: '1' }), body);
+});
+
+test('ATRIS_TOOL_RESULT_B64=0 restores the legacy request body', () => {
+  const result = { status: 'ok', stdout: 'plain output' };
+
+  assert.deepEqual(buildToolResultBody('call-2', result, { ATRIS_TOOL_RESULT_B64: '0' }), {
+    call_id: 'call-2',
+    result,
+  });
+});
+}
