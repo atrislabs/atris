@@ -588,3 +588,89 @@ test('reap skips locked copies before bundling or writing daily backups', () => 
     cleanupTempDir(base);
   }
 });
+
+test('automatic reap keeps edits and local data in place before bundling, including in preview', () => {
+  const { base, repo } = makeTempRepo();
+  try {
+    const { reap } = require('../commands/land');
+    const old = new Date(Date.now() - 7200000);
+    runGit(['config', 'status.showUntrackedFiles', 'no'], repo);
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '\n.env.local\n');
+    commitOnBranch(repo, 'staged', 'expired.txt', { backdate: '2026-05-01T00:00:00' });
+    const files = { staged: 'README.md', tracked: 'README.md', untracked: 'new.txt', ignored: '.env.local' };
+    for (const [name, file] of Object.entries(files)) {
+      const wt = path.join(base, name);
+      if (name !== 'staged') runGit(['branch', name, 'master'], repo);
+      runGit(['worktree', 'add', wt, name], repo);
+      fs.writeFileSync(path.join(wt, file), 'unfinished\n');
+      if (name === 'staged') runGit(['add', file], wt);
+      fs.utimesSync(wt, old, old);
+    }
+    const unreadable = path.join(base, 'unreadable');
+    runGit(['worktree', 'add', '-b', 'unreadable', unreadable, 'master'], repo);
+    fs.writeFileSync(runGit(['rev-parse', '--git-path', 'index'], unreadable).stdout.trim(), 'broken index');
+    fs.utimesSync(unreadable, old, old);
+    for (const dryRun of [true, false]) {
+      const receipt = reap(repo, { automatic: true, activeCwds: [], dryRun, remote: false });
+      assert.deepEqual(receipt.removedWorktrees, []);
+      assert.deepEqual(receipt.deletedBranches, []);
+      assert.equal(receipt.bundle, null);
+      assert.deepEqual(receipt.patches, []);
+      assert.deepEqual(receipt.untracked, []);
+      assert.ok(receipt.keptWorktrees.some(line => line.endsWith('unreadable (could not check local changes)')));
+      for (const [name, file] of Object.entries(files)) {
+        const why = name === 'ignored' ? 'ignored local files' : 'unsaved changes';
+        assert.ok(receipt.keptWorktrees.some(line => line.endsWith(`/${name} (${why})`)), JSON.stringify(receipt));
+        const wt = path.join(base, name);
+        assert.equal(runGit(['branch', '--show-current'], wt).stdout.trim(), name);
+        assert.equal(fs.readFileSync(path.join(wt, file), 'utf8'), 'unfinished\n');
+      }
+      assert.equal(runGit(['show', ':README.md'], path.join(base, 'staged')).stdout, 'unfinished\n');
+    }
+  } finally {
+    cleanupTempDir(base);
+  }
+});
+
+test('automatic reap rechecks after bundling and lets git refuse last-moment edits', (t) => {
+  const { base, repo } = makeTempRepo();
+  try {
+    const { reap } = require('../commands/land');
+    const git = require('../lib/git-spawn');
+    const realGit = git.runGit;
+    const old = new Date(Date.now() - 7200000);
+    const during = path.join(base, 'during');
+    const ignored = path.join(base, 'ignored');
+    const late = path.join(base, 'late');
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '\nlocal-data/\n');
+    commitOnBranch(repo, 'during', 'expired.txt', { backdate: '2026-05-01T00:00:00' });
+    runGit(['worktree', 'add', during, 'during'], repo);
+    runGit(['worktree', 'add', '-b', 'ignored', ignored, 'master'], repo);
+    fs.mkdirSync(path.join(ignored, 'local-data'));
+    runGit(['worktree', 'add', '-b', 'late', late, 'master'], repo);
+    for (const wt of [during, ignored, late]) fs.utimesSync(wt, old, old);
+    t.mock.method(git, 'runGit', (args, opts) => {
+      if (args[0] === 'bundle') {
+        fs.writeFileSync(path.join(during, 'README.md'), 'started during backup\n');
+        fs.writeFileSync(path.join(ignored, 'local-data', 'data.db'), 'local data\n');
+      }
+      if (args[0] === 'worktree' && args[1] === 'remove' && path.basename(args.at(-1)) === 'late') {
+        fs.writeFileSync(path.join(late, 'README.md'), 'started after checks\n');
+      }
+      return realGit(args, opts);
+    });
+    const receipt = reap(repo, { automatic: true, activeCwds: [], remote: false });
+    assert.ok(receipt.bundle);
+    assert.deepEqual(receipt.removedWorktrees, []);
+    assert.deepEqual(receipt.deletedBranches, []);
+    assert.ok(receipt.keptWorktrees.some(line => line.endsWith('during (unsaved changes)')));
+    assert.ok(receipt.keptWorktrees.some(line => line.endsWith('ignored (ignored local files)')));
+    assert.ok(receipt.keptWorktrees.some(line => line.includes('/late (')));
+    assert.equal(fs.readFileSync(path.join(during, 'README.md'), 'utf8'), 'started during backup\n');
+    assert.equal(fs.readFileSync(path.join(ignored, 'local-data', 'data.db'), 'utf8'), 'local data\n');
+    assert.equal(fs.readFileSync(path.join(late, 'README.md'), 'utf8'), 'started after checks\n');
+    for (const wt of [during, ignored, late]) assert.equal(runGit(['branch', '--show-current'], wt).stdout.trim(), path.basename(wt));
+  } finally {
+    cleanupTempDir(base);
+  }
+});
