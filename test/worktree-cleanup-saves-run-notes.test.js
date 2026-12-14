@@ -90,6 +90,31 @@ test('cleanup saves atris run notes and then removes the finished copy', () => w
   }
 }));
 
+test('automatic reap keeps the copy until its run notes are saved', () => withSavedDir((saved) => {
+  const { reap } = require('../commands/land');
+  const root = initRepo();
+  const worktree = `${root}-automatic`;
+  try {
+    git(root, ['worktree', 'add', '-q', '-b', 'automatic', worktree, 'HEAD']);
+    write(worktree, 'atris/logs/report.md', 'journal\n');
+    backdateTree(worktree, 2);
+    const destination = path.join(saved, path.basename(root));
+    fs.writeFileSync(destination, 'cannot create a folder here');
+    const options = { base: 'HEAD', automatic: true, remote: false, activeCwds: [] };
+    const blocked = reap(root, options);
+    assert.ok(blocked.keptWorktrees.some(line => line.endsWith('(could not save atris notes)')));
+    assert.equal(git(worktree, ['branch', '--show-current']), 'automatic');
+    fs.unlinkSync(destination);
+    const done = reap(root, options);
+    assert.deepEqual(done.deletedBranches, ['automatic']);
+    assert.equal(fs.existsSync(worktree), false);
+    assert.equal(fs.readFileSync(path.join(destination, path.basename(worktree), 'atris/logs/report.md'), 'utf8'), 'journal\n');
+  } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', worktree], { cwd: root });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}));
+
 test('cleanup still keeps a copy that also holds other ignored data', () => withSavedDir((saved) => {
   const root = initRepo();
   const worktree = `${root}-notes-and-data`;

@@ -2,7 +2,10 @@ const fs = require('fs');
 const path = require('path');
 const gitSpawn = require('../lib/git-spawn');
 const { compactErrorPayload, printCliJson } = require('../lib/cli-json');
-const { listWorktrees, statusCounts, defaultMainlineBase, listActiveProcessPaths, worktreeHasActiveProcess, recordWorktreeRemoval } = require('./worktree');
+const {
+  listWorktrees, statusCounts, defaultMainlineBase, listActiveProcessPaths, worktreeHasActiveProcess,
+  automaticReapKeepReason, cleanWorktreeRemoveArgs, saveAtrisRecords, recordWorktreeRemoval,
+} = require('./worktree');
 
 const DEFAULT_TTL_DAYS = 7;
 const DEFAULT_STALE_HOURS = 48;
@@ -574,17 +577,16 @@ function reapReason(w, board, ttlDays, force) {
   return force ? 'forced' : 'unlanded_commits';
 }
 
-// Reap: salvage then delete everything landed (residue) or past TTL.
-// Salvage first, always: unlanded commits go into a git bundle, dirty
-// worktrees into patch files + untracked-file copies, so a reap is never
-// a loss of work, and when a backup cannot be written, the work stays.
+// Bundle unlanded commits before deletion. Only a manual reap may salvage
+// and remove dirty copies. Autoland leaves local edits and their branch in
+// place, even on a landed or expired branch.
 // includeDetached: detached-HEAD worktrees have no branch, so the salvage
 // bundle cannot cover their commits, unattended reaps (autoland) pass false
 // and leave them for a human reap.
-function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base: baseOverride = '', dryRun = false, remote = true, includeDetached = true, protectCurrent = true, force = false, now = Date.now(), activeCwds: activeCwdsOverride, by = 'atris land --reap' } = {}) {
+function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base: baseOverride = '', dryRun = false, remote = true, includeDetached = true, protectCurrent = true, force = false, automatic = false, now = Date.now(), activeCwds: activeCwdsOverride, by = 'atris land --reap' } = {}) {
   const readActiveCwds = () => (Array.isArray(activeCwdsOverride) ? activeCwdsOverride : listActiveProcessPaths());
   let activeCwds;
-  const board = collectBoard(root, { ttlDays, staleHours, base: baseOverride, now });
+  const board = collectBoard(root, { ttlDays, staleHours, base: baseOverride, now, light: automatic });
   const targets = board.branches.filter((b) => b.state === 'landed' || b.state === 'due');
   const targetNames = new Set(targets.map((b) => b.name));
   const candidateWorktrees = board.worktrees.filter(
@@ -627,13 +629,20 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       protectedWorktrees.push({ ...w, reason: `unlanded commits: ${w.unlandedCommits} never landed${oldest}, needs landing` });
       continue;
     }
+    if (automatic) {
+      const reason = automaticReapKeepReason(w.path);
+      if (reason) {
+        protectedWorktrees.push({ ...w, reason });
+        continue;
+      }
+    }
     worktreeTargets.push(w);
-  }
-  for (const w of protectedWorktrees) {
-    if (w.branch) targetNames.delete(w.branch);
   }
   for (const w of worktreeTargets) {
     if (w.branch && !targetNames.has(w.branch)) targetNames.add(w.branch);
+  }
+  for (const w of protectedWorktrees) {
+    if (w.branch) targetNames.delete(w.branch);
   }
 
   const receipt = {
@@ -725,9 +734,18 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       if (w.branch) targetNames.delete(w.branch);
       continue;
     }
-    // Salvage-then-remove, never keep-because-dirty: patches + untracked
-    // copies bank everything force-remove would destroy.
-    if (w.dirty > 0 && !salvageWorktree(w, dir, receipt)) {
+    let notes;
+    if (automatic) {
+      // Bundling can be slow. Editing an existing file leaves the folder's
+      // mtime unchanged, so the earlier grace check cannot catch that race.
+      const reason = registration.branch !== w.branch ? 'checkout changed' : automaticReapKeepReason(w.path);
+      if (!reason) notes = saveAtrisRecords(root, w.path);
+      if (reason || !notes) {
+        receipt.keptWorktrees.push(`${w.path} (${reason || 'could not save atris notes'})`);
+        if (w.branch) targetNames.delete(w.branch);
+        continue;
+      }
+    } else if (w.dirty > 0 && !salvageWorktree(w, dir, receipt)) {
       // could not fully back up what force-remove would destroy, keep it,
       // and say why: a bare path in the receipt reads as an unexplained
       // no-op (the exact silence BCK-1232 was about).
@@ -735,10 +753,15 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       if (w.branch) targetNames.delete(w.branch);
       continue;
     }
-    const removed = runGit(['worktree', 'remove', '--force', w.path], { cwd: root, check: false });
+    // Let Git veto a change that arrived even after the final scan.
+    const removeArgs = automatic ? cleanWorktreeRemoveArgs(w.path) : ['worktree', 'remove', '--force', w.path];
+    const removed = runGit(removeArgs, { cwd: root, check: false });
     if (removed.status === 0) {
       receipt.removedWorktrees.push(w.path);
-      recordWorktreeRemoval(root, { path: w.path, branch: w.branch, by, reason: reapReason(w, board, ttlDays, force) });
+      recordWorktreeRemoval(root, {
+        path: w.path, branch: w.branch, by, reason: reapReason(w, board, ttlDays, force),
+        ...(notes?.dir ? { notes_saved_to: notes.dir } : {}),
+      });
     } else {
       // Report late refusals, including a lock acquired after the last scan.
       const reason = String(removed.stderr || removed.stdout || 'remove failed').trim().slice(0, 160);

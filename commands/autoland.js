@@ -373,8 +373,8 @@ function refreshLandingRefs(root) {
 function sweepLanding(root, { ttlDays, staleHours, now = Date.now(), refresh = true } = {}) {
   if (refresh) refreshLandingRefs(root);
   const { collectBoard, reap } = require('./land');
-  // light: this board only feeds .branches staleness + .summary; reap builds
-  // its own full board for dirty-count salvage decisions.
+  // The summary needs only branch staleness. Reap checks each eligible copy
+  // for local changes before bundling and again before removal.
   const beforeBoard = collectBoard(root, { ttlDays, staleHours, now, light: true });
   const stale = beforeBoard.branches
     .filter((b) => b.state === 'active' && b.stale)
@@ -390,6 +390,7 @@ function sweepLanding(root, { ttlDays, staleHours, now = Date.now(), refresh = t
     staleHours,
     remote: false,
     includeDetached: false,
+    automatic: true,
     now,
     by: 'atris autoland',
   });
