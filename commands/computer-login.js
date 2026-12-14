@@ -54,7 +54,7 @@ function printHelp(log) {
   log('One browser approval. It is used only on runs you start.');
   log('');
   log('  atris computer login                 Claude, on every computer you own');
-  log('  atris computer login codex           connect a codex subscription');
+  log('  atris computer login codex           connect a ChatGPT subscription through Codex');
   log('  atris computer login --business x    only the computer named x');
   log('  atris computer login --status        which computers have a subscription');
   log('  atris computer login --status --business <project>    show one project and its models');
@@ -83,8 +83,9 @@ function subscriptionSummary(computer) {
     models.set(entry.engine, /^(?:gpt-|claude-|codex|opus|sonnet|haiku|o\d)[a-z0-9._-]{0,72}$/i.test(model) ? model : '');
   }
   return Array.from(models, ([engine, model]) => {
+    const provider = engine === 'codex' ? 'codex subscription (ChatGPT)' : 'claude subscription';
     const active = models.size > 1 && engine === computer.engine ? ' (selected)' : '';
-    return `${engine} subscription${model ? ' · ' + model : ''}${active}`;
+    return `${provider}${model ? ' · ' + model : ''}${active}`;
   }).join('  ·  ') || 'subscription connected';
 }
 

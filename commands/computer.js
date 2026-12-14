@@ -2534,7 +2534,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
   if (sub === 'setup' && (args[1] === 'help' || argv.includes('--help') || argv.includes('-h'))) {
     const log = deps.log || console.log;
     log('usage: atris computer setup');
-    log('choose a computer and follow the prompts to connect named codex or claude accounts.');
+    log('choose a computer and follow the prompts to connect ChatGPT (Codex) or Claude accounts.');
     log('see connected subscriptions with atris computer login --status --business <project>');
     log('manage model accounts in settings → models');
     log(require('../lib/dashboard-links').modelSettingsUrl());
@@ -2687,7 +2687,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     console.log('');
     console.log('Modes:');
     console.log('  (default)       Choose CLOUD vs LOCAL when both are available');
-    console.log('  setup           Connect named Codex or Claude accounts to a computer');
+    console.log('  setup           Connect ChatGPT (Codex) or Claude accounts to a computer');
     console.log('  card            Show the local owner/computer card, no login required');
     console.log('  local           Open LOCAL Atris mode; cloud brain edits this folder');
     console.log('  proof           Run the local-edit + cloud-isolation + audit proof');

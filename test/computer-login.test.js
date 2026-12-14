@@ -240,10 +240,22 @@ test('setup help exits before loading the account, choosing a computer or starti
     h.deps.loadCredentials = h.deps.prompt = () => assert.fail('help must stay local');
     assert.equal(await runComputer(['setup', flag], h.deps), 0);
     assert.match(h.text(), /atris computer setup/);
+    assert.match(h.text(), /ChatGPT \(Codex\) or Claude/);
     assert.match(h.text(), /atris computer login --status --business/);
     assert.match(h.text(), /settings → models/i);
     assert.deepEqual(h.calls, []);
   }
+});
+
+test('the codex command and status use the ChatGPT account name from Settings', async () => {
+  const h = harness({ responses: { 'GET /ai-computer/subscription': { ok: true, data: {
+    computers: [{ name: 'Studio', linked: true, engine: 'codex', business_id: 'studio' }],
+  } } } });
+  assert.equal(await computerLogin(['--help'], h.deps), 0);
+  assert.match(h.text(), /atris computer login codex\s+connect a ChatGPT subscription through Codex/);
+  assert.equal(h.calls.length, 0);
+  assert.equal(await computerLogin(['--status', '--business', 'studio'], h.deps), 0);
+  assert.match(h.text(), /Studio\s+codex subscription \(ChatGPT\)/);
 });
 
 test('the CLI can show setup help with no account and no input', (t) => {
