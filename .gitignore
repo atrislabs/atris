@@ -9,6 +9,7 @@ atris/VALHALLA.md
 # Local scratch workspaces (created by `atris init` in subdirs for testing)
 business-*/
 atris/business/
+.test-tmp/
 
 # Dependencies
 atris/perf/runs.jsonl

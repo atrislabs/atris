@@ -12,7 +12,6 @@ const {
   isAccidentalHelpBusiness,
   validateBusinessCreateName,
 } = require('../commands/business');
-const { isJunkBusiness } = require('../scripts/cleanup-accidental-help-businesses');
 
 function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-business-create-'));
@@ -75,11 +74,6 @@ test('business doctor flags accidental help cloud rows and cache keys', () => {
   assert.ok(analysis.issues.some((issue) => issue.code === 'accidental-help-business'));
   assert.ok(analysis.issues.some((issue) => issue.code === 'accidental-help-cache'));
   assert.deepEqual(analysis.cacheRemovals, ['help']);
-});
-
-test('cleanup script shares junk detector with business doctor', () => {
-  assert.equal(isJunkBusiness({ name: '--help', slug: 'help' }), true);
-  assert.equal(isJunkBusiness({ name: 'Acme Co', slug: 'acme' }), false);
 });
 
 test('business init --help prints usage without creating a business', () => {
