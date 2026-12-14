@@ -15,6 +15,7 @@ const { spawnSync } = require('node:child_process');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const engineLogin = require('../lib/engine-login');
+const { modelSettingsUrl, parseBusinessSelector } = require('../lib/dashboard-links');
 
 const ENGINES = ['claude', 'codex'];
 const WORKER_FOR = { claude: 'claude', codex: 'openai' };
@@ -22,6 +23,7 @@ const TEST_MESSAGE = 'Reply with only the word OK.';
 
 function parseLoginArgs(args = []) {
   const options = { engine: 'claude', business: '', status: false, unlink: false, check: false, test: true, help: false, error: '' };
+  const readingStatus = args.includes('--status') || args.includes('status');
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
     if (ENGINES.includes(arg)) options.engine = arg;
@@ -30,12 +32,17 @@ function parseLoginArgs(args = []) {
     else if (arg === '--check' || arg === 'check') options.check = true;
     else if (arg === '--no-test') options.test = false;
     else if (arg === '--help' || arg === '-h' || arg === 'help') options.help = true;
-    else if (arg === '--business') {
-      options.business = String(args[i + 1] || '').trim();
-      i += 1;
-      if (!options.business) options.error = '--business needs a computer name';
-    } else if (arg.startsWith('--business=')) options.business = arg.slice('--business='.length).trim();
-    else options.error = `unknown option: ${arg}`;
+    else if (arg === '--business' || arg.startsWith('--business=') || (readingStatus && arg === '-b')) {
+      const inline = arg.startsWith('--business=');
+      const value = String(inline ? arg.slice('--business='.length) : args[i + 1] || '').trim();
+      if (readingStatus && options.business) options.error = 'choose one project with --business';
+      if (!value || value.startsWith('-')) {
+        options.error = '--business needs a computer name';
+        continue;
+      }
+      options.business = value;
+      if (!inline) i++;
+    } else options.error = `unknown option: ${arg}`;
   }
   return options;
 }
@@ -47,11 +54,13 @@ function printHelp(log) {
   log('One browser approval. It is used only on runs you start.');
   log('');
   log('  atris computer login                 Claude, on every computer you own');
-  log('  atris computer login codex           Codex instead (a computer holds one at a time)');
+  log('  atris computer login codex           connect a codex subscription');
   log('  atris computer login --business x    only the computer named x');
   log('  atris computer login --status        which computers have a subscription');
+  log('  atris computer login --status --business <project>    show one project and its models');
+  log('  settings → models                    ' + modelSettingsUrl());
   log('  atris computer login --check         run one small job and show how it was paid');
-  log('  atris computer login --unlink        remove it; add --business x for one');
+  log('  atris computer login --unlink        remove it from all computers or add --business x for one');
   log('  --no-test                            skip the test run at the end');
 }
 
@@ -62,16 +71,45 @@ function findComputer(computers, name) {
     .some((value) => String(value || '').toLowerCase() === wanted)) || null;
 }
 
-function printStatus(computers, log) {
-  if (!computers.length) {
-    log('You do not own any computers on this account.');
-    return;
+function subscriptionSummary(computer) {
+  if (!computer.linked) return 'no subscription';
+  // The legacy engine is the one selected for runs. Newer responses also
+  // include other connected accounts. Never render account records directly.
+  const models = new Map();
+  const connected = Array.isArray(computer.engines) ? computer.engines : [];
+  for (const entry of [computer, ...connected]) {
+    if (!ENGINES.includes(entry?.engine) || models.get(entry.engine)) continue;
+    const model = typeof entry.model === 'string' ? entry.model.trim() : '';
+    models.set(entry.engine, /^(?:gpt-|claude-|codex|opus|sonnet|haiku|o\d)[a-z0-9._-]{0,72}$/i.test(model) ? model : '');
   }
-  const width = Math.max(...computers.map((item) => String(item.name || item.slug || '').length));
-  for (const item of computers) {
-    const name = String(item.name || item.slug || item.business_id).padEnd(width);
-    log(`  ${name}  ${item.linked ? `${item.engine} subscription` : 'no subscription'}`);
+  return Array.from(models, ([engine, model]) => {
+    const active = models.size > 1 && engine === computer.engine ? ' (selected)' : '';
+    return `${engine} subscription${model ? ' · ' + model : ''}${active}`;
+  }).join('  ·  ') || 'subscription connected';
+}
+
+function printStatus(computers, selector, log, fail) {
+  if (selector) {
+    const wanted = selector.key.toLowerCase();
+    computers = computers.filter(item => [item.business_id, item.slug, !selector.isLink && item.name]
+      .some(value => typeof value === 'string' && value.trim().toLowerCase() === wanted));
+    if (computers.length !== 1) {
+      fail(computers.length
+        ? 'more than one computer matches. use the project id or its dashboard link.'
+        : 'this project is missing from your computer list. check its name or ask the project owner to connect a model in settings → models.');
+      return 1;
+    }
   }
+  const names = computers.map(item => [item.name, item.slug].find(value =>
+    typeof value === 'string' && value.trim() && !/[@\p{Cc}\p{Bidi_Control}]/u.test(value))?.trim().slice(0, 80) || 'computer');
+  const width = Math.max(0, ...names.map(name => name.length));
+  if (!computers.length) log('no computers are available on this account.');
+  computers.forEach((item, i) => log(`  ${names[i].padEnd(width)}  ${subscriptionSummary(item)}`));
+  const target = computers.length === 1 ? computers[0] : null;
+  const action = target?.can_connect === false ? 'ask the project owner to manage accounts' : 'connect or manage accounts';
+  log(`${action} in settings → models`);
+  log(modelSettingsUrl(target?.business_id));
+  return 0;
 }
 
 // What the server said, in plain words. Never includes the sign-in.
@@ -201,6 +239,11 @@ async function computerLogin(args = [], deps = {}) {
     fail(options.error);
     return 1;
   }
+  const selector = options.status && options.business ? parseBusinessSelector(options.business) : null;
+  if (options.status && options.business && !selector) {
+    fail('use a project name, id or dashboard link with --business.');
+    return 1;
+  }
 
   const credentials = await (deps.loadCredentials || loadCredentials)();
   if (!credentials || !credentials.token) {
@@ -211,16 +254,18 @@ async function computerLogin(args = [], deps = {}) {
   const api = deps.apiRequestJson || apiRequestJson;
 
   const listed = await api('/ai-computer/subscription', { method: 'GET', token, timeoutMs: 15000, retries: 1 });
+  if (options.status) {
+    if (!listed.ok || !Array.isArray(listed.data?.computers) || listed.data.computers.some(item => !item || typeof item.linked !== 'boolean')) {
+      fail(listed.status === 401 ? 'sign in again with atris login.' : 'could not read model accounts. check settings → models or ask the project owner.');
+      return 1;
+    }
+    return printStatus(listed.data.computers, selector, log, fail);
+  }
   if (!listed.ok) {
     fail(explainFailure(listed));
     return 1;
   }
   const computers = Array.isArray(listed.data && listed.data.computers) ? listed.data.computers : [];
-
-  if (options.status) {
-    printStatus(computers, log);
-    return 0;
-  }
 
   let target = null;
   if (options.business) {
