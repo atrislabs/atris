@@ -246,11 +246,14 @@ test('setup help exits before loading the account, choosing a computer or starti
   }
 });
 
-test('the installed command can show setup help with no account and no input', () => {
+test('the CLI can show setup help with no account and no input', (t) => {
   const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const cwd = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'computer-help-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const text = execFileSync(process.execPath, [require.resolve('../bin/atris.js'), 'computer', 'setup', '--help'], {
-    encoding: 'utf8', input: '', timeout: 10000,
-    env: { ...process.env, ATRIS_APP_URL: 'https://app.local/', ATRIS_SKIP_UPDATE_CHECK: '1' },
+    cwd, encoding: 'utf8', input: '', timeout: 10000,
+    env: { ...process.env, HOME: cwd, ATRIS_APP_URL: 'https://app.local/', ATRIS_SKIP_UPDATE_CHECK: '1' },
   });
   assert.match(text, /https:\/\/app\.local\/dashboard\/settings\?focus=models/);
   assert.doesNotMatch(text, /which computer\?|which coding accounts|run: atris login/i);
