@@ -81,7 +81,8 @@ function countSince(cwd, ref, midnight) {
     const out = execFileSync('git', ['rev-list', '--count', `--since=${midnight.toISOString()}`, ref], {
       cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
     });
-    return Number(out.trim()) || 0;
+    // A reply that is not a whole number means the count is unknown, not zero.
+    return /^\d+$/.test(out.trim()) ? Number(out.trim()) : null;
   } catch {
     return null;
   }
