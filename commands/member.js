@@ -2943,8 +2943,13 @@ function collectAutoImproverLogSignals(root) {
       // items on 2026-12-15. "- next: owner unclear" still counts, because there
       // the unclear word sits inside the next step itself.
       const unclearMatch = unclearRegex.exec(unclearText);
-      const namesItsNextStep = Boolean(unclearMatch)
-        && /\b(?:next|verify)\s*:\s*\S/i.test(unclearText.slice(unclearMatch.index + unclearMatch[0].length));
+      // "Next: TBD" still needs a decision. Check the beginning of the
+      // instruction so a real action like "rerun the blocked test" counts.
+      const afterIssue = unclearMatch && unclearText.slice(unclearMatch.index + unclearMatch[0].length);
+      const instruction = afterIssue && /\b(?:next|verify)\s*:\s*(.*)/i.exec(afterIssue)?.[1]
+        .replace(/^[^\p{L}\p{N}]+/u, '')
+        .replace(/^(?:owner|step|proof)\s+(?:is\s+)?/i, '');
+      const namesItsNextStep = Boolean(instruction) && instruction.search(unclearRegex) !== 0;
       if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
         unclearNextActions += 1;
         unclearActions.push({

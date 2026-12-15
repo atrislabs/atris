@@ -314,3 +314,36 @@ test('auto-improver scan skips notes that name their own next step', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('auto-improver keeps unresolved Next and Verify fields visible after a blocker', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-unresolved-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    const created = runCli(['member', 'create', 'auto-improver', '--description=Reviews project logs'], dir);
+    assert.equal(created.status, 0, created.stderr || created.stdout);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    const unresolved = [
+      '- review blocked. Next: TBD',
+      '- publish blocked. Next: **unclear**',
+      '- notification blocked. Verify: unknown',
+      '- queue blocked. Next: owner is unclear',
+      '- retry blocked. Next: …',
+    ];
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      ...unresolved,
+      '- release blocked. Next: rerun the blocked check.',
+      '- state unknown. Verify: node --test test/state.test.js',
+      '- update blocked. Next: vérifier le résultat.',
+    ].join('\n'));
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.equal(signals.unclear_next_action_count, unresolved.length);
+    assert.deepEqual(signals.unclear_next_actions.map(item => item.text), unresolved);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
