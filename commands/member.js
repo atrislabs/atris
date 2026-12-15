@@ -2924,9 +2924,9 @@ function collectAutoImproverLogSignals(root) {
       if (/\b(errors?|fail(?:ed|ures?)|blocked|timeouts?)\s*:\s*0\b/i.test(line)) continue;
       if (/\bblocked\s*(?:->|→|to)\s*ready\b/i.test(line)) continue;
       if (failureCoveredByPassLesson(line, passLessonText, passLessonLower)) continue;
-      // A file name is not a next step ("receipt: atris/runs/...-unknown-word-...json"),
-      // and "learned:" / "why:" lines explain the past, so neither counts as unclear.
-      const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' ');
+      // Ignore "unknown" inside file names. Keep a placeholder so a command
+      // like "Verify: ./scripts/check.sh" still has a value.
+      const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' file ');
       // A journal event heading ("## 00:58 · Member goal-from-mission blocked") is a
       // title; its own "- ask:" line below carries the next step. On 2026-12-14 these
       // headings were 13 of the 16 live missing-next-step items. The heading still
@@ -2943,12 +2943,13 @@ function collectAutoImproverLogSignals(root) {
       // items on 2026-12-15. "- next: owner unclear" still counts, because there
       // the unclear word sits inside the next step itself.
       const unclearMatch = unclearRegex.exec(unclearText);
-      // "Next: TBD" still needs a decision. Check the beginning of the
-      // instruction so a real action like "rerun the blocked test" counts.
+      // Ignore formatting and labels in "Next: owner: **TBD**". Only test
+      // the start so "rerun the blocked test" stays actionable.
       const afterIssue = unclearMatch && unclearText.slice(unclearMatch.index + unclearMatch[0].length);
       const instruction = afterIssue && /\b(?:next|verify)\s*:\s*(.*)/i.exec(afterIssue)?.[1]
-        .replace(/^[^\p{L}\p{N}]+/u, '')
-        .replace(/^(?:owner|step|proof)\s+(?:is\s+)?/i, '');
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+        .replace(/^(?:owner|step|proof)\b\s*(?:is\b\s*)?/i, '')
+        .replace(/^still\s+/i, '');
       const namesItsNextStep = Boolean(instruction) && instruction.search(unclearRegex) !== 0;
       if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
         unclearNextActions += 1;

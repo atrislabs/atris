@@ -315,7 +315,7 @@ test('auto-improver scan skips notes that name their own next step', () => {
   }
 });
 
-test('auto-improver keeps unresolved Next and Verify fields visible after a blocker', () => {
+function assertNextActions(unresolved, actionable) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-unresolved-'));
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
@@ -324,19 +324,7 @@ test('auto-improver keeps unresolved Next and Verify fields visible after a bloc
 
     const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
     fs.mkdirSync(logs, { recursive: true });
-    const unresolved = [
-      '- review blocked. Next: TBD',
-      '- publish blocked. Next: **unclear**',
-      '- notification blocked. Verify: unknown',
-      '- queue blocked. Next: owner is unclear',
-      '- retry blocked. Next: …',
-    ];
-    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
-      ...unresolved,
-      '- release blocked. Next: rerun the blocked check.',
-      '- state unknown. Verify: node --test test/state.test.js',
-      '- update blocked. Next: vérifier le résultat.',
-    ].join('\n'));
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [...unresolved, ...actionable].join('\n'));
 
     const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
     assert.equal(wake.status, 0, wake.stderr || wake.stdout);
@@ -346,4 +334,29 @@ test('auto-improver keeps unresolved Next and Verify fields visible after a bloc
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test('auto-improver keeps unresolved Next and Verify fields visible after a blocker', () => {
+  assertNextActions([
+    '- review blocked. Next: TBD',
+    '- publish blocked. Next: **unclear**',
+    '- notification blocked. Verify: unknown',
+    '- queue blocked. Next: owner is unclear',
+    '- retry blocked. Next: …',
+  ], [
+    '- release blocked. Next: rerun the blocked check.',
+    '- state unknown. Verify: node --test test/state.test.js',
+    '- update blocked. Next: vérifier le résultat.',
+  ]);
+});
+
+test('auto-improver distinguishes unresolved owners from a script to run', () => {
+  assertNextActions([
+    '- upload blocked. Next: still unclear if staging is ready',
+    '- deploy blocked. Next: owner: **TBD**',
+    '- build blocked. Next: owner still unknown',
+  ], [
+    '- deploy blocked. Verify: ./scripts/check.sh',
+    '- parsing blocked. Next: fix an unknown host error',
+  ]);
 });
