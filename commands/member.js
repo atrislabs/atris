@@ -2937,7 +2937,15 @@ function collectAutoImproverLogSignals(root) {
       // writes that exact rule into every goal's acceptance list, so each fresh
       // goals.json added one false item (1 of 6 live on 2026-12-15).
       const isStopRule = /^\s*"?\s*[-*]?\s*stop\s+(?:only\s+)?(?:when|if)\b/i.test(line);
-      if (!isEventHeading && !isStopRule &&!/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
+      // A note that names its own next step or proof after the unclear word
+      // ("ready blocked: ... Next: rerun ready with ...", "count is now unknown
+      // ... Verify: node --test ...") is not missing one. These were 4 of 5 live
+      // items on 2026-12-15. "- next: owner unclear" still counts, because there
+      // the unclear word sits inside the next step itself.
+      const unclearMatch = unclearRegex.exec(unclearText);
+      const namesItsNextStep = Boolean(unclearMatch)
+        && /\b(?:next|verify)\s*:\s*\S/i.test(unclearText.slice(unclearMatch.index + unclearMatch[0].length));
+      if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,

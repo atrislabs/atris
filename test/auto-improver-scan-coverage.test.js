@@ -282,3 +282,35 @@ test('auto-improver scan does not count "regression check" goals as failures', (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A note that names its own next step or proof after the unclear word is not
+// missing one. On 2026-12-15 these were 4 of the 5 live missing-next-step items.
+test('auto-improver scan skips notes that name their own next step', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-names-next-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'executor', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# executor log',
+      '- note: ready blocked: verifier fails in the runner. Next: rerun ready with only the goal tests.',
+      '- note: a non-numeric branch count is now unknown instead of zero. Verify: node --test test/scoreboard.test.js (14 pass, 0 fail).',
+      '- next: owner unclear for the stale lock cleanup',
+      '- ask: the queue cap is blocked. fix verifier failure or revise mission',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text).sort(), [
+      '- ask: the queue cap is blocked. fix verifier failure or revise mission',
+      '- next: owner unclear for the stale lock cleanup',
+    ]);
+    assert.equal(signals.unclear_next_action_count, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
