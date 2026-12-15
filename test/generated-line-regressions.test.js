@@ -9646,3 +9646,829 @@ test('ATRIS_TOOL_RESULT_B64=0 restores the legacy request body', () => {
   });
 });
 }
+
+// ---- test/brain-contribution-card-escaping.test.js ----
+{
+const { parseContributionCard } = require('../commands/brain');
+
+test('parseContributionCard parses a normal member section', () => {
+  const card = parseContributionCard('## navigator\ncurrent_score_signal: 0.5\n', { name: 'navigator' });
+  assert.ok(card, 'card should parse');
+  assert.equal(card.score, '0.5');
+});
+
+test('parseContributionCard does not throw on a regex-metacharacter member name', () => {
+  // name "c++ bot" → firstName "c++" → old code built /^##\s+c++\b/ → "Nothing to repeat" crash
+  let card;
+  assert.doesNotThrow(() => { card = parseContributionCard('## c++ bot\ncurrent_score_signal: 0.9\n', { name: 'c++ bot' }); });
+  // graceful: returns null (no match) instead of crashing
+  assert.equal(card, null);
+});
+
+test('parseContributionCard treats a metacharacter name as literal (matches), not a wildcard', () => {
+  const match = parseContributionCard('## a.b\ncurrent_score_signal: 0.7\n', { name: 'a.b' });
+  assert.ok(match, 'literal "a.b" heading should match');
+  assert.equal(match.score, '0.7');
+
+  // the unescaped "." would have wildcard-matched "axb"; escaped, it must not
+  const noMatch = parseContributionCard('## axb\ncurrent_score_signal: 0.7\n', { name: 'a.b' });
+  assert.equal(noMatch, null, 'escaped "." must not wildcard-match "axb"');
+});
+}
+
+// ---- test/brain-count-todo-items.test.js ----
+{
+const { countTodoItems } = require('../commands/brain');
+
+const PLAIN = [
+  '## Backlog',
+  '- **A:** one',
+  '',
+  '## In Progress',
+  '- **B:** two',
+  '- **C:** three',
+  '',
+  '## Completed',
+  '- **D:** four',
+  '',
+].join('\n');
+
+const EMOJI = PLAIN
+  .replace('## In Progress', '## In Progress 🔄')
+  .replace('## Completed', '## Completed ✅');
+
+test('countTodoItems counts open (Backlog + In Progress) and done (Completed) on plain headings', () => {
+  const r = countTodoItems(PLAIN);
+  assert.equal(r.open, 3);
+  assert.equal(r.done, 1);
+});
+
+test('countTodoItems handles emoji-decorated headings identically to plain (CLI-287 sibling)', () => {
+  assert.deepEqual(countTodoItems(EMOJI), countTodoItems(PLAIN));
+});
+
+test('countTodoItems does not match a "Backlogged" heading as the Backlog section', () => {
+  const text = ['## Backlogged Notes', '- **Z:** note', '## Completed ✅', '- **D:** done'].join('\n');
+  // hasRenderedSections is true (Completed ✅), but "Backlogged Notes" is not an open section
+  assert.equal(countTodoItems(text).open, 0);
+});
+}
+
+// ---- test/todo-sections.test.js ----
+{
+const { hasRenderedSections, isOpenSection, isDoneSection, sectionMatches } = require('../lib/todo-sections');
+
+test('hasRenderedSections detects plain and emoji-decorated headings', () => {
+  assert.equal(hasRenderedSections('## Backlog\n- x\n'), true);
+  assert.equal(hasRenderedSections('## In Progress 🔄\n- x\n'), true);
+  assert.equal(hasRenderedSections('## Completed ✅\n- x\n'), true);
+  assert.equal(hasRenderedSections('## Inbox\n- x\n'), false, 'Inbox alone is not a rendered task section');
+  assert.equal(hasRenderedSections(''), false);
+});
+
+test('hasRenderedSections does not match a name-prefixed heading like "Backlogged"', () => {
+  assert.equal(hasRenderedSections('## Backlogged Notes\n- x\n'), false);
+});
+
+test('isOpenSection matches Backlog / In Progress incl. emoji decoration', () => {
+  assert.equal(isOpenSection('Backlog'), true);
+  assert.equal(isOpenSection('In Progress'), true);
+  assert.equal(isOpenSection('In Progress 🔄'), true);
+  assert.equal(isOpenSection('Completed'), false);
+  assert.equal(isOpenSection('Backlogged Notes'), false);
+});
+
+test('isDoneSection matches Completed incl. emoji decoration', () => {
+  assert.equal(isDoneSection('Completed'), true);
+  assert.equal(isDoneSection('Completed ✅'), true);
+  assert.equal(isDoneSection('Backlog'), false);
+});
+
+test('sectionMatches requires an exact name or a "name " prefix (space-guarded)', () => {
+  assert.equal(sectionMatches('In Progress 🔄', 'In Progress'), true);
+  assert.equal(sectionMatches('In Progress', 'In Progress'), true);
+  assert.equal(sectionMatches('In Progressive', 'In Progress'), false);
+  assert.equal(sectionMatches(null, 'Backlog'), false);
+});
+}
+
+// ---- test/escape-regexp.test.js ----
+{
+const escapeRegExp = require('../lib/escape-regexp');
+const verify = require('../commands/verify');
+const brain = require('../commands/brain');
+
+test('escapeRegExp escapes every regex metacharacter', () => {
+  assert.equal(escapeRegExp('a.b'), 'a\\.b');
+  assert.equal(escapeRegExp('('), '\\(');
+  assert.equal(escapeRegExp('c++'), 'c\\+\\+');
+  assert.equal(escapeRegExp('a[b]c{d}e'), 'a\\[b\\]c\\{d\\}e');
+  assert.equal(escapeRegExp('^$|?*'), '\\^\\$\\|\\?\\*');
+});
+
+test('escapeRegExp coerces non-strings instead of throwing', () => {
+  assert.equal(escapeRegExp(42), '42');
+  assert.equal(escapeRegExp(null), 'null');
+  assert.equal(escapeRegExp(undefined), 'undefined');
+});
+
+test('escaped output, embedded in a RegExp, matches the literal source string', () => {
+  for (const raw of ['a.b', 'c++', '(x)', 'a|b', 'q?']) {
+    const re = new RegExp(`^${escapeRegExp(raw)}$`);
+    assert.ok(re.test(raw), `escaped "${raw}" should match itself literally`);
+  }
+});
+
+test('verify and brain re-export the same shared escaper instance', () => {
+  // Migrated consumers route through lib/escape-regexp; the dedicated test files
+  // import escapeRegExp from these modules, so the identity must hold.
+  assert.equal(verify.escapeRegExp, escapeRegExp);
+  assert.equal(brain.escapeRegExp, escapeRegExp);
+});
+}
+
+// ---- test/verify-task-id-escaping.test.js ----
+{
+const { findTaskInContent } = require('../commands/verify');
+
+const SAMPLE = [
+  '# TODO',
+  '',
+  '### T1: do the first thing',
+  'some work',
+  '',
+  '### T2: do the second thing',
+  'more work',
+  '',
+].join('\n');
+
+test('findTaskInContent still matches a normal task id', () => {
+  const m = findTaskInContent(SAMPLE, '1');
+  assert.ok(m, 'T1 should be found');
+  assert.match(m.title, /T1/);
+});
+
+test('findTaskInContent does not throw on a regex-metacharacter id (was an uncaught SyntaxError)', () => {
+  // "(" used to reach `new RegExp("### (T(|Task ()...")` → thrown SyntaxError → CLI crash.
+  let result;
+  assert.doesNotThrow(() => { result = findTaskInContent(SAMPLE, '('); });
+  assert.equal(result, null, 'an unmatched metacharacter id resolves to "not found", not a crash');
+});
+
+test('findTaskInContent treats "." as a literal, not any-char (no silent wrong match)', () => {
+  // A literal-dot id must not match "T1" via "." wildcarding.
+  const m = findTaskInContent(SAMPLE, '.');
+  assert.equal(m, null, 'a bare "." must not wildcard-match an existing task');
+});
+
+test('findTaskInContent falls back to a case-insensitive title substring match', () => {
+  const m = findTaskInContent(SAMPLE, 'second');
+  assert.ok(m, 'substring of a task title should match');
+  assert.match(m.title, /second thing/);
+});
+}
+
+// ---- test/member-frontmatter.test.js ----
+{
+const { parseFrontmatter } = require('../commands/member');
+
+const LF = [
+  '---',
+  'name: navigator',
+  'role: Planner',
+  'skills: [plan, route]',
+  'permissions:',
+  '  can-read: true',
+  '  can-write: false',
+  '---',
+  '',
+  '# Body',
+  '',
+].join('\n');
+
+test('parseFrontmatter reads scalars, inline arrays, and nested maps (LF)', () => {
+  const fm = parseFrontmatter(LF);
+  assert.ok(fm);
+  assert.equal(fm.name, 'navigator');
+  assert.equal(fm.role, 'Planner');
+  assert.deepEqual(fm.skills, ['plan', 'route']);
+  assert.equal(fm.permissions['can-read'], true);
+  assert.equal(fm.permissions['can-write'], false);
+});
+
+test('parseFrontmatter returns null when there is no frontmatter block', () => {
+  assert.equal(parseFrontmatter('# Just a heading\n\nbody\n'), null);
+});
+
+// --- CRLF regression: a Windows-edited MEMBER.md must not lose its identity ---
+
+test('parseFrontmatter parses a CRLF MEMBER.md identically to LF', () => {
+  const crlf = LF.replace(/\n/g, '\r\n');
+  assert.deepEqual(parseFrontmatter(crlf), parseFrontmatter(LF));
+});
+
+test('parseFrontmatter does not drop frontmatter on CRLF (was returning null)', () => {
+  const crlf = LF.replace(/\n/g, '\r\n');
+  const fm = parseFrontmatter(crlf);
+  assert.ok(fm, 'CRLF frontmatter must parse, not return null');
+  assert.equal(fm.role, 'Planner');
+  assert.deepEqual(fm.skills, ['plan', 'route']);
+  assert.equal(fm.permissions['can-read'], true);
+});
+}
+
+// ---- test/task-core.test.js ----
+{
+const taskCore = require('../lib/task-core');
+const taskCmd = require('../commands/task');
+
+test('lib/task-core exports shared constants and helpers used by commands/task.js', () => {
+  assert.equal(typeof taskCore.DEFAULT_OWNER, 'string');
+  assert.ok(taskCore.DEFAULT_OWNER.length > 0);
+  assert.ok(Array.isArray(taskCore.TASK_QUEUE_COLUMN_ORDER));
+  assert.ok(taskCore.TASK_QUEUE_COLUMN_ORDER.length >= 3);
+  assert.equal(typeof taskCore.taskUsageText, 'function');
+  assert.match(taskCore.taskUsageText(), /atris task - durable local task state/);
+});
+
+test('lib/task-core flag, positional, and lookup helpers behave deterministically', () => {
+  const args = ['claim', 'CLI-123', '--as', 'builder', '--json'];
+  assert.equal(taskCore.flag(args, '--as'), 'builder');
+  assert.equal(taskCore.wantsJson(args), true);
+  assert.deepEqual(taskCore.positional(args), ['claim', 'CLI-123']);
+  assert.equal(taskCore.normalizeTaskLookupRef('#CLI-123'), 'CLI123');
+});
+
+test('lib/task-core proof and landing validation helpers catch weak proof and render board HTML', () => {
+  assert.equal(
+    taskCore.meaningfulTaskProofIssue('done'),
+    'proof must name what was verified, changed, approved, or produced',
+  );
+  assert.equal(taskCore.meaningfulTaskProofIssue('node --test test/task-core.test.js passed 3/3'), null);
+  assert.equal(
+    taskCore.resultSentenceIssue('Updated task.js'),
+    'result is too short to explain what changed for a human.',
+  );
+  assert.equal(
+    taskCore.resultSentenceIssue('Shared task and mission helpers now live in small core modules so parallel builders stop clashing on the main command files.'),
+    null,
+  );
+
+  const viewModel = taskCore.taskBoardViewModel({
+    workspace_root: '/tmp/demo',
+    counts: { open: 1, claimed: 0, review: 0, done: 0 },
+    tasks: [{ id: '01TEST', display_id: 'CLI-1', title: 'Keep board rendering fast', status: 'open' }],
+  });
+  assert.equal(viewModel.total, 1);
+  const html = taskCore.taskBoardHtml(viewModel);
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /Atris Task Factory/);
+});
+
+test('commands/task.js re-exports compatible public surface alongside lib/task-core.js', () => {
+  assert.equal(taskCmd.taskBoardViewModel, taskCore.taskBoardViewModel);
+  assert.equal(taskCmd.taskBoardTemplate, taskCore.taskBoardTemplate);
+  assert.equal(taskCmd.AGENT_ENV_MARKERS, taskCore.AGENT_ENV_MARKERS);
+  assert.equal(typeof taskCmd.run, 'function');
+});
+}
+
+// ---- test/business-core.test.js ----
+{
+const businessCore = require('../lib/business-core');
+const businessCommandModule = require('../commands/business');
+
+test('lib/business-core exports shared helpers re-exported by commands/business', () => {
+  const sharedKeys = [
+    'businessWorkspaceBase',
+    'loadBusinesses',
+    'saveBusinesses',
+    'businessMatchesSlug',
+    'isAccidentalHelpBusiness',
+    'validateBusinessCreateName',
+    'parseBusinessShipArgs',
+    'shipTeamNames',
+    'shipTaskTitle',
+    'analyzeBusinessDoctor',
+    'createCanonicalBusinessWorkspace',
+    'onboardBusiness',
+    'shareBusinessWorkspace',
+    'collectBusinessShareState',
+    'renderBusinessCreatedNextSteps',
+    'recordBusinessRun',
+    'normalizeOrdersPayload',
+    'parseBusinessStoreArgs',
+    'readStorefront',
+    'readWalletNet',
+  ];
+
+  for (const key of sharedKeys) {
+    assert.equal(typeof businessCore[key], 'function', `expected ${key} in lib/business-core`);
+    assert.equal(businessCommandModule[key], businessCore[key], `expected commands/business to re-export ${key}`);
+  }
+});
+
+test('lib/business-core parses ship args, store args, outcomes, and order payloads', () => {
+  const ship = businessCore.parseBusinessShipArgs(['Build', 'an', 'agency', '--name', 'Acme Lab', '--email=ops@acme.test', '--yes']);
+  assert.equal(ship.ok, true);
+  assert.equal(ship.description, 'Build an agency');
+  assert.equal(ship.name, 'Acme Lab');
+  assert.equal(ship.email, 'ops@acme.test');
+
+  assert.deepEqual(businessCore.parseBusinessStoreArgs(['on', 'acme']), { action: 'on', slug: 'acme' });
+  assert.deepEqual(businessCore.parseBusinessStoreArgs(['acme', 'status']), { action: 'status', slug: 'acme' });
+
+  assert.equal(businessCore.normalizeOutcome('win'), 'positive');
+  assert.equal(businessCore.normalizeOutcome('regressed'), 'negative');
+  assert.equal(businessCore.normalizeOutcome('partial'), 'mixed');
+  assert.equal(businessCore.defaultRewardForOutcome('positive'), 5);
+
+  const normalized = businessCore.normalizeOrdersPayload({
+    summary: { revenue_cents: 2500, paid_orders: 1, pending_revenue_cents: 500 },
+    orders: [
+      { id: 'ord-1', product_name: 'Starter Pack', quantity: 2, buyer_name: 'Ada', status: 'paid', amount_cents: 2500, created_at: '2026-04-20T00:00:00Z' },
+    ],
+  });
+  assert.equal(normalized.revenueCents, 2500);
+  assert.equal(normalized.paidOrders, 1);
+  assert.equal(normalized.orders.length, 1);
+  assert.equal(normalized.orders[0].product, 'Starter Pack');
+  assert.equal(normalized.orders[0].quantity, 2);
+});
+}
+
+// ---- test/zip.test.js ----
+{
+const {
+  createZipBuffer,
+  readZipBuffer,
+  ZIP_LIMITS,
+} = require('../lib/zip');
+
+const CENTRAL_DIRECTORY_HEADER = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
+
+test('zip reader returns valid stored content', () => {
+  const zip = createZipBuffer([{ name: 'README.md', data: Buffer.from('# hello\n') }]);
+  const entries = readZipBuffer(zip);
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].name, 'README.md');
+  assert.equal(entries[0].data.toString('utf8'), '# hello\n');
+});
+
+test('zip reader rejects the compressed archive limit before parsing', () => {
+  assert.throws(
+    () => readZipBuffer(Buffer.alloc(ZIP_LIMITS.maxZipBytes + 1)),
+    /archive size .* exceeds .* byte limit/,
+  );
+});
+
+test('zip reader rejects too many entries before inflating any content', () => {
+  const entries = Array.from({ length: ZIP_LIMITS.maxEntries + 1 }, (_, index) => ({
+    name: `files/${index}.txt`,
+    data: Buffer.from('x'),
+  }));
+  const zip = createZipBuffer(entries);
+
+  assert.throws(
+    () => readZipBuffer(zip),
+    /501 entries exceeds 500 entry limit/,
+  );
+});
+
+test('zip reader rejects declared unpacked bytes before inflation', () => {
+  const zip = createZipBuffer([{
+    name: 'bomb.txt',
+    data: Buffer.alloc(ZIP_LIMITS.maxUnpackedBytes + 1),
+  }]);
+
+  assert.ok(zip.length < ZIP_LIMITS.maxZipBytes, 'fixture should be highly compressed');
+  assert.throws(
+    () => readZipBuffer(zip),
+    /entry bomb\.txt declares .* exceeding .* byte entry limit/,
+  );
+});
+
+test('zip reader bounds inflation when actual output exceeds the declaration', () => {
+  const zip = createZipBuffer([{
+    name: 'false-size.txt',
+    data: Buffer.alloc(1024 * 1024),
+  }]);
+  const centralOffset = zip.indexOf(CENTRAL_DIRECTORY_HEADER);
+  assert.notEqual(centralOffset, -1);
+  zip.writeUInt32LE(1, centralOffset + 24);
+
+  assert.throws(
+    () => readZipBuffer(zip),
+    /inflated data exceeds declared size for false-size\.txt/,
+  );
+});
+
+test('zip reader verifies checksums after inflation', () => {
+  const zip = createZipBuffer([{ name: 'changed.txt', data: Buffer.from('content') }]);
+  const centralOffset = zip.indexOf(CENTRAL_DIRECTORY_HEADER);
+  assert.notEqual(centralOffset, -1);
+  zip.writeUInt32LE((zip.readUInt32LE(centralOffset + 16) ^ 1) >>> 0, centralOffset + 16);
+
+  assert.throws(
+    () => readZipBuffer(zip),
+    /checksum mismatch for changed\.txt/,
+  );
+});
+}
+
+// ---- test/json-file.test.js ----
+{
+const { readJson, writeJson } = require('../lib/json-file');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'atris-json-'));
+
+test('writeJson creates parent dirs, pretty prints, and ends with a newline', () => {
+  const file = path.join(tmp(), 'a', 'b', 'c.json');
+  assert.equal(writeJson(file, { x: [1] }), file);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "x": [\n    1\n  ]\n}\n');
+});
+
+test('writeJson honors a custom indent', () => {
+  const file = path.join(tmp(), 'c.json');
+  writeJson(file, { x: 1 }, { indent: 0 });
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"x":1}\n');
+});
+
+test('readJson round-trips what writeJson wrote', () => {
+  const file = path.join(tmp(), 'r.json');
+  writeJson(file, { ok: true, n: null });
+  assert.deepEqual(readJson(file), { ok: true, n: null });
+});
+
+test('readJson returns the fallback for missing or corrupt files', () => {
+  const dir = tmp();
+  assert.equal(readJson(path.join(dir, 'missing.json')), null);
+  assert.deepEqual(readJson(path.join(dir, 'missing.json'), {}), {});
+  fs.writeFileSync(path.join(dir, 'bad.json'), 'not json');
+  assert.deepEqual(readJson(path.join(dir, 'bad.json'), []), []);
+});
+
+test('readJson returns a stored falsy value rather than the fallback', () => {
+  const file = path.join(tmp(), 'zero.json');
+  writeJson(file, 0);
+  assert.equal(readJson(file, 5), 0);
+});
+}
+
+// ---- test/ignored-cache.test.js ----
+{
+const { CACHE_DIR, cacheEnabled, cachePath, readCacheJson, writeCacheJson } = require('../lib/ignored-cache');
+
+function tempRoot({ atris = true } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-cache-'));
+  if (atris) fs.mkdirSync(path.join(root, '.atris'));
+  return root;
+}
+
+test('cache is only enabled when .atris is a directory', () => {
+  assert.equal(cacheEnabled(tempRoot()), true);
+  assert.equal(cacheEnabled(tempRoot({ atris: false })), false);
+  const fileRoot = tempRoot({ atris: false });
+  fs.writeFileSync(path.join(fileRoot, '.atris'), 'not a dir');
+  assert.equal(cacheEnabled(fileRoot), false);
+});
+
+test('cachePath lives under .atris/cache', () => {
+  assert.equal(cachePath('/r', 'x.json'), path.join('/r', CACHE_DIR, 'x.json'));
+});
+
+test('write then read round-trips and leaves a catch-all .gitignore', () => {
+  const root = tempRoot();
+  assert.equal(writeCacheJson(root, 'a.json', { n: 1, list: [1, 2] }), true);
+  assert.deepEqual(readCacheJson(root, 'a.json'), { n: 1, list: [1, 2] });
+  assert.equal(fs.readFileSync(path.join(root, CACHE_DIR, '.gitignore'), 'utf8'), '*\n');
+  const leftovers = fs.readdirSync(path.join(root, CACHE_DIR)).filter((f) => f.endsWith('.tmp'));
+  assert.deepEqual(leftovers, []);
+});
+
+test('an existing cache .gitignore is not overwritten', () => {
+  const root = tempRoot();
+  fs.mkdirSync(path.join(root, CACHE_DIR), { recursive: true });
+  fs.writeFileSync(path.join(root, CACHE_DIR, '.gitignore'), 'custom\n');
+  writeCacheJson(root, 'b.json', 1);
+  assert.equal(fs.readFileSync(path.join(root, CACHE_DIR, '.gitignore'), 'utf8'), 'custom\n');
+});
+
+test('missing or corrupt cache reads as null', () => {
+  const root = tempRoot();
+  assert.equal(readCacheJson(root, 'none.json'), null);
+  fs.mkdirSync(path.join(root, CACHE_DIR), { recursive: true });
+  fs.writeFileSync(path.join(root, CACHE_DIR, 'bad.json'), '{oops');
+  assert.equal(readCacheJson(root, 'bad.json'), null);
+});
+
+test('a failed write returns false instead of throwing', () => {
+  const root = tempRoot();
+  fs.writeFileSync(path.join(root, CACHE_DIR), 'cache is a file');
+  assert.equal(writeCacheJson(root, 'c.json', {}), false);
+});
+}
+
+// ---- test/gitignore-run-output.test.js ----
+{
+const { ensureRunIgnore } = require('../lib/gitignore');
+
+function tempRoot(git = true) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-gitignore-'));
+  if (git) fs.mkdirSync(path.join(root, '.git'));
+  return root;
+}
+
+test('a plain folder that is not a git repo gets no .gitignore', () => {
+  const root = tempRoot(false);
+  assert.deepEqual(ensureRunIgnore(root), { changed: false });
+  assert.equal(fs.existsSync(path.join(root, '.gitignore')), false);
+});
+
+test('a git repo with no .gitignore gets one with the run entries', () => {
+  const root = tempRoot();
+  const result = ensureRunIgnore(root);
+  assert.equal(result.changed, true);
+  assert.equal(result.created, true);
+  assert.deepEqual(result.missing, ['atris/runs/', 'atris/status/']);
+  assert.equal(
+    fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
+    '# atris run output\natris/runs/\natris/status/\n',
+  );
+});
+
+test('a worktree pointer file counts as a git repo', () => {
+  const root = tempRoot(false);
+  fs.writeFileSync(path.join(root, '.git'), 'gitdir: /elsewhere\n');
+  assert.equal(ensureRunIgnore(root).changed, true);
+});
+
+test('existing content is kept and separated by a blank line', () => {
+  const root = tempRoot();
+  fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules');
+  ensureRunIgnore(root);
+  assert.equal(
+    fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
+    'node_modules\n\n# atris run output\natris/runs/\natris/status/\n',
+  );
+});
+
+test('only missing entries are appended, without repeating the comment', () => {
+  const root = tempRoot();
+  fs.writeFileSync(path.join(root, '.gitignore'), '# atris run output\r\natris/runs/\r\n');
+  const result = ensureRunIgnore(root);
+  assert.deepEqual(result.missing, ['atris/status/']);
+  assert.equal(
+    fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
+    '# atris run output\r\natris/runs/\r\n\natris/status/\n',
+  );
+});
+
+test('a second run changes nothing', () => {
+  const root = tempRoot();
+  ensureRunIgnore(root);
+  const before = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  assert.deepEqual(ensureRunIgnore(root), { changed: false });
+  assert.equal(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), before);
+});
+
+test('dryRun reports the plan without writing', () => {
+  const root = tempRoot();
+  const result = ensureRunIgnore(root, { dryRun: true });
+  assert.equal(result.changed, true);
+  assert.match(result.block, /atris\/runs\//);
+  assert.equal(fs.existsSync(path.join(root, '.gitignore')), false);
+});
+
+test('an unreadable .gitignore does not throw', () => {
+  const root = tempRoot();
+  fs.mkdirSync(path.join(root, '.gitignore'));
+  assert.deepEqual(ensureRunIgnore(root), { changed: false });
+});
+}
+
+// ---- test/engine-job-lifecycle.test.js ----
+{
+const {
+  appendEngineLiveLogChunk,
+  createEngineLiveLog,
+  engineTerminalReason,
+  engineTerminalStatus,
+} = require('../lib/engine-job-lifecycle');
+
+test('empty exit zero is no_output and missing exit metadata is unknown', () => {
+  assert.equal(engineTerminalReason({ exitCode: 0, stdout: ' \n', stderr: '' }), 'no_output');
+  assert.equal(engineTerminalStatus({ exitCode: 0, stdout: '', stderr: '' }), 'failed');
+  assert.equal(engineTerminalReason({ stdout: 'answer without exit metadata' }), 'unknown');
+  assert.equal(engineTerminalStatus({ stdout: 'answer without exit metadata' }), 'failed');
+  assert.equal(engineTerminalStatus({ exit_code: 0, stdout: 'answer' }), 'answered');
+});
+
+test('live logs are created beside receipts and append every output chunk', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-engine-live-log-'));
+  try {
+    const receiptPath = path.join(root, 'engine-ask-example.json');
+    const liveLogPath = createEngineLiveLog(receiptPath);
+    appendEngineLiveLogChunk(liveLogPath, Buffer.from('first chunk\n'));
+    appendEngineLiveLogChunk(liveLogPath, 'second chunk\n');
+    assert.equal(liveLogPath, path.join(root, 'engine-ask-example.live.log'));
+    assert.equal(fs.readFileSync(liveLogPath, 'utf8'), 'first chunk\nsecond chunk\n');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/nexus-new-only-screen.test.js ----
+{
+const { screenNewProspect } = require('../lib/nexus-new-only-screen');
+
+const candidate = { token: 'fictional-token', name: 'Mina Example', email: 'mina@example.test' };
+const clear = { status: 'clear', checked: { gmail: 2, calendar: 1, contacts: 0 }, contacts_scope: 'not_connected' };
+const run = (response) => screenNewProspect({ ...candidate, request: async () => response });
+
+test('uses a single authenticated lookup with private search terms in its body', async () => {
+  let calls = 0;
+  const result = await screenNewProspect({ ...candidate, request: async (route, options) => {
+    calls++;
+    assert.equal(route, '/integrations/google/known-person');
+    assert.equal(options.token, candidate.token);
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(options.body, { name: candidate.name, email: candidate.email });
+    return { ok: true, data: { ...clear, snippet: 'private message text' } };
+  } });
+  assert.equal(calls, 1);
+  assert.deepEqual(result, clear);
+});
+
+test('matches are reported without returning the contact or their message', async () => {
+  const hit = { ...clear, status: 'matched' };
+  assert.deepEqual(await run({ ok: true, data: { ...hit, name: candidate.name } }), hit);
+});
+
+test('missing capability, ambiguous coverage and service failures cannot authorize a capture', async () => {
+  for (const response of [
+    { ok: false, status: 404 }, { ok: false, status: 503 }, { ok: true, data: { status: 'clear' } },
+    { ok: true, data: { ...clear, checked: { gmail: 0, calendar: 0, contacts: 0 } } },
+    { ok: true, data: { ...clear, contacts_scope: 'connected' } },
+    { ok: true, data: { ...clear, checked: { gmail: -1, calendar: 1, contacts: 0 } } },
+  ]) assert.equal((await run(response)).status, 'unavailable');
+  assert.equal((await screenNewProspect({ ...candidate, request: async () => { throw Error('timeout'); } })).status, 'unavailable');
+  assert.equal((await run({ ok: true, data: { ...clear, status: 'unavailable' } })).status, 'unavailable');
+});
+}
+
+// ---- test/task-db-monotonic-id.test.js ----
+{
+// Task ids sort in the order they were made, even within one millisecond,
+// so "oldest first" lists never flip two tasks made at the same moment.
+
+const tasks = require('../lib/task-db');
+
+test('task ids: many made in the same millisecond sort in the order they were made', () => {
+  const ids = [];
+  const started = Date.now();
+  while (ids.length < 2000) ids.push(tasks._newIdForTest());
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual([...ids].sort(), ids, 'sorted equals made order');
+  assert.equal(new Set(ids).size, ids.length, 'all different');
+  for (const id of ids) assert.match(id, /^[0-9A-HJKMNP-TV-Z]{26}$/);
+  const samePrefix = ids.filter((id, i) => i && id.slice(0, 10) === ids[i - 1].slice(0, 10));
+  assert.ok(samePrefix.length > 0, 'the check really covered ids made in one millisecond');
+});
+}
+
+// ---- test/usage-developer-key-hint.test.js ----
+{
+const { usageCommand } = require('../commands/usage');
+
+test('a sign-in refused by usage comes back with how to get a developer key', async () => {
+  const err = [];
+  const calls = [];
+  const code = await usageCommand([], {
+    env: {},
+    log: () => {},
+    err: (line) => err.push(String(line)),
+    loadCredentials: () => ({ token: 'eyJ.login.jwt' }),
+    apiRequestJson: async (pathname, options) => { calls.push(options); return { ok: false, status: 401, error: 'X-API-Key header required' }; },
+  });
+  assert.equal(code, 1);
+  assert.equal(calls[0].token, 'eyJ.login.jwt');
+  assert.match(err.join('\n'), /X-API-Key header required\. usage is counted per developer key, not per sign-in\. make one with atris api-key create/);
+});
+
+test('with ATRIS_API_KEY set, usage sends it as X-API-Key even when not signed in', async () => {
+  const calls = [];
+  const code = await usageCommand([], {
+    env: { ATRIS_API_KEY: 'atris_devkey' },
+    log: () => {},
+    err: () => {},
+    loadCredentials: () => null,
+    apiRequestJson: async (pathname, options) => { calls.push(options); return { ok: true, data: { usage: { requests: 3 } } }; },
+  });
+  assert.equal(code, 0);
+  assert.equal(calls[0].headers['X-API-Key'], 'atris_devkey');
+  assert.equal(calls[0].token, undefined);
+});
+
+test('signed in, usage shows one line per key and a total, not raw data', async () => {
+  const out = [];
+  const code = await usageCommand([], {
+    env: {},
+    log: (line) => out.push(String(line)),
+    err: () => {},
+    loadCredentials: () => ({ token: 'eyJ.login.jwt' }),
+    apiRequestJson: async () => ({ ok: true, data: { agent_id: null, agent_name: null, usage: {
+      keys: [
+        { agent_id: 'a1', agent_name: 'memory', usage: { api_key: 'atris_aLBO...', total_requests: 3, error_count: 1 } },
+        { agent_id: 'a2', agent_name: 'smoke', usage: { api_key: 'atris_yYPV...', total_requests: 0, error_count: 0 } },
+      ],
+      total: { period_days: 30, total_requests: 3, error_count: 1, error_rate: 33.33, endpoints: { '/v1/chat': 3 } },
+    } } }),
+  });
+  assert.equal(code, 0);
+  const text = out.join('\n');
+  assert.match(text, /^last 30 days, 2 developer keys:/);
+  assert.match(text, /memory \(atris_aLBO\.\.\.\): 3 requests, 1 error/);
+  assert.match(text, /smoke \(atris_yYPV\.\.\.\): 0 requests$/m);
+  assert.match(text, /total: 3 requests, 1 error \(33\.33%\)/);
+  assert.match(text, /busiest: \/v1\/chat 3/);
+  assert.doesNotMatch(text, /\{"/);
+});
+}
+
+// ---- test/campaign-lanes.test.js ----
+{
+const { makeLoop } = require('../lib/campaign-loop');
+const { createMemoryStore, getCampaign } = require('../lib/campaign-store');
+const { approvedLanes, laneAskOpen, pausedLane, LANE_ASK_KIND } = require('../lib/campaign-lanes');
+
+function campaign() {
+  const store = createMemoryStore({ origin: 'laptop' });
+  store.append({ campaign_id: 'cmp-lane', type: 'campaign_started', actor: 'frontend-dev', data: { title: 'Lock apps', judge: 'npm test', budget: 10, owner: 'frontend-dev', seats: ['payments-infra'] } });
+  return store;
+}
+
+// A mission in the billing lane: start works, run pauses before its first tick
+// with the line `atris mission run` prints, and stop ends it.
+function billingCli(store) {
+  const calls = [];
+  return {
+    calls,
+    cli: async (args) => {
+      calls.push(args.slice(0, 2).join(' '));
+      const id = args.includes('--mission-id') ? args[args.indexOf('--mission-id') + 1] : args[2];
+      if (args[1] === 'start') {
+        store.append({ campaign_id: 'cmp-lane', type: 'mission_started', actor: 'payments-infra', data: { mission_id: id, member: 'payments-infra' } });
+        return { code: 0, out: '{}', err: '' };
+      }
+      if (args[1] === 'run') return { code: 0, out: 'Run paused: protected-lane-billing.\n', err: '' };
+      if (args[1] === 'stop') {
+        store.append({ campaign_id: 'cmp-lane', type: 'mission_ended', actor: 'payments-infra', data: { mission_id: id, outcome: 'failed', cost_usd: 0 } });
+        return { code: 0, out: '', err: '' };
+      }
+      return { code: 0, out: '', err: '' };
+    },
+  };
+}
+
+const proposal = JSON.stringify([{ objective: 'Show a Subscribe button on locked apps', member: 'payments-infra', verify: 'npm test', estimate_usd: 0 }]);
+
+test('a mission paused in the billing lane becomes one ask, and the campaign stops for a person', async () => {
+  const store = campaign();
+  const { cli, calls } = billingCli(store);
+  const logs = [];
+  const loop = makeLoop('/x', { parallel: 1 }, {
+    store, cli, log: (line) => logs.push(line), skipReconcile: true,
+    judge: () => ({ passed: false, summary: 'pass 5, fail 15' }),
+    ask: async () => ({ ok: true, engine: 'claude', text: proposal }),
+  });
+  const result = await loop.run('cmp-lane', 10);
+  assert.match(result.reason, /^needs you: 1 open ask/);
+  const view = getCampaign(store, 'cmp-lane');
+  assert.equal(view.asks.length, 1);
+  assert.match(view.asks[0].question, /touches billing/);
+  assert.match(view.asks[0].question, /Answer yes to allow it/);
+  assert.deepEqual(Object.keys(view.asks[0]).sort(), ['id', 'mission_id', 'question'], 'the shared view shape does not change');
+  assert.ok(calls.includes('mission stop'), 'the paused mission is stopped so it holds nothing');
+  assert.ok(logs.some((l) => /needs you: it touches billing/.test(l)));
+  assert.equal(laneAskOpen(store.read('cmp-lane'), 'billing'), true);
+});
+
+test('only a person answering yes approves the lane', () => {
+  const opened = { type: 'ask_opened', actor: 'frontend-dev', data: { ask_id: 'a-1', question: 'q', kind: LANE_ASK_KIND, lane: 'billing' } };
+  assert.deepEqual([...approvedLanes([opened])], []);
+  assert.deepEqual([...approvedLanes([opened, { type: 'ask_answered', actor: 'human:keshav', data: { ask_id: 'a-1', answer: 'yes, go' } }])], ['billing']);
+  assert.deepEqual([...approvedLanes([opened, { type: 'ask_answered', actor: 'human:keshav', data: { ask_id: 'a-1', answer: 'no' } }])], []);
+  assert.deepEqual([...approvedLanes([opened, { type: 'ask_answered', actor: 'payments-infra', data: { ask_id: 'a-1', answer: 'yes' } }])], [], 'an agent cannot approve');
+  const plain = { type: 'ask_opened', actor: 'frontend-dev', data: { ask_id: 'a-2', question: 'Deploy?' } };
+  assert.deepEqual([...approvedLanes([plain, { type: 'ask_answered', actor: 'human:keshav', data: { ask_id: 'a-2', answer: 'yes' } }])], [], 'an ordinary ask approves no lane');
+});
+
+test('the pause line names the lane', () => {
+  assert.equal(pausedLane('Run paused: protected-lane-billing.'), 'billing');
+  assert.equal(pausedLane('Mission m-1 paused: protected-lane-security'), 'security');
+  assert.equal(pausedLane('Run paused: max-wall-reached.'), null);
+});
+}

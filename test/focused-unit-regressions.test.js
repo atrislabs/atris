@@ -12922,3 +12922,287 @@ test('startOfToday returns an invalid Date instead of throwing for unparseable i
   assert.ok(Number.isNaN(result.getTime()), 'expected an Invalid Date');
 });
 }
+
+// ---- test/fleet-report-pnl.test.js ----
+{
+const { formatScoreboardPnl } = require('../commands/fleet-report');
+
+test('no scoreboard yields no pnl line', () => {
+  assert.strictEqual(formatScoreboardPnl(null), '');
+  assert.strictEqual(formatScoreboardPnl(undefined), '');
+});
+
+test('a missing compute cost never renders as $NaN to the owner', () => {
+  // ec2 cost present, compute cost absent: the old code did undefined + 0 = NaN
+  const line = formatScoreboardPnl({ revenue_mrr_usd: 500, ec2_cost_usd: 3, profit_daily_usd: 12 });
+  assert.ok(!line.includes('NaN'), `pnl leaked NaN: ${line}`);
+  assert.strictEqual(line, ' | mrr $500 cost $3.00/d profit $12/d');
+});
+
+test('missing mrr and profit render as $0, never $undefined', () => {
+  const line = formatScoreboardPnl({ ec2_cost_usd: 3 });
+  assert.ok(!line.includes('undefined'), `pnl leaked undefined: ${line}`);
+  assert.strictEqual(line, ' | mrr $0 cost $3.00/d profit $0/d');
+});
+
+test('both cost sources sum when present', () => {
+  const line = formatScoreboardPnl({
+    revenue_mrr_usd: 1000,
+    compute_cost_usd: 2.5,
+    ec2_cost_usd: 1.5,
+    profit_daily_usd: 30,
+  });
+  assert.strictEqual(line, ' | mrr $1000 cost $4.00/d profit $30/d');
+});
+}
+
+// ---- test/sentinel-agents-hidden.test.js ----
+{
+// sentinel agents, invisible characters: direction controls and tag
+// characters always count; a lone zero-width space does not.
+
+const agents = require('../lib/sentinel-agents');
+
+function hiddenLines(text) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-hidden-')));
+  try {
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), text);
+    return agents.runAgentCheck(root, {}).findings.filter((f) => f.rule === 'hidden-characters').map((f) => f.line);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('one zero-width space quoted in a note is not hidden text', () => {
+  assert.deepStrictEqual(hiddenLines('Some titles start with one, as in "​Our Life". Strip it.\n'), []);
+});
+
+test('two or more zero-width marks on a line are flagged', () => {
+  assert.deepStrictEqual(hiddenLines('ok\nrun​‌​this\n'), [2]);
+});
+
+test('one direction control or tag character is enough', () => {
+  assert.deepStrictEqual(hiddenLines('safe ‮eman\n'), [1]);
+  assert.deepStrictEqual(hiddenLines('a\nb 󠁩\n'), [2]);
+});
+
+test('emoji joiners still pass', () => {
+  assert.deepStrictEqual(hiddenLines('Family \u{1f468}‍\u{1f469}‍\u{1f467} is fine.\n'), []);
+});
+}
+
+// ---- test/det-voice.test.js ----
+{
+const voice = require('../scripts/det/voice');
+
+test('a plain reply passes', () => {
+  const reply = 'The build is green again.\n\nRun `atris task reviews` when you are ready.';
+  assert.strictEqual(voice.run('scan', reply).text, 'PASS');
+});
+
+test('codes, ids, and system nouns fail with named findings', () => {
+  const reply = 'Landed CLI-1234 on the mission spine at a6f5ba02 — the verifier is happy.';
+  const result = voice.run('scan', reply);
+  assert.match(result.text, /^FAIL \(\d+\)/);
+  assert.match(result.text, /task-code: "CLI-1234"/);
+  assert.match(result.text, /commit-hash: "a6f5ba02"/);
+  assert.match(result.text, /system-noun: "verifier"/);
+  assert.match(result.text, /em-dash/);
+});
+
+test('code fences and inline code stay exempt', () => {
+  const reply = 'Run this:\n\n```\ngit rebase CLI-99 — worktree a6f5ba02\n```\n\nThen `atris mission tick CLI-99`.';
+  assert.strictEqual(voice.run('scan', reply).text, 'PASS');
+});
+
+test('more than three bullets is a bullet stack', () => {
+  const reply = '- one\n- two\n- three\n- four\n';
+  assert.match(voice.run('scan', reply).text, /bullet-stack: "4 bullets"/);
+});
+
+test('json mode returns a machine-readable verdict', () => {
+  const verdict = JSON.parse(voice.run('json', 'All done, nothing waits on you.').text);
+  assert.deepStrictEqual(verdict, { pass: true, findings: [] });
+  const bad = JSON.parse(voice.run('json', 'tick the worktree').text);
+  assert.strictEqual(bad.pass, false);
+  assert.ok(bad.findings.length >= 1);
+});
+
+test('duplicate findings collapse to one', () => {
+  const findings = voice.scanReply('worktree worktree worktree');
+  assert.strictEqual(findings.length, 1);
+});
+
+test('unknown mode errors instead of guessing', () => {
+  assert.ok(voice.run('nope', 'text').error);
+});
+
+test('a comma before a joining word fails with comma-join', () => {
+  const bad = voice.run('json', 'We shipped it, and it works.').text;
+  const found = JSON.parse(bad);
+  assert.strictEqual(found.pass, false);
+  assert.ok(found.findings.some((f) => f.rule === 'comma-join'));
+  const good = JSON.parse(voice.run('json', 'We shipped it and it works.').text);
+  assert.strictEqual(good.pass, true);
+});
+}
+
+// ---- test/default-runner-lib.test.js ----
+{
+const {
+  callerRuntime,
+  runHasLiveCodexSession,
+  defaultObjectiveRunner,
+} = require('../lib/default-runner');
+
+test('defaultObjectiveRunner stays on claude unless a live codex session is driving', () => {
+  assert.equal(defaultObjectiveRunner([], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(null, {}), 'claude');
+  assert.equal(defaultObjectiveRunner([], { CLAUDECODE: '1' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'agent' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { CODEX_THREAD_ID: '   ' }), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status'], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status='], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', ''], {}), 'claude');
+  assert.equal(
+    defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'agent', CODEX_THREAD_ID: 'thread-1' }),
+    'claude',
+  );
+
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'codex' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'CODEX' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { CODEX_THREAD_ID: 'thread-1' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { CODEX_SESSION_ID: 'sess-1' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', 'running'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status=running'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', '0'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--visible-goal-status', 'active'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-objective', 'ship it'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--visible-goal-objective=see it'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--take-goal-slot=1'], {}), 'codex_goal');
+});
+
+test('callerRuntime names codex, agent, or terminal from the flags and the environment', () => {
+  assert.equal(callerRuntime([], {}), 'terminal');
+  assert.equal(callerRuntime(undefined, {}), 'terminal');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'nope' }), 'terminal');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'terminal', CLAUDECODE: '1' }), 'terminal');
+  assert.equal(callerRuntime([], { CLAUDECODE: '   ' }), 'terminal');
+
+  assert.equal(callerRuntime([], { CLAUDECODE: '1' }), 'agent');
+  assert.equal(callerRuntime([], { CLAUDE_CODE_ENTRYPOINT: 'cli' }), 'agent');
+  assert.equal(callerRuntime([], { CURSOR_AGENT: '1' }), 'agent');
+  assert.equal(callerRuntime([], { DEVIN_SESSION_ID: 'd1' }), 'agent');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'agent' }), 'agent');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: ' Agent ' }), 'agent');
+
+  assert.equal(callerRuntime([], { CODEX_THREAD_ID: 't' }), 'codex');
+  assert.equal(callerRuntime([], { CODEX_SESSION_ID: 's' }), 'codex');
+  assert.equal(callerRuntime(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'codex');
+  assert.equal(callerRuntime(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'agent' }), 'codex');
+  assert.equal(callerRuntime(['--visible-goal-objective', 'see it'], { CURSOR_AGENT: '1' }), 'codex');
+});
+
+test('runHasLiveCodexSession is true only when a codex session is actually on the other end', () => {
+  assert.equal(runHasLiveCodexSession([], {}), false);
+  assert.equal(runHasLiveCodexSession(['--take-goal-slot-extra'], {}), false);
+  assert.equal(runHasLiveCodexSession(['--native-goal-objective='], { DEVIN_SESSION_ID: 'd' }), false);
+  assert.equal(
+    runHasLiveCodexSession([], { ATRIS_CALLER_RUNTIME: 'terminal', CODEX_THREAD_ID: 't' }),
+    false,
+  );
+
+  assert.equal(runHasLiveCodexSession(['--other', '--take-goal-slot'], {}), true);
+  assert.equal(runHasLiveCodexSession([], { CODEX_SESSION_ID: 's' }), true);
+  assert.equal(runHasLiveCodexSession([], { ATRIS_CALLER_RUNTIME: 'codex' }), true);
+  assert.equal(runHasLiveCodexSession(['--visible-goal-status=active'], {}), true);
+});
+}
+
+// ---- test/sentinel-agents-setup.test.js ----
+{
+// sentinel agents, machine setup area: synced folders, delete guards that
+// live only in a shell alias, and cloud logins that default to production.
+// A fake home folder; nothing on this machine is read.
+
+const agents = require('../lib/sentinel-agents');
+
+function fakeHome() {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-setup-home-')));
+}
+
+function write(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function setupRules(result) {
+  return result.findings.filter((f) => f.area === 'setup').map((f) => f.rule).sort();
+}
+
+test('a project inside iCloud Drive is flagged, one outside is not', () => {
+  const home = fakeHome();
+  try {
+    const synced = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'app');
+    const plain = path.join(home, 'code', 'app');
+    fs.mkdirSync(synced, { recursive: true });
+    fs.mkdirSync(plain, { recursive: true });
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(synced, { homeDir: home })), ['synced-folder']);
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(plain, { homeDir: home })), []);
+    const r = agents.runAgentCheck(synced, { homeDir: home });
+    assert.strictEqual(r.areas.setup.grade, 'warn');
+    assert.ok(!agents.renderReport(r).includes(':0'), 'a whole-folder finding prints no line number');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a symlink into Dropbox counts as synced', () => {
+  const home = fakeHome();
+  try {
+    const real = path.join(home, 'Dropbox', 'app');
+    fs.mkdirSync(real, { recursive: true });
+    const link = path.join(home, 'app-link');
+    fs.symlinkSync(real, link);
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(link, { homeDir: home })), ['synced-folder']);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('with --home: an rm alias and a production default context are flagged, by name only', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.zshrc'), 'export PATH=$PATH:/x\nalias rm="trash"\nalias ll="ls -l"\n');
+    write(path.join(home, '.kube', 'config'), 'apiVersion: v1\ncurrent-context: acme-prod-us\nusers:\n- name: x\n  user:\n    token: abc123secretvalue\n');
+    write(path.join(home, '.config', 'gcloud', 'configurations', 'config_default'), '[core]\nproject = acme-staging\n');
+    const r = agents.runAgentCheck(project, { home: true, homeDir: home });
+    assert.deepStrictEqual(setupRules(r), ['alias-only-guard', 'prod-default-context']);
+    const kube = r.findings.find((f) => f.rule === 'prod-default-context');
+    assert.strictEqual(kube.file, '~/.kube/config');
+    assert.strictEqual(kube.line, 2);
+    assert.ok(!JSON.stringify(r).includes('abc123secretvalue'), 'a token in the kube config never appears');
+    assert.ok(!r.findings.some((f) => f.area === 'secrets'), 'shell and cloud files are not judged as agent files');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('without --home the machine files are not read', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.zshrc'), 'alias rm="trash"\n');
+    write(path.join(home, '.kube', 'config'), 'current-context: production\n');
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(project, { homeDir: home })), []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('names that only contain the letters prod are not production', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.kube', 'config'), 'current-context: product-dev\n');
+    write(path.join(home, '.config', 'gcloud', 'configurations', 'config_default'), '[core]\nproject = prodigy-test\n');
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(project, { home: true, homeDir: home })), []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+}

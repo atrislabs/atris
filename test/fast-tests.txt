@@ -29,12 +29,9 @@ test/bench-tasks.test.js
 test/boot-impression.test.js
 test/brainstorm-headless.test.js
 test/brain-consistency.test.js
-test/brain-contribution-card-escaping.test.js
-test/brain-count-todo-items.test.js
 test/brief.test.js
 test/builder-pick-fleet.test.js
 test/builder-pick.test.js
-test/business-core.test.js
 test/business-create-validation.test.js
 test/calendar-search.test.js
 test/card.test.js
@@ -67,7 +64,6 @@ test/dogfood-hours-lingo.test.js
 test/element-complete-replay.test.js
 test/engine-dispatch.test.js
 test/engine-dispatch-fresh-repo.test.js
-test/escape-regexp.test.js
 test/file-ops-inbox.test.js
 test/fleet-keyed-report.test.js
 test/fleet-verify.test.js
@@ -93,7 +89,6 @@ test/loop-build-report.test.js
 test/loops.test.js
 test/member-alive.test.js
 test/member-fleet.test.js
-test/member-frontmatter.test.js
 test/member-history.test.js
 test/memory-view.test.js
 test/mcp.test.js
@@ -161,12 +156,10 @@ test/task-proof-projection.test.js
 test/task-subcommand-help.test.js
 test/task-workspace-scope.test.js
 test/theme.test.js
-test/todo-sections.test.js
 test/typed-lessons.test.js
 test/unknowns.test.js
 test/update-check-install-state.test.js
 test/update-self.test.js
-test/verify-task-id-escaping.test.js
 test/worktree-disk-guard.test.js
 test/could-not-start.test.js
 test/worktree-ship-help.test.js
@@ -197,7 +190,6 @@ test/task-not-needed.test.js
 test/roster-runs-held.test.js
 test/task-sweep-held.test.js
 test/brief-owner.test.js
-test/task-core.test.js
 test/mission-core.test.js
 test/youtube-core.test.js
 test/integrations-core.test.js
@@ -209,7 +201,6 @@ test/next-work-context.test.js
 test/avail-holds.test.js
 test/nexus-hour-command.test.js
 test/nexus-hour-new-only.test.js
-test/nexus-new-only-screen.test.js
 test/nexus-experiments.test.js
 test/script-command.test.js
 test/check-command.test.js
@@ -217,3 +208,5 @@ test/check-select.test.js
 test/timestone-command.test.js
 test/sandbox-command.test.js
 test/environments-command.test.js
+test/focused-unit-regressions.test.js
+test/generated-line-regressions.test.js

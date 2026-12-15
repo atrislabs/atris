@@ -19,7 +19,7 @@ test('lib/mission-core exports shared constants, slug/id helpers, and route vali
       {
         id: 'leg-1',
         objective: 'Extract task helpers',
-        verifier: 'node --test test/task-core.test.js',
+        verifier: 'node --test test/generated-line-regressions.test.js',
         stop_condition: 'tests pass',
         files: ['lib/task-core.js'],
       },
