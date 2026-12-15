@@ -223,3 +223,34 @@ test('auto-improver scan counts event headings as failures but not as missing ne
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// "add a regression check" is a goal, not a failure. On 2026-12-14 the
+// validator's goal line was the top repeat failure (15 hits) only because the
+// word "regression" matched. A real regression report still counts.
+test('auto-improver scan does not count "regression check" goals as failures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-regression-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'validator', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# validator log',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- 02:10 regression in task render after the projection change',
+      '- 03:40 regression in task render after the projection change',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const patterns = JSON.parse(wake.stdout).auto_improver.scan.log_signals.repeated_failures.map((failure) => failure.pattern);
+    assert.ok(!patterns.some((pattern) => /regression check/.test(pattern)), `goal line counted as failure: ${JSON.stringify(patterns)}`);
+    assert.ok(patterns.some((pattern) => /regression in task render/.test(pattern)), `real regression dropped: ${JSON.stringify(patterns)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

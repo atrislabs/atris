@@ -2941,7 +2941,12 @@ function collectAutoImproverLogSignals(root) {
           text: compactSentence(line, 180),
         });
       }
-      if (!failureRegex.test(line)) continue;
+      // "regression check" / "regression test" names a test to write, not a
+      // failure. On 2026-12-14 the validator goal "add a regression check for
+      // explicitly named human-only work" was the top repeat failure (15 lines
+      // plus 6 successful "operated" lines) only because of that word.
+      const failureText = line.replace(/\bregression[\s-]+(?:checks?|tests?|guards?|suites?|coverage)\b/gi, ' ');
+      if (!failureRegex.test(failureText)) continue;
       const pattern = normalizeFailurePattern(line);
       if (!pattern) continue;
       const existing = counts.get(pattern) || { pattern, count: 0, evidence: [] };
