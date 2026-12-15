@@ -224,6 +224,34 @@ test('auto-improver scan counts event headings as failures but not as missing ne
   }
 });
 
+// The CLI writes "Stop only when ... blocked with a human ask ..." into every
+// goal's acceptance list. That is a halt rule, not a missing next step.
+test('auto-improver scan does not count goal stop rules as missing next steps', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-stoprule-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# builder log',
+      '          "Stop only when the task is in Review, blocked with a human ask, or accepted by a human."',
+      '- Stop if proof is unclear.',
+      '- next: owner unclear for the stale lock cleanup',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), ['- next: owner unclear for the stale lock cleanup']);
+    assert.equal(signals.unclear_next_action_count, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // "add a regression check" is a goal, not a failure. On 2026-12-14 the
 // validator's goal line was the top repeat failure (15 hits) only because the
 // word "regression" matched. A real regression report still counts.

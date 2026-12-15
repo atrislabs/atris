@@ -2932,7 +2932,12 @@ function collectAutoImproverLogSignals(root) {
       // headings were 13 of the 16 live missing-next-step items. The heading still
       // counts as a repeat failure below, so the blocked state is not hidden.
       const isEventHeading = /^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line);
-      if (!isEventHeading && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
+      // A stop rule ("Stop only when the task is in Review, blocked with a human
+      // ask, ...") says when to halt, not that a next step is missing. The CLI
+      // writes that exact rule into every goal's acceptance list, so each fresh
+      // goals.json added one false item (1 of 6 live on 2026-12-15).
+      const isStopRule = /^\s*"?\s*[-*]?\s*stop\s+(?:only\s+)?(?:when|if)\b/i.test(line);
+      if (!isEventHeading && !isStopRule &&!/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
