@@ -69,6 +69,7 @@ test('cleanup saves atris run notes and then removes the finished copy', () => w
     write(worktree, 'atris/runs/engine-ask-1.json', '{"ok":true}\n');
     write(worktree, '.atris/receipts/check-1.json', '{}\n');
     write(worktree, '.atris/state/feed/waiting.json', '[]\n');
+    write(worktree, '.atris/boot-receipts.jsonl', '{}\n');
     write(worktree, '.atris/search_index.sqlite', 'index');
     backdateTree(worktree, 2);
 
@@ -82,6 +83,7 @@ test('cleanup saves atris run notes and then removes the finished copy', () => w
     assert.equal(fs.readFileSync(path.join(dir, 'atris/runs/engine-ask-1.json'), 'utf8'), '{"ok":true}\n');
     assert.equal(fs.existsSync(path.join(dir, '.atris/receipts/check-1.json')), true);
     assert.equal(fs.existsSync(path.join(dir, '.atris/state/feed/waiting.json')), true);
+    assert.equal(fs.existsSync(path.join(dir, '.atris/boot-receipts.jsonl')), true);
     // The search index comes back on its own, so it is not saved.
     assert.equal(fs.existsSync(path.join(dir, '.atris/search_index.sqlite')), false);
   } finally {
