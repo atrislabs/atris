@@ -1551,7 +1551,7 @@ test('member wake asks instead of ticking a goal pinned to a terminal mission', 
   }
 });
 
-test('member wake treats member-generated goals and logs as non-blocking bookkeeping', () => {
+test('member wake treats member-generated goals, logs and recent messages as non-blocking bookkeeping', () => {
   const dir = makeTempDir();
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
@@ -1584,6 +1584,7 @@ test('member wake treats member-generated goals and logs as non-blocking bookkee
     goals.generated_bookkeeping = { touched_at: '2026-07-05T00:00:00.000Z' };
     fs.writeFileSync(goalsPath, `${JSON.stringify(goals, null, 2)}\n`, 'utf8');
     fs.appendFileSync(logPath, '\n## generated wake bookkeeping\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'atris', 'team', 'aeo', 'chat.md'), '# Recent messages\n', 'utf8');
 
     const wake = runCli(['member', 'wake', 'aeo', '--json'], { cwd: dir });
     assert.equal(wake.status, 0, wake.stderr || wake.stdout);
