@@ -74,6 +74,131 @@ function writeScoreboard(scoreboard, root = process.cwd()) {
   return next;
 }
 
+// Dated goals: one goal per local day and one per local week (keyed by that
+// week's Monday). They sit beside the overarching goal as planning context and
+// never replace it. Each period is its own key, so setting today never touches
+// yesterday or next week; there is no rollover.
+const PERIOD_GOALS_FILE = path.join('.atris', 'state', 'period-goals.json');
+const PERIODS = { day: 'daily', week: 'weekly' };
+
+function periodGoalsPath(root = process.cwd()) {
+  return path.join(root, PERIOD_GOALS_FILE);
+}
+
+// A strict YYYY-MM-DD that names a real calendar day, as a local Date.
+function parseDateKey(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''));
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
+}
+
+function dateKeyOf(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function periodKey(period, date) {
+  if (period !== 'week') return dateKeyOf(date);
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
+  return dateKeyOf(monday);
+}
+
+function cleanPeriodMap(map, period) {
+  const out = {};
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return out;
+  for (const [key, entry] of Object.entries(map)) {
+    const text = displayText(entry?.text);
+    const date = parseDateKey(key);
+    if (date && text && periodKey(period, date) === key) out[key] = { text, set_at: entry?.set_at || null };
+  }
+  return out;
+}
+
+function readPeriodGoals(root = process.cwd()) {
+  const file = periodGoalsPath(root);
+  if (!fs.existsSync(file)) return { daily: {}, weekly: {} };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return { daily: cleanPeriodMap(parsed?.daily, 'day'), weekly: cleanPeriodMap(parsed?.weekly, 'week') };
+  } catch {
+    return { daily: {}, weekly: {} };
+  }
+}
+
+function writePeriodGoals(goals, root = process.cwd()) {
+  const file = periodGoalsPath(root);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const next = { schema: 'atris.period_goals.v1', daily: goals.daily, weekly: goals.weekly };
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  fs.renameSync(temp, file);
+}
+
+function currentPeriodGoals(root = process.cwd(), now = new Date()) {
+  const goals = readPeriodGoals(root);
+  const day = periodKey('day', now);
+  const week = periodKey('week', now);
+  return {
+    daily_goal: goals.daily[day] ? { date: day, ...goals.daily[day] } : null,
+    weekly_goal: goals.weekly[week] ? { week_of: week, ...goals.weekly[week] } : null,
+  };
+}
+
+function runPeriodGoal(period, args, root, now) {
+  const words = [];
+  let dateArg = null;
+  let clear = false;
+  let json = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--date' || arg === '--week') {
+      dateArg = args[i + 1] === undefined ? '' : args[i + 1];
+      i += 1;
+    } else if (arg.startsWith('--date=') || arg.startsWith('--week=')) {
+      dateArg = arg.slice(arg.indexOf('=') + 1);
+    } else if (arg === '--clear') clear = true;
+    else if (arg === '--json') json = true;
+    else words.push(arg);
+  }
+  let date = now;
+  if (dateArg !== null) {
+    date = parseDateKey(dateArg);
+    if (!date) {
+      console.error(`error: date must be a real day written YYYY-MM-DD, got: ${displayText(dateArg) || '(empty)'}`);
+      return 2;
+    }
+  }
+  const sentence = displayText(words.join(' '));
+  if (clear && sentence) {
+    console.error('error: pass a sentence or --clear, not both');
+    return 2;
+  }
+  const key = periodKey(period, date);
+  const field = PERIODS[period];
+  const keyName = period === 'week' ? 'week_of' : 'date';
+  const goals = readPeriodGoals(root);
+  if (clear) {
+    const had = Boolean(goals[field][key]);
+    delete goals[field][key];
+    if (had) writePeriodGoals(goals, root);
+    if (json) console.log(JSON.stringify({ period, [keyName]: key, cleared: had }, null, 2));
+    else console.log(had ? `${period} goal for ${key} cleared.` : `no ${period} goal for ${key}.`);
+    return 0;
+  }
+  if (sentence) {
+    goals[field][key] = { text: sentence, set_at: new Date().toISOString() };
+    writePeriodGoals(goals, root);
+  }
+  const entry = goals[field][key] || null;
+  if (json) console.log(JSON.stringify({ period, [keyName]: key, goal: entry }, null, 2));
+  else if (sentence) console.log(`${period} goal for ${key} set.`);
+  else console.log(entry ? `${period} of ${key}: ${entry.text}` : `no ${period} goal for ${key}. set it: atris goal ${period} "<sentence>"`);
+  return 0;
+}
+
 function timestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
   const numeric = Number(value);
@@ -165,6 +290,7 @@ function buildGoalView(root = process.cwd(), now = new Date()) {
     goal: scoreboard.goal,
     goal_text: scoreboard.goal_text,
     metrics: scoreboard.metrics,
+    ...currentPeriodGoals(root, now),
     today,
     next,
   };
@@ -177,6 +303,8 @@ function row(label, value) {
 function renderGoalView(view) {
   const goal = view.goal_text || view.goal || 'goal not set. set it: atris goal set "<sentence>"';
   const lines = [row('goal', goal)];
+  if (view.weekly_goal) lines.push(row('this week', view.weekly_goal.text));
+  if (view.daily_goal) lines.push(row('for today', view.daily_goal.text));
   if (view.metrics.length > 0) {
     lines.push(row('distance', view.metrics.map((metric) => `${metric.name}: ${metric.value}`).join(' | ')));
   }
@@ -246,6 +374,9 @@ function printHelp() {
   console.log('       atris goal set "<sentence>" [--no-wish]');
   console.log('       atris goal metric <name> <value>');
   console.log('       atris goal metric <name> --rm');
+  console.log('       atris goal day ["<sentence>"] [--date YYYY-MM-DD] [--clear] [--json]');
+  console.log('       atris goal week ["<sentence>"] [--week YYYY-MM-DD] [--clear] [--json]');
+  console.log('       a week is named by its local monday; any day in it picks that week');
 }
 
 function run(args = [], context = {}) {
@@ -272,6 +403,10 @@ function run(args = [], context = {}) {
       console.log('goal set.');
       if (!noWish) captureGoalWish(sentence, root);
       return 0;
+    }
+
+    if (command === 'day' || command === 'week') {
+      return runPeriodGoal(command, args.slice(1), root, now);
     }
 
     if (command === 'metric') {
@@ -313,6 +448,7 @@ function run(args = [], context = {}) {
 }
 
 module.exports = {
+  currentPeriodGoals,
   readScoreboard,
   run,
   writeScoreboard,

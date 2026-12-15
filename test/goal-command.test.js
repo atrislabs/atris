@@ -135,3 +135,71 @@ test('today counts tasks landed today and queued for review, and next points at 
     cleanup(dir);
   }
 });
+
+test('day and week goals are dated, separate from the main goal, and never roll over', () => {
+  const dir = makeTempDir();
+  try {
+    const now = new Date(2026, 11, 17); // a Thursday
+    assert.equal(capture(() => run(['set', 'grow the business', '--no-wish'], { cwd: dir, now })).status, 0);
+    assert.equal(capture(() => run(['day', 'ship one fix'], { cwd: dir, now })).status, 0);
+    assert.equal(capture(() => run(['day', 'old day', '--date', '2026-12-16'], { cwd: dir, now })).status, 0);
+    const week = capture(() => run(['week', 'land dated goals', '--week=2026-12-19'], { cwd: dir, now }));
+    assert.equal(week.status, 0);
+    assert.match(week.stdout, /week goal for 2026-12-14 set/);
+
+    const view = JSON.parse(capture(() => run(['--json'], { cwd: dir, now })).stdout);
+    assert.equal(view.goal, 'grow the business');
+    assert.equal(view.daily_goal.date, '2026-12-17');
+    assert.equal(view.daily_goal.text, 'ship one fix');
+    assert.equal(view.weekly_goal.week_of, '2026-12-14');
+
+    const yesterday = JSON.parse(capture(() => run(['day', '--date', '2026-12-16', '--json'], { cwd: dir, now })).stdout);
+    assert.equal(yesterday.goal.text, 'old day');
+
+    const nextDay = JSON.parse(capture(() => run(['--json'], { cwd: dir, now: new Date(2026, 11, 18) })).stdout);
+    assert.equal(nextDay.daily_goal, null);
+    assert.equal(nextDay.weekly_goal.text, 'land dated goals');
+
+    const cleared = JSON.parse(capture(() => run(['day', '--clear', '--json'], { cwd: dir, now })).stdout);
+    assert.equal(cleared.cleared, true);
+    const after = JSON.parse(capture(() => run(['--json'], { cwd: dir, now })).stdout);
+    assert.equal(after.daily_goal, null);
+    assert.equal(after.goal, 'grow the business');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('day and week goals refuse malformed dates and a sentence with --clear', () => {
+  const dir = makeTempDir();
+  try {
+    for (const bad of ['2026-02-30', '12/17/2026', '2026-1-5', '']) {
+      const result = capture(() => run(['day', 'x', '--date', bad], { cwd: dir }));
+      assert.equal(result.status, 2, `accepted ${bad}`);
+      assert.match(result.stderr, /YYYY-MM-DD/);
+    }
+    assert.equal(capture(() => run(['week', 'x', '--week'], { cwd: dir })).status, 2);
+    assert.equal(capture(() => run(['day', 'x', '--clear'], { cwd: dir })).status, 2);
+    assert.equal(fs.existsSync(path.join(dir, '.atris', 'state', 'period-goals.json')), false);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test('feed theme carries today and this week beside the main goal', () => {
+  const dir = makeTempDir();
+  try {
+    const { readTheme } = require('../lib/feed-core');
+    assert.equal(readTheme(dir, { agent: '' }).daily, null);
+    capture(() => run(['set', 'grow the business', '--no-wish'], { cwd: dir }));
+    capture(() => run(['day', 'ship one fix'], { cwd: dir }));
+    capture(() => run(['week', 'land dated goals'], { cwd: dir }));
+    const theme = readTheme(dir, { agent: '' });
+    assert.equal(theme.text, 'grow the business');
+    assert.equal(theme.daily.text, 'ship one fix');
+    assert.equal(theme.weekly.text, 'land dated goals');
+    assert.match(theme.weekly.week_of, /^\d{4}-\d{2}-\d{2}$/);
+  } finally {
+    cleanup(dir);
+  }
+});
