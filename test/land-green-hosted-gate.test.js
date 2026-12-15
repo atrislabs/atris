@@ -403,6 +403,42 @@ test('a branch whose local check always runs out of time cannot block the branch
   }
 });
 
+// 25 open per-branch speed-up jobs piled up because the full suite itself
+// outran the limit on every branch. Once the same check runs out of time on
+// three different branches inside a day, one job goes against the check.
+test('the same check running out of time on three branches files one job against the check', () => {
+  const root = makeRepo();
+  try {
+    fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify({ name: 'fixture', lockfileVersion: 3, packages: { '': {} } }));
+    commitAll(root, 'empty lock', daysAgo(9));
+    branchWith(root, 'feat/a', 'a.txt', daysAgo(5));
+    branchWith(root, 'feat/b', 'b.txt', daysAgo(4));
+    branchWith(root, 'feat/c', 'c.txt', daysAgo(3));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-land-slow-check-'));
+    const stateFile = path.join(dir, 'state.json');
+    const runVerifyFn = () => ({ status: null, timed_out: true, failing: [], failing_all: [], command: 'npm test', duration_ms: 1200000, tail: '' });
+    const jobs = [];
+    const opts = {
+      push: false, runVerifyFn, runCli: noFlags, fileConflictTask: noTasks, stateFile, localSuites: 5,
+      fileSlowCheckTask: (cwd, job) => { jobs.push(job); return { id: `JOB-${jobs.length}`, inserted: true }; },
+    };
+    // One timed-out try per run, so three branches take nine runs to reach three tries each.
+    const runs = Array.from({ length: 9 }, () => landStaleGreenBranches(root, opts));
+    assert.equal(jobs.length, 3, JSON.stringify(runs.map((r) => r.verdicts)));
+    assert.deepEqual(jobs.slice(0, 2).map((j) => j.scope), [undefined, undefined]);
+    const last = jobs[2];
+    assert.equal(last.scope, 'check');
+    assert.deepEqual(last.branches, ['feat/a', 'feat/b', 'feat/c']);
+    assert.equal(last.verify, 'npm test');
+    const handed = runs[8].verdicts.find((v) => v.branch === last.branch);
+    assert.equal(handed.hand_back.scope, 'check');
+    for (const r of runs) assert.deepEqual(r.red, [], 'never red');
+    fs.rmSync(dir, { recursive: true, force: true });
+  } finally {
+    cleanup(root);
+  }
+});
+
 // Reviewer finding 3. The protected-lane and clash screens read the local
 // branch, but on the pull request path the catch-up starts from origin's
 // copy. Commits only on origin's copy went to the queue unscreened.
