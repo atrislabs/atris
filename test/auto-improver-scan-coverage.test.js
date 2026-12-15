@@ -188,3 +188,38 @@ test('auto-improver scan dates undated logs by when they were last written', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Journal event headings name what happened; the "- ask:" line under each one
+// carries the next step. On 2026-12-14, 13 of the 16 live missing-next-step
+// items were "## HH:MM · Member goal-from-mission blocked" headings whose ask
+// line already said exactly what to run.
+test('auto-improver scan counts event headings as failures but not as missing next steps', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-headings-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# builder log',
+      '## 00:58 · Member goal-from-mission blocked',
+      '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '## 01:12 · Member goal-from-mission blocked',
+      '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '- next: owner unclear for the stale lock cleanup',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), ['- next: owner unclear for the stale lock cleanup']);
+    assert.equal(signals.unclear_next_action_count, 1);
+    const blocked = signals.repeated_failures.find((failure) => /goal-from-mission blocked/.test(failure.pattern));
+    assert.ok(blocked, `blocked heading dropped from repeat failures: ${JSON.stringify(signals.repeated_failures)}`);
+    assert.equal(blocked.count, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -2927,7 +2927,12 @@ function collectAutoImproverLogSignals(root) {
       // A file name is not a next step ("receipt: atris/runs/...-unknown-word-...json"),
       // and "learned:" / "why:" lines explain the past, so neither counts as unclear.
       const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' ');
-      if (!/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
+      // A journal event heading ("## 00:58 · Member goal-from-mission blocked") is a
+      // title; its own "- ask:" line below carries the next step. On 2026-12-14 these
+      // headings were 13 of the 16 live missing-next-step items. The heading still
+      // counts as a repeat failure below, so the blocked state is not hidden.
+      const isEventHeading = /^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line);
+      if (!isEventHeading && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
