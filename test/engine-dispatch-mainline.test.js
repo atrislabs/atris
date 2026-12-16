@@ -440,3 +440,59 @@ if (['ls-remote', 'fetch'].includes(args[0])) {
   });
   assert.equal(run.status, 0, run.stderr || run.stdout || run.error?.message);
 });
+
+// Cursor's real weekly limit, copied from a failed run on 2026-12-15. The real
+// launch commands run against stand-in programs, so the backup is judged on the
+// command Atris builds for it, not on a test double.
+test('a cursor weekly usage limit hands the job to codex with the same plain permissions', async (t) => {
+  const setup = room(t);
+  const bin = path.join(setup.dir, 'bin');
+  const argvLog = path.join(setup.dir, 'argv.jsonl');
+  fs.mkdirSync(bin);
+  const record = (name) => `fs.appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify({ name: ${JSON.stringify(name)}, args: process.argv.slice(2) }) + '\\n');`;
+  fs.writeFileSync(path.join(bin, 'cursor-agent'), `#!${process.execPath}
+const fs = require('node:fs');
+${record('cursor-agent')}
+console.error('ActionRequiredError: Weekly usage limit reached. It resets in 1 day.');
+process.exit(1);
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'codex'), `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+${record('codex')}
+fs.writeFileSync('result.txt', 'after\\n');
+for (const args of [['add', 'result.txt'], ['commit', '-qm', 'correct the result']]) {
+  if (spawnSync('git', args).status !== 0) process.exit(1);
+}
+console.log('done');
+`, { mode: 0o755 });
+  const saved = {};
+  for (const key of ['PATH', 'ATRIS_RUNNER_COMMAND_TEMPLATE', 'ATRIS_RUNNER_BIN', 'ATRIS_RUNNER_PROFILE']) saved[key] = process.env[key];
+  process.env.PATH = bin + path.delimiter + process.env.PATH;
+  for (const key of ['ATRIS_RUNNER_COMMAND_TEMPLATE', 'ATRIS_RUNNER_BIN', 'ATRIS_RUNNER_PROFILE']) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  fs.mkdirSync(path.join(setup.root, '.atris/state'), { recursive: true });
+  fs.writeFileSync(path.join(setup.root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
+  const calls = [];
+  const flight = await fleet.runDispatchFlight({
+    root: setup.root, ownCli: flightCli(setup, calls), scoutAsk: async () => null, log: () => {},
+    taskIds: [TASK.display_id], engine: 'cursor', installedEngines: ['cursor', 'codex'],
+  });
+  const launches = fs.readFileSync(argvLog, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(launches.map(run => run.name), ['cursor-agent', 'codex']);
+  assert.equal(flight.results[0].restaffed.from, 'cursor');
+  assert.equal(flight.results[0].restaffed.to, 'codex');
+  assert.equal(flight.results[0].restaffed.reason, 'usage_limit');
+  assert.deepEqual(flight.paused, [], JSON.stringify(flight.paused));
+  assert.equal(flight.landed[0].engine, 'codex');
+  // Cursor ran with no permission switch beyond trusting the folder, so the
+  // backup must not bypass its approvals or sandbox either.
+  assert.deepEqual(launches[0].args.filter(arg => arg.startsWith('--')), ['--trust']);
+  assert.equal(launches[1].args[0], 'exec');
+  assert.deepEqual(launches[1].args.filter(arg => arg.startsWith('--')), []);
+});
