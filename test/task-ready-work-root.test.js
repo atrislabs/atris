@@ -247,6 +247,18 @@ test('a teammate branch needs a confirmed checkout even if git cannot list workt
   assert.equal(p.show().metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));
 });
 
+test('a teammate branch needs a clean hand-in even when its previous commit landed', t => {
+  const p = makeProject(t);
+  const { id, display_id } = p.show();
+  p.git(['branch', '-m', 'codex/member-operate/builder/' + display_id.toLowerCase()], p.copy);
+  p.git(['merge', '--ff-only', p.git(['rev-parse', 'HEAD'], p.copy)]);
+  fs.writeFileSync(path.join(p.copy, 'unsaved.js'), 'module.exports = true;');
+  assert.equal(p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']).status, 0);
+  const task = p.show();
+  assert.equal(task.metadata.work_dirty, true);
+  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(task, id)?.reason, 'member_landing_unverified');
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),

@@ -80,9 +80,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     bypass: 'true || node --test --test-name-pattern=missing parser.test.js',
     unrelated: 'echo --test-name-pattern=missing',
     skipped: 'node --test skipped.test.js',
+    both: 'echo start && node log.js',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run both -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
@@ -286,12 +289,16 @@ test('non-strict auto-accept rejects free-text test-passed claims until proof wa
   assert.equal(accepted.policy, 'independent_reviewer');
 });
 
-test('buildVerifiedProof turns a passing command into executed proof', () => {
+test('buildVerifiedProof turns a passing command into executed proof', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts:{ test:'node --test parser.test.js' } }));
+  fs.writeFileSync(path.join(dir, 'parser.test.js'), "require('node:test')('parser', () => {});");
   const calls = [];
   const result = buildVerifiedProof('npm test', 'fixed the parser', (cmd, args, opts) => {
     calls.push([cmd, args]);
-    return { status: 0, stdout: 'ok 42 passed\n', stderr: '' };
-  });
+    return spawnSync(cmd, args, { ...opts, env:{ ...opts.env, npm_config_offline:'true' } });
+  }, { cwd:dir });
   assert.equal(result.ok, true);
   assert.equal(result.exit, 0);
   assert.match(result.proof, /^\[verified\] `npm test` passed \(exit 0\)/);
