@@ -143,3 +143,42 @@ test('atris task add stores optional --difficulty and inferred effort guidance',
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('missionRunInputFromArgs strips --difficulty and rejects invalid --difficulty in task add', () => {
+  const { missionRunInputFromArgs } = require('../lib/mission-core');
+  const parsed = missionRunInputFromArgs(['Fix typo in readme', '--difficulty', 'easy', '--json']);
+  assert.equal(parsed.ref, 'Fix typo in readme');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-effort-cli-err-'));
+  try {
+    fs.mkdirSync(path.join(tmpDir, 'atris'), { recursive: true });
+    const cliBin = path.join(__dirname, '..', 'bin', 'atris.js');
+    assert.throws(() => {
+      execFileSync(
+        process.execPath,
+        [cliBin, 'task', 'add', 'Bad difficulty task', '--difficulty', 'extreme', '--json'],
+        { cwd: tmpDir, encoding: 'utf8', stdio: 'pipe' },
+      );
+    });
+    assert.throws(() => {
+      execFileSync(
+        process.execPath,
+        [cliBin, 'task', 'add', 'Bare difficulty flag', '--difficulty'],
+        { cwd: tmpDir, encoding: 'utf8', stdio: 'pipe' },
+      );
+    });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('tool-call drift on easy escalates back to medium', () => {
+  const six = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { tool_calls: 4 }));
+  const drifted = evaluateFamilyEffort([...six, makeEpisode(7, { tool_calls: 12 })], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(drifted.difficulty, 'medium');
+  assert.equal(drifted.counts.drift_events, 1);
+});

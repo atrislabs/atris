@@ -429,9 +429,10 @@ function cmdAdd(args) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
+  const hasDifficulty = hasFlag(args, '--difficulty');
   const rawDifficulty = flag(args, '--difficulty');
-  if (rawDifficulty && rawDifficulty !== true && !normalizeDifficultyLabel(rawDifficulty)) {
-    failTask('atris task add', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  if (hasDifficulty && (!rawDifficulty || rawDifficulty === true || !normalizeDifficultyLabel(rawDifficulty))) {
+    failTask('atris task add', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty && rawDifficulty !== true ? rawDifficulty : ''}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
   }
   const startingDifficulty = inferStartingDifficulty({
     title,
@@ -537,9 +538,10 @@ function delegateTask(args, options = {}) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
+  const hasDifficulty = hasFlag(args, '--difficulty');
   const rawDifficulty = flag(args, '--difficulty');
-  if (rawDifficulty && rawDifficulty !== true && !normalizeDifficultyLabel(rawDifficulty)) {
-    failTask('atris task delegate', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  if (hasDifficulty && (!rawDifficulty || rawDifficulty === true || !normalizeDifficultyLabel(rawDifficulty))) {
+    failTask('atris task delegate', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty && rawDifficulty !== true ? rawDifficulty : ''}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
   }
   const startingDifficulty = inferStartingDifficulty({
     title,
