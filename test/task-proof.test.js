@@ -139,7 +139,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   for (const manager of ['pnpm', 'yarn', 'bun']) {
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
   }
-  assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run say -- --test-name-pattern=sample').reason,'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run log -- --test-name-pattern --test').ok, true);
   assert.equal(run('npm --offline run log -- --label --test').ok, true);
   assert.equal(run('npm --offline run log -- -- --test').ok, true);
@@ -154,8 +154,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present missing').reason, 'verifier_selection_unconfirmed');
-  assert.equal(run('npm --offline run --if-present say').ok, true);
+  assert.equal(run('npm --offline run --if-present log').ok, true);
   const manifestWith = scripts => fs.writeFileSync(manifest, JSON.stringify({scripts}));
+  manifestWith({'test:unit':'echo skipped'});
+  assert.equal(run('npm --offline run test:unit').reason,'verifier_selection_unconfirmed');
   manifestWith({pretest:'node --test parser.test.js',test:'echo skipped'});
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
@@ -176,6 +178,11 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   manifestWith({test:'npm run unit',unit:'echo skipped'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
   manifestWith({test:'npm run unit',unit:'node assert.cjs ok'});
+  assert.equal(run('npm --offline test').ok,true);
+  fs.writeFileSync(path.join(dir,'workspace/package.json'),JSON.stringify({name:'preunit',private:true,
+    scripts:{preunit:'echo preparing',unit:'node ../assert.cjs ok',postunit:'echo done'}}));
+  fs.writeFileSync(manifest,JSON.stringify({name:'local',private:true,workspaces:['workspace'],
+    scripts:{test:'npm --workspace preunit run unit'}}));
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
