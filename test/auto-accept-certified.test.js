@@ -512,6 +512,12 @@ test('strict verify parser accepts quoted node test filters without enabling she
 });
 
 test('verify honors ATRIS_VERIFY_TIMEOUT_MS instead of a flat 120s ceiling', () => {
+  const root = isolatedWorkspaceRoot();
+  fs.mkdirSync(path.join(root, 'scripts'), {recursive:true});
+  fs.writeFileSync(path.join(root, 'scripts', 'stop.cjs'), "process.kill(process.pid, 'SIGTERM');");
+  const cancelled = runVerifyCommand('node scripts/stop.cjs', root);
+  assert.equal(cancelled.unrunnable_cause, 'verify_terminated_SIGTERM');
+  assert.equal(cancelled.signal, 'SIGTERM');
   const key = 'ATRIS_VERIFY_TIMEOUT_MS';
   const prior = process.env[key];
   // 1s ceiling: a sleep-3s check must be cut off and reported as timed out,

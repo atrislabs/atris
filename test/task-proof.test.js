@@ -229,6 +229,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('set +o pipefail && node assert.cjs ok | cat').ok,true);
   manifestWith({test:'ls parser.test.js'});
   assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'node skipped.test.js'});
+  assert.equal(run('npm --offline test').reason,'verifier_no_tests');
+  assert.equal(run('node parser.test.js').ok,true);
   manifestWith({test:'node assert.cjs broken | cat'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
   manifestWith({test:'node assert.cjs ok | cat'});
@@ -269,7 +272,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
     assert.equal(make(cmd).reason, 'verifier_selection_unconfirmed', cmd);
   }
   for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
-    'git ls-files -- npm test', 'git ls-files -- node --test',
+    'git ls-files -- npm test', 'git ls-files -- node --test', 'env --version node --test',
     'node task.js -- --test --test-name-pattern=check',
     'node --check test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });
