@@ -16,7 +16,7 @@ const ESC = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const RESULT = 'Anyone can now see the saved result is correct because the file was fixed.';
 const PROOF = 'Verifier passed: the saved file was read back after the change and matches the expected text.';
 
-function makeProject(t, { claim = true } = {}) {
+function makeProject(t, { claim = true, oldCopy } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-ready-work-root-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'repo');
@@ -50,6 +50,7 @@ function makeProject(t, { claim = true } = {}) {
   git(['config', 'core.hooksPath', '/dev/null']);
   fs.writeFileSync(path.join(root, '.gitignore'), 'atris/\n.atris/\n');
   fs.writeFileSync(path.join(root, 'result.txt'), 'before');
+  if (oldCopy) fs.writeFileSync(path.join(root, 'note.md'), oldCopy);
   // Two checks that read result.txt: the main folder says "before" and the copy says "after".
   const checkFor = (word) => `require('node:test')('result says ${word}', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), '${word}'));\n`;
   fs.writeFileSync(path.join(root, 'before.test.cjs'), checkFor('before'));
@@ -87,6 +88,55 @@ function makeProject(t, { claim = true } = {}) {
   const receipt = (verify, extra = [], extraEnv = {}) => atris(['task', 'receipt', id, '--verify', verify, '--json', ...extra], extraEnv);
   return { dir, root, copy, git, show, ready, receipt, addCopy, atris };
 }
+
+function mergedNote(t, added, { changedMain = false } = {}) {
+  const p = makeProject(t, { oldCopy: 'old\u2014copy\n' });
+  fs.appendFileSync(path.join(p.copy, 'note.md'), added);
+  p.git(['commit', '-qam', 'change one line'], p.copy);
+  if (changedMain) {
+    fs.appendFileSync(path.join(p.root, '.gitignore'), 'local/\n');
+    p.git(['commit', '-qam', 'another project update']);
+  }
+  p.git(['merge', '--no-ff', '-qm', 'reviewed', 'worker']);
+  const merge = p.git(['rev-parse', 'HEAD']);
+  p.git(['commit', '-qm', 'next task', '--allow-empty']);
+  const submit = (commit = merge, files = 'note.md,result.txt') =>
+    p.ready(['--work-root', p.copy, '--merge-commit', commit, '--files', files, '--json']);
+  return { ...p, submit };
+}
+
+test('a verified merge lets the worker hand in clean changes beside inherited findings', (t) => {
+  const p = mergedNote(t, 'clear update\n');
+  const unrelated = p.submit(p.git(['rev-parse', 'HEAD']));
+  assert.equal(JSON.parse(unrelated.stdout).reason, 'slop_gate');
+  const incomplete = p.submit(undefined, 'note.md,before.test.cjs');
+  assert.equal(JSON.parse(incomplete.stdout).reason, 'slop_gate');
+  const full = 'result.txt,'.repeat(48) + 'note.md';
+  const ready = p.submit(undefined, full);
+  assert.equal(ready.status, 0, ready.stdout + ready.stderr);
+  const task = p.show();
+  const trace = task.events.find(e => e.payload?.result_trace).payload;
+  assert.equal(trace.submitted_files, full);
+  assert.match(trace.result_trace.files, /\.\.\.$/);
+  delete trace.submitted_files; // Before the complete list was saved.
+  const gate = require('../lib/auto-accept-certified').candidatePolicyGate;
+  const check = files => gate({ ...task, workspace_root: p.copy, submitted_files: files });
+  assert.equal(check('note.md').reason, 'slop_gate');
+  assert.equal(check(full).ok, true);
+  assert.equal(p.submit().status, 0);
+});
+
+test('a merged tree different from the worker copy keeps the full review', (t) => {
+  const p = mergedNote(t, 'clear update\n', { changedMain: true });
+  assert.equal(JSON.parse(p.submit().stdout).reason, 'slop_gate');
+});
+
+test('a merged change still blocks new findings and falls back to the whole file for a dirty copy', (t) => {
+  const p = mergedNote(t, 'new\u2014copy\n');
+  assert.deepEqual(JSON.parse(p.submit().stdout).findings.map(f => f.line), [2]);
+  fs.appendFileSync(path.join(p.copy, 'result.txt'), 'extra');
+  assert.deepEqual(JSON.parse(p.submit().stdout).findings.map(f => f.line), [1, 2]);
+});
 
 test('--work-root records the commit of the copy the builder built in', (t) => {
   const p = makeProject(t);
@@ -460,6 +510,14 @@ test('a shell pipeline has local evidence and explains how to get an independent
   const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);
   assert.equal(held.reason, 'verification_command_unsupported');
   assert.match(held.next_action, /node --test/);
+  assert.notEqual(p.ready(['--verify', 'node --test before.test.cjs']).status, 0);
+  assert.equal(p.show().metadata.work_check_unbound, 'unsupported');
+  const retry = p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']);
+  assert.equal(retry.status, 0, retry.stderr);
+  const fresh = p.show();
+  assert.equal(fresh.metadata.work_check_unbound, undefined);
+  assert.equal(fresh.metadata.verify, 'node --test after.test.cjs');
+  assert.equal(fresh.metadata.agent_certified, undefined);
 });
 
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {

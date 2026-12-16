@@ -346,7 +346,7 @@ function cmdReady(args) {
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
-    checked = receipt.checked;
+    checked = { ...receipt.checked, command: receipt.cmd };
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       console.error(receipt.error);
       if (receipt.reason === 'verifier_no_tests') console.error('use --work-root to check the copy where you added the test.');
@@ -418,9 +418,10 @@ function cmdReady(args) {
   const readyPolicyTask = {
     ...beforeTask,
     workspace_root: workRoot || process.cwd(),
+    submitted_files: resultFields.files,
     metadata: {
       ...(beforeTask && beforeTask.metadata || {}),
-      ...(resultFields.files ? { changed_files: resultFields.files } : {}),
+      ...(merge?.merge_commit ? { merge_commit: merge.merge_commit } : {}),
     },
   };
   const readyPolicyGate = candidatePolicyGate(readyPolicyTask, { executeDetectors: true });
@@ -440,6 +441,7 @@ function cmdReady(args) {
       lesson: typeof lesson === 'string' ? lesson : '',
       nextTask: nextTaskInput.nextTask,
       resultTrace: resultTrace && resultTrace.trace,
+      submittedFiles: resultFields.files,
       landing,
       merge,
       result: resultSentence,
