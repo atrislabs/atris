@@ -120,6 +120,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     both: 'echo start && node log.js',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
+  assert.equal(run('node log.js --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('node log.js -- --test-name-pattern=sample').ok, true);
+  fs.writeFileSync(path.join(dir, 'parent.js'), "require('node:child_process').execFileSync(process.execPath, ['log.js','--test','--test-name-pattern=sample'])");
+  assert.equal(run('node parent.js').ok, true, 'an internal child has no forwarding contract');
   fs.writeFileSync(path.join(dir, 'drops.js'), "require('node:child_process').execFileSync(process.execPath, ['--test','--test-name-pattern=parser','parser.test.js'])");
   const pkg = JSON.parse(fs.readFileSync(path.join(dir,'package.json')));
   pkg.scripts.drop = 'node drops.js';
@@ -132,8 +136,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('node adds.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern parser').ok, true);
-  assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
-  assert.equal(run('npm --offline run both -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run log -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run both -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run log -- -- --test-name-pattern=sample').ok, true);
   assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || npm --loglevel silent test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || corepack pnpm test -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
@@ -155,7 +160,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
   }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').reason,'verifier_selection_unconfirmed');
-  assert.equal(run('npm --offline run log -- --test-name-pattern --test').ok, true);
+  assert.equal(run('npm --offline run log -- --test-name-pattern --test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run log -- --label --test').ok, true);
   assert.equal(run('npm --offline run log -- -- --test').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
@@ -245,6 +250,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
   const make = command => buildVerifiedProof(command, '', () => ({ status: 0, stdout: 'ok 1 - check\n# pass 1\n' }));
   for (const cmd of ['node --test test/example.test.js', filter, filter + ' && true', filter + ' > results.txt',
     'node --test b.test.js\n' + filter + ' | cat', "bash -c 'node --test --test-name-pattern=missing cases.test.js'",
+    'node task.js --test --test-name-pattern=check',
     ...['npm test --', 'pnpm test', 'env -u NODE_TEST_CONTEXT node --test', 'command node --test',
       'npm --prefix . test --', 'npm --workspace packages/app run check --'].map(prefix =>
       prefix + ' --test-name-pattern=missing test/example.test.js')]) {
@@ -252,7 +258,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
   }
   for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
     'git ls-files -- npm test', 'git ls-files -- node --test',
-    'node task.js --test --test-name-pattern=check',
+    'node task.js -- --test --test-name-pattern=check',
     'node --check test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });
 

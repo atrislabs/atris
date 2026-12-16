@@ -996,6 +996,11 @@ test('spawn cap: verifies beyond the cap refuse loudly instead of looping', () =
   assert.equal(refused.alarm, true);
   const after = runVerifyCommand('node --check lib/auto-accept-certified.js', process.cwd());
   assert.equal(after.unrunnable_cause, 'verify_spawn_cap');
+  const gate = require('../lib/accept-verify-gate').evaluateAcceptVerify({
+    metadata: { verify: 'node --check lib/auto-accept-certified.js' }
+  }, process.cwd());
+  assert.equal(gate.ran, false);
+  assert.match(gate.detail, /verify_spawn_cap/);
   } finally {
     if (prior === undefined) delete process.env[key];
     else process.env[key] = prior;

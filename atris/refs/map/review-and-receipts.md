@@ -4,6 +4,8 @@ Verification, code review, receipts, scorecards and the auto-accept gate. Code r
 
 For a worker handoff, `readyWorkRoot` in `commands/task/landing/landing.js` resolves the copy for both `task ready` and `task receipt`. The check runs there and saves its result in the caller's project. `runWithTestSelection` in `lib/task-proof.js` uses the per-file counts from `lib/node-test-selection.cjs` so an empty match cannot pass as a test. `openPullRequestRefusal` in `lib/auto-accept-certified.js` checks the recorded pull request or the teammate’s commit against the project. A note alone cannot prove a merge or hold a task.
 
+In a verification command, leading Node test selectors after a script name or npm's `--` request a matching run. Use `node check.js --test-name-pattern=parser` to forward a filter. The wrapper must run Node tests with that selection and a matching test must pass. The same rule covers `--test-skip-pattern`, `--test-only` and `--test-shard` with or without a leading `--test`. To pass those flags as ordinary data, use `node tool.js -- --test-name-pattern=example` or `npm run tool -- -- --test-name-pattern=example`. Internal scripts started by an ordinary Node program have no forwarding requirement of their own.
+
 ## Search shortcuts: Modular commands
 
 ```bash
