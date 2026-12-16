@@ -378,7 +378,7 @@ function shipWorktree(args) {
         throw new Error((verifyResult.stderr || verifyResult.stdout || `${verify} failed`).trim());
       }
       const issue = nodeTestSelectionIssue(verify, verifyResult, root);
-      if (issue) throw new Error(issue);
+      if (issue) throw new Error(issue.message);
     }
     const afterVerifyRows = dryRun ? [] : statusSnapshot(root);
     const verifyDelta = newStatusRows(beforeVerify, afterVerifyRows);

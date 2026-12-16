@@ -345,9 +345,9 @@ function cmdReady(args) {
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
-    if (receipt.reason === 'verifier_no_tests') {
+    if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       console.error(receipt.error);
-      console.error('use --work-root to check the copy where you added the test.');
+      if (receipt.reason === 'verifier_no_tests') console.error('use --work-root to check the copy where you added the test.');
       console.error('receipt: ' + receipt.receiptPath);
       process.exit(1);
     }
@@ -589,7 +589,7 @@ function cmdTaskReceipt(args) {
       receipt_path: receipt.receiptPath,
       exit: receipt.exit,
       passed: receipt.passed,
-      ...(receipt.reason === 'verifier_no_tests' ? { reason: receipt.reason, error: receipt.error } : {}),
+      ...(receipt.reason ? { reason: receipt.reason, error: receipt.error } : {}),
     });
     if (!receipt.passed) process.exit(1);
     return;
@@ -598,7 +598,7 @@ function cmdTaskReceipt(args) {
     console.log(`receipt written: ${receipt.receiptPath} (exit 0)`);
     console.log(`use: atris task ready ${taskId} --proof "Receipt: ${receipt.receiptPath}" --result "<what someone can do now and why it matters>"`);
   } else {
-    const error = receipt.reason === 'verifier_no_tests' ? receipt.error : `verifier failed (exit ${receipt.exit})`;
+    const error = receipt.error || `verifier failed (exit ${receipt.exit})`;
     console.error(`${error} receipt written: ${receipt.receiptPath}`);
     if (receipt.output) console.error(receipt.output);
     process.exit(1);

@@ -36,7 +36,9 @@ test('filtered Node proof rejects file-only and skipped results without discardi
   const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
   assert.equal(make(spec).reason, 'verifier_no_tests');
   assert.equal(make('', "echo '--test-name-pattern' | cat").ok, true);
-  assert.equal(make(spec, 'npm test -- --test-name-pattern=missing').reason, 'verifier_no_tests');
+  assert.equal(make(spec, 'npm test -- --test-name-pattern=missing').reason, 'verifier_selection_unconfirmed');
+  assert.equal(make('', 'echo node --test --test-name-pattern=example').ok, true);
+  assert.equal(make(spec, "bash -c 'node --test --test-name-pattern=missing cases.test.js'").reason, 'verifier_selection_unconfirmed');
   assert.equal(make('# pass 0\n', 'pnpm test --test-name-pattern=missing').ok, false);
   assert.equal(make('ok 1 - unrelated\n# pass 1\n', 'npm test -- --test-name-pattern=check').ok, false);
   assert.equal(make('', 'npm config get --test-name-pattern=check').ok, true);
@@ -48,7 +50,7 @@ test('filtered Node proof rejects file-only and skipped results without discardi
   assert.equal(make('ok 1 - check one\n# pass 1\nok 1 - check two\n# pass 1\n').ok, true);
   assert.equal(make(spec, "node '--test' '--test-name-pattern=missing' test/example.test.js").reason, 'verifier_no_tests');
   assert.equal(make(spec, 'node --test --test-name-pattern=missing test/example.test.js && true').ok, false);
-  assert.equal(make('', filter + ' > results.txt').reason, 'verifier_no_tests');
+  assert.equal(make('', filter + ' > results.txt').reason, 'verifier_selection_unconfirmed');
   const green = '✔ unrelated (3ms)\nℹ pass 1\n';
   assert.equal(make(green, filter + ' > results.txt && node --test b.test.js').ok, false);
   assert.equal(make(green, 'node --test b.test.js\n' + filter + ' | cat').ok, false);
@@ -69,7 +71,8 @@ test('a certification rerun needs a matching test, even across multiple files', 
     fs.writeFileSync(path.join(dir, 'one.test.js'), "require('node:test')('other', () => {});\n");
     fs.writeFileSync(path.join(dir, 'two.test.js'), "require('node:test')('wanted', () => {});\n");
     fs.writeFileSync(path.join(dir, 'with space.test.js'), "require('node:test').skip('wanted', () => {});\n");
-    const glob = buildVerifiedProof("node --test --test-name-pattern=absent *.test.js", '', null, { cwd: dir });
+    // Only the child Node test runner should produce this check's summary.
+    const glob = buildVerifiedProof('env -u NODE_TEST_CONTEXT node --test --test-name-pattern=absent *.test.js', '', null, { cwd: dir });
     assert.equal(glob.reason, 'verifier_no_tests', JSON.stringify(glob));
     const miss = runVerifyCommand('node --test --test-name-pattern absent one.test.js two.test.js', dir);
     assert.equal(miss.ok, false);
