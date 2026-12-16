@@ -32,7 +32,7 @@ after(() => {
 });
 
 test('flags each known hollow command with a message naming the command', () => {
-  const hollow = ['git diff --check', 'git status', 'git log', 'git log --oneline -5', 'ls', 'ls -la test', 'true',
+  const hollow = ['git diff --check', 'git status', 'git log', 'git log --oneline -5', 'ls', 'ls -la .', 'ls -I ignored', 'true',
     'git diff --check HEAD~1', 'git status --short', 'git -C . diff --check', 'git -C repo status --porcelain',
     '/usr/bin/printf hello', '/bin/echo ok'];
   for (const command of hollow) {
@@ -58,6 +58,8 @@ test('returns an empty string for commands that can actually fail', () => {
     'git logs',
     'lsof -i',
     './ls',
+    'ls -la test',
+    'ls -- -file',
     './tools/echo',
     './git status',
     'trueish',

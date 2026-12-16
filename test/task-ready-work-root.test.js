@@ -335,6 +335,9 @@ test('changing into main or naming a test there cannot certify the worker checko
   fs.copyFileSync(path.join(p.copy,'after.test.cjs'),path.join(p.copy,ignored));
   assert.equal(receipt('node --test ' + ignored).commit,null);
   assert.equal(receipt('node --check ' + ignored).commit,null);
+  assert.equal(receipt('test -s atris').commit,null, 'ignored directories cannot prove a commit');
+  fs.symlinkSync('../after.test.cjs',path.join(p.copy,'atris','link'));
+  assert.equal(receipt('test -s atris/link').commit,null, 'the symlink must be in the commit too');
   const ready = p.ready(['--work-root',p.copy,'--verify',cross]);
   assert.equal(ready.status, 0, ready.stderr);
   assert.equal(p.show().metadata.work_check_unbound, true);

@@ -225,6 +225,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('node assert.cjs broken | cat').reason,'verifier_failed');
   assert.equal(run('node --check missing.js | cat').reason,'verifier_failed');
   assert.equal(run('node assert.cjs ok | cat').ok,true);
+  assert.equal(run('set +o pipefail && grep absent parser.test.js | cat').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('set +o pipefail && node assert.cjs ok | cat').ok,true);
+  manifestWith({test:'ls parser.test.js'});
+  assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs broken | cat'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
   manifestWith({test:'node assert.cjs ok | cat'});
