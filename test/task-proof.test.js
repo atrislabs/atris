@@ -185,6 +185,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present missing').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run-script --if-present missing').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present log').ok, true);
   const manifestWith = scripts => fs.writeFileSync(manifest, JSON.stringify({scripts}));
   manifestWith({'test:unit':'echo skipped'});
