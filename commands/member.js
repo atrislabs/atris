@@ -2924,14 +2924,18 @@ function collectAutoImproverLogSignals(root) {
       if (/\b(errors?|fail(?:ed|ures?)|blocked|timeouts?)\s*:\s*0\b/i.test(line)) continue;
       if (/\bblocked\s*(?:->|→|to)\s*ready\b/i.test(line)) continue;
       if (failureCoveredByPassLesson(line, passLessonText, passLessonLower)) continue;
-      // A file name is not a next step ("receipt: atris/runs/...-unknown-word-...json"),
-      // and "learned:" / "why:" lines explain the past, so neither counts as unclear.
-      const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' ');
+      // Ignore "unknown" inside file names. Keep a placeholder so a command
+      // like "Verify: ./scripts/check.sh" still has a value.
+      const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' file ');
       // A journal event heading ("## 00:58 · Member goal-from-mission blocked") is a
       // title; its own "- ask:" line below carries the next step. On 2026-12-14 these
       // headings were 13 of the 16 live missing-next-step items. The heading still
       // counts as a repeat failure below, so the blocked state is not hidden.
       const isEventHeading = /^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line);
+      // The mission log writes the next step immediately below its status.
+      // Let that line speak for itself, including when it says "owner unclear".
+      const hasNextField = /^\s*-\s*mission_status:\s*blocked\s*$/i.test(line)
+        && /^\s*-\s*next:.*[\p{L}\p{N}]/iu.test(lines[index + 1] || '');
       // A stop rule ("Stop only when the task is in Review, blocked with a human
       // ask, ...") says when to halt, not that a next step is missing. The CLI
       // writes that exact rule into every goal's acceptance list, so each fresh
@@ -2943,9 +2947,16 @@ function collectAutoImproverLogSignals(root) {
       // items on 2026-12-15. "- next: owner unclear" still counts, because there
       // the unclear word sits inside the next step itself.
       const unclearMatch = unclearRegex.exec(unclearText);
-      const namesItsNextStep = Boolean(unclearMatch)
-        && /\b(?:next|verify)\s*:\s*\S/i.test(unclearText.slice(unclearMatch.index + unclearMatch[0].length));
-      if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
+      // Ignore formatting and labels in "Next: owner: **TBD**". Only test
+      // the start so "rerun the blocked test" stays actionable.
+      const afterIssue = unclearMatch && unclearText.slice(unclearMatch.index + unclearMatch[0].length);
+      const instruction = afterIssue && /\b(?:next|verify)\s*:\s*(.*)/i.exec(afterIssue)?.[1]
+        .replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+        .replace(/^(?:owner|step|proof)\b\s*(?:is\b\s*)?/i, '')
+        .replace(/^still\s+/i, '');
+      const namesItsNextStep = Boolean(instruction) && instruction.search(unclearRegex) !== 0;
+      if (unclearMatch && !isEventHeading && !hasNextField && !isStopRule && !namesItsNextStep
+        && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line)) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,

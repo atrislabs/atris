@@ -205,17 +205,27 @@ test('auto-improver scan counts event headings as failures but not as missing ne
       '# builder log',
       '## 00:58 · Member goal-from-mission blocked',
       '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '- mission_status: blocked',
+      '- next: fix verifier failure or revise mission',
       '## 01:12 · Member goal-from-mission blocked',
       '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '- mission_status: blocked',
       '- next: owner unclear for the stale lock cleanup',
+      '- mission_status: blocked',
+      '## 02:00 · Different job',
+      '- next: run the tests',
       '',
     ].join('\n'), 'utf8');
 
     const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
     assert.equal(wake.status, 0, wake.stderr || wake.stdout);
     const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
-    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), ['- next: owner unclear for the stale lock cleanup']);
-    assert.equal(signals.unclear_next_action_count, 1);
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), [
+      '- next: owner unclear for the stale lock cleanup',
+      '- mission_status: blocked',
+    ]);
+    assert.equal(signals.unclear_next_action_count, 2);
+    assert.equal(signals.unclear_next_actions[1].line, 10);
     const blocked = signals.repeated_failures.find((failure) => /goal-from-mission blocked/.test(failure.pattern));
     assert.ok(blocked, `blocked heading dropped from repeat failures: ${JSON.stringify(signals.repeated_failures)}`);
     assert.equal(blocked.count, 2);
@@ -313,4 +323,50 @@ test('auto-improver scan skips notes that name their own next step', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function assertNextActions(unresolved, actionable) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-unresolved-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    const created = runCli(['member', 'create', 'auto-improver', '--description=Reviews project logs'], dir);
+    assert.equal(created.status, 0, created.stderr || created.stdout);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [...unresolved, ...actionable].join('\n'));
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.equal(signals.unclear_next_action_count, unresolved.length);
+    assert.deepEqual(signals.unclear_next_actions.map(item => item.text), unresolved);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('auto-improver keeps unresolved Next and Verify fields visible after a blocker', () => {
+  assertNextActions([
+    '- review blocked. Next: TBD',
+    '- publish blocked. Next: **unclear**',
+    '- notification blocked. Verify: unknown',
+    '- queue blocked. Next: owner is unclear',
+    '- retry blocked. Next: …',
+  ], [
+    '- release blocked. Next: rerun the blocked check.',
+    '- state unknown. Verify: node --test test/state.test.js',
+    '- update blocked. Next: vérifier le résultat.',
+  ]);
+});
+
+test('auto-improver distinguishes unresolved owners from a script to run', () => {
+  assertNextActions([
+    '- upload blocked. Next: still unclear if staging is ready',
+    '- deploy blocked. Next: owner: **TBD**',
+    '- build blocked. Next: owner still unknown',
+  ], [
+    '- deploy blocked. Verify: ./scripts/check.sh',
+    '- parsing blocked. Next: fix an unknown host error',
+  ]);
 });
