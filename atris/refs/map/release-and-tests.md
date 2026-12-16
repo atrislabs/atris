@@ -2,6 +2,12 @@
 
 Releases, version checks, publish and the balanced CI test groups. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+## Browser checks
+
+In `scripts/gm-phone-trace.js`, `launch` owns the Chrome process group and its connection.
+When the browser exits or the connection breaks, `devtoolsCommands` rejects pending and future requests so `onPhone` can close its local server.
+Run `node --test test/headless-chrome-flags.test.js` to check startup, disconnects and cleanup.
+
 ## Search shortcuts: Modular commands
 
 ```bash

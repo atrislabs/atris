@@ -27,6 +27,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const { once } = require('node:events');
 const { spawn } = require('node:child_process');
 const phone = require('../lib/gm-phone');
 const gmCard = require('../lib/gm-card');
@@ -208,52 +209,89 @@ async function launch(chromePath) {
   if (process.platform === 'linux') args.push('--no-sandbox');
   // mac: a fresh profile asks the login keychain for chrome's storage key and pops a dialog; use a throwaway key instead
   if (process.platform === 'darwin') args.push('--use-mock-keychain', '--password-store=basic');
-  const proc = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
-  const quit = () => {
-    try { process.kill(-proc.pid, 'SIGKILL'); } catch { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
-    proc.stderr.removeAllListeners('data');
-    proc.stderr.destroy();
+  const controller = new AbortController();
+  const { signal } = controller;
+  let proc, ws;
+  let err = '';
+  const quit = (cause = new Error('chrome closed')) => {
+    if (!live.delete(quit)) return;
+    clearTimeout(timer);
+    controller.abort(cause);
+    try { ws?.close(); } catch { /* closed */ }
+    if (proc?.pid) {
+      try { process.kill(-proc.pid, 'SIGKILL'); } catch { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
+    }
+    proc?.stderr.destroy();
     removeProfileDir(profile);
-    live.delete(quit);
     if (!live.size) watchForEnd(false);
   };
+  // Keep the startup deadline through discovery and the socket handshake.
+  const timer = setTimeout(() => quit(new Error(`chrome did not start in ${CHROME_START_MS / 1000}s: ${err.slice(-300)}`)), CHROME_START_MS);
   live.add(quit);
   watchForEnd(true);
   try {
+    proc = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+    proc.once('error', quit);
+    proc.once('exit', code => quit(new Error(`chrome exited ${code}: ${err.slice(-300)}`)));
     const port = await new Promise((resolve, reject) => {
-      let err = '';
-      const timer = setTimeout(() => reject(new Error(`chrome did not start in ${CHROME_START_MS / 1000}s: ${err.slice(-300)}`)), CHROME_START_MS);
-      proc.stderr.on('data', d => {
+      signal.onabort = () => reject(signal.reason);
+      proc.stderr.on('data', function readPort(d) {
         err += d;
         const m = err.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//);
-        if (m) { clearTimeout(timer); resolve(Number(m[1])); }
+        if (!m) return;
+        proc.stderr.off('data', readPort);
+        resolve(Number(m[1]));
       });
-      proc.on('exit', code => { clearTimeout(timer); reject(new Error(`chrome exited ${code}: ${err.slice(-300)}`)); });
     });
-    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    signal.onabort = null;
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json();
+    signal.throwIfAborted();
     const page = list.find(t => t.type === 'page');
-    const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = () => reject(new Error('devtools socket failed')); });
-    let id = 0;
-    const waiting = new Map();
-    // what chrome says on its own (a console line, an error, a log entry): send.on(fn) hears each
-    const heard = new Set();
-    ws.onmessage = m => {
-      const msg = JSON.parse(m.data);
-      if (msg.method) { for (const fn of heard) fn(msg); return; }
-      const w = msg.id && waiting.get(msg.id);
-      if (!w) return;
-      waiting.delete(msg.id);
-      if (msg.error) w.reject(new Error(msg.error.message)); else w.resolve(msg.result);
-    };
-    const send = (method, params = {}) => new Promise((resolve, reject) => { const n = ++id; waiting.set(n, { resolve, reject }); ws.send(JSON.stringify({ id: n, method, params })); });
-    send.on = fn => { heard.add(fn); return () => heard.delete(fn); };
-    // pid: the chrome's own process group; stderr: its pipe, let go once it quits
-    return { send, close: () => { try { ws.close(); } catch { /* closed */ } quit(); }, pid: proc.pid, stderr: proc.stderr };
-  } catch (err) {
-    quit();
-    throw err;
+    if (!page) throw new Error('chrome opened without a page');
+    ws = new WebSocket(page.webSocketDebuggerUrl);
+    ws.onerror = () => quit(new Error('devtools socket failed'));
+    ws.onclose = () => quit(new Error('devtools socket closed'));
+    await once(ws, 'open', { signal });
+    signal.throwIfAborted();
+    clearTimeout(timer);
+    return { send: devtoolsCommands(ws, signal), close: () => quit(), pid: proc.pid, stderr: proc.stderr };
+  } catch (error) {
+    quit(error);
+    throw signal.reason;
   }
+}
+
+// A socket can disappear with requests in flight. Let the caller close its server in finally.
+function devtoolsCommands(ws, signal) {
+  let id = 0;
+  const waiting = new Map();
+  const heard = new Set();
+  signal.onabort = () => {
+    for (const { reject } of waiting.values()) reject(signal.reason);
+    waiting.clear();
+    heard.clear();
+  };
+  ws.onmessage = m => {
+    const msg = JSON.parse(m.data);
+    if (msg.method) { for (const fn of heard) fn(msg); return; }
+    const w = waiting.get(msg.id);
+    if (!w) return;
+    waiting.delete(msg.id);
+    if (msg.error) w.reject(new Error(msg.error.message)); else w.resolve(msg.result);
+  };
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    if (ws.readyState !== WebSocket.OPEN) throw new Error('devtools socket closed');
+    const n = ++id;
+    ws.send(JSON.stringify({ id: n, method, params }));
+    waiting.set(n, { resolve, reject });
+  });
+  send.on = fn => {
+    signal.throwIfAborted();
+    heard.add(fn);
+    return () => heard.delete(fn);
+  };
+  return send;
 }
 
 function driver(send) {
