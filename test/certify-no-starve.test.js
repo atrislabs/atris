@@ -90,16 +90,31 @@ test('two hourly passes reach every job: oldest checks first, a failure on the s
   }
 });
 
-test('a job that failed is checked again once its code changes', () => {
+test('a failed submission is checked again on a new main but only the submitted fix earns a pass', () => {
   const fx = project();
   try {
-    const id = reviewJob(fx, 'Failing then fixed', 'node --test test/fail.test.js', Date.now());
-    assert.equal(certify(fx).results.find((r) => r.action === 'verify_failed')?.verify, 'node --test test/fail.test.js');
+    const verify = 'node --test test/fail.test.js';
+    const id = reviewJob(fx, 'Failing then fixed', verify, Date.now());
+    const submitted = git(['rev-parse', 'HEAD'], fx.repo);
+    assert.equal(certify(fx).results.find((r) => r.action === 'verify_failed')?.verify, verify);
     assert.equal(certify(fx).results[0].reason, 'failed_on_this_code');
     fs.writeFileSync(path.join(fx.repo, 'test', 'fail.test.js'), 'require("node:test")("fixed", () => {});\n');
     git(['commit', '-qam', 'fix'], fx.repo);
+    const fixed = git(['rev-parse', 'HEAD'], fx.repo);
+    const retry = certify(fx).results[0];
+    assert.equal(retry.action, 'verify_failed');
+    assert.equal(retry.checked_commit, submitted);
+    assert.match(retry.next_step, /submit/i);
+    const failed = meta(fx, id).verify_cache;
+    assert.equal(failed.ok, false);
+    assert.equal(failed.code_sha, submitted);
+    assert.equal(failed.main_sha, fixed);
+    assert.equal(certify(fx).results[0].next_step, retry.next_step);
+    assert.equal(taskDb.reviseTask(fx.db, { id, actor: 'reviewer', note: 'Please submit the fix.' }).revised, true);
+    assert.equal(taskDb.readyTask(fx.db, { id, actor: 'codex', proof: `Checks: ${verify} passed.` }).ready, true);
     certify(fx);
     assert.equal(meta(fx, id).verify_cache.ok, true);
+    assert.equal(meta(fx, id).verify_cache.code_sha, fixed);
   } finally {
     taskDb.close();
     fs.rmSync(fx.base, { recursive: true, force: true });

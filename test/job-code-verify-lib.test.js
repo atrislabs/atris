@@ -66,13 +66,16 @@ function restrictedScratch(t) {
 }
 
 test('checkedCodeSha falls back to checkout when no distinct work commit exists', (t) => {
-  const { repo, sha } = fixture(t);
+  const { repo, sha, git } = fixture(t);
   assert.strictEqual(checkedCodeSha(null, repo), sha);
   assert.strictEqual(checkedCodeSha({ workspace_root: repo }, repo), sha);
-  assert.strictEqual(checkedCodeSha({ workspace_root: repo,
-    metadata: { start_commit: sha, work_commit: sha } }, repo), sha);
+  const legacy = { workspace_root: repo, metadata: { start_commit: sha, work_commit: sha } };
+  assert.strictEqual(checkedCodeSha(legacy, repo), sha);
   assert.strictEqual(checkedCodeSha({ workspace_root: repo,
     metadata: { work_commit: 'invalid' } }, repo), sha);
+  // Old reviews recorded only the starting SHA. Their next check still follows the checkout.
+  git('commit', '--allow-empty', '-qm', 'advance');
+  assert.strictEqual(checkedCodeSha(legacy, repo), git('rev-parse', 'HEAD'));
 });
 
 test('a checked submission at its starting commit cannot borrow a later file', (t) => {

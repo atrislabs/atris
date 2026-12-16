@@ -938,6 +938,17 @@ function failedOnSameCode(task, verify, codeSha, mainSha, now = Date.now()) {
   return Number.isFinite(ranAt) && now - ranAt < FAILED_CHECK_TRUSTED_MS;
 }
 
+// A change to the main branch makes a failed check eligible to run again.
+// It does not replace the commit the builder submitted for review.
+function submittedFailure(result, mainSha) {
+  if (result?.reason !== 'verify_failed' || result.code_source !== 'work_commit' || !result.code_sha) return {};
+  const detail = { checked_commit: result.code_sha };
+  if (mainSha && result.code_sha !== mainSha) {
+    detail.next_step = `The check failed on the submitted commit ${result.code_sha.slice(0, 10)}. If you fixed it later, submit the corrected version for review.`;
+  }
+  return detail;
+}
+
 // `atris task ready --verify "<cmd>"` already runs the command live and
 // gates on exit 0, but that alone leaves no machine re-runnable trace once
 // the proof text scrolls out of easy reach: storing the exact command on
@@ -1172,7 +1183,10 @@ function cmdCertifyVerified(args, options = {}) {
     }
     const mainSha = mainLineSha(task, process.cwd());
     if (failedOnSameCode(task, verify, checkedCodeSha(task, process.cwd()), mainSha)) {
-      results.push({ ref, action: 'skipped', reason: 'failed_on_this_code', verify });
+      results.push({
+        ref, action: 'skipped', reason: 'failed_on_this_code', verify,
+        ...submittedFailure(task.metadata.verify_cache, mainSha),
+      });
       continue;
     }
     if (!dryRun && budget && !budget.allows(options.deadlineMs)) {
@@ -1188,7 +1202,10 @@ function cmdCertifyVerified(args, options = {}) {
     const run = budget ? budget.time(runCheck) : runCheck();
     stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result: run, actor, workspaceRoot: task.workspace_root, mainSha });
     if (!run.ok) {
-      results.push({ ref, action: 'verify_failed', reason: run.reason, verify });
+      results.push({
+        ref, action: 'verify_failed', reason: run.reason, verify,
+        ...submittedFailure(run, mainSha),
+      });
       continue;
     }
     const policyGate = candidatePolicyGate(task, { verifyCache, executeDetectors: true });
@@ -1241,6 +1258,7 @@ function cmdCertifyVerified(args, options = {}) {
           ? `  [lessons: ${r.lesson_ids.join(', ')}]`
           : '');
       console.log(`${r.action.padEnd(14)} ${r.ref}${r.verify ? `  \`${r.verify}\`` : ''}${r.reason ? `  (${r.reason})` : ''}${gateDetail}`);
+      if (r.next_step) console.log(`  ${r.next_step}`);
     }
     console.log(`certified ${certified}; humans keep denied lanes and rows without a runnable check.`);
   }
