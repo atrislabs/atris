@@ -238,7 +238,10 @@ test('a teammate branch needs a confirmed checkout even if git cannot list workt
   const refuse = pattern => fs.writeFileSync(git, '#!/bin/sh\ncase "$*" in *' + pattern + '*) exit 1;; esac\nPATH="${PATH#*:}" exec git "$@"\n', { mode: 0o755 });
   refuse('rev-parse');
   assert.notEqual(ready().status, 0);
+  assert.notEqual(p.ready([], env).status, 0, 'never submit from a git checkout without its revision');
   assert.equal(p.show().status, 'claimed');
+  fs.writeFileSync(git, '#!/bin/sh\ncase "$*" in *--git-common-dir*) exec sleep 2;; esac\nPATH="${PATH#*:}" exec git "$@"\n');
+  assert.match(p.ready([], { ...env, ATRIS_VERIFY_TIMEOUT_MS: '75' }).stderr, /git timed out/i);
   refuse('worktree');
   assert.equal(ready().status, 0);
   assert.equal(p.show().metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));

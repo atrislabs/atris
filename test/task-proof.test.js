@@ -42,6 +42,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'skipped.test.js'), "require('node:test').skip('later', () => {});");
   fs.writeFileSync(path.join(dir, 'show.sh'), 'test "$1" = "-c"\n');
   assert.equal(run("bash show.sh -c 'node --test --test-name-pattern=missing'").ok, true);
+  assert.equal(run("node -e 'console.log(process.argv)' -- --test").ok, true);
   assert.equal(run('node --test skipped.test.js').reason, 'verifier_no_tests');
   assert.equal(run('node --test skipped.test.js && true').ok, false);
   const base = 'node --conditions development --test ';
@@ -91,6 +92,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run skipped').ok, false);
   assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run --if-present missing').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run --if-present say').ok, true);
   fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
   const failed = run('node --test fails.test.js');
   assert.equal(failed.reason, 'verifier_failed');
