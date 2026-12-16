@@ -129,6 +129,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     fs.writeFileSync(path.join(dir,'tools',binary), '#!/bin/sh\ntest -f parser.test.js\n', {mode:0o755});
   }
   assert.equal(run('./tools/node --test').ok,true);
+  assert.equal(run('"$PWD/tools/node" --test').ok,true);
+  assert.equal(run('test -f missing &').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('CI=1 || python -m pytest').reason,'verifier_selection_unconfirmed');
   assert.equal(run("./tools/bash -c 'node --test missing.test.js'").ok,true);
   fs.writeFileSync(path.join(dir, 'parent.js'), "require('node:child_process').execFileSync(process.execPath, ['log.js','--test','--test-name-pattern=sample'])");
   assert.equal(run('node parent.js').ok, true, 'an internal child has no forwarding contract');
