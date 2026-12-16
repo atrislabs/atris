@@ -157,9 +157,9 @@ test('comments can quote the log format without opening another job', t => {
     "- note: Documented the fields (Next: / Verify:). The sample '- next: owner unclear' is covered. Verify: node --test",
     card, '- text: The blocked tool was replaced. All checks passed.',
     card, incomplete,
-    '- card: task:XYZ:1:idea', '- text: export blocked',
+    '- card: task:XYZ:1:idea', '- text: export blocked. Next: TBD',
   ]);
-  assert.deepEqual(signals.unclear_next_actions.map(row => row.text), [incomplete, '- text: export blocked']);
+  assert.deepEqual(signals.unclear_next_actions.map(row => row.text), [incomplete, '- text: export blocked. Next: TBD']);
 });
 
 function expectMissing(t, missing, actionable) {
@@ -180,6 +180,20 @@ test('unresolved owners still need action even when another field names a check'
     '- parsing blocked. Next: fix an unknown host error',
     '- next: rerun the blocked export',
     '- Next: repair unknown-route errors in the parser',
+  ]);
+});
+
+test('the first word of a real instruction does not make it a placeholder', t => {
+  expectMissing(t, [
+    '- Next: owner not yet assigned',
+    '- Mission blocked. Next: owner unknown on the export task',
+    '- ask: the queue cap is blocked. fix verifier failure or revise mission',
+  ], [
+    '- note: export is no longer blocked',
+    '- Next: blocked export needs a rerun',
+    '- Next: unknown-route --explain',
+    '- Next: owner changed on the new job',
+    '- Next: pending orders need review',
   ]);
 });
 
