@@ -6,6 +6,8 @@ Before a project's first commit, `readyTask` in `lib/task-db.js` lets a local ch
 
 The first submission records the copy even if another teammate claimed the task. `openPullRequestRefusal` checks the recorded teammate branch for a merge. In `lib/job-code-verify.js`, `jobCode` keeps a checked submission on its recorded commit even when the task began there. See `test/golden-path-e2e.test.js` and `test/job-code-verify-lib.test.js`.
 
+For a job handed in on the project's starting commit, `reverifyBeforeLanding` in `commands/task/landing/landing.js` also checks later changes in the same branch before acceptance. A failure on uncommitted edits stays separate from the saved commit. See `test/autoland.test.js`.
+
 For a worker handoff, `readyWorkRoot` in `commands/task/landing/landing.js` resolves the copy for both `task ready` and `task receipt`. The check runs there and saves its result in the caller's project. `runWithTestSelection` in `lib/task-proof.js` uses the per-file counts from `lib/node-test-selection.cjs` so an empty match cannot pass as a test. `openPullRequestRefusal` in `lib/auto-accept-certified.js` checks the recorded pull request or the teammate’s commit against the project. A note alone cannot prove a merge or hold a task.
 
 After a merge, `task ready --work-root <copy> --files <paths> --merge-commit <full hash>` can review the submitted lines in the original clean copy. In `lib/auto-accept-certified.js`, `mergedCandidateLines` checks the main branch history, both parents, the entire tree and coverage of every declared file. A mismatch keeps the full file check when the normal diff is empty. See `test/task-ready-work-root.test.js`.

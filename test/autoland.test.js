@@ -1177,6 +1177,8 @@ test('tick revises certified stale allowlisted verify instead of awarding reward
     assert.equal(byRef[codeTask].metadata.auto_accepted_at, undefined);
     assert.equal(byRef[codeTask].metadata.accepted_at, undefined);
     assert.match(byRef[codeTask].metadata.human_revision_note, /node --check stale-proof\.js \(exit 1\)/);
+    assert.equal(byRef[codeTask].metadata.verify_cache.code_source, 'checkout');
+    assert.equal(byRef[codeTask].metadata.verify_cache.code_sha, null);
   } finally {
     cleanupTempDir(base);
   }
