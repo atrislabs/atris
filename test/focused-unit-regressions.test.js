@@ -13206,3 +13206,501 @@ test('names that only contain the letters prod are not production', () => {
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });
 }
+
+// ---- test/activity-stream.test.js ----
+{
+const {
+  buildActivityStream,
+  buildHeartbeat,
+  normalizePulse,
+  normalizeScorecard,
+  normalizeTaskEpisode,
+  normalizeXp,
+} = require('../lib/activity-stream');
+
+// --- normalizers ---
+
+test('normalizePulse only emits finished ticks, maps reward to status', () => {
+  assert.equal(normalizePulse({ phase: 'started', ts: '2026-06-16T10:00:00Z' }), null);
+  const good = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', what: 'shipped X', verify_passed: true, reward: 1, actor: 'mission_run_due' });
+  assert.equal(good.source, 'pulse');
+  assert.equal(good.status, 'good');
+  assert.equal(good.reward, 1);
+  const bad = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', verify_passed: false, reward: -1 });
+  assert.equal(bad.status, 'bad');
+});
+
+test('normalizePulse tags autopilot (goal-authoring) ticks distinctly', () => {
+  const e = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', actor: 'autopilot', what: 'authored a goal' });
+  assert.equal(e.kind, 'autopilot');
+});
+
+test('normalizeScorecard surfaces reward sign', () => {
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: 1, what_shipped: 'x' }).status, 'good');
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: -1 }).status, 'bad');
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: 0 }).status, 'neutral');
+});
+
+test('normalizeTaskEpisode reads nested state + timestamp', () => {
+  const e = normalizeTaskEpisode({ created_at: '2026-06-16T10:00:00Z', state: { title: 'fix bug', status: 'review' }, action: 'reviewed' });
+  assert.equal(e.source, 'task');
+  assert.equal(e.title, 'fix bug');
+  assert.equal(e.status, 'review');
+});
+
+test('normalizeXp formats the XP award', () => {
+  const e = normalizeXp({ accepted_at: '2026-06-16T10:00:00Z', title: 'shipped feature', xp: 1, actor: 'keshavrao' });
+  assert.equal(e.source, 'xp');
+  assert.equal(e.status, 'good');
+  assert.match(e.detail, /\+1 XP/);
+});
+
+// --- feed assembly ---
+
+test('buildActivityStream merges channels and sorts newest-first', () => {
+  const events = buildActivityStream({
+    pulseReceipts: [{ phase: 'finished', ts: '2026-06-16T10:00:00Z', what: 'tick A', reward: 1 }],
+    scorecards: [{ ts: '2026-06-16T12:00:00Z', reward: 1, what_shipped: 'card' }],
+    xpReceipts: [{ accepted_at: '2026-06-16T11:00:00Z', title: 'xp', xp: 1 }],
+  });
+  assert.equal(events.length, 3);
+  assert.equal(events[0].ms >= events[1].ms, true);
+  assert.equal(events[1].ms >= events[2].ms, true);
+  assert.equal(events[0].source, 'reward'); // 12:00 newest
+});
+
+test('buildActivityStream drops rows with no usable timestamp', () => {
+  const events = buildActivityStream({ scorecards: [{ reward: 1 }, { ts: 'not-a-date', reward: 1 }] });
+  assert.equal(events.length, 0);
+});
+
+test('buildActivityStream respects the limit', () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({ ts: `2026-06-16T${String(i % 24).padStart(2, '0')}:00:00Z`, reward: 0 }));
+  assert.equal(buildActivityStream({ scorecards: rows }, { limit: 10 }).length, 10);
+});
+
+// --- heartbeat ---
+
+test('buildHeartbeat reports alive with last-tick details for a fresh finished tick', () => {
+  const now = Date.parse('2026-06-16T10:05:00Z');
+  const hb = buildHeartbeat([
+    { phase: 'started', tick_index: 1, ts: '2026-06-16T10:00:00Z' },
+    { phase: 'finished', tick_index: 1, ts: '2026-06-16T10:01:00Z', what: 'shipped X', reward: 1, verify_passed: true },
+  ], now);
+  assert.equal(hb.state, 'alive');
+  assert.equal(hb.alive, true);
+  assert.equal(hb.last_what, 'shipped X');
+  assert.equal(hb.last_reward, 1);
+  assert.equal(hb.total_ticks, 1);
+});
+
+test('buildHeartbeat reports stale when a tick started but never finished', () => {
+  const hb = buildHeartbeat([{ phase: 'started', tick_index: 9, ts: '2026-06-16T10:00:00Z' }]);
+  assert.equal(hb.state, 'stale');
+  assert.equal(hb.stale_reason, 'started_without_finish');
+});
+
+test('buildHeartbeat reports idle for an empty channel', () => {
+  const hb = buildHeartbeat([]);
+  assert.equal(hb.state, 'idle');
+  assert.equal(hb.total_ticks, 0);
+});
+
+test('buildHeartbeat stays alive after a recovered crash (latest tick is what counts)', () => {
+  const now = Date.parse('2026-06-16T10:05:00Z');
+  const hb = buildHeartbeat([
+    { phase: 'started', tick_index: 2, ts: '2026-06-16T08:00:00Z' }, // crashed earlier
+    { phase: 'started', tick_index: 3, ts: '2026-06-16T10:01:00Z' },
+    { phase: 'finished', tick_index: 3, ts: '2026-06-16T10:02:00Z', reward: 1, verify_passed: true },
+  ], now);
+  assert.equal(hb.state, 'alive');
+  assert.deepEqual(hb.orphan_ticks, [2]); // still surfaced, just not fatal
+});
+}
+
+// ---- test/business-scoreboard.test.js ----
+{
+const { scoreboardCommand, scoreboardText } = require('../commands/business-scoreboard');
+
+const board = {
+  business: { id: 'b1', name: 'Sunset Ink', slug: 'sunset-ink' },
+  days: 30,
+  units: [
+    { id: 'revenue', label: 'Revenue', kind: 'money', value: 58, period: '30d', source: 'payments', block: 'chart', builtin: true },
+    { id: 'orders', label: 'Orders', kind: 'count', value: 2, period: '30d', source: 'store', block: 'chart', builtin: true },
+    { id: 'credits', label: 'Credits left', kind: 'count', value: 489, period: 'now', source: 'credits', block: 'metric', builtin: true },
+    { id: 'store', label: 'Store', kind: 'count', value: null, period: 'now', source: 'store', block: 'metric', note: 'could not read this source', builtin: true },
+    { id: 'shirts_printed', label: 'Shirts printed', kind: 'count', value: 12, target: 100, period: 'now', source: 'custom', block: 'gauge', builtin: false },
+  ],
+};
+
+async function run(args, { result, token = 'tok', slug = 'sunset-ink' } = {}) {
+  const out = [];
+  const err = [];
+  const calls = [];
+  const files = [];
+  const code = await scoreboardCommand(args, {
+    log: (line) => out.push(line),
+    err: (line) => err.push(line),
+    loadCredentials: () => (token ? { token } : null),
+    detectBusinessSlug: (explicit) => explicit || slug,
+    writeFile: (path, body) => files.push({ path, body }),
+    apiRequestJson: async (path, options) => {
+      calls.push({ path, options });
+      return result || { ok: true, status: 200, data: board, text: JSON.stringify(board) };
+    },
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), calls, files };
+}
+
+test('the board reads as aligned lines with periods and targets', () => {
+  const text = scoreboardText(board);
+  assert.match(text, /^Sunset Ink, 30 day window/);
+  assert.match(text, /Revenue +\$58\.00  last 30 days/);
+  assert.match(text, /Credits left +489  now/);
+  assert.match(text, /Store +no data  now  \(could not read this source\)/);
+  assert.match(text, /Shirts printed +12  now, target 100/);
+  assert.match(text, /record one: atris business scoreboard set shirts_printed <value>/);
+});
+
+test('reads the board for the named business with the chosen window', async () => {
+  const { code, calls, out } = await run(['sunset-ink', '--days', '7']);
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/scoreboard?days=7');
+  assert.match(out, /Sunset Ink/);
+});
+
+test('the business comes from the folder when the first word is an action', async () => {
+  const { calls } = await run(['add', 'Shirts printed', '--kind', 'count', '--target', '100'], { slug: 'from-folder',
+    result: { ok: true, status: 201, data: { id: 'shirts_printed', label: 'Shirts printed' } } });
+  assert.strictEqual(calls[0].path, '/business/from-folder/scoreboard/units');
+  assert.deepStrictEqual(calls[0].options.body, { label: 'Shirts printed', kind: 'count', target: 100 });
+  assert.strictEqual(calls[0].options.retries, 0);
+});
+
+test('set records one value for one day', async () => {
+  const { code, calls, out } = await run(['sunset-ink', 'set', 'shirts_printed', '12', '--day', '2026-11-10'],
+    { result: { ok: true, status: 201, data: { value: 12, day: '2026-11-10' } } });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/scoreboard/units/shirts_printed/values');
+  assert.deepStrictEqual(calls[0].options.body, { value: 12, day: '2026-11-10' });
+  assert.match(out, /shirts_printed is 12 for 2026-11-10/);
+});
+
+test('bad numbers and days never reach the api', async () => {
+  for (const args of [['sunset-ink', 'set', 'leads', 'lots'], ['sunset-ink', 'set', 'leads', '3', '--day', 'today'], ['sunset-ink', '--days', '0']]) {
+    const { code, calls } = await run(args);
+    assert.strictEqual(code, 1, args.join(' '));
+    assert.strictEqual(calls.length, 0, args.join(' '));
+  }
+});
+
+test('layout and remove hit their routes', async () => {
+  const layout = await run(['sunset-ink', 'layout', 'revenue,orders', 'leads'], { result: { ok: true, status: 200, data: { layout: ['revenue', 'orders', 'leads'] } } });
+  assert.strictEqual(layout.calls[0].options.method, 'PUT');
+  assert.deepStrictEqual(layout.calls[0].options.body, { units: ['revenue', 'orders', 'leads'] });
+  const removed = await run(['sunset-ink', 'remove', 'leads'], { result: { ok: true, status: 200, data: { removed: 'leads' } } });
+  assert.strictEqual(removed.calls[0].options.method, 'DELETE');
+  assert.strictEqual(removed.calls[0].path, '/business/sunset-ink/scoreboard/units/leads');
+});
+
+test('--doc prints the atris doc, or writes it with --out', async () => {
+  const doc = '# Sunset Ink scoreboard\n\n```metric\n{"label":"Revenue","value":"$58.00"}\n```\n';
+  const printed = await run(['sunset-ink', '--doc'], { result: { ok: true, status: 200, data: null, text: doc } });
+  assert.strictEqual(printed.out, doc);
+  const written = await run(['sunset-ink', '--doc', '--out', 'board.md'], { result: { ok: true, status: 200, data: null, text: doc } });
+  assert.deepStrictEqual(written.files, [{ path: 'board.md', body: doc }]);
+  assert.match(written.out, /wrote board.md/);
+});
+
+test('plain words when signed out, not allowed, or the business is unknown', async () => {
+  assert.match((await run(['sunset-ink'], { token: null })).err, /atris login/);
+  assert.match((await run(['sunset-ink', 'add', 'Leads'], { result: { ok: false, status: 403 } })).err, /owner or an admin/);
+  assert.match((await run(['nope'], { result: { ok: false, status: 404 } })).err, /atris business list/);
+});
+
+test('--json prints the whole board once', async () => {
+  const { out } = await run(['sunset-ink', '--json']);
+  const parsed = JSON.parse(out);
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.units.length, 5);
+});
+
+test('add sends an event unit, a people unit, or a formula unit', async () => {
+  const ev = await run(['sunset-ink', 'add', 'Signups', '--event', 'signup'], { result: { ok: true, status: 201, data: { id: 'signups', label: 'Signups', event: 'signup', measure: 'count' } } });
+  assert.deepStrictEqual(ev.calls[0].options.body, { label: 'Signups', kind: 'count', event: 'signup', measure: 'count' });
+  assert.match(ev.out, /counts every signup/);
+  const people = await run(['sunset-ink', 'add', 'Signers', '--event', 'signup', '--people'], { result: { ok: true, status: 201, data: { id: 'signers', label: 'Signers', event: 'signup', measure: 'people' } } });
+  assert.strictEqual(people.calls[0].options.body.measure, 'people');
+  const formula = await run(['sunset-ink', 'add', 'Revenue per lead', '--kind', 'money', '--formula', 'revenue / leads'], { result: { ok: true, status: 201, data: { id: 'revenue_per_lead', label: 'Revenue per lead', formula: 'revenue / leads' } } });
+  assert.strictEqual(formula.calls[0].options.body.formula, 'revenue / leads');
+  assert.match(formula.out, /it is revenue \/ leads/);
+  const both = await run(['sunset-ink', 'add', 'Bad', '--event', 'x', '--formula', 'y']);
+  assert.strictEqual(both.code, 1);
+  assert.strictEqual(both.calls.length, 0);
+});
+
+test('target sets or clears a goal on any unit', async () => {
+  const set = await run(['sunset-ink', 'target', 'revenue', '5000'], { result: { ok: true, status: 200, data: { unit: 'revenue', target: 5000 } } });
+  assert.strictEqual(set.calls[0].options.method, 'PUT');
+  assert.strictEqual(set.calls[0].path, '/business/sunset-ink/scoreboard/units/revenue/target');
+  assert.deepStrictEqual(set.calls[0].options.body, { target: 5000 });
+  assert.match(set.out, /revenue aims for 5000/);
+  const clear = await run(['sunset-ink', 'target', 'revenue', 'none'], { result: { ok: true, status: 200, data: { unit: 'revenue', target: null } } });
+  assert.deepStrictEqual(clear.calls[0].options.body, { target: null });
+  const bad = await run(['sunset-ink', 'target', 'revenue', '-3']);
+  assert.strictEqual(bad.code, 1);
+  assert.strictEqual(bad.calls.length, 0);
+});
+}
+
+// ---- test/mission-model-resolution.test.js ----
+{
+const {
+  resolveClaudeRunnerModel,
+  resolveClaudeRunnerBin,
+  composeHumanBlockingPauseMessage,
+  detectUnavailableModel,
+  escalateHumanBlockingPause,
+  missionPauseNextAction,
+  consecutiveSameReasonErrors,
+} = require('../commands/mission');
+
+// Missions resolve the runner model and binary through the shared runner
+// module; its precedence rules are tested in test/runner-command.test.js.
+test('mission uses the shared runner model and binary resolvers', () => {
+  const runner = require('../lib/runner-command');
+  assert.equal(resolveClaudeRunnerModel, runner.resolveClaudeRunnerModel);
+  assert.equal(resolveClaudeRunnerBin, runner.resolveClaudeRunnerBin);
+});
+
+// --- detectUnavailableModel: turn a buried claude-error into an actionable signal ---
+
+test('detectUnavailableModel extracts the retired model id from the CLI message', () => {
+  const msg = "There's an issue with the selected model (claude-fable-5). It may not exist or you may not have access to it. Run --model to pick a different model.";
+  assert.equal(detectUnavailableModel(msg), 'claude-fable-5');
+});
+
+test('detectUnavailableModel handles the bracketed [1m] variant', () => {
+  const msg = 'issue with the selected model (claude-fable-5[1m]). It may not exist or you may not have access to it.';
+  assert.equal(detectUnavailableModel(msg), 'claude-fable-5[1m]');
+});
+
+test('detectUnavailableModel returns null for ordinary tick output', () => {
+  assert.equal(detectUnavailableModel('Shipped one verified change to review. npm test 958/958.'), null);
+  assert.equal(detectUnavailableModel(''), null);
+  assert.equal(detectUnavailableModel(null), null);
+});
+
+// --- missionPauseNextAction: a model-unavailable pause must point at the fix, not a bare resume ---
+
+test('missionPauseNextAction names the dead model and the knobs that change it', () => {
+  const action = missionPauseNextAction('model-unavailable', 'mission-abc', 'claude-fable-5');
+  assert.match(action, /claude-fable-5/);
+  assert.match(action, /mission\.model, ATRIS_RUNNER_MODEL, or legacy ATRIS_CLAUDE_MODEL/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('missionPauseNextAction falls back to a bare resume for ordinary pauses', () => {
+  assert.equal(
+    missionPauseNextAction('consecutive-verifier-fails', 'mission-abc'),
+    'resume with: atris mission run mission-abc'
+  );
+  // model-unavailable but no captured id → no actionable model name, so bare resume
+  assert.equal(
+    missionPauseNextAction('model-unavailable', 'mission-abc', null),
+    'resume with: atris mission run mission-abc'
+  );
+});
+
+test('missionPauseNextAction names the failing reason for a repeated-error pause', () => {
+  const action = missionPauseNextAction('repeated-error:claude-timeout', 'mission-abc');
+  assert.match(action, /claude-timeout/);
+  assert.match(action, /inspect the last receipt/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('human-blocking pause escalation message names cause and resume command', () => {
+  const message = composeHumanBlockingPauseMessage(
+    { id: 'mission-abc' },
+    'auth-required',
+  );
+  assert.match(message, /Mission mission-abc paused: auth-required/);
+  assert.match(message, /operator to log in/);
+  assert.match(message, /Resume: atris mission run mission-abc/);
+});
+
+test('human-blocking pause escalation sends once per paused timestamp', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-pause-escalation-test-'));
+  try {
+    let sendCount = 0;
+    const mission = {
+      id: 'mission-abc',
+      owner: 'mission-lead',
+      status: 'paused',
+      paused_at: '2026-07-06T12:00:00.000Z',
+      stop_reason: 'auth-required',
+    };
+    const first = escalateHumanBlockingPause(mission, dir, {
+      policy: { imessage_to: '+15555550123' },
+      sendImessage: () => {
+        sendCount += 1;
+        return { ok: true, output: '' };
+      },
+      now: '2026-07-06T12:00:01.000Z',
+    });
+    assert.equal(first.escalated, true);
+    assert.equal(first.channel, 'imessage');
+    assert.equal(first.mission.human_blocking_pause_escalation.sent, true);
+
+    const second = escalateHumanBlockingPause(first.mission, dir, {
+      policy: { imessage_to: '+15555550123' },
+      sendImessage: () => {
+        sendCount += 1;
+        return { ok: true, output: '' };
+      },
+      now: '2026-07-06T12:00:02.000Z',
+    });
+    assert.equal(second.escalated, false);
+    assert.equal(second.skipped, 'already-escalated');
+    assert.equal(sendCount, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missionPauseNextAction points at the cause when max-ticks is hit on an errored tick', () => {
+  // single-tick cron runs pause as max-ticks-reached on the first errored tick
+  const action = missionPauseNextAction('max-ticks-reached', 'mission-abc', null, 'claude-error');
+  assert.match(action, /claude-error/);
+  assert.match(action, /inspect the last receipt before resuming/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('missionPauseNextAction is a bare resume when max-ticks is hit without an error reason', () => {
+  // budget exhausted after clean ticks → a plain resume is the right advice
+  assert.equal(
+    missionPauseNextAction('max-ticks-reached', 'mission-abc', null, null),
+    'resume with: atris mission run mission-abc'
+  );
+});
+
+// --- consecutiveSameReasonErrors: two identical failures in a row halts the loop ---
+
+const errorStreakCases = [
+  ['counts the trailing run of identical error reasons',
+    [{ status: 'ran' }, { status: 'errored', reason: 'claude-timeout' }, { status: 'errored', reason: 'claude-timeout' }], { reason: 'claude-timeout', count: 2 }],
+  ['resets when the latest error reason differs',
+    [{ status: 'errored', reason: 'claude-timeout' }, { status: 'errored', reason: 'atris2-error' }], { reason: 'atris2-error', count: 1 }],
+  ['breaks the streak on an intervening ran tick',
+    [{ status: 'errored', reason: 'claude-timeout' }, { status: 'ran' }, { status: 'errored', reason: 'claude-timeout' }], { reason: 'claude-timeout', count: 1 }],
+  ['returns zero when the last tick is not an error',
+    [{ status: 'errored', reason: 'x' }, { status: 'ran' }], { reason: null, count: 0 }],
+  ['returns zero for an empty history', [], { reason: null, count: 0 }],
+];
+
+for (const [name, ticks, expected] of errorStreakCases) {
+  test(`consecutiveSameReasonErrors ${name}`, () => {
+    assert.deepEqual(consecutiveSameReasonErrors(ticks), expected);
+  });
+}
+}
+
+// ---- test/model-names-lib.test.js ----
+{
+const {
+  CLAUDE_FAMILY_ENGINES,
+  CLAUDE_MODEL_ALIASES,
+  RETIRED_CLAUDE_MODELS,
+  currentClaudeModel,
+  claudeModelId,
+  retiredModelsNamed,
+  normalizeRosterModel,
+  savedRosterModel,
+} = require('../lib/model-names');
+
+test('claudeModelId turns display names into claude cli ids', () => {
+  assert.strictEqual(claudeModelId('opus 5.5'), 'claude-opus-5-5');
+  assert.strictEqual(claudeModelId('fable 5.1'), 'claude-fable-5-1');
+  assert.strictEqual(claudeModelId('Sonnet 5'), 'claude-sonnet-5');
+  assert.strictEqual(claudeModelId('opus'), 'opus');
+  assert.strictEqual(claudeModelId('claude-sonnet-5-2'), 'claude-sonnet-5-2');
+});
+
+test('claudeModelId maps retired models to their replacements and keeps [1m]', () => {
+  assert.strictEqual(claudeModelId('claude-fable-5'), 'claude-fable-5-2');
+  assert.strictEqual(claudeModelId('claude-haiku-4-5'), 'claude-haiku-5-5');
+  assert.strictEqual(claudeModelId('claude-haiku-4-5 [1m]'), 'claude-haiku-5-5[1m]');
+  assert.strictEqual(claudeModelId('fable 5 [1m]'), 'claude-fable-5-2[1m]');
+});
+
+test('currentClaudeModel swaps retired ids and leaves current ids alone', () => {
+  assert.strictEqual(currentClaudeModel('claude-haiku-4-5-20251001'), 'claude-haiku-5-5');
+  assert.strictEqual(currentClaudeModel('claude-haiku-5-5'), 'claude-haiku-5-5');
+  assert.strictEqual(currentClaudeModel('claude-fable-5 [1m]'), 'claude-fable-5-2[1m]');
+  assert.strictEqual(currentClaudeModel(''), '');
+});
+
+test('normalizeRosterModel accepts aliases, spellings, and ids for claude-family engines', () => {
+  for (const engine of CLAUDE_FAMILY_ENGINES) {
+    assert.strictEqual(normalizeRosterModel(engine, 'opus'), 'opus');
+    assert.strictEqual(normalizeRosterModel(engine, 'opusplan'), 'opusplan');
+    assert.strictEqual(normalizeRosterModel(engine, 'opus 5.5'), 'claude-opus-5-5');
+    assert.strictEqual(normalizeRosterModel(engine, 'claude-sonnet-5-2'), 'claude-sonnet-5-2');
+    assert.strictEqual(normalizeRosterModel(engine, 'haiku 5.5 [1m]'), 'claude-haiku-5-5[1m]');
+    assert.strictEqual(normalizeRosterModel(engine, ''), '');
+  }
+  for (const alias of CLAUDE_MODEL_ALIASES) {
+    assert.strictEqual(normalizeRosterModel('claude', alias), alias);
+  }
+});
+
+test('normalizeRosterModel upgrades retired picks and rejects names claude rejects', () => {
+  assert.strictEqual(normalizeRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
+  assert.strictEqual(normalizeRosterModel('claude', 'claude-fable-5'), 'claude-fable-5-2');
+  assert.throws(
+    () => normalizeRosterModel('claude', 'gpt-5'),
+    /claude does not know the model "gpt-5"/,
+  );
+});
+
+test('normalizeRosterModel normalizes grok names and passes other engines through', () => {
+  assert.strictEqual(normalizeRosterModel('grok', 'grok 4.7 fast'), 'grok-4.7-build-fast');
+  assert.strictEqual(normalizeRosterModel('grok', 'grok 4.7'), 'grok-4.7');
+  assert.strictEqual(normalizeRosterModel('grok', 'grok-4.7-build-fast'), 'grok-4.7-build-fast');
+  assert.throws(() => normalizeRosterModel('grok', 'opus'), /grok does not know the model/);
+  assert.strictEqual(normalizeRosterModel('codex', 'gpt-5-codex'), 'gpt-5-codex');
+  assert.strictEqual(normalizeRosterModel('unknown-engine', 'anything-9'), 'anything-9');
+});
+
+test('savedRosterModel returns the normalized id or null for a bad saved name', () => {
+  assert.strictEqual(savedRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
+  assert.strictEqual(savedRosterModel('claude', 'not-a-model'), null);
+  assert.strictEqual(savedRosterModel('grok', 'grok 4.7'), 'grok-4.7');
+  assert.strictEqual(savedRosterModel('grok', 'claude-9'), null);
+  assert.strictEqual(savedRosterModel('codex', ''), '');
+});
+
+test('retiredModelsNamed finds retired ids spelled each way, once per base', () => {
+  // both haiku spellings normalize to the same reported base id
+  assert.deepStrictEqual(
+    retiredModelsNamed('haiku 4.5 and claude-haiku-4-5-20251001'),
+    ['claude-haiku-4-5'],
+  );
+  assert.deepStrictEqual(retiredModelsNamed('claude haiku 4.5'), ['claude-haiku-4-5']);
+  // a retired id without a minor version is never matched
+  assert.deepStrictEqual(retiredModelsNamed('fable 5 claude-fable-5'), []);
+  assert.deepStrictEqual(retiredModelsNamed('claude-haiku-5-5 sonnet 5.2'), []);
+  assert.deepStrictEqual(retiredModelsNamed('fable 5.1 opus 5.5'), []);
+  assert.deepStrictEqual(retiredModelsNamed('haiku 4.5.9'), []);
+});
+
+test('exported constant tables stay frozen and list the expected entries', () => {
+  assert.deepStrictEqual(CLAUDE_FAMILY_ENGINES, ['claude', 'fable', 'haiku']);
+  assert.ok(CLAUDE_MODEL_ALIASES.includes('default'));
+  assert.strictEqual(RETIRED_CLAUDE_MODELS['claude-fable-5'], 'claude-fable-5-2');
+  assert.throws(() => {
+    CLAUDE_FAMILY_ENGINES.push('gpt');
+  }, TypeError);
+});
+}

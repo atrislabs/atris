@@ -12909,3 +12909,818 @@ test('renderMissionStatus caps the rendered list at 12 missions', () => {
   }
 });
 }
+
+// ---- test/nexus-birthdays.test.js ----
+{
+const { nexusCommand } = require('../commands/nexus');
+const B = require('../commands/nexus-birthdays');
+
+const col = (v, extra = {}) => ({ v, by: 'you', at: '2026-11-01T00:00:00Z', ...extra });
+const card = (id, name, extra = {}, email = '') => ({ id, name, private: { extra, ...(email ? { email } : {}) } });
+
+async function run(args, { cards = [], contacts = [], env = {}, failPatch = false } = {}) {
+  const out = [];
+  const errs = [];
+  const calls = [];
+  const request = async (pathname, options = {}) => {
+    calls.push({ pathname, method: options.method || 'GET', body: options.body });
+    if ((options.method || 'GET') === 'GET' && pathname.startsWith('/nexus/people?')) {
+      return { ok: true, status: 200, data: { people: cards, total: cards.length } };
+    }
+    if (options.method === 'PATCH') return failPatch ? { ok: false, status: 500, data: {} } : { ok: true, status: 200, data: {} };
+    return { ok: false, status: 404, data: { detail: 'Not Found' } };
+  };
+  const code = await nexusCommand(args, {
+    log: (line) => out.push(String(line)),
+    err: (line) => errs.push(String(line)),
+    getToken: async () => ({ token: 'tok' }),
+    apiRequestJson: request,
+    now: () => new Date(2026, 11, 3, 12),
+    env,
+    readContacts: async () => contacts,
+    useStore: false,
+  });
+  return { code, out: out.join('\n'), errs: errs.join('\n'), calls };
+}
+
+test('parseBirthday reads the same shapes as the backend and drops days that are not real', () => {
+  assert.deepEqual(B.parseBirthday('1990-12-25', 2026), { month: 12, day: 25, year: 1990 });
+  assert.deepEqual(B.parseBirthday('12-25', 2026), { month: 12, day: 25, year: null });
+  assert.deepEqual(B.parseBirthday('--12-25', 2026), { month: 12, day: 25, year: null });
+  assert.deepEqual(B.parseBirthday('1604-03-02', 2026), { month: 3, day: 2, year: null });
+  assert.deepEqual(B.parseBirthday('September 29', 2026), { month: 9, day: 29, year: null });
+  assert.deepEqual(B.parseBirthday('29th of Sept, 1991', 2026), { month: 9, day: 29, year: 1991 });
+  assert.deepEqual(B.parseBirthday('25/12', 2026), { month: 12, day: 25, year: null });
+  assert.deepEqual(B.parseBirthday({ v: '02-07' }, 2026), { month: 2, day: 7, year: null });
+  assert.equal(B.parseBirthday('2030-01-01', 2026).year, null);
+  assert.equal(B.parseBirthday('02-30', 2026), null);
+  assert.equal(B.parseBirthday('soon', 2026), null);
+  assert.equal(B.parseBirthday(42, 2026), null);
+});
+
+test('a contact row becomes the day Contacts shows, with the year only when it is a real one', () => {
+  const at = (y, m, d) => String(Date.UTC(y, m - 1, d, 12) / 1000 - Date.UTC(2001, 0, 1) / 1000);
+  assert.deepEqual(B.contactFromRow(['1', 'Ada', 'Lovelace', at(1604, 12, 10), '1604', 'ada@example.com,A@Example.com'], 2026),
+    { name: 'Ada Lovelace', emails: ['ada@example.com', 'a@example.com'], value: '12-10' });
+  assert.equal(B.contactFromRow(['2', 'Bo', 'Rae', at(1991, 2, 7), '1991', ''], 2026).value, '1991-02-07');
+  assert.equal(B.contactFromRow(['3', 'No', 'Year', at(1, 5, 1), '1', ''], 2026).value, '05-01');
+  assert.equal(B.contactFromRow(['4', 'Bad', 'Stamp', 'x', '', ''], 2026), null);
+});
+
+test('readContacts refuses off a Mac and says how to allow access when Contacts cannot be read', () => {
+  assert.throws(() => B.readContacts({ platform: 'linux' }), /Mac only/);
+  assert.throws(() => B.readContacts({ platform: 'darwin', home: '/no/such/home' }), /No Contacts/);
+});
+
+test('birthdays lists every card with one, soonest first, with 29 February kept in a short year', async () => {
+  const cards = [
+    card('a', 'Ada Late', { col_birthday: col('11-30') }),
+    card('b', 'Bo Today', { col_bday: col('1990-12-03') }),
+    card('c', 'Cy Leap', { col_birthday: col('02-29') }),
+    card('d', 'Di None', {}),
+    card('e', 'Ed Junk', { col_birthday: col('someday') }),
+  ];
+  const r = await run(['birthdays'], { cards });
+  assert.equal(r.code, 0);
+  assert.equal(r.out, [
+    '3 birthdays on your cards, soonest first:',
+    '  Bo Today: Dec 3, today, turns 36',
+    '  Cy Leap: Feb 29, in 87 days',
+    '  Ada Late: Nov 30, in 362 days',
+  ].join('\n'));
+  assert.ok(r.calls.every((c) => c.method === 'GET'));
+  const j = await run(['birthdays', '--json'], { cards });
+  const data = JSON.parse(j.out);
+  assert.equal(data.total, 3);
+  assert.deepEqual(data.birthdays.map((b) => b.in_days), [0, 87, 362]);
+});
+
+test('birthdays with none points at Contacts, and refuses a name or a stray --save before any call', async () => {
+  const r = await run(['birthdays'], { cards: [card('d', 'Di None')] });
+  assert.match(r.out, /No birthdays on your 1 card yet/);
+  assert.match(r.out, /--from-contacts/);
+  const named = await run(['birthdays', 'Ada']);
+  assert.equal(named.code, 2);
+  assert.equal(named.calls.length, 0);
+  const save = await run(['birthdays', '--save']);
+  assert.equal(save.code, 2);
+  assert.equal(save.calls.length, 0);
+});
+
+test('from Contacts only shows until --save, and saves only sure matches onto cards with no birthday', async () => {
+  const cards = [
+    card('a', 'Ada Lovelace'),
+    card('b', 'Bo Rae', {}, 'bo@example.com'),
+    card('c', 'Cy Twice'), card('c2', 'Cy Twice'),
+    card('d', 'Di Has', { col_birthday: col('01-01') }),
+    card('e', 'Ed Clash'),
+    card('f', 'Fay Notincontacts'),
+  ];
+  const contacts = [
+    { name: 'Ada Lovelace', emails: [], value: '12-10' },
+    { name: 'Robert Rae', emails: ['bo@example.com'], value: '1991-02-07' },
+    { name: 'Cy Twice', emails: [], value: '03-03' },
+    { name: 'Di Has', emails: [], value: '04-04' },
+    { name: 'Ed Clash', emails: [], value: '05-05' },
+    { name: 'Ed Clash', emails: [], value: '06-06' },
+    { name: 'Solo', emails: [], value: '07-07' },
+  ];
+  const dry = await run(['birthdays', '--from-contacts'], { cards, contacts });
+  assert.equal(dry.code, 0);
+  assert.ok(dry.calls.every((c) => c.method === 'GET'), 'nothing written without --save');
+  assert.match(dry.out, /7 contacts have a birthday on this Mac\./);
+  assert.match(dry.out, /  Ada Lovelace: Dec 10\n  Bo Rae: Feb 7 \(same email\)/);
+  assert.match(dry.out, /Left alone: 1 card that already has a birthday/);
+  assert.match(dry.out, /Skipped: 3 names/);
+  assert.match(dry.out, /Nothing is saved yet/);
+
+  const wet = await run(['birthdays', '--from-contacts', '--save'], { cards, contacts });
+  assert.equal(wet.code, 0);
+  const patches = wet.calls.filter((c) => c.method === 'PATCH');
+  assert.deepEqual(patches.map((c) => c.pathname), ['/nexus/people/a/mine', '/nexus/people/b/mine']);
+  const saved = patches[1].body.extra.col_birthday;
+  assert.equal(saved.v, '1991-02-07');
+  assert.equal(saved.by, 'you');
+  assert.equal(saved.src, 'Mac Contacts');
+  assert.match(wet.out, /are saved/);
+});
+
+test('from Contacts by a helper is marked as the helper, and a failed save says how many landed', async () => {
+  const cards = [card('a', 'Ada Lovelace'), card('b', 'Bo Rae')];
+  const contacts = [{ name: 'Ada Lovelace', emails: [], value: '12-10' }, { name: 'Bo Rae', emails: [], value: '02-07' }];
+  const helper = await run(['birthdays', '--from-contacts', '--save', '--json'], { cards, contacts, env: { CLAUDECODE: '1', ATRIS_MEMBER: 'navigator' } });
+  const patch = helper.calls.find((c) => c.method === 'PATCH');
+  assert.equal(patch.body.extra.col_birthday.by, 'navigator');
+  assert.equal(JSON.parse(helper.out).saved, 2);
+  const broken = await run(['birthdays', '--from-contacts', '--save'], { cards, contacts, failPatch: true });
+  assert.equal(broken.code, 1);
+  assert.match(broken.errs, /Saved 0 of 2, then stopped/);
+});
+
+test('a Mac that cannot read Contacts says so before signing in', async () => {
+  const out = [];
+  const errs = [];
+  let asked = false;
+  const code = await nexusCommand(['birthdays', '--from-contacts'], {
+    log: (l) => out.push(l), err: (l) => errs.push(l),
+    getToken: async () => { asked = true; return { token: 'tok' }; },
+    apiRequestJson: async () => ({ ok: true, status: 200, data: {} }),
+    readContacts: async () => { throw new Error('Could not read Contacts.'); },
+    useStore: false,
+  });
+  assert.equal(code, 1);
+  assert.equal(asked, false);
+  assert.match(errs.join('\n'), /Could not read Contacts/);
+});
+}
+
+// ---- test/nexus-today-pagination.test.js ----
+{
+const { nexusCommand } = require('../commands/nexus');
+
+const person = (id, name = `Person ${id}`) => ({ id, name, reason: 'follow_up_due', days: 0 });
+const page = (people, extra = {}) => ({ today: '2026-11-17', tz: 'Europe/London', total: 4, people, ...extra });
+
+// Run the real command and rendering, replacing only login and the HTTP boundary.
+async function run(args, pages, tz = 'Europe/London') {
+  const calls = [];
+  const out = [];
+  const err = [];
+  const code = await nexusCommand(args, {
+    tz,
+    getToken: async () => ({ token: 'test-token' }),
+    log: (line) => out.push(line),
+    err: (line) => err.push(line),
+    apiRequestJson: async (pathname, options) => {
+      assert.equal(options.method, 'GET');
+      assert.equal(options.token, 'test-token');
+      assert.ok(calls.length < pages.length, `unexpected extra request: ${pathname}`);
+      calls.push(pathname);
+      const data = pages[calls.length - 1];
+      return data.failure || { ok: true, status: 200, data };
+    },
+  });
+  return { code, out, err, calls };
+}
+
+test('--all follows Today cursors with the original first request, timezone and JSON shape', async () => {
+  const first = page([person('a'), person('b')], { limit: 2, offset: 0, next_offset: 2, extra: 'kept' });
+  const result = await run(['--all', '--json'], [
+    first,
+    page([person('b', 'Renamed while paging'), person('c')], { next_offset: 4 }),
+    page([person('d')], { next_offset: null }),
+  ]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.calls, [
+    '/nexus/today?tz=Europe%2FLondon',
+    '/nexus/today?tz=Europe%2FLondon&offset=2',
+    '/nexus/today?tz=Europe%2FLondon&offset=4',
+  ]);
+  assert.deepEqual(result.err, []);
+  assert.equal(result.out.length, 1);
+  assert.deepEqual(JSON.parse(result.out[0]), {
+    ...first, people: ['a', 'b', 'c', 'd'].map((id) => person(id)), next_offset: null,
+  });
+  assert.equal(first.people.length, 2, 'the original response is not mutated');
+  assert.equal(first.next_offset, 2);
+});
+
+test('--all prints every Today row while the ordinary display and JSON stay on one page', async () => {
+  const people = Array.from({ length: 7 }, (_, i) => person(String(i)));
+  const first = page(people.slice(0, 6), { total: 7, next_offset: 6 });
+  for (const args of [[], ['--json']]) {
+    const result = await run(args, [first]);
+    assert.equal(result.code, 0);
+    assert.equal(result.calls.length, 1);
+    if (args.length) assert.deepEqual(JSON.parse(result.out[0]), first);
+    else {
+      assert.equal(result.out.filter((line) => line.includes('Follow-up is due today.')).length, 5);
+      assert.match(result.out.at(-1), /Showing 5 of 7\. Add --all for the rest\./);
+    }
+  }
+  const result = await run(['--all'], [first, page(people.slice(6), { total: 7, next_offset: null })]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.err, []);
+  assert.equal(result.out.filter((line) => line.includes('Follow-up is due today.')).length, 7);
+  assert.doesNotMatch(result.out.join('\n'), /Showing|Add --all/);
+});
+
+test('--all uses advancing cursors despite changing totals and duplicate-only pages', async () => {
+  const result = await run(['--all', '--json'], [
+    page([person('a')], { total: 1, next_offset: 1 }),
+    page([person('a', 'Changed name')], { total: 2, next_offset: 2 }),
+    page([person('b')], { total: 2, next_offset: null }),
+  ], '');
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.calls, ['/nexus/today', '/nexus/today?offset=1', '/nexus/today?offset=2']);
+  assert.deepEqual(JSON.parse(result.out[0]).people, [person('a'), person('b')]);
+});
+
+test('--all stops before requesting malformed, missing or non-advancing first cursors', async () => {
+  for (const cursor of [undefined, null, 0, -1, 1.5, '2', '', true, [], {}, Number.MAX_SAFE_INTEGER + 1]) {
+    const first = page([person('a')]);
+    if (cursor !== undefined) first.next_offset = cursor;
+    const result = await run(['--all', '--json'], [first]);
+    assert.equal(result.code, 0, JSON.stringify(cursor));
+    assert.equal(result.calls.length, 1, JSON.stringify(cursor));
+    assert.deepEqual(JSON.parse(result.out[0]), first);
+  }
+});
+
+test('--all stops on repeated, backward, malformed or missing later cursors without losing loaded people', async () => {
+  for (const cursor of [2, 1, 0, '4', {}, undefined, null]) {
+    const last = page([person('b')]);
+    if (cursor !== undefined) last.next_offset = cursor;
+    const result = await run(['--all', '--json'], [page([person('a')], { next_offset: 2 }), last]);
+    assert.equal(result.code, 0, JSON.stringify(cursor));
+    assert.equal(result.calls.length, 2, JSON.stringify(cursor));
+    const body = JSON.parse(result.out[0]);
+    assert.deepEqual(body.people, [person('a'), person('b')]);
+    assert.deepEqual(body.next_offset, cursor);
+    assert.equal(Object.hasOwn(body, 'next_offset'), cursor !== undefined);
+  }
+});
+
+test('--all deduplicates by id, preserving distinct people with the same name and rows without ids', async () => {
+  const unnamedId = { name: 'No id', reason: 'follow_up_due', days: 0 };
+  const result = await run(['--all', '--json'], [
+    page([person('a', 'Same name'), person('a', 'Repeated id'), unnamedId], { next_offset: 3 }),
+    page([person('a', 'Changed name'), person('b', 'Same name'), unnamedId], { next_offset: null }),
+  ]);
+  assert.equal(result.code, 0);
+  assert.deepEqual(JSON.parse(result.out[0]).people, [person('a', 'Same name'), unnamedId, person('b', 'Same name'), unnamedId]);
+});
+
+test('--all stops on an empty or malformed page even when its cursor advances', async () => {
+  for (const people of [[], null, {}]) {
+    const result = await run(['--all', '--json'], [
+      page([person('a')], { next_offset: 2 }), page(people, { next_offset: 4 }),
+    ]);
+    assert.equal(result.code, 0);
+    assert.equal(result.calls.length, 2);
+    assert.deepEqual(JSON.parse(result.out[0]).people, [person('a')]);
+  }
+});
+
+test('older APIs that truncate Today keep their total and a partial display without guessing offsets', async () => {
+  const first = page([person('a'), person('b')], { total: 200 });
+  const plain = await run(['--all'], [first]);
+  assert.equal(plain.code, 0);
+  assert.equal(plain.calls.length, 1);
+  assert.match(plain.out.at(-1), /Showing 2 of 200\.$/);
+  assert.doesNotMatch(plain.out.join('\n'), /Add --all/);
+  const json = await run(['--all', '--json'], [first]);
+  assert.equal(json.code, 0);
+  assert.deepEqual(JSON.parse(json.out[0]), first, 'no invented completeness flag or rewritten total');
+});
+
+test('a later Today request failure does not silently fall back to the saved list', async () => {
+  const result = await run(['--all', '--json'], [
+    page([person('a')], { next_offset: 2 }),
+    { failure: { ok: false, status: 500, error: 'unavailable' } },
+  ]);
+  assert.equal(result.code, 1);
+  assert.equal(result.calls.length, 2);
+  assert.deepEqual(result.err, []);
+  assert.deepEqual(JSON.parse(result.out[0]), { ok: false, error: 'The people store did not answer.' });
+});
+}
+
+// ---- test/public-workspace-signup-feed.test.js ----
+{
+const {
+  isPublicJoin,
+  joinPublicCommand,
+  alignmentCommand,
+  treasuryCommand,
+  fundCommand,
+} = require('../commands/join');
+
+test('isPublicJoin detects --public flag forms', () => {
+  assert.equal(isPublicJoin(['--public']), true);
+  assert.equal(isPublicJoin(['--public', 'open-lab']), true);
+  assert.equal(isPublicJoin(['--public=open-lab']), true);
+  assert.equal(isPublicJoin(['--name', 'scout']), false);
+  assert.equal(isPublicJoin(['Ab3kX9mZ']), false);
+});
+
+test('joinPublicCommand lists open public workspaces when no slug is passed', async () => {
+  const lines = [];
+  const code = await joinPublicCommand(['--public'], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    apiRequestJson: async (route) => {
+      assert.equal(route, '/business/public/workspaces');
+      return {
+        ok: true,
+        data: {
+          workspaces: [
+            { slug: 'open-lab', computer_status: 'running', member_count: 5, join_role: 'member', description: 'Shared AI lab' },
+          ],
+        },
+      };
+    },
+  });
+  assert.equal(code, 0);
+  assert.ok(lines.some((l) => l.includes('open-lab') && l.includes('running')));
+});
+
+test('joinPublicCommand joins a public workspace by slug and prints feed commands', async () => {
+  const lines = [];
+  const calls = [];
+  const code = await joinPublicCommand(['--public', 'open-lab'], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    loadCredentials: async () => ({ token: 'tok-123' }),
+    apiRequestJson: async (route, opts) => {
+      calls.push({ route, method: opts.method, token: opts.token });
+      return {
+        ok: true,
+        data: { name: 'Open Lab', slug: 'open-lab', role: 'member', welcome_note: 'Ship clean PRs' },
+      };
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].route, '/business/public/workspaces/open-lab/join');
+  assert.equal(calls[0].method, 'POST');
+  assert.ok(lines.some((l) => l.includes('Joined public workspace Open Lab')));
+  assert.ok(lines.some((l) => l.includes('atris feed list --business open-lab')));
+});
+
+test('joinPublicCommand surfaces Atris Alignment and DAO treasury commands', async () => {
+  const lines = [];
+  const code = await joinPublicCommand(['--public', 'open-lab'], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    loadCredentials: async () => ({ token: 'tok-123' }),
+    apiRequestJson: async () => ({
+      ok: true,
+      data: {
+        name: 'Open Lab',
+        slug: 'open-lab',
+        role: 'member',
+        funding_mode: 'dao',
+        alignment: {
+          mission: 'Atris is the product for the universe. We are working for the universe.',
+          north_star: 'Seek truth, expand horizons, explore curiosity, ascend dimensions, create utopia.',
+        },
+      },
+    }),
+  });
+  assert.equal(code, 0);
+  assert.ok(lines.some((l) => l.includes('Atris is the product for the universe')));
+  assert.ok(lines.some((l) => l.includes('atris fund open-lab')));
+});
+
+test('alignmentCommand reads global and workspace alignment charters', async () => {
+  const lines = [];
+  const routes = [];
+  const code = await alignmentCommand([], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    apiRequestJson: async (route) => {
+      routes.push(route);
+      return {
+        ok: true,
+        data: {
+          title: 'Atris Alignment',
+          mission: 'Atris is the product for the universe. We are working for the universe.',
+          north_star: 'Seek truth, expand horizons, explore curiosity, ascend dimensions, create utopia.',
+          pillars: ['Seek truth'],
+        },
+      };
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(routes, ['/business/alignment']);
+  assert.ok(lines.some((l) => l.includes('Atris is the product for the universe')));
+});
+
+test('treasuryCommand displays funding mode, balance and contributors', async () => {
+  const lines = [];
+  const code = await treasuryCommand(['open-lab'], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    apiRequestJson: async (route) => {
+      assert.equal(route, '/business/public/workspaces/open-lab/treasury');
+      return {
+        ok: true,
+        data: {
+          name: 'Open Lab',
+          slug: 'open-lab',
+          funding_mode: 'dao',
+          balance_credits: 350,
+          daily_spend_cap_credits: 500,
+          min_contribution_credits: 25,
+          top_contributors: [{ label: '@alice', credits: 350, share_pct: 100 }],
+        },
+      };
+    },
+  });
+  assert.equal(code, 0);
+  assert.ok(lines.some((l) => l.includes('Funding mode: dao')));
+  assert.ok(lines.some((l) => l.includes('Balance: 350 credits')));
+  assert.ok(lines.some((l) => l.includes('@alice: 350 credits')));
+});
+
+test('fundCommand pools credits with automatic or explicit request_id and rejects invalid amounts', async () => {
+  const errors = [];
+  const badCode = await fundCommand(['open-lab', '0'], { log: () => {}, err: (e) => errors.push(e) });
+  assert.equal(badCode, 1);
+
+  const lines = [];
+  const sent = [];
+  const code = await fundCommand(['open-lab', '50', '--request-id', 'req-cli-1'], {
+    log: (l) => lines.push(l),
+    err: () => {},
+    loadCredentials: async () => ({ token: 'tok-pay' }),
+    apiRequestJson: async (route, opts) => {
+      sent.push({ route, method: opts.method, body: opts.body, token: opts.token });
+      return {
+        ok: true,
+        data: {
+          funded: true,
+          slug: 'open-lab',
+          funding_mode: 'dao',
+          contributed_credits: 50,
+          treasury_balance: 400,
+          daily_spend_cap_credits: 500,
+          request_id: 'req-cli-1',
+          alignment: { mission: 'Atris is the product for the universe. We are working for the universe.' },
+        },
+      };
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].route, '/business/public/workspaces/open-lab/fund');
+  assert.equal(sent[0].method, 'POST');
+  assert.deepEqual(sent[0].body, { amount_credits: 50, request_id: 'req-cli-1' });
+  assert.ok(lines.some((l) => l.includes('Funded open-lab with 50 credits (dao mode)')));
+  assert.ok(lines.some((l) => l.includes('Treasury balance: 400 credits')));
+});
+}
+
+// ---- test/router-stretch.test.js ----
+{
+const {
+  STRETCH_ZONE_MIN,
+  STRETCH_ZONE_MAX,
+  rankEnginesDetailed,
+  routerPickExplanation,
+  stretchZonePick,
+} = require('../lib/router-brain');
+
+const NOW = Date.parse('2026-07-21T12:00:00.000Z');
+
+function observationsFor(engine, taskType, passes, total) {
+  const rows = [];
+  for (let index = 0; index < total; index += 1) {
+    rows.push({
+      engine,
+      task_type: taskType,
+      verified_passed: index < passes,
+      duration_ms: 500,
+      at_ms: NOW - index,
+    });
+  }
+  return rows;
+}
+
+function candidates() {
+  return [
+    { id: 'cheap', fallback_order: 10, cost: 1 },
+    { id: 'mid', fallback_order: 20, cost: 5 },
+    { id: 'strong', fallback_order: 30, cost: 20 },
+  ];
+}
+
+test('stretch zone band constants match the routing rule', () => {
+  assert.equal(STRETCH_ZONE_MIN, 0.6);
+  assert.equal(STRETCH_ZONE_MAX, 0.85);
+});
+
+test('pure pick lands the cheapest engine inside the band', () => {
+  const entries = [
+    { candidate: { id: 'strong', cost: 20 }, predicted: 0.95 },
+    { candidate: { id: 'mid', cost: 5 }, predicted: 0.8 },
+    { candidate: { id: 'cheap', cost: 1 }, predicted: 0.7 },
+  ];
+  assert.equal(stretchZonePick(entries, { lowStakes: true }).id, 'cheap');
+  assert.equal(stretchZonePick(entries, { stakes: 'low' }).id, 'cheap');
+});
+
+test('pure pick prefers the cheaper of two in-band engines', () => {
+  const entries = [
+    { candidate: { id: 'pricey-band', cost: 9 }, predicted: 0.84 },
+    { candidate: { id: 'cheap-band', cost: 2 }, predicted: 0.62 },
+  ];
+  assert.equal(stretchZonePick(entries, { lowStakes: true }).id, 'cheap-band');
+});
+
+test('pure pick returns null when every engine sits below the band floor', () => {
+  const entries = [
+    { candidate: { id: 'cheap', cost: 1 }, predicted: 0.4 },
+    { candidate: { id: 'strong', cost: 20 }, predicted: 0.55 },
+  ];
+  assert.equal(stretchZonePick(entries, { lowStakes: true }), null);
+});
+
+test('pure pick ignores lanes that are not low stakes', () => {
+  const entries = [{ candidate: { id: 'cheap', cost: 1 }, predicted: 0.7 }];
+  assert.equal(stretchZonePick(entries, {}), null);
+  assert.equal(stretchZonePick(entries, { stakes: 'high' }), null);
+  assert.equal(stretchZonePick(entries), null);
+});
+
+test('pure pick treats engines above the band as out of zone and missing cost as most expensive', () => {
+  const onlyTooEasy = [
+    { candidate: { id: 'strong', cost: 20 }, predicted: 0.9 },
+    { candidate: { id: 'cheap', cost: 1 }, predicted: 0.95 },
+  ];
+  assert.equal(stretchZonePick(onlyTooEasy, { lowStakes: true }), null);
+
+  const noCost = [
+    { candidate: { id: 'no-cost' }, predicted: 0.99 },
+    { candidate: { id: 'priced', cost: 50 }, predicted: 0.65 },
+    { candidate: { id: 'no-cost-band' }, predicted: 0.7 },
+  ];
+  assert.equal(stretchZonePick(noCost, { lowStakes: true }).id, 'priced');
+});
+
+test('low-stakes lane routing prefers the cheapest in-band engine over the strongest', () => {
+  const observations = [
+    ...observationsFor('cheap', 'chore', 7, 10),
+    ...observationsFor('mid', 'chore', 8, 10),
+    ...observationsFor('strong', 'chore', 10, 10),
+  ];
+  const decision = rankEnginesDetailed(candidates(), {
+    observations,
+    taskType: 'chore',
+    now: NOW,
+    lowStakes: true,
+  });
+  assert.equal(decision.used_track_record, true);
+  assert.equal(decision.candidates[0].id, 'cheap');
+  assert.equal(decision.stretch_zone_pick, 'cheap');
+  // after the stretch pick, the rest keep normal score order.
+  assert.deepEqual(decision.candidates.map((row) => row.id), ['cheap', 'strong', 'mid']);
+});
+
+test('low-stakes lane escalates to the strongest engine when everyone is below the floor', () => {
+  const observations = [
+    ...observationsFor('cheap', 'chore', 4, 10),
+    ...observationsFor('mid', 'chore', 5, 10),
+    ...observationsFor('strong', 'chore', 11, 20),
+  ];
+  const decision = rankEnginesDetailed(candidates(), {
+    observations,
+    taskType: 'chore',
+    now: NOW,
+    lowStakes: true,
+  });
+  assert.equal(decision.candidates[0].id, 'strong');
+  assert.equal(decision.stretch_zone_pick, null);
+});
+
+test('lanes without the low-stakes flag keep the strongest first', () => {
+  const observations = [
+    ...observationsFor('cheap', 'chore', 7, 10),
+    ...observationsFor('mid', 'chore', 8, 10),
+    ...observationsFor('strong', 'chore', 10, 10),
+  ];
+  const decision = rankEnginesDetailed(candidates(), {
+    observations,
+    taskType: 'chore',
+    now: NOW,
+  });
+  assert.equal(decision.candidates[0].id, 'strong');
+  assert.equal(decision.stretch_zone_pick, null);
+});
+
+test('explanation names the stretch zone when the rule wins', () => {
+  const observations = [
+    ...observationsFor('cheap', 'chore', 7, 10),
+    ...observationsFor('mid', 'chore', 8, 10),
+    ...observationsFor('strong', 'chore', 10, 10),
+  ];
+  const decision = rankEnginesDetailed(candidates(), {
+    observations,
+    taskType: 'chore',
+    now: NOW,
+    lowStakes: true,
+  });
+  const line = routerPickExplanation(decision);
+  assert.equal(line, line.toLowerCase());
+  assert.match(line, /^router picked cheap because the lane is low stakes .*\.$/);
+  assert.match(line, /stretch zone/);
+});
+}
+
+// ---- test/west-coast-2d-picker.test.js ----
+{
+const {
+  EFFORT_COST_PENALTY,
+  computeEngineEffortStats,
+  rankEngineEffortArms,
+  loadRouterHistory,
+} = require('../lib/router-brain');
+const {
+  LEGACY_EFFORT_WEIGHT,
+  parseArmKey,
+  formatArmKey,
+  pickBuilderArms,
+  pickBuilders,
+} = require('../lib/builder-pick');
+
+const NOW = Date.parse('2026-11-20T00:00:00Z');
+const START = Date.parse('2026-11-01T00:00:00Z');
+const HOUR = 60 * 60 * 1000;
+
+function obs(engine, effort, passed, extra = {}) {
+  return { engine, task_type: 'executor', verified_passed: passed, duration_ms: 60000, at_ms: NOW - HOUR, ...(effort ? { effort } : {}), ...extra };
+}
+const many = (n, ...args) => Array.from({ length: n }, () => obs(...args));
+
+let seq = 0;
+function play(member, kind, extra = {}) {
+  seq += 1;
+  return { member, kind, claimed_at: START + HOUR, task_id: `p-${seq}`, lane: [], ...extra };
+}
+const plays = (n, member, kind, extra) => Array.from({ length: n }, () => play(member, kind, extra));
+
+test('effort stats keep low and high apart and read effort from roster runs', () => {
+  const stats = computeEngineEffortStats([...many(3, 'claude', 'low', true), ...many(3, 'claude', 'high', false), obs('claude', null, true)], { now: NOW });
+  const low = stats.find((r) => r.effort === 'low');
+  const high = stats.find((r) => r.effort === 'high');
+  const plain = stats.find((r) => r.effort === 'default');
+  assert.equal(low.verified_passes, 3);
+  assert.equal(high.verified_failures, 3);
+  assert.equal(plain.receipt_count, 1);
+  assert.equal(low.cost_adjusted_score, low.recency_weighted_score - EFFORT_COST_PENALTY.low);
+  assert.deepEqual(stats.map((r) => r.effort), ['default', 'high', 'low']);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wc2d-'));
+  try {
+    fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+    const at = new Date(NOW - HOUR).toISOString();
+    const rows = [
+      { at, job: 'build', engine: 'claude', effort: 'low', outcome: 'landed', seconds: 30, task: 't1' },
+      { at, job: 'build', engine: 'claude', effort: 'high', outcome: 'failed', seconds: 90, task: 't2' },
+      { at, job: 'build', engine: 'codex', outcome: 'landed', seconds: 40, task: 't3' },
+    ];
+    fs.writeFileSync(path.join(root, '.atris', 'state', 'roster_runs.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const history = loadRouterHistory(root, { now: NOW });
+    const byTask = Object.fromEntries(history.map((h) => [h.engine + (h.effort || ''), h]));
+    assert.equal(byTask.claudelow.verified_passed, true);
+    assert.equal(byTask.claudehigh.verified_passed, false);
+    assert.equal('effort' in byTask.codex, false);
+    const s = computeEngineEffortStats(history, { now: NOW });
+    assert.ok(s.find((r) => r.engine === 'claude' && r.effort === 'low'));
+    assert.ok(s.find((r) => r.engine === 'claude' && r.effort === 'high'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('arm ranking favors low effort on ties, high when it is clearly better, and falls back when thin', () => {
+  const arms = [{ engine: 'claude', effort: 'high' }, 'claude@low'];
+  const tie = rankEngineEffortArms(arms, { taskType: 'executor', now: NOW, observations: [...many(4, 'claude', 'low', true), ...many(4, 'claude', 'high', true)] });
+  assert.equal(tie.used_track_record, true);
+  assert.equal(tie.arms[0], 'claude@low');
+
+  const better = rankEngineEffortArms(arms, {
+    taskType: 'executor', now: NOW,
+    observations: [...many(1, 'claude', 'low', true), ...many(4, 'claude', 'low', false), ...many(5, 'claude', 'high', true)],
+  });
+  assert.equal(better.used_track_record, true);
+  assert.deepEqual(better.arms[0], { engine: 'claude', effort: 'high' });
+
+  const thin = rankEngineEffortArms(arms, { taskType: 'executor', now: NOW, observations: [...many(4, 'claude', 'low', true), ...many(2, 'claude', 'high', true)] });
+  assert.equal(thin.used_track_record, false);
+  assert.deepEqual(thin.arms, arms);
+  assert.deepEqual(thin.thin_arms, ['claude@high']);
+
+  const noType = rankEngineEffortArms(arms, { now: NOW, observations: [] });
+  assert.equal(noType.used_track_record, false);
+});
+
+test('arm keys parse strings, engine@effort and objects', () => {
+  assert.deepEqual(parseArmKey('claude'), { key: 'claude', engine: 'claude', effort: null });
+  assert.deepEqual(parseArmKey(' Claude@LOW '), { key: 'claude@low', engine: 'claude', effort: 'low' });
+  assert.deepEqual(parseArmKey({ engine: 'Codex', effort: 'High' }), { key: 'codex@high', engine: 'codex', effort: 'high' });
+  assert.deepEqual(parseArmKey({ engine: 'codex' }), { key: 'codex', engine: 'codex', effort: null });
+  assert.equal(parseArmKey(''), null);
+  assert.equal(parseArmKey({ effort: 'low' }), null);
+  assert.equal(formatArmKey('Claude', 'Low'), 'claude@low');
+  assert.equal(formatArmKey('claude'), 'claude');
+});
+
+test('a strong low arm wins over a weak high arm, and high misses do not touch low', () => {
+  const history = [
+    ...plays(6, 'fleet-claude', 'landed', { effort: 'low' }),
+    ...plays(1, 'fleet-claude', 'landed', { effort: 'high' }),
+    ...plays(5, 'fleet-claude', 'dropped', { effort: 'high' }),
+  ];
+  let lowWins = 0;
+  for (let i = 0; i < 20; i += 1) {
+    const out = pickBuilderArms({ candidates: ['claude@high', 'claude@low'], plays: history, since: START, seed: `s${i}` });
+    if (out.picked === 'claude@low') lowWins += 1;
+    const low = out.records.find((r) => r.key === 'claude@low');
+    assert.equal(low.landed, 6);
+    assert.equal(low.counted, 6);
+    assert.equal(low.laneMissed + low.otherMissed, 0);
+    assert.equal(low.legacyMissed, 0);
+  }
+  assert.ok(lowWins >= 18, `low won ${lowWins} of 20`);
+  const one = pickBuilderArms({ candidates: ['claude@high', 'claude@low'], plays: history, since: START, seed: 's0' });
+  assert.match(one.line, /^picked fleet-claude@(low|high) for this job: landed \d of 6 since Nov 1 \(fleet-claude@(low|high) \d of 6\)$/);
+});
+
+test('untagged plays are a soft prior and a new arm still gets tried', () => {
+  assert.equal(LEGACY_EFFORT_WEIGHT, 0.25);
+  const history = [
+    ...plays(4, 'fleet-claude', 'landed'),
+    ...plays(3, 'fleet-claude', 'dropped', { effort: 'low' }),
+  ];
+  const out = pickBuilderArms({ candidates: ['claude@low', 'codex@low'], plays: history, since: START, seed: 'x' });
+  const low = out.records.find((r) => r.key === 'claude@low');
+  assert.equal(low.legacyLanded, 4);
+  assert.equal(low.counted, 3);
+  assert.equal(low.landed, 0);
+  // alpha 1 + 0.25*4 = 2, beta 1 + 3 = 4: the tagged misses still outweigh the soft prior.
+  assert.ok(1 + LEGACY_EFFORT_WEIGHT * low.legacyLanded < 1 + low.laneMissed + low.otherMissed);
+
+  const strong = [...plays(4, 'fleet-claude', 'landed'), ...plays(4, 'fleet-claude', 'landed', { effort: 'low' })];
+  let newcomer = 0;
+  for (let i = 0; i < 10; i += 1) {
+    const r = pickBuilderArms({ candidates: ['claude@low', 'codex@low'], plays: strong, since: START, seed: `n${i}` });
+    if (r.picked === 'codex@low') newcomer += 1;
+  }
+  assert.ok(newcomer >= 1, 'codex@low never explored');
+});
+
+test('full arms are skipped and order stays the draw', () => {
+  const history = plays(6, 'fleet-claude', 'landed', { effort: 'low' });
+  const base = pickBuilderArms({ candidates: ['claude@low', 'codex@low'], plays: history, since: START, seed: 'f' });
+  const byKey = pickBuilderArms({ candidates: ['claude@low', 'codex@low'], plays: history, since: START, seed: 'f', full: ['claude@low'] });
+  const byEngine = pickBuilderArms({ candidates: ['claude@low', 'codex@low'], plays: history, since: START, seed: 'f', full: ['claude'] });
+  assert.deepEqual(byKey.order, base.order);
+  assert.deepEqual(byEngine.order, base.order);
+  assert.equal(byKey.picked, 'codex@low');
+  assert.equal(byEngine.picked, 'codex@low');
+  assert.deepEqual(byEngine.pickedArm, { key: 'codex@low', engine: 'codex', effort: 'low' });
+});
+
+test('plain engine names score exactly like the old picker', () => {
+  const history = [...plays(3, 'fleet-claude', 'landed'), ...plays(2, 'fleet-codex', 'dropped')];
+  for (const seed of ['a', 'b', 'c']) {
+    const old = pickBuilders({ candidates: ['claude', 'codex'], plays: history, since: START, seed });
+    const arm = pickBuilderArms({ candidates: ['claude', 'codex'], plays: history, since: START, seed });
+    assert.deepEqual(arm.order, old.order);
+    assert.equal(arm.picked, old.picked);
+    assert.equal(arm.line, old.line);
+  }
+});
+}

@@ -1,4 +1,3 @@
-test/activity-stream.test.js
 test/agent-next.test.js
 test/agent-next-cli.test.js
 test/agent-next-prompt.test.js
@@ -93,7 +92,6 @@ test/mission-atris2-runner.test.js
 test/mission-budget-tier.test.js
 test/mission-dedup.test.js
 test/mission-layer-receipts.test.js
-test/mission-model-resolution.test.js
 test/mission-tick-prompt.test.js
 test/mission-verifier.test.js
 test/mission-worktree-baseline.test.js
