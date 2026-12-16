@@ -78,6 +78,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('true || cross-env CI=1 node --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run("printf '' | xargs -r node --test --test-name-pattern=missing parser.test.js").ok, false);
   assert.equal(run('true || nohup node --test --test-name-pattern=absent parser.test.js').ok, false);
+  assert.equal(run("true || env -S 'node --test parser.test.js'").reason, 'verifier_selection_unconfirmed');
+  assert.equal(run("time printf '%s' 'node --test --test-name-pattern=sample'").ok, true);
   assert.equal(run('node --test parser.test.js skipped.test.js').reason, 'verifier_no_tests');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
@@ -85,7 +87,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run(example).ok, true);
   assert.equal(run(example + 'true || node --test missing.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('if false; then node --test --test-name-pattern=missing parser.test.js; fi').reason, 'verifier_selection_unconfirmed');
-  for (const prefix of ['2>/dev/null node', 'node --title worker', '< /dev/null node', 'command 2>&1 node']) {
+  for (const prefix of ['2>/dev/null node', 'node --title worker', '< /dev/null node', 'command 2>&1 node',
+    "time -f '%e' node", 'exec -a worker node', 'stdbuf -o L node', 'env --unset UNUSED node']) {
     assert.equal(run('true || ' + prefix + ' --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed', prefix);
   }
   assert.equal(run("if false; then true; else node --test '--test-name-pattern=#tag' parser.test.js; fi").ok, false);
@@ -101,6 +104,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   const pkg = JSON.parse(fs.readFileSync(path.join(dir,'package.json')));
   pkg.scripts.drop = 'node drops.js';
   fs.writeFileSync(path.join(dir,'package.json'), JSON.stringify(pkg));
+  assert.equal(run('node drops.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('node drops.js --test-name-pattern parser').ok, true);
   assert.equal(run('npm --offline run drop -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern parser').ok, true);
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
@@ -126,7 +131,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
   }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
-  assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run drop -- --test --test-name-pattern=parser').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
   assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
   assert.equal(run('npm --offline run unit -- --test-name-pattern=parser parser.test.js').ok, true);
