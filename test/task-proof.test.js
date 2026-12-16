@@ -64,7 +64,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'task.js'), "if (process.argv[2] !== '--test') process.exit(1)");
   const ordinary = 'node --trace-warnings task.js --test --test-name-pattern=example';
   assert.equal(run(ordinary).ok, true);
-  assert.equal(run('true || ' + ordinary).ok, true);
+  assert.equal(run('true || ' + ordinary).reason, 'verifier_selection_unconfirmed');
   assert.equal(run(ordinary + ' && true').ok, true);
   assert.equal(run(ordinary + ' || node --test --test-name-pattern=missing parser.test.js').ok, false);
   fs.writeFileSync(path.join(dir, 'wrapper.js'),
@@ -111,6 +111,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir,'package.json'), JSON.stringify(pkg));
   assert.equal(run('node drops.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node drops.js --test-name-pattern parser').ok, true);
+  assert.equal(run('node drops.js --label --test-name-pattern=example').ok, true);
+  assert.equal(run('npm --offline run drop -- --label --test-name-pattern=example').ok,true);
   fs.writeFileSync(path.join(dir,'adds.js'),"require('node:child_process').execFileSync(process.execPath, ['--test',process.argv[2],'--test-name-pattern=parser','parser.test.js'])");
   assert.equal(run('node adds.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
@@ -169,6 +171,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   // A package can run a different test framework. Check a real assertion
   // in a separate process without requiring a Node test reporter.
   fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
+  assert.equal(run('true || node assert.cjs ok').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('false || node assert.cjs ok').ok,true);
+  manifestWith({test:'npm run unit',unit:'echo skipped'});
+  assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
+  manifestWith({test:'npm run unit',unit:'node assert.cjs ok'});
+  assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'false || node assert.cjs ok'});
