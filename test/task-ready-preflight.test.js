@@ -23,6 +23,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
   spawnSync('git', ['init', '-q'], { cwd: dir });
+  assert.equal(spawnSync('git', ['-c', 'user.name=Tester', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base'], { cwd: dir }).status, 0);
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"preflight-fixture","version":"1.0.0"}\n');
   fs.writeFileSync(
     path.join(dir, 'write-marker.js'),

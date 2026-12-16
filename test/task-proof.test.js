@@ -63,6 +63,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'task.js'), "if (process.argv[2] !== '--test') process.exit(1)");
   const ordinary = 'node --trace-warnings task.js --test --test-name-pattern=example';
   assert.equal(run(ordinary).ok, true);
+  assert.equal(run('true || ' + ordinary).ok, true);
   assert.equal(run(ordinary + ' && true').ok, true);
   assert.equal(run(ordinary + ' || node --test --test-name-pattern=missing parser.test.js').ok, false);
   fs.writeFileSync(path.join(dir, 'wrapper.js'),
@@ -86,6 +87,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run both -- --test-name-pattern=sample').ok, true);
   assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
+  for (const manager of ['pnpm', 'yarn', 'bun']) {
+    assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
+  }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
@@ -336,7 +340,10 @@ function proofTask(t, title, { git = false } = {}) {
   const dir = makeTempDir();
   t.after(() => cleanupTempDir(dir));
   fs.mkdirSync(path.join(dir, 'atris'));
-  if (git) runGit(['init'], dir);
+  if (git) {
+    runGit(['init'], dir);
+    runGit(['-c', 'user.name=Tester', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base'], dir);
+  }
   const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_AGENT_ID: 'codex' };
   const run = (...args) => runCli(['task', ...args], { cwd: dir, env });
   const add = (label) => {

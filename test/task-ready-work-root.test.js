@@ -256,7 +256,10 @@ test('a teammate branch needs a clean hand-in even when its previous commit land
   assert.equal(p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']).status, 0);
   const task = p.show();
   assert.equal(task.metadata.work_dirty, true);
-  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(task, id)?.reason, 'member_landing_unverified');
+  const check = require('../lib/auto-accept-certified').openPullRequestRefusal;
+  assert.equal(check(task, id)?.reason, 'uncommitted_handoff');
+  task.metadata.pull_request = { state: 'merged', merge_commit: task.metadata.work_commit };
+  assert.equal(check(task, id)?.reason, 'uncommitted_handoff');
 });
 
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
