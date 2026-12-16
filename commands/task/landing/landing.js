@@ -468,10 +468,9 @@ function cmdReady(args) {
   const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title);
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
   const projectionTask = taskFromProjection(projection, taskId)
-    || compactTaskFromProjection(projection, taskId)
+    || taskDetail(taskDb, db, taskId)
     || result.row;
-  // Keep the recorded review passes. A held handoff still cannot advance.
-  const hold = openPullRequestRefusal({ ...projectionTask, ...result.row }, taskId);
+  const hold = projectionTask.review?.handoff;
   const agentCertified = !hold && result.event.payload.agent_certified === true;
   const verifierTask = taskWithReviewEvidence(taskWithAgentCertification(projectionTask, agentCertified), {
     proof: String(proof),
@@ -484,14 +483,7 @@ function cmdReady(args) {
   const autolandOn = autolandLib.liveAcceptAuthorization(workspaceRoot).ok;
   const whenLands = autolandLib.whenAutolandLands(workspaceRoot);
   const needsExternalVerifier = Boolean(usedVerify && !verifyAutoCertifyAllowed);
-  const handoff = hold ? {
-    native_goal_status: 'needs_landing_review',
-    career_xp_status: 'pending_human_accept',
-    next_action: 'resolve_landing_hold',
-    reason: hold.reason,
-    next_action_detail: hold.next_action,
-    rule: require('../../../lib/voice-gate').plainLandingReason(hold.reason) + '.',
-  } : {
+  const handoff = hold ? { ...hold } : {
     native_goal_status: agentCertified ? 'agent_certified' : 'needs_second_agent_review',
     career_xp_status: 'pending_human_accept',
     next_action: agentCertified ? certifiedReviewNextAction(nextTaskInput.nextTask) : 'agent_review_again',
@@ -520,10 +512,6 @@ function cmdReady(args) {
   if (readyPolicyGate.gate.advisories.length) handoff.policy_gate = readyPolicyGate.gate;
   if (wantsJson(args)) {
     const taskCard = compactTaskFromProjection(projection, taskId);
-    if (hold && taskCard?.review) {
-      taskCard.review.handoff = handoff;
-      taskCard.review.agent_certified = false;
-    }
     const nextCommand = hold
       ? `atris task show ${taskRef(taskCard || result.row || taskId)}`
       : handoff.review_chat_command

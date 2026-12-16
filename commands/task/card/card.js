@@ -355,11 +355,11 @@ function cmdShow(args) {
     if (task.review.lesson) console.log(`Lesson: ${task.review.lesson}`);
     if (task.review.next_task) console.log(`Next: ${task.review.next_task}`);
     if (task.review.approval_status) {
-      const landingStatus = task.review.approval_status === 'pending'
+      const landingStatus = task.review.handoff?.rule || (task.review.approval_status === 'pending'
         ? 'waiting on human'
         : task.review.approval_status === 'revise'
           ? 'sent back'
-          : task.review.approval_status;
+          : task.review.approval_status);
       console.log(`Landing: ${landingStatus}`);
     }
     if (task.review.verification_chat) console.log(`Check command: ${task.review.verification_chat.command}`);
@@ -552,10 +552,10 @@ function taskPageNextAction(task, current, actions, { hasExistingReviewFollowUp 
     if (handoffIsProofBoundaryBlocked(handoff)) {
       return {
         key: PROOF_BOUNDARY_BLOCKED_ACTION,
-        label: 'Proof boundary blocked',
+        label: handoff.rule || 'Proof boundary blocked',
         command: actions.revise_command || null,
         api: null,
-        reason: PROOF_BOUNDARY_BLOCKED_REASON,
+        reason: handoff.native_goal_status === 'needs_landing_review' ? handoff.reason : PROOF_BOUNDARY_BLOCKED_REASON,
         next_action_detail: handoff.next_action_detail || null,
         revise_command: actions.revise_command || null,
         human_accept_command: null,
@@ -639,7 +639,7 @@ function taskPageContract(task, { reviewer = 'codex-review', hasExistingReviewFo
       proof: review && review.proof || null,
       approval_status: review && review.approval_status || metadata.approval_status || null,
       agent_review_pass_count: review && review.agent_review_pass_count || metadata.agent_review_pass_count || null,
-      agent_certified: Boolean(review && review.agent_certified || metadata.agent_certified),
+      agent_certified: Boolean(review?.agent_certified ?? metadata.agent_certified),
       verification_chat: reviewChat,
       handoff: reviewHandoff,
       human_accept: {

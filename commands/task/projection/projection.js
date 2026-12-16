@@ -261,7 +261,7 @@ function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFol
     : planned
       ? `atris task backlog ${taskRef(task)} --reason "<what needs to change>"`
       : actions.note_command;
-  const blockedReason = inReview
+  const blockedReason = handoff?.rule || (inReview
     ? handoffIsProofBoundaryBlocked(handoff)
       ? 'The proof points at unfinished or unsafe work. Ask for a change before approval.'
       : 'The proof still needs its required checks before a person can approve it.'
@@ -271,9 +271,9 @@ function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFol
         ? 'This task still needs a complete plan before approval.'
         : current === 'do'
           ? 'Work is underway. Approval opens after the proof clears review.'
-          : 'This task is already closed.';
+          : 'This task is already closed.');
   const question = inReview
-    ? 'Approve the completed work, or ask for a change?'
+    ? (handoff?.rule || 'Approve the completed work, or ask for a change?')
     : planned
       ? 'Approve this plan, or ask for a change?'
       : requestChangeEnabled

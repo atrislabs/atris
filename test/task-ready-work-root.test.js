@@ -166,6 +166,21 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.match(card.next_command, /^atris task show /);
   const task = p.show();
   assert.equal(task.metadata.work_branch, branch);
+  assert.equal(task.review.handoff.reason, card.handoff.reason);
+  const snapshot = JSON.parse(fs.readFileSync(path.join(p.root, '.atris/state/tasks.projection.json')));
+  assert.equal(snapshot.tasks[0].review.handoff.reason, card.handoff.reason);
+  const { queue } = JSON.parse(p.atris(['task', 'reviews', '--json']).stdout);
+  assert.equal(queue.counts.certified, 0);
+  assert.equal(queue.items[0].blocked_accept_reason, card.handoff.reason);
+  assert.equal(queue.items[0].accept_command, null);
+  assert.match(p.atris(['task', 'reviews']).stdout, /still needs a merge check/);
+  const { status } = JSON.parse(p.atris(['task', 'status', '--json']).stdout);
+  assert.equal(status.counts.review_certified, 0);
+  assert.equal(status.review_actions.proof_boundary_blocked.first.reason, card.handoff.reason);
+  const { current, page } = JSON.parse(p.atris(['task', 'current', '--review-state', 'proof-boundary-blocked', '--json']).stdout);
+  assert.equal(current.review_state_counts.certified, 0);
+  assert.equal(page.review.handoff.reason, card.handoff.reason);
+  assert.equal(page.review.human_accept.enabled, false);
   const { evaluateAutoAccept, openPullRequestRefusal } = require('../lib/auto-accept-certified');
   for (const state of ['closed', 'unknown']) {
     const metadata = { ...task.metadata, pull_request: { state, number: 107 } };
@@ -211,13 +226,17 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_landing_unverified');
   p.git(['branch', '-m', 'main']);
   p.git(['merge', '--ff-only', branch]);
+  assert.notEqual(p.show().review.handoff?.reason, 'member_landing_unverified', 'the merge lifts the hold on a fresh read');
   assert.equal(openPullRequestRefusal(legacy, id), null);
   assert.equal(openPullRequestRefusal(fromMain, id), null);
   assert.equal(openPullRequestRefusal(task, id), null);
   const url = 'https://github.com/example/project/pull/107';
   const linked = p.ready([...submit, '--pr-url', url, '--pr-number', '107']);
   assert.equal(linked.status, 0, linked.stderr);
-  assert.equal(openPullRequestRefusal(p.show(), id).reason, 'pull_request_open');
+  const waiting = p.show();
+  assert.equal(openPullRequestRefusal(waiting, id).reason, 'pull_request_open');
+  assert.equal(waiting.review.agent_certified, false);
+  assert.equal(waiting.review.handoff.reason, 'pull_request_open');
 });
 
 test('a later teammate branch needs its own merge when a finished change is sent back', t => {

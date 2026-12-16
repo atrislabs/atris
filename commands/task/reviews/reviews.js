@@ -61,6 +61,7 @@ function reviewGroupTextLimit(args, total) {
 
 function plainReviewBlockerMessage(item) {
   const ref = item.display_id || taskRef(item.id);
+  if (item.blocked_accept_reason) return `${ref} ${plainLandingReason(item.blocked_accept_reason)}`;
   if (item.reason === 'verify_command_not_allowed') {
     return `${ref} used a check command the system does not allow; rerun with an approved check`;
   }
@@ -127,7 +128,9 @@ function reviewQueueItem(task, root = process.cwd(), evidence = undefined) {
 
 function blockedReviewQueueItem(task, root = process.cwd()) {
   const item = reviewQueueItem(task, root);
-  const blocker = reviewBlockerForTask(task);
+  const blocker = item.blocked_accept_reason
+    ? { reason: item.blocked_accept_reason, next_command: `atris task show ${taskRef(task)}` }
+    : reviewBlockerForTask(task);
   item.queue_role = 'blocked';
   item.reason = blocker.reason;
   item.blocked_reason = blocker.reason;
@@ -160,15 +163,9 @@ function taskReviewQueue(projection, args = []) {
     .filter(task => task && task.status === 'review' && task.review && task.review.approval_status === 'pending')
     .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
   const reviewHandoff = (task) => task.review?.handoff || reviewHandoffForTask(task, { suppressExistingFollowUp: true });
-  const blocking = reviewTasks.filter(task => reviewHandoff(task)?.next_action === 'agent_review_again');
+  const blocking = reviewTasks.filter(task => reviewHandoff(task)?.native_goal_status !== 'agent_certified');
   const proofBoundaryBlocked = reviewTasks.filter(task => reviewHandoff(task)?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION);
-  const certified = reviewTasks.filter(task => {
-    const handoff = reviewHandoff(task);
-    return handoff?.next_action === 'continue_work'
-      || handoff?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION
-      || handoff?.next_action === 'human_accept_waiting'
-      || task.review?.agent_certified === true;
-  });
+  const certified = reviewTasks.filter(task => reviewHandoff(task)?.native_goal_status === 'agent_certified');
   const limit = reviewQueueLimit(args, certified.length);
   const root = projection.workspace_root || process.cwd();
   // Green-evidence items float to the top: they are the cheapest accepts.
@@ -332,7 +329,8 @@ function cmdReviews(args) {
       : `${numberWord(queue.counts.certified)} finished things are waiting for your ok. all of them passed both checks.`;
     console.log(gateForHuman(header).text);
   }
-  if (queue.counts.blocking > 0) {
+  const hasLandingHolds = blockedItems.some(item => item.blocked_accept_reason);
+  if (!hasLandingHolds && queue.counts.blocking > 0) {
     console.log(gateForHuman(queue.counts.blocking === 1
       ? 'one more is almost ready; a second check is still running.'
       : `${numberWord(queue.counts.blocking)} more are almost ready; second checks are still running.`).text);
@@ -370,7 +368,7 @@ function cmdReviews(args) {
   });
   if (blockedItems.length > 0) {
     if (approvalItems.length > 0) console.log('');
-    console.log('still being checked:');
+    console.log(hasLandingHolds ? 'waiting for review' : 'still being checked:');
     for (const item of blockedItems) {
       console.log(`${plainReviewBlockerMessage(item)}; next: ${item.next_command}`);
     }
@@ -435,6 +433,7 @@ function taskAllowsReviewChat(task, { allowCertified = false } = {}) {
   const metadata = task.metadata || {};
   const approvalStatus = review.approval_status || metadata.approval_status || null;
   if (approvalStatus && approvalStatus !== 'pending') return false;
+  if (review.handoff?.native_goal_status === 'needs_landing_review') return false;
   if (allowCertified) return true;
   if (review.agent_certified === true || metadata.agent_certified === true) return false;
   const reviewPassCount = Number(review.agent_review_pass_count || metadata.agent_review_pass_count || 0);

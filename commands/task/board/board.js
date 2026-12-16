@@ -82,7 +82,7 @@ function compactTaskForStatus(task) {
     if (Object.prototype.hasOwnProperty.call(task.review, 'receipt_path')) review.receipt_path = task.review.receipt_path || null;
     if (task.review.approval_status) review.approval_status = task.review.approval_status;
     if (task.review.agent_review_pass_count) review.agent_review_pass_count = task.review.agent_review_pass_count;
-    if (task.review.agent_certified) review.agent_certified = task.review.agent_certified;
+    if (task.review.agent_certified || task.review.handoff) review.agent_certified = task.review.agent_certified;
     if (task.review.agent_certification_policy) review.agent_certification_policy = task.review.agent_certification_policy;
     if (task.review.human_revision_count) review.human_revision_count = task.review.human_revision_count;
     if (task.review.verification_chat) review.verification_chat = task.review.verification_chat;
@@ -102,6 +102,7 @@ function compactTaskForStatus(task) {
   for (const key of ['todo_id', 'stage', 'verify', 'delegate_via', 'owner_resolution', 'requested_owner', 'executed_by', 'proposed_member', 'proposed_member_command', 'goal_id', 'task_goal', 'goal_objective', 'approval_status', 'agent_review_pass_count', 'agent_certified', 'agent_certification_policy', 'human_revision_count', 'human_revision_note']) {
     if (metadata[key]) compactMetadata[key] = key === 'verify' ? clipStatusText(metadata[key], 180) : metadata[key];
   }
+  if (task.review?.handoff && compactMetadata.agent_certified) compactMetadata.agent_certified = false;
   if (Object.keys(compactMetadata).length) out.metadata = compactMetadata;
   return out;
 }
@@ -198,7 +199,7 @@ function taskStatusSummary(projection, { history = false, hasExistingReviewFollo
     const handoff = reviewHandoffForTask(task, { suppressExistingFollowUp: true, hasExistingReviewFollowUp });
     return handoffIsProofBoundaryBlocked(handoff);
   });
-  const reviewAgentCertified = reviewContinueWork.length + reviewHumanAcceptWaiting.length + reviewProofBoundaryBlocked.length;
+  const reviewAgentCertified = columns.review.filter(task => task.review?.agent_certified).length;
   const blocked = columns.blocked.length;
   const lastUpdated = tasks.reduce((max, task) => Math.max(max, Number(task.updated_at || 0)), 0);
   const swarloFeed = history ? tasks

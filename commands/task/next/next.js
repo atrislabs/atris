@@ -195,9 +195,7 @@ function taskReviewStateMatches(task, reviewState, { hasExistingReviewFollowUp =
     return handoff?.next_action === 'agent_review_again';
   }
   if (wanted === 'certified' || wanted === 'waiting-human' || wanted === 'human-waiting') {
-    return handoff?.next_action === 'continue_work'
-      || handoff?.next_action === 'human_accept_waiting'
-      || handoff?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION;
+    return handoff?.native_goal_status === 'agent_certified';
   }
   return false;
 }
@@ -261,12 +259,12 @@ function taskReviewStateCounts(tasks = [], { hasExistingReviewFollowUp = null } 
     const handoff = reviewHandoffForTask(task, { suppressExistingFollowUp: true, hasExistingReviewFollowUp });
     if (!handoff) continue;
     counts.total += 1;
+    if (handoff.native_goal_status === 'agent_certified') counts.certified += 1;
     if (handoff.next_action === 'agent_review_again') counts.needs_agent += 1;
     if (handoff.next_action === 'continue_work') counts.continue_work += 1;
     if (handoff.next_action === PROOF_BOUNDARY_BLOCKED_ACTION) counts.proof_boundary_blocked += 1;
     if (handoff.next_action === 'human_accept_waiting') counts.human_accept_waiting += 1;
   }
-  counts.certified = counts.continue_work + counts.proof_boundary_blocked + counts.human_accept_waiting;
   return counts;
 }
 

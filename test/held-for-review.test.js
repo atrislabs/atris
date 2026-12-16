@@ -2474,7 +2474,8 @@ test('atris task ready by row id does what it does by display id for a job in th
   // When it works: the same words whichever way the job is named, and the same proof saved.
   const worded = jobs.map((job, n) => printed(run(ready(n === 0 ? job.ref : job.id)), job));
   assert.deepEqual(worded[1], worded[0]);
-  assert.match(worded[0].stdout, /^ready for approval <job> v\d+$/m, 'it says the display id even when the job was named by its row id');
+  assert.match(worded[0].stdout, /^proof saved for review <job> v\d+$/m, 'it says the display id even when the job was named by its row id');
+  assert.match(worded[0].stdout, /pull request is still open/);
   const reader = new DatabaseSync(dbPath, { readOnly: true });
   try {
     const saved = jobs.map((job) => {
