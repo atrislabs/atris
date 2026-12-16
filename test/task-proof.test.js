@@ -35,7 +35,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   t.after(() => cleanupTempDir(dir));
   fs.writeFileSync(path.join(dir, 'parser.test.js'), [
     "const test = require('node:test');",
-    "test('parser.test.js', () => require('node:fs').appendFileSync('ran', '1'));",
+    "test('parser.test.js', () => { if (process.env.ATRIS_NODE_TEST_SELECTION) throw Error('probe leaked'); require('node:fs').appendFileSync('ran', '1'); });",
     "test.skip('skip', () => {}); test.todo('todo');",
   ].join('\n'));
   const run = cmd => buildVerifiedProof(cmd, '', null, { cwd:dir });
@@ -52,8 +52,14 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node --test \\\n --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
-  fs.writeFileSync(path.join(dir, 'task.js'), "if (process.env.ATRIS_NODE_TEST_SELECTION) process.exit(1)");
+  fs.writeFileSync(path.join(dir, 'task.js'), "if (process.argv[2] !== '--test') process.exit(1)");
   assert.equal(run('node --trace-warnings task.js --test --test-name-pattern=example').ok, true);
+  fs.writeFileSync(path.join(dir, 'wrapper.js'),
+    "require('node:child_process').execFileSync(process.execPath, ['--test', process.argv[2], 'parser.test.js']);");
+  assert.equal(run('node wrapper.js --test-name-pattern=missing').reason, 'verifier_selection_unconfirmed');
+  const fromEnv = buildVerifiedProof('node --test "$FILTER" parser.test.js', '', (cmd, args, options) =>
+    spawnSync(cmd, args, { ...options, env:{ ...options.env, FILTER:'--test-name-pattern=absent' } }), { cwd:dir });
+  assert.equal(fromEnv.reason, 'verifier_selection_unconfirmed');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
     log: 'node log.js', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
