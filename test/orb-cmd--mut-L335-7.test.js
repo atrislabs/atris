@@ -18,7 +18,7 @@ test('interactive review selection preserves its category in dispatch history', 
   const outputTTY = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = fs.mkdtempSync(path.join(root, 'home-'));
     process.env.PATH = root;
     process.chdir(root);
     fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
