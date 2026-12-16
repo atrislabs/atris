@@ -983,6 +983,8 @@ test('spawn cap: verifies beyond the cap refuse loudly instead of looping', () =
   process.env[key] = '40';
   let refused = null;
   try {
+    const manySteps = Array(41).fill('test -s package.json').join(' && ');
+    assert.equal(runVerifyCommand(manySteps, process.cwd()).ok, true);
     for (let i = 0; i < 60 && !refused; i += 1) {
     const result = runVerifyCommand('node --check lib/auto-accept-certified.js', process.cwd());
     if (result.unrunnable_cause === 'verify_spawn_cap') refused = result;

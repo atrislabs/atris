@@ -188,6 +188,15 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
+  fs.mkdirSync(path.join(dir,'scripts'),{recursive:true});
+  fs.copyFileSync(path.join(dir,'assert.cjs'),path.join(dir,'scripts/npm.js'));
+  manifestWith({test:'node scripts/npm.js ok'});
+  assert.equal(run('npm --offline test').ok,true);
+  assert.equal(run('node assert.cjs broken | cat').reason,'verifier_failed');
+  assert.equal(run('node --check missing.js | cat').reason,'verifier_failed');
+  assert.equal(run('node assert.cjs ok | cat').ok,true);
+  manifestWith({test:'node assert.cjs broken | cat'});
+  assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
   manifestWith({test:'false || node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs broken || true'});
@@ -411,7 +420,7 @@ test('buildVerifiedProof turns a passing command into executed proof', t => {
   assert.equal(taskProofLooksMeaningful(withReceipt), true);
   // It actually ran the command via bash.
   assert.deepEqual(calls[0][0], 'bash');
-  assert.deepEqual(calls[0][1], ['-lc', 'npm test']);
+  assert.deepEqual(calls[0][1], ['-lc', 'set -o pipefail\nnpm test']);
 });
 
 test('namedUnrunProofCommand spots npm test, node --test, and git diff --check until this process ran them', () => {

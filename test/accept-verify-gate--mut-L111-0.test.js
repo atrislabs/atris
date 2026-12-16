@@ -51,7 +51,7 @@ test('a cd into a directory that is gone reports the directory is missing', () =
   const r = evaluateAcceptVerify(task('cd gone-dir && node --check x.js'), tmpRoot);
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.reason, 'verify_workdir_missing');
-  assert.strictEqual(r.ran, true);
+  assert.strictEqual(r.ran, false);
   assert.strictEqual(r.detail, GONE_DETAIL);
 });
 
@@ -59,6 +59,6 @@ test('a git -C into a worktree that is gone reports the directory is missing', (
   const r = evaluateAcceptVerify(task('git -C gone-worktree diff --check HEAD'), tmpRoot);
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.reason, 'verify_worktree_missing');
-  assert.strictEqual(r.ran, true);
+  assert.strictEqual(r.ran, false);
   assert.strictEqual(r.detail, GONE_DETAIL);
 });
