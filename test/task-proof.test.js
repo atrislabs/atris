@@ -49,6 +49,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   }
   assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8'), '111', 'each verifier ran once');
   assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
+  assert.equal(run(base + "--test-skip-pattern='.*' parser.test.js").reason, 'verifier_no_tests');
+  assert.equal(run(base + "--test-skip-pattern='skip' parser.test.js").ok, true);
   assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node --test \\\n --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
@@ -67,6 +69,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
     log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
     bypass: 'true || node --test --test-name-pattern=missing parser.test.js',
+    unrelated: 'echo --test-name-pattern=missing',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
@@ -76,6 +79,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run bypass').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
   const failed = run('node --test fails.test.js');
