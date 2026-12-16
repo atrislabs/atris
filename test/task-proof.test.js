@@ -197,6 +197,14 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('node assert.cjs ok | cat').ok,true);
   manifestWith({test:'node assert.cjs broken | cat'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
+  manifestWith({test:'node assert.cjs ok | cat'});
+  assert.equal(run('npm --offline test').ok,true);
+  fs.copyFileSync(path.join(dir,'ls-tests'),path.join(dir,'echo'));
+  manifestWith({test:'./echo'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'grep missing-text parser.test.js | cat'});
+  assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
+  assert.equal(run("sh -c 'grep missing-text parser.test.js | cat'").reason,'verifier_selection_unconfirmed');
   manifestWith({test:'false || node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'node assert.cjs broken || true'});

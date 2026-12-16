@@ -33,7 +33,8 @@ after(() => {
 
 test('flags each known hollow command with a message naming the command', () => {
   const hollow = ['git diff --check', 'git status', 'git log', 'git log --oneline -5', 'ls', 'ls -la test', 'true',
-    'git diff --check HEAD~1', 'git status --short', 'git -C . diff --check', 'git -C repo status --porcelain'];
+    'git diff --check HEAD~1', 'git status --short', 'git -C . diff --check', 'git -C repo status --porcelain',
+    '/usr/bin/printf hello', '/bin/echo ok'];
   for (const command of hollow) {
     const issue = nonFalsifyingIssue(command);
     assert.strictEqual(
@@ -53,6 +54,9 @@ test('returns an empty string for commands that can actually fail', () => {
     'git status --short && node --test check.js',
     'git logs',
     'lsof -i',
+    './ls',
+    './tools/echo',
+    './git status',
     'trueish',
     'true && npm test',
     'grep -q needle file.txt',

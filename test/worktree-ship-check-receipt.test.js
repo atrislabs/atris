@@ -61,6 +61,7 @@ function setup(t) {
 
 for (const [verify, status, message] of [
   ['node needs-lane.js', 3, /needs the no-screen lane/],
+  ['node needs-lane.js | cat', 3, /needs the no-screen lane/],
   ['node --test --test-name-pattern=missing cases.test.js', 1, /no matching test/],
   ['node stray-three.js', 1, null],
 ]) {
