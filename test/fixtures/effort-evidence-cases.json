@@ -296,6 +296,7 @@
     "owner_verdict": "good",
     "reward_signals": [
      {
+      "evidence_version": 2,
       "status": "failed",
       "type": "mission_outcome"
      }
@@ -323,6 +324,7 @@
       ],
       "checks_passed": 1,
       "checks_total": 1,
+      "evidence_version": 2,
       "status": "failed",
       "type": "mission_outcome"
      },
@@ -335,6 +337,7 @@
       ],
       "checks_passed": 1,
       "checks_total": 1,
+      "evidence_version": 2,
       "status": "completed",
       "type": "mission_outcome"
      }
@@ -366,6 +369,7 @@
       ],
       "checks_passed": 1,
       "checks_total": 1,
+      "evidence_version": 2,
       "owner_verdict": "good",
       "status": "completed",
       "type": "mission_outcome"
@@ -396,6 +400,7 @@
       ],
       "checks_passed": 25,
       "checks_total": 25,
+      "evidence_version": 2,
       "owner_verdict": "good",
       "status": "completed",
       "type": "mission_outcome"
@@ -496,6 +501,388 @@
     ],
     "owner_verdict": null,
     "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "row totals contradict nested passing check",
+   "reason": "inconsistent check counts",
+   "row": {
+    "checks_passed": 2,
+    "checks_total": 1,
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tools_used is a string without recipe",
+   "reason": "malformed tools_used",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": "x"
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tools_used holds a non-string",
+   "reason": "malformed tools_used",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     1
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts not an object",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": "x",
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts near-one fraction string",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": "1.00000000000000001",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts beyond exact range",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": "9007199254740993",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "legacy recorder outcome without version",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_fail",
+   "name": "legacy recorder outcome still fails on failure",
+   "reason": "terminal status failed",
+   "row": {
+    "reward_signals": [
+     {
+      "status": "failed",
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "twenty passing checks qualify",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "c0",
+        "passed": true
+       },
+       {
+        "name": "c1",
+        "passed": true
+       },
+       {
+        "name": "c2",
+        "passed": true
+       },
+       {
+        "name": "c3",
+        "passed": true
+       },
+       {
+        "name": "c4",
+        "passed": true
+       },
+       {
+        "name": "c5",
+        "passed": true
+       },
+       {
+        "name": "c6",
+        "passed": true
+       },
+       {
+        "name": "c7",
+        "passed": true
+       },
+       {
+        "name": "c8",
+        "passed": true
+       },
+       {
+        "name": "c9",
+        "passed": true
+       },
+       {
+        "name": "c10",
+        "passed": true
+       },
+       {
+        "name": "c11",
+        "passed": true
+       },
+       {
+        "name": "c12",
+        "passed": true
+       },
+       {
+        "name": "c13",
+        "passed": true
+       },
+       {
+        "name": "c14",
+        "passed": true
+       },
+       {
+        "name": "c15",
+        "passed": true
+       },
+       {
+        "name": "c16",
+        "passed": true
+       },
+       {
+        "name": "c17",
+        "passed": true
+       },
+       {
+        "name": "c18",
+        "passed": true
+       },
+       {
+        "name": "c19",
+        "passed": true
+       }
+      ],
+      "checks_passed": 20,
+      "checks_total": 20,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "twenty-one checks truncated to twenty",
+   "reason": "inconsistent check counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "c0",
+        "passed": true
+       },
+       {
+        "name": "c1",
+        "passed": true
+       },
+       {
+        "name": "c2",
+        "passed": true
+       },
+       {
+        "name": "c3",
+        "passed": true
+       },
+       {
+        "name": "c4",
+        "passed": true
+       },
+       {
+        "name": "c5",
+        "passed": true
+       },
+       {
+        "name": "c6",
+        "passed": true
+       },
+       {
+        "name": "c7",
+        "passed": true
+       },
+       {
+        "name": "c8",
+        "passed": true
+       },
+       {
+        "name": "c9",
+        "passed": true
+       },
+       {
+        "name": "c10",
+        "passed": true
+       },
+       {
+        "name": "c11",
+        "passed": true
+       },
+       {
+        "name": "c12",
+        "passed": true
+       },
+       {
+        "name": "c13",
+        "passed": true
+       },
+       {
+        "name": "c14",
+        "passed": true
+       },
+       {
+        "name": "c15",
+        "passed": true
+       },
+       {
+        "name": "c16",
+        "passed": true
+       },
+       {
+        "name": "c17",
+        "passed": true
+       },
+       {
+        "name": "c18",
+        "passed": true
+       },
+       {
+        "name": "c19",
+        "passed": true
+       }
+      ],
+      "checks_passed": 21,
+      "checks_total": 21,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     }
+    ],
     "task_type": "f",
     "tools_used": [
      "x"
@@ -788,6 +1175,265 @@
     }
    ],
    "name": "duplicate id unverified beats pass",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks_passed": 2,
+     "checks_total": 1,
+     "completed_at": "0",
+     "id": "rep0",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks_passed": 2,
+     "checks_total": 1,
+     "completed_at": "1",
+     "id": "rep1",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks_passed": 2,
+     "checks_total": 1,
+     "completed_at": "2",
+     "id": "rep2",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: contradictory row totals never compress",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "rep0",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": "x"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "rep1",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": "x"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "rep2",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": "x"
+    }
+   ],
+   "name": "replay: string tools_used never compresses",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "attempts": "1.00000000000000001",
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "rep0",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "attempts": "1.00000000000000001",
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "rep1",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "attempts": "1.00000000000000001",
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "rep2",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: near-one attempts never compress",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "completed_at": "0",
+     "id": "rep0",
+     "reward_signals": [
+      {
+       "attempts": 1,
+       "checks": [
+        {
+         "name": "t",
+         "passed": true
+        }
+       ],
+       "checks_passed": 1,
+       "checks_total": 1,
+       "owner_verdict": "good",
+       "status": "completed",
+       "type": "mission_outcome"
+      }
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "completed_at": "1",
+     "id": "rep1",
+     "reward_signals": [
+      {
+       "attempts": 1,
+       "checks": [
+        {
+         "name": "t",
+         "passed": true
+        }
+       ],
+       "checks_passed": 1,
+       "checks_total": 1,
+       "owner_verdict": "good",
+       "status": "completed",
+       "type": "mission_outcome"
+      }
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "completed_at": "2",
+     "id": "rep2",
+     "reward_signals": [
+      {
+       "attempts": 1,
+       "checks": [
+        {
+         "name": "t",
+         "passed": true
+        }
+       ],
+       "checks_passed": 1,
+       "checks_total": 1,
+       "owner_verdict": "good",
+       "status": "completed",
+       "type": "mission_outcome"
+      }
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: legacy recorder outcomes never compress",
    "starting": "medium"
   }
  ]
