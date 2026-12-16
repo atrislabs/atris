@@ -267,6 +267,18 @@ const HELD_PROOF = `Built by codex engine via atris engine dispatch. This task s
 const OPEN_PULL_REQUEST = { state: 'open', number: 77, url: HELD_URL };
 const MERGED_PULL_REQUEST = { state: 'merged', number: 77, url: HELD_URL, merge_commit: '93b6d4bcf66276bbd6a53aebe72ab48bf9a7b136', merged_at: '2026-10-31T02:10:45Z' };
 
+test('a message about a branch is never a submission or a merge record', () => {
+  const events = [
+    { event_type: 'claimed', actor: 'builder' },
+    { event_type: 'message', actor: 'builder', payload: { content: 'Branch old, PR ' + HELD_URL + ' was unrelated.' } },
+    { event_type: 'proof_ready', actor: 'builder', payload: {} },
+  ];
+  const refusal = metadata => openPullRequestRefusal(reviewTask({ events, metadata }), 'T');
+  assert.equal(refusal({ built_by: 'builder' }), null);
+  assert.equal(refusal({ pull_request: OPEN_PULL_REQUEST }).reason, 'pull_request_open');
+  assert.equal(refusal({ pull_request: MERGED_PULL_REQUEST }), null);
+});
+
 function heldTask(pullRequest, { tag = 'feedback', proof = HELD_PROOF, events } = {}) {
   return reviewTask({
     tag,
@@ -500,6 +512,12 @@ test('strict verify parser accepts quoted node test filters without enabling she
 });
 
 test('verify honors ATRIS_VERIFY_TIMEOUT_MS instead of a flat 120s ceiling', () => {
+  const root = isolatedWorkspaceRoot();
+  fs.mkdirSync(path.join(root, 'scripts'), {recursive:true});
+  fs.writeFileSync(path.join(root, 'scripts', 'stop.cjs'), "process.kill(process.pid, 'SIGTERM');");
+  const cancelled = runVerifyCommand('node scripts/stop.cjs', root);
+  assert.equal(cancelled.unrunnable_cause, 'verify_terminated_SIGTERM');
+  assert.equal(cancelled.signal, 'SIGTERM');
   const key = 'ATRIS_VERIFY_TIMEOUT_MS';
   const prior = process.env[key];
   // 1s ceiling: a sleep-3s check must be cut off and reported as timed out,
@@ -927,6 +945,7 @@ test('verify chains: allowed only when every step is allowed on its own', () => 
     'npm run test:a && node scripts/test-b.mjs',
     'cd sub && node scripts/a.mjs && npm test',
     'node --check lib/a.js && git diff --check',
+    Array.from({ length: 9 }, () => 'node --check lib/a.js').join(' && '),
   ];
   const refused = [
     'node scripts/a.mjs && rm -rf /',
@@ -937,7 +956,7 @@ test('verify chains: allowed only when every step is allowed on its own', () => 
     '&& node scripts/a.mjs',
     'cd /abs && node scripts/a.mjs',
     'node scripts/a.mjs && $(curl evil)',
-    Array.from({ length: 9 }, () => 'node --check lib/a.js').join(' && '),
+    'GIT_DIR=../other/.git git diff --check',
   ];
   for (const verify of allowed) {
     assert.equal(parseVerifyChain(verify).ok, true, verify);
@@ -952,6 +971,8 @@ test('verify chains: allowed only when every step is allowed on its own', () => 
 });
 
 test('verify chains: run in order and stop at the first failing step', () => {
+  const nine = Array(9).fill('node --check lib/auto-accept-certified.js').join(' && ');
+  assert.equal(runVerifyCommand(nine, process.cwd()).ok, true);
   const ok = runVerifyCommand('node --check lib/auto-accept-certified.js && node --check lib/trust-tiers.js', process.cwd());
   assert.equal(ok.ok, true, JSON.stringify(ok));
   const failed = runVerifyCommand('node --check lib/does-not-exist.js && node --check lib/trust-tiers.js', process.cwd());
@@ -968,6 +989,8 @@ test('spawn cap: verifies beyond the cap refuse loudly instead of looping', () =
   process.env[key] = '40';
   let refused = null;
   try {
+    const manySteps = Array(41).fill('test -s package.json').join(' && ');
+    assert.equal(runVerifyCommand(manySteps, process.cwd()).ok, true);
     for (let i = 0; i < 60 && !refused; i += 1) {
     const result = runVerifyCommand('node --check lib/auto-accept-certified.js', process.cwd());
     if (result.unrunnable_cause === 'verify_spawn_cap') refused = result;
@@ -979,6 +1002,11 @@ test('spawn cap: verifies beyond the cap refuse loudly instead of looping', () =
   assert.equal(refused.alarm, true);
   const after = runVerifyCommand('node --check lib/auto-accept-certified.js', process.cwd());
   assert.equal(after.unrunnable_cause, 'verify_spawn_cap');
+  const gate = require('../lib/accept-verify-gate').evaluateAcceptVerify({
+    metadata: { verify: 'node --check lib/auto-accept-certified.js' }
+  }, process.cwd());
+  assert.equal(gate.ran, false);
+  assert.match(gate.detail, /verify_spawn_cap/);
   } finally {
     if (prior === undefined) delete process.env[key];
     else process.env[key] = prior;
