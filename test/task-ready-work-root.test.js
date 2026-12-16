@@ -145,6 +145,10 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   const task = p.show();
   assert.equal(task.metadata.work_branch, branch);
   const { evaluateAutoAccept, openPullRequestRefusal } = require('../lib/auto-accept-certified');
+  for (const state of ['closed', 'unknown']) {
+    const metadata = { ...task.metadata, pull_request: { state, number: 107 } };
+    assert.equal(openPullRequestRefusal({ ...task, metadata }, id).reason, 'member_landing_unverified');
+  }
   for (const acceptAll of [true, false]) {
     const held = evaluateAutoAccept(task, { acceptAll });
     assert.equal(held.eligible, false);

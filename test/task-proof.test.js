@@ -35,6 +35,8 @@ test('filtered Node proof rejects file-only and skipped results without discardi
   const make = (stdout, command = filter) => buildVerifiedProof(command, '', () => ({ status: 0, stdout }));
   const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
   assert.equal(make(spec).reason, 'verifier_no_tests');
+  assert.equal(make(spec, "node '--test' '--test-name-pattern=missing' test/example.test.js").reason, 'verifier_no_tests');
+  assert.equal(make(spec, 'node --test --test-name-pattern=missing test/example.test.js && true').ok, false);
   assert.equal(make('', filter + ' > results.txt').reason, 'verifier_no_tests');
   const green = '✔ unrelated (3ms)\nℹ pass 1\n';
   assert.equal(make(green, filter + ' > results.txt && node --test b.test.js').ok, false);
