@@ -311,6 +311,13 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt(Array(9).fill('git diff --check').join(' && ')).commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
   assert.equal(receipt('node --test after.test.cjs').commit, p.git(['rev-parse','HEAD'],p.copy));
+  fs.symlinkSync('../repo/before.test.cjs',path.join(p.copy,'linked.cjs'));
+  fs.symlinkSync('after.test.cjs',path.join(p.copy,'local.cjs'));
+  p.git(['add','linked.cjs','local.cjs'],p.copy);
+  p.git(['commit','-qm','link the two checks'],p.copy);
+  assert.equal(receipt('node --check linked.cjs').commit,null);
+  assert.equal(receipt('test -s linked.cjs').commit,null);
+  assert.equal(receipt('node --check local.cjs').commit,p.git(['rev-parse','HEAD'],p.copy));
   const ready = p.ready(['--work-root',p.copy,'--verify',cross]);
   assert.equal(ready.status, 0, ready.stderr);
   assert.equal(p.show().metadata.work_check_unbound, true);

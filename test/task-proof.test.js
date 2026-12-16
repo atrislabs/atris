@@ -131,6 +131,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
   }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run log -- --test-name-pattern --test').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test --test-name-pattern=parser').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
@@ -143,6 +144,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present missing').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present say').ok, true);
+  const manifestWith = scripts => fs.writeFileSync(manifest, JSON.stringify({scripts}));
+  manifestWith({pretest:'node --test parser.test.js',test:'echo skipped'});
+  assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
+  manifestWith({pretest:'echo preparing',test:'node --test parser.test.js',posttest:'echo done'});
+  assert.equal(run('npm --offline test').ok, true);
   fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
   const failed = run('node --test fails.test.js');
   assert.equal(failed.reason, 'verifier_failed');
