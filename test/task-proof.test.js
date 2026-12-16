@@ -39,6 +39,11 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     "test.skip('skip', () => {}); test.todo('todo');",
   ].join('\n'));
   const run = cmd => buildVerifiedProof(cmd, '', null, { cwd:dir });
+  fs.writeFileSync(path.join(dir, 'skipped.test.js'), "require('node:test').skip('later', () => {});");
+  fs.writeFileSync(path.join(dir, 'show.sh'), 'test "$1" = "-c"\n');
+  assert.equal(run("bash show.sh -c 'node --test --test-name-pattern=missing'").ok, true);
+  assert.equal(run('node --test skipped.test.js').reason, 'verifier_no_tests');
+  assert.equal(run('node --test skipped.test.js && true').ok, false);
   const base = 'node --conditions development --test ';
   for (const option of ['--test-name-pattern=absent', "'--test-name-pattern=skip'", '--test-name-pattern todo']) {
     assert.equal(run(base + option + ' parser.test.js').reason, 'verifier_no_tests', option);
@@ -73,6 +78,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
     bypass: 'true || node --test --test-name-pattern=missing parser.test.js',
     unrelated: 'echo --test-name-pattern=missing',
+    skipped: 'node --test skipped.test.js',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
@@ -82,6 +88,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run bypass').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run skipped').ok, false);
   assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
@@ -93,7 +100,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
 test('filtered Node proof cannot come from log text, other commands or hidden selections', () => {
   const filter = "node --test --test-name-pattern='check' test/example.test.js";
   const make = command => buildVerifiedProof(command, '', () => ({ status: 0, stdout: 'ok 1 - check\n# pass 1\n' }));
-  for (const cmd of [filter, filter + ' && true', filter + ' > results.txt',
+  for (const cmd of ['node --test test/example.test.js', filter, filter + ' && true', filter + ' > results.txt',
     'node --test b.test.js\n' + filter + ' | cat', "bash -c 'node --test --test-name-pattern=missing cases.test.js'",
     ...['npm test --', 'pnpm test', 'env -u NODE_TEST_CONTEXT node --test', 'command node --test',
       'npm --prefix . test --', 'npm --workspace packages/app run check --'].map(prefix =>
@@ -102,7 +109,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
   }
   for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
     'npm config get --test-name-pattern=check', 'node task.js --test --test-name-pattern=check',
-    'node --test test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
+    'node --check test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });
 
 test('a certification rerun needs a matching test, even across multiple files', () => {
@@ -265,11 +272,9 @@ test('non-strict auto-accept rejects free-text test-passed claims until proof wa
   assert.equal(blocked.reason, 'proof_not_executed');
   assert.match(blocked.next_action, /ready --verify/);
 
-  const executed = buildVerifiedProof('node --test test/task-proof.test.js', 'regression covered', () => ({
-    status: 0,
-    stdout: 'ok 1\n',
-    stderr: '',
-  })).proof;
+  const dir = trustedProofRoot('codex');
+  fs.writeFileSync(path.join(dir, 'verified.test.js'), "require('node:test')('works', () => {});");
+  const executed = buildVerifiedProof('node --test verified.test.js', 'regression covered', null, { cwd:dir }).proof;
   assert.equal(taskProofLooksExecuted(executed), true);
 
   const accepted = evaluateAutoAccept(certifiedReviewTaskWithProof(executed), { strictVerify: false });

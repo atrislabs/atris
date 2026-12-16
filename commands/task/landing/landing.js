@@ -443,6 +443,7 @@ function cmdReady(args) {
       result: resultSentence,
       builtWith,
       workRoot,
+      submittedFrom: process.cwd(),
     });
   } catch (err) {
     if (err.code !== 'claim_lost') throw err;

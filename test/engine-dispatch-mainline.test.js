@@ -27,7 +27,7 @@ function room(t, branch = 'main') {
   git(['config', 'user.email', 'test@example.com']);
   fs.writeFileSync(path.join(root, '.gitignore'), '.atris/\natris/runs/\n');
   fs.writeFileSync(path.join(root, 'result.txt'), 'before\n');
-  fs.writeFileSync(path.join(root, 'check.test.cjs'), "require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after\\n');\n");
+  fs.writeFileSync(path.join(root, 'check.test.cjs'), "require('node:test')('result after the build', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after\\n'));\n");
   git(['add', '.']);
   git(['commit', '-qm', 'base']);
   const origin = path.join(dir, 'origin.git');

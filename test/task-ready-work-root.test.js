@@ -227,6 +227,23 @@ test('a later teammate branch needs its own merge when a finished change is sent
   assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(changed, id)?.reason, 'member_landing_unverified');
 });
 
+test('a teammate branch needs a confirmed checkout even if git cannot list worktrees', t => {
+  const p = makeProject(t);
+  const task = p.show();
+  const tools = path.join(p.dir, 'tools');
+  fs.mkdirSync(tools);
+  const env = { PATH: tools + path.delimiter + process.env.PATH };
+  const ready = () => p.atris(['task', 'ready', task.id, '--as', 'builder', '--result', RESULT, '--proof', PROOF], env, p.copy);
+  const git = path.join(tools, 'git');
+  const refuse = pattern => fs.writeFileSync(git, '#!/bin/sh\ncase "$*" in *' + pattern + '*) exit 1;; esac\nPATH="${PATH#*:}" exec git "$@"\n', { mode: 0o755 });
+  refuse('rev-parse');
+  assert.notEqual(ready().status, 0);
+  assert.equal(p.show().status, 'claimed');
+  refuse('worktree');
+  assert.equal(ready().status, 0);
+  assert.equal(p.show().metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),
