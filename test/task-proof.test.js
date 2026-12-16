@@ -50,8 +50,14 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8'), '111', 'each verifier ran once');
   assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
   assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('node --test \\\n --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
   fs.writeFileSync(path.join(dir, 'task.js'), "if (process.env.ATRIS_NODE_TEST_SELECTION) process.exit(1)");
   assert.equal(run('node --trace-warnings task.js --test --test-name-pattern=example').ok, true);
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { log:'node log.js', unit:'node --test' } }));
+  fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
+  assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
 });
 
 test('filtered Node proof cannot come from log text, other commands or hidden selections', () => {
