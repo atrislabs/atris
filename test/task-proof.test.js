@@ -78,6 +78,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('true || cross-env CI=1 node --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run("printf '' | xargs -r node --test --test-name-pattern=missing parser.test.js").ok, false);
   assert.equal(run('true || nohup node --test --test-name-pattern=absent parser.test.js').ok, false);
+  assert.equal(run('node --test parser.test.js skipped.test.js').reason, 'verifier_no_tests');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
   const example = "cat <<'EXAMPLE'\nnode --test missing.test.js\nEXAMPLE\n";
@@ -153,6 +154,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
     assert.equal(make(cmd).reason, 'verifier_selection_unconfirmed', cmd);
   }
   for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
+    'git ls-files -- npm test', 'git ls-files -- node --test',
     'node task.js --test --test-name-pattern=check',
     'node --check test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });

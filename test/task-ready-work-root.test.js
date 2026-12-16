@@ -306,6 +306,7 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt(cross).commit, null);
   assert.equal(receipt('cd ../repo && grep -qx before result.txt').commit, null);
   assert.equal(receipt('git -C ../repo diff --check').commit, null);
+  assert.equal(receipt('GIT_DIR=../repo/.git GIT_WORK_TREE=../repo git diff --check').commit, null);
   assert.equal(receipt('git diff --check').commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt(Array(9).fill('git diff --check').join(' && ')).commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
