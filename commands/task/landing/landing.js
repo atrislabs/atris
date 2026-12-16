@@ -467,22 +467,31 @@ function cmdReady(args) {
   if (usedVerify) stampReadyVerifyMetadata(taskDb, db, taskId, usedVerify);
   const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title);
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
-  const agentCertified = result.event.payload.agent_certified === true;
   const projectionTask = taskFromProjection(projection, taskId)
     || compactTaskFromProjection(projection, taskId)
     || result.row;
+  // Keep the recorded review passes. A held handoff still cannot advance.
+  const hold = openPullRequestRefusal({ ...projectionTask, ...result.row }, taskId);
+  const agentCertified = !hold && result.event.payload.agent_certified === true;
   const verifierTask = taskWithReviewEvidence(taskWithAgentCertification(projectionTask, agentCertified), {
     proof: String(proof),
     lesson: typeof lesson === 'string' ? lesson : '',
     nextTask: nextTaskInput.nextTask,
   });
-  const reviewChat = taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
+  const reviewChat = !hold && taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
   const autolandLib = require('../../../lib/autoland');
   const workspaceRoot = taskDb.workspaceRoot();
   const autolandOn = autolandLib.liveAcceptAuthorization(workspaceRoot).ok;
   const whenLands = autolandLib.whenAutolandLands(workspaceRoot);
   const needsExternalVerifier = Boolean(usedVerify && !verifyAutoCertifyAllowed);
-  const handoff = {
+  const handoff = hold ? {
+    native_goal_status: 'needs_landing_review',
+    career_xp_status: 'pending_human_accept',
+    next_action: 'resolve_landing_hold',
+    reason: hold.reason,
+    next_action_detail: hold.next_action,
+    rule: require('../../../lib/voice-gate').plainLandingReason(hold.reason) + '.',
+  } : {
     native_goal_status: agentCertified ? 'agent_certified' : 'needs_second_agent_review',
     career_xp_status: 'pending_human_accept',
     next_action: agentCertified ? certifiedReviewNextAction(nextTaskInput.nextTask) : 'agent_review_again',
@@ -511,7 +520,13 @@ function cmdReady(args) {
   if (readyPolicyGate.gate.advisories.length) handoff.policy_gate = readyPolicyGate.gate;
   if (wantsJson(args)) {
     const taskCard = compactTaskFromProjection(projection, taskId);
-    const nextCommand = handoff.review_chat_command
+    if (hold && taskCard?.review) {
+      taskCard.review.handoff = handoff;
+      taskCard.review.agent_certified = false;
+    }
+    const nextCommand = hold
+      ? `atris task show ${taskRef(taskCard || result.row || taskId)}`
+      : handoff.review_chat_command
       || (agentCertified
         ? `atris task accept ${taskRef(taskCard || result.row || taskId)}`
         : `atris task reviews`);
@@ -541,6 +556,7 @@ function cmdReady(args) {
           selected_ref: taskRef(taskCard || result.row || taskId),
           version: result.event.version,
           agent_certified: agentCertified,
+          ...(hold ? { handoff } : {}),
         },
         next_command: nextCommand,
       }),
@@ -548,13 +564,13 @@ function cmdReady(args) {
     );
     return;
   }
-  console.log(`ready for approval ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
+  console.log(`${hold ? 'proof saved for review' : 'ready for approval'} ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
   if (resultTrace) console.log('Result trace recorded.');
   warnStaleMemberExport(actor, wantsJson(args));
   console.log(handoff.rule);
-  if (!verifyAutoCertifyAllowed) {
+  if (!hold && !verifyAutoCertifyAllowed) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId) || result.row || taskId);
-    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or git diff --check, or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
+    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
   }
   for (const hint of policyHints) {
     console.log(`policy (${hint.id}): ${hint.hint}`);

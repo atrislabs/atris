@@ -158,8 +158,12 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   const branch = 'codex/member-operate/builder/' + id.toLowerCase();
   p.git(['branch', '-m', branch], p.copy);
   const submit = ['--work-root', p.copy, '--verify', 'node --test after.test.cjs'];
-  const ready = p.ready(submit);
+  const ready = p.ready([...submit, '--json']);
   assert.equal(ready.status, 0, ready.stderr);
+  const card = JSON.parse(ready.stdout);
+  assert.equal(card.handoff.reason, 'member_landing_unverified');
+  assert.match(card.handoff.next_action_detail, /--pr-url.*--pr-number/);
+  assert.match(card.next_command, /^atris task show /);
   const task = p.show();
   assert.equal(task.metadata.work_branch, branch);
   const { evaluateAutoAccept, openPullRequestRefusal } = require('../lib/auto-accept-certified');
@@ -265,8 +269,12 @@ test('a teammate branch needs a clean hand-in even when its previous commit land
   p.git(['commit', '-qm', 'test from subfolder'], p.copy);
   p.git(['merge', '--ff-only', p.git(['rev-parse', 'HEAD'], p.copy)]);
   fs.writeFileSync(path.join(p.copy, 'unsaved.js'), 'module.exports = true;');
-  const submitted = p.ready(['--work-root', path.join(p.copy, 'sub'), '--verify', 'node --test check.test.cjs']);
+  const submitted = p.ready(['--work-root', path.join(p.copy, 'sub'), '--verify', 'node --test check.test.cjs', '--json', '--full']);
   assert.equal(submitted.status, 0, submitted.stderr);
+  const saved = JSON.parse(submitted.stdout);
+  assert.equal(saved.handoff.reason, 'uncommitted_handoff');
+  assert.equal(saved.agent_certified, false);
+  assert.equal(saved.task.review.handoff.native_goal_status, 'needs_landing_review');
   const task = p.show();
   assert.equal(task.metadata.work_dirty, true);
   const check = require('../lib/auto-accept-certified').openPullRequestRefusal;
@@ -345,8 +353,11 @@ test('changing into main or naming a test there cannot certify the worker checko
 
 test('a shell pipeline has local evidence and explains how to get an independent check', t => {
   const p = makeProject(t);
+  require('../lib/autoland').writePolicy(p.root, { enabled: true, enabled_by: 'test' });
   const ready = p.ready(['--work-root',p.copy,'--verify','git show HEAD:result.txt | grep -qx after']);
   assert.equal(ready.status,0,ready.stderr);
+  assert.match(ready.stdout, /review the local result/);
+  assert.doesNotMatch(ready.stdout, /will accept|and accepts|ready for approval/);
   const task = p.show();
   const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);
   assert.equal(held.reason, 'verification_command_unsupported');
