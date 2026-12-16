@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { spawnSync } = require('node:child_process');
 const { writeTaskReceipt } = require('../lib/task-receipt');
+const { buildVerifiedProof } = require('../lib/task-proof');
 const { extractReceiptEvidence } = require('../lib/receipt-evidence');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 const { withTaskReadyResult } = require('./helpers/task-result');
@@ -169,7 +170,7 @@ test('writeTaskReceipt still writes a receipt when the verifier fails', () => {
   }
 });
 
-test('writeTaskReceipt runs the check on the node running atris, not an older node first on PATH', () => {
+test('checks use the running Node and preserve mission guards without loading a new profile', () => {
   const dir = makeTempDir();
   const fakeBin = path.join(dir, 'fake-bin');
   fs.mkdirSync(fakeBin);
@@ -181,6 +182,13 @@ test('writeTaskReceipt runs the check on the node running atris, not an older no
     const receipt = writeTaskReceipt({ taskId: 'CLI-902', command: 'node -p process.execPath', root: dir });
     assert.equal(receipt.passed, true);
     assert.equal(receipt.output, process.execPath);
+    const guard = path.join(dir, 'atris-mission-git-test');
+    fs.mkdirSync(guard);
+    fs.writeFileSync(path.join(guard, 'git'), '#!/bin/sh\nexit 42\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, '.bash_profile'), 'git() { return 71; }\n');
+    process.env.PATH += path.delimiter + guard;
+    assert.equal(writeTaskReceipt({ taskId: 'CLI-902', command: 'git --version', root: dir }).exit, 42);
+    assert.equal(buildVerifiedProof('git --version', '', null, { cwd: dir }).exit, 42);
   } finally {
     process.env.PATH = saved.PATH;
     process.env.HOME = saved.HOME;

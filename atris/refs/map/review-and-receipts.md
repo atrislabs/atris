@@ -2,6 +2,8 @@
 
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+`buildVerifiedProof` in `lib/task-proof.js` and `writeTaskReceipt` in `lib/task-receipt.js` run checks with the worker's tools. A login profile can change which Git runs during review. Keep the mission guard first when selecting Node. The two paths share a regression test in `test/task-receipt.test.js`.
+
 Before a project's first commit, `readyTask` in `lib/task-db.js` lets a local check in the project folder go to a person. `submittedCheckout` in `lib/task-receipt.js` confirms the initial branch and absence of Git refs. It records uncommitted work so automatic approval stays blocked. A named copy, pull request or known starting commit still needs a revision. See `test/falsifier-probe.test.js`.
 
 The first submission records the copy even if another teammate claimed the task. `openPullRequestRefusal` checks the recorded teammate branch for a merge. In `lib/job-code-verify.js`, `jobCode` keeps a checked submission on its recorded commit even when the task began there. See `test/golden-path-e2e.test.js` and `test/job-code-verify-lib.test.js`.
