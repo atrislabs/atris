@@ -156,7 +156,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   manifestWith({pretest:'node --test parser.test.js',test:'echo skipped'});
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
-  for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"']) {
+  for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"',
+    'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"']) {
     manifestWith({test});
     assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed',test);
   }
@@ -168,6 +169,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
   manifestWith({test:'node assert.cjs ok'});
   assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'false || node assert.cjs ok'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'node assert.cjs broken || true'});
+  assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
   manifestWith({test:'node assert.cjs broken'});
   assert.equal(run('npm --offline test').reason,'verifier_failed');
   manifestWith({pretest:'echo preparing',test:'node --test parser.test.js',posttest:'echo done'});
