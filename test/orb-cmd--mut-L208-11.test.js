@@ -16,7 +16,7 @@ test('orb pick 1 prints the first displayed move and its prompt', async () => {
   const output = [];
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = fs.mkdtempSync(path.join(root, 'home-'));
     process.env.PATH = root;
     process.chdir(root);
     fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
