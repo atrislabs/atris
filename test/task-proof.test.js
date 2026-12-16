@@ -57,8 +57,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
   assert.equal(run(base + "--test-skip-pattern='.*' parser.test.js").reason, 'verifier_no_tests');
   assert.equal(run(base + "--test-skip-pattern='skip' parser.test.js").ok, true);
-  assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_selection_unconfirmed');
-  assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_no_tests');
+  assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
+  assert.equal(run('node --test --test-name-pattern=parser parser.test.js >/dev/null').ok, true);
   assert.equal(run('node --test \\\n --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
   fs.writeFileSync(path.join(dir, 'task.js'), "if (process.argv[2] !== '--test') process.exit(1)");
   const ordinary = 'node --trace-warnings task.js --test --test-name-pattern=example';
@@ -68,10 +69,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run(ordinary + ' || node --test --test-name-pattern=missing parser.test.js').ok, false);
   fs.writeFileSync(path.join(dir, 'wrapper.js'),
     "require('node:child_process').execFileSync(process.execPath, ['--test', process.argv[2], 'parser.test.js']);");
-  assert.equal(run('node wrapper.js --test-name-pattern=missing').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('node wrapper.js --test-name-pattern=missing').reason, 'verifier_no_tests');
   const fromEnv = buildVerifiedProof('node --test "$FILTER" parser.test.js', '', (cmd, args, options) =>
     spawnSync(cmd, args, { ...options, env:{ ...options.env, FILTER:'--test-name-pattern=absent' } }), { cwd:dir });
-  assert.equal(fromEnv.reason, 'verifier_selection_unconfirmed');
+  assert.equal(fromEnv.reason, 'verifier_no_tests');
+  assert.equal(run('GREP=grep; "$GREP" -q test parser.test.js').ok, true);
+  assert.equal(run('true || cross-env CI=1 node --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
   const example = "cat <<'EXAMPLE'\nnode --test missing.test.js\nEXAMPLE\n";
@@ -112,8 +115,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
-  assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
-  assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
+  assert.equal(run('npm --offline run unit -- --test-name-pattern=parser parser.test.js').ok, true);
+  assert.equal(run('npm --offline test').reason, 'verifier_no_tests');
   assert.equal(run('npm --offline run bypass').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run skipped').ok, false);
   assert.equal(run('npm --offline run unrelated || npm --offline test -- --test-name-pattern=missing').ok, false);

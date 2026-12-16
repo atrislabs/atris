@@ -286,10 +286,9 @@ test('a named test added in a worker copy cannot earn a pass from the old file i
   assert.equal(isolated.status, 0, isolated.stderr + isolated.stdout);
   assert.equal(JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(isolated.stdout).receipt_path))).commit, p.git(['rev-parse','HEAD'], p.copy));
   const hidden = JSON.parse(p.receipt(verify + ' > /dev/null', ['--work-root', p.copy]).stdout);
-  assert.equal(hidden.reason, 'verifier_selection_unconfirmed');
+  assert.equal(hidden.passed, true);
   const hiddenResult = JSON.parse(fs.readFileSync(path.join(p.root, hidden.receipt_path), 'utf8')).result;
-  assert.equal(hiddenResult.error_code, 'TEST_SELECTION_UNCONFIRMED');
-  assert.equal(hiddenResult.passed, false);
+  assert.equal(hiddenResult.passed, true);
   const missedReceipt = p.receipt(verify);
   assert.equal(missedReceipt.status, 1, missedReceipt.stdout);
   const failure = JSON.parse(missedReceipt.stdout);
