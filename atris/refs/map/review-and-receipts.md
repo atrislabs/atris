@@ -2,6 +2,8 @@
 
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+For a worker handoff, `readyWorkRoot` in `commands/task/landing/landing.js` resolves the copy for both `task ready` and `task receipt`. The check runs there and saves its result in the caller's project. `nodeTestSelectionIssue` in `lib/task-proof.js` checks the full Node summary before the receipt is shortened. `openPullRequestRefusal` in `lib/auto-accept-certified.js` holds a submitted request until it is linked or its merge is recorded. A note alone cannot prove a merge.
+
 ## Search shortcuts: Modular commands
 
 ```bash

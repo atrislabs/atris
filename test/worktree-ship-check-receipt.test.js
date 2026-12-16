@@ -17,6 +17,7 @@ const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
 
 function runCli(args, cwd) {
   const env = { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_SHIP_SKIP_NETS: '1' };
+  delete env.NODE_TEST_CONTEXT;
   return spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: 'utf8', timeout: 60000, env });
 }
 
@@ -49,21 +50,25 @@ function setup(t) {
   const start = runCli(['worktree', 'start', '--agent', 'codex-shipper', '--task', 'ship check', '--path', copy], repo);
   assert.equal(start.status, 0, start.stderr || start.stdout);
   fs.appendFileSync(path.join(copy, 'README.md'), 'changed\n');
-  return { copy, remote, git };
+  const ship = (verify) => {
+    const result = runCli(['worktree', 'ship', '--message', 'change', '--verify', verify, '--no-pr'], copy);
+    const ref = 'refs/heads/' + git(['branch', '--show-current'], copy);
+    assert.equal(spawnSync('git', ['--git-dir', remote, 'show-ref', '--verify', '--quiet', ref]).status, 1, 'nothing was pushed');
+    return result;
+  };
+  return { copy, ship };
 }
 
-test('ship stops on atris check exit 3: not proven here, never a pass', (t) => {
-  const { copy, remote, git } = setup(t);
-  const result = runCli(['worktree', 'ship', '--message', 'change', '--verify', 'node needs-lane.js', '--no-pr'], copy);
-  assert.equal(result.status, 3, result.stdout + result.stderr);
-  assert.match(result.stderr, /needs the no-screen lane/);
-  const branch = git(['branch', '--show-current'], copy);
-  assert.notEqual(spawnSync('git', ['--git-dir', remote, 'show-ref', '--verify', `refs/heads/${branch}`]).status, 0, 'nothing was pushed');
-});
-
-test('a stray exit 3 without the line is a plain failure, as before', (t) => {
-  const { copy } = setup(t);
-  const result = runCli(['worktree', 'ship', '--message', 'change', '--verify', 'node stray-three.js', '--no-pr'], copy);
-  assert.notEqual(result.status, 0);
-  assert.notEqual(result.status, 3);
-});
+for (const [verify, status, message] of [
+  ['node needs-lane.js', 3, /needs the no-screen lane/],
+  ['node --test --test-name-pattern=missing cases.test.js', 1, /no matching test/],
+  ['node stray-three.js', 1, null],
+]) {
+  test('ship blocks an unproven check before pushing: ' + verify, (t) => {
+    const { copy, ship } = setup(t);
+    fs.writeFileSync(path.join(copy, 'cases.test.js'), "require('node:test')('other', () => {});\n");
+    const result = ship(verify);
+    assert.equal(result.status, status, result.stdout + result.stderr);
+    if (message) assert.match(result.stderr, message);
+  });
+}

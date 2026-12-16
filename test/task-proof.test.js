@@ -15,7 +15,8 @@ const {
   buildVerifiedProof,
   PROOF_COMMAND_NOT_RUN,
 } = require('../lib/task-proof');
-const { evaluateAutoAccept } = require('../lib/auto-accept-certified');
+const { evaluateAutoAccept, runVerifyCommand } = require('../lib/auto-accept-certified');
+const { evaluateAcceptVerify } = require('../lib/accept-verify-gate');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 const { withTaskReadyResult } = require('./helpers/task-result');
 
@@ -28,6 +29,41 @@ function makeTempDir() {
 function cleanupTempDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
+
+test('filtered Node proof rejects file-only and skipped results without discarding a real match', () => {
+  const filter = "node --test --test-name-pattern='check' test/example.test.js";
+  const make = (stdout, command = filter) => buildVerifiedProof(command, '', () => ({ status: 0, stdout }));
+  const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
+  assert.equal(make(spec).reason, 'verifier_no_tests');
+  assert.equal(make('', filter + ' > results.txt').reason, 'verifier_no_tests');
+  assert.equal(make('✔ other (2ms)\nℹ pass 1\n', 'node --test example.js --test-name-pattern=check').ok, false);
+  assert.equal(make('1..0\n# tests 0\n# pass 0\n').reason, 'verifier_no_tests');
+  assert.equal(make('ok 1 - check # SKIP\nok 2 - test/example.test.js\n# pass 1\n').ok, false);
+  assert.equal(make('ok 1 - test/example.test.js\nok 2 - check works\n# pass 2\n').ok, true);
+  assert.equal(make('✔ check package.json (2ms)\nℹ pass 1\n').ok, true);
+  assert.equal(make('✔ check app.js (2ms)\nℹ pass 1\n').ok, true);
+  assert.equal(make(spec, 'node --test test/example.test.js').ok, true);
+  assert.equal(make('✔ check (2ms)\n' + 'log\n'.repeat(200) + 'ℹ pass 1\n').ok, true);
+});
+
+test('a certification rerun needs a matching test, even across multiple files', () => {
+  const dir = makeTempDir();
+  try {
+    fs.writeFileSync(path.join(dir, 'one.test.js'), "require('node:test')('other', () => {});\n");
+    fs.writeFileSync(path.join(dir, 'two.test.js'), "require('node:test')('wanted', () => {});\n");
+    fs.writeFileSync(path.join(dir, 'with space.test.js'), "require('node:test').skip('wanted', () => {});\n");
+    const glob = buildVerifiedProof("node --test --test-name-pattern=absent *.test.js", '', null, { cwd: dir });
+    assert.equal(glob.reason, 'verifier_no_tests', JSON.stringify(glob));
+    const miss = runVerifyCommand('node --test --test-name-pattern absent one.test.js two.test.js', dir);
+    assert.equal(miss.ok, false);
+    assert.equal(miss.reason, 'verify_no_tests');
+    assert.match(miss.stderr, /no matching test/);
+    const hit = runVerifyCommand('node --test --test-name-pattern=wanted one.test.js two.test.js', dir);
+    assert.equal(hit.ok, true, JSON.stringify(hit));
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
 
 let proofTrustRoot;
 
@@ -92,6 +128,20 @@ function certifiedReviewTaskWithProof(proof) {
     ],
   };
 }
+
+test('a trusted worker cannot land a file-only result through any review mode', () => {
+  const task = certifiedReviewTaskWithProof('node --test checks.test.js passed');
+  fs.writeFileSync(path.join(task.workspace_root, 'checks.test.js'), "require('node:test')('other', () => {});\n");
+  task.metadata.verify = 'node --test --test-name-pattern=missing checks.test.js';
+  for (const acceptAll of [true, false]) {
+    const approval = evaluateAutoAccept(task, { acceptAll });
+    assert.equal(approval.eligible, false, JSON.stringify(approval));
+    assert.equal(approval.reason, 'verify_no_tests');
+  }
+  const human = evaluateAcceptVerify(task, task.workspace_root);
+  assert.equal(human.ok, false);
+  assert.match(human.detail, /no matching test/);
+});
 
 test('task proof helper rejects generic or vague completion proof', () => {
   for (const proof of ['', 'done', 'ok', 'looks good', 'I finished the implementation and checked it', 'Proof: done', 'Archived from Tasks focus by human: Raw task']) {
@@ -207,56 +257,47 @@ test('namedUnrunProofCommand spots npm test, node --test, and git diff --check u
   assert.equal(unrunNamedProofCommandIssue('npm test passed', 'npm test'), null);
 });
 
-test('task ready fails when --proof names a command this process did not run', () => {
+function proofTask(t, title, { git = false } = {}) {
   const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    const add = runCli(['task', 'add', 'Named command must have run', '--json'], { cwd: dir, env });
-    assert.equal(add.status, 0, add.stderr);
-    const ref = JSON.parse(add.stdout).task.display_id;
+  t.after(() => cleanupTempDir(dir));
+  fs.mkdirSync(path.join(dir, 'atris'));
+  if (git) runGit(['init'], dir);
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_AGENT_ID: 'codex' };
+  const run = (...args) => runCli(['task', ...args], { cwd: dir, env });
+  const add = (label) => {
+    const result = run('add', label, '--json');
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).task.display_id;
+  };
+  return { ref: add(title), run, add };
+}
 
-    const lied = runCli(['task', 'ready', ref, '--proof', 'npm test passed; run_id=123456789', '--json'], { cwd: dir, env });
-    assert.equal(lied.status, 2);
-    assert.match(lied.stdout, /"reason":"proof_command_not_run"|"reason": "proof_command_not_run"/);
-    assert.match(lied.stdout, /this process did not run it/);
-    assert.doesNotMatch(lied.stdout + lied.stderr, /\?|say yes|Describe /);
+test('task ready fails when --proof names a command this process did not run', (t) => {
+  const { ref, run } = proofTask(t, 'Named command must have run');
+  const lied = run('ready', ref, '--proof', 'npm test passed; run_id=123456789', '--json');
+  assert.equal(lied.status, 2);
+  assert.match(lied.stdout, /"reason":"proof_command_not_run"|"reason": "proof_command_not_run"/);
+  assert.match(lied.stdout, /this process did not run it/);
+  assert.doesNotMatch(lied.stdout + lied.stderr, /\?|say yes|Describe /);
 
-    const honest = runCli(['task', 'ready', ref, '--proof', 'Receipt saved at atris/runs/proof.json', '--json'], { cwd: dir, env });
-    assert.equal(honest.status, 0, honest.stderr);
-  } finally {
-    cleanupTempDir(dir);
-  }
+  const honest = run('ready', ref, '--proof', 'Receipt saved at atris/runs/proof.json', '--json');
+  assert.equal(honest.status, 0, honest.stderr);
 });
 
-test('task ready accepts a named command only after --verify ran it', () => {
-  const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    runGit(['init'], dir);
-    const add = runCli(['task', 'add', 'Verify must cover the named command', '--json'], { cwd: dir, env });
-    assert.equal(add.status, 0, add.stderr);
-    const ref = JSON.parse(add.stdout).task.display_id;
+test('task ready accepts a named command only after --verify ran it', (t) => {
+  const { ref, run } = proofTask(t, 'Verify must cover the named command', { git: true });
+  const mismatch = run('ready', ref,
+    '--verify', 'true',
+    '--no-falsify-check',
+    '--proof', 'npm test passed',
+    '--json',
+  );
+  assert.equal(mismatch.status, 2);
+  assert.match(mismatch.stdout, /proof_command_not_run/);
 
-    const mismatch = runCli([
-      'task', 'ready', ref,
-      '--verify', 'true',
-      '--no-falsify-check',
-      '--proof', 'npm test passed',
-      '--json',
-    ], { cwd: dir, env });
-    assert.equal(mismatch.status, 2);
-    assert.match(mismatch.stdout, /proof_command_not_run/);
-
-    const ok = runCli(['task', 'ready', ref, '--verify', 'git diff --check', '--json'], { cwd: dir, env });
-    assert.equal(ok.status, 0, ok.stderr);
-    assert.match(JSON.parse(ok.stdout).task.review.proof, /\[verified\] `git diff --check` passed \(exit 0\)/);
-  } finally {
-    cleanupTempDir(dir);
-  }
+  const ok = run('ready', ref, '--verify', 'git diff --check', '--json');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(JSON.parse(ok.stdout).task.review.proof, /\[verified\] `git diff --check` passed \(exit 0\)/);
 });
 
 test('buildVerifiedProof refuses to vouch for a failing or empty command', () => {
@@ -270,103 +311,55 @@ test('buildVerifiedProof refuses to vouch for a failing or empty command', () =>
   assert.equal(empty.reason, 'verify_command_required');
 });
 
-test('task ready --verify runs the command and gates on its exit code', () => {
-  const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+test('task ready --verify runs the command and gates on its exit code', (t) => {
+  const { ref, run } = proofTask(t, 'Verify must run');
+  const failReady = run('ready', ref, '--verify', 'exit 3');
+  assert.equal(failReady.status, 1);
+  assert.match(failReady.stderr, /verifier failed/);
 
-    // Failing verifier must block ready (no --proof escape hatch was given).
-    const failAdd = runCli(['task', 'add', 'Verify must run', '--json'], { cwd: dir, env });
-    assert.equal(failAdd.status, 0, failAdd.stderr);
-    const failRef = JSON.parse(failAdd.stdout).task.display_id;
-    const failReady = runCli(['task', 'ready', failRef, '--verify', 'exit 3'], { cwd: dir, env });
-    assert.equal(failReady.status, 1);
-    assert.match(failReady.stderr, /verifier failed/);
-
-    // Passing verifier marks ready with executed proof.
-    const okReady = runCli(['task', 'ready', failRef, '--verify', 'true', '--no-falsify-check', '--json'], { cwd: dir, env });
-    assert.equal(okReady.status, 0, okReady.stderr);
-    const okTask = JSON.parse(okReady.stdout).task;
-    assert.match(okTask.review.proof, /\[verified\] `true` passed \(exit 0\)/);
-  } finally {
-    cleanupTempDir(dir);
-  }
+  // Passing verifier marks ready with executed proof.
+  const okReady = run('ready', ref, '--verify', 'true', '--no-falsify-check', '--json');
+  assert.equal(okReady.status, 0, okReady.stderr);
+  const okTask = JSON.parse(okReady.stdout).task;
+  assert.match(okTask.review.proof, /\[verified\] `true` passed \(exit 0\)/);
 });
 
-test('task ready --verify warns when autoland cannot re-run the verifier', () => {
-  const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    const add = runCli(['task', 'add', 'Warn on unsafe verifier', '--json'], { cwd: dir, env });
-    assert.equal(add.status, 0, add.stderr);
-    const ref = JSON.parse(add.stdout).task.display_id;
-
-    const ready = runCli(['task', 'ready', ref, '--verify', 'true', '--no-falsify-check'], { cwd: dir, env });
-    assert.equal(ready.status, 0, ready.stderr);
-    assert.match(ready.stdout, /note: this verify command is outside the auto-certify allowlist/);
-    assert.match(ready.stdout, new RegExp(`atris task review-chat ${ref} --as <reviewer>`));
-  } finally {
-    cleanupTempDir(dir);
-  }
+test('task ready --verify warns when autoland cannot re-run the verifier', (t) => {
+  const { ref, run } = proofTask(t, 'Warn on unsafe verifier');
+  const ready = run('ready', ref, '--verify', 'true', '--no-falsify-check');
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.match(ready.stdout, /note: this verify command is outside the auto-certify allowlist/);
+  assert.match(ready.stdout, new RegExp(`atris task review-chat ${ref} --as <reviewer>`));
 });
 
-test('task ready --verify stays quiet for git diff --check', () => {
-  const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    runGit(['init'], dir);
-    const add = runCli(['task', 'add', 'No warning on safe verifier', '--json'], { cwd: dir, env });
-    assert.equal(add.status, 0, add.stderr);
-    const ref = JSON.parse(add.stdout).task.display_id;
-
-    const ready = runCli(['task', 'ready', ref, '--verify', 'git diff --check'], { cwd: dir, env });
-    assert.equal(ready.status, 0, ready.stderr);
-    assert.doesNotMatch(ready.stdout, /outside the auto-certify allowlist/);
-  } finally {
-    cleanupTempDir(dir);
-  }
+test('task ready --verify stays quiet for git diff --check', (t) => {
+  const { ref, run } = proofTask(t, 'No warning on safe verifier', { git: true });
+  const ready = run('ready', ref, '--verify', 'git diff --check');
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.doesNotMatch(ready.stdout, /outside the auto-certify allowlist/);
 });
 
-test('task CLI blocks weak ready proof, positive reviews without proof, and bare done', () => {
-  const dir = makeTempDir();
-  const dbPath = path.join(dir, 'tasks.db');
-  const env = { ATRIS_TASKS_DB: dbPath, ATRIS_AGENT_ID: 'codex' };
-  try {
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    const add = runCli(['task', 'add', 'Proof gate task', '--json'], { cwd: dir, env });
-    assert.equal(add.status, 0, add.stderr);
-    const ref = JSON.parse(add.stdout).task.display_id;
+test('task CLI blocks weak ready proof, positive reviews without proof, and bare done', (t) => {
+  const { ref, run, add } = proofTask(t, 'Proof gate task');
+  const bareDoneRef = add('Bare done must not pass');
+  const bareDone = run('done', bareDoneRef, '--json');
+  assert.equal(bareDone.status, 2);
+  assert.match(bareDone.stdout, /weak_proof/);
 
-    const bareDoneAdd = runCli(['task', 'add', 'Bare done must not pass', '--json'], { cwd: dir, env });
-    assert.equal(bareDoneAdd.status, 0, bareDoneAdd.stderr);
-    const bareDoneRef = JSON.parse(bareDoneAdd.stdout).task.display_id;
-    const bareDone = runCli(['task', 'done', bareDoneRef, '--json'], { cwd: dir, env });
-    assert.equal(bareDone.status, 2);
-    assert.match(bareDone.stdout, /weak_proof/);
+  const strongDone = run('done', bareDoneRef, '--proof', 'node --test test/task-proof.test.js passed', '--json');
+  assert.equal(strongDone.status, 0, strongDone.stderr);
 
-    const strongDone = runCli(['task', 'done', bareDoneRef, '--proof', 'node --test test/task-proof.test.js passed', '--json'], { cwd: dir, env });
-    assert.equal(strongDone.status, 0, strongDone.stderr);
+  const weakReady = run('ready', ref, '--proof', 'done', '--json');
+  assert.equal(weakReady.status, 2);
+  assert.match(weakReady.stdout, /"reason":"weak_proof"|"reason": "weak_proof"/);
 
-    const weakReady = runCli(['task', 'ready', ref, '--proof', 'done', '--json'], { cwd: dir, env });
-    assert.equal(weakReady.status, 2);
-    assert.match(weakReady.stdout, /"reason":"weak_proof"|"reason": "weak_proof"/);
+  const strongReady = run('ready', ref, '--proof', 'node --test test/task-proof.test.js passed', '--json');
+  assert.equal(strongReady.status, 2);
+  assert.match(strongReady.stdout, /"reason":"proof_command_not_run"|"reason": "proof_command_not_run"/);
 
-    const strongReady = runCli(['task', 'ready', ref, '--proof', 'node --test test/task-proof.test.js passed', '--json'], { cwd: dir, env });
-    assert.equal(strongReady.status, 2);
-    assert.match(strongReady.stdout, /"reason":"proof_command_not_run"|"reason": "proof_command_not_run"/);
-
-    const review = runCli(['task', 'review', ref, '--reward', '1', '--json'], { cwd: dir, env });
-    assert.equal(review.status, 2);
-    assert.match(review.stdout, /weak_proof/);
-  } finally {
-    cleanupTempDir(dir);
-  }
+  const review = run('review', ref, '--reward', '1', '--json');
+  assert.equal(review.status, 2);
+  assert.match(review.stdout, /weak_proof/);
 });
 
 test('tailText keeps the head of a long failure log, not just the tail', () => {

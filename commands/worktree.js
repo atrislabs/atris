@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
-const { checkSkippedHere } = require('../lib/task-proof');
+const { checkSkippedHere, nodeTestSelectionIssue } = require('../lib/task-proof');
 const { stampLatestOpenBriefForWorktree } = require('../lib/brief-ledger');
 const { installKeep, removeKeep } = require('../lib/campaign-keep');
 const { isConductorUntracked } = require('../lib/conductor-artifacts');
@@ -377,6 +377,8 @@ function shipWorktree(args) {
       if (verifyResult.status !== 0) {
         throw new Error((verifyResult.stderr || verifyResult.stdout || `${verify} failed`).trim());
       }
+      const issue = nodeTestSelectionIssue(verify, verifyResult, root);
+      if (issue) throw new Error(issue);
     }
     const afterVerifyRows = dryRun ? [] : statusSnapshot(root);
     const verifyDelta = newStatusRows(beforeVerify, afterVerifyRows);
