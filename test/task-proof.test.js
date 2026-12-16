@@ -15,7 +15,7 @@ const {
   buildVerifiedProof,
   PROOF_COMMAND_NOT_RUN,
 } = require('../lib/task-proof');
-const { evaluateAutoAccept } = require('../lib/auto-accept-certified');
+const { evaluateAutoAccept, runVerifyCommand } = require('../lib/auto-accept-certified');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 const { withTaskReadyResult } = require('./helpers/task-result');
 
@@ -28,6 +28,35 @@ function makeTempDir() {
 function cleanupTempDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
+
+test('filtered Node proof rejects file-only and skipped results without discarding a real match', () => {
+  const filter = "node --test --test-name-pattern='check' test/example.test.js";
+  const make = (stdout, command = filter) => buildVerifiedProof(command, '', () => ({ status: 0, stdout }));
+  const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
+  assert.equal(make(spec).reason, 'verifier_no_tests');
+  assert.equal(make('1..0\n# tests 0\n# pass 0\n').reason, 'verifier_no_tests');
+  assert.equal(make('ok 1 - check # SKIP\nok 2 - test/example.test.js\n# pass 1\n').ok, false);
+  assert.equal(make('ok 1 - test/example.test.js\nok 2 - check works\n# pass 2\n').ok, true);
+  assert.equal(make('✔ check package.json (2ms)\nℹ pass 1\n').ok, true);
+  assert.equal(make(spec, 'node --test test/example.test.js').ok, true);
+  assert.equal(make('✔ check (2ms)\n' + 'log\n'.repeat(200) + 'ℹ pass 1\n').ok, true);
+});
+
+test('a certification rerun needs a matching test, even across multiple files', () => {
+  const dir = makeTempDir();
+  try {
+    fs.writeFileSync(path.join(dir, 'one.test.js'), "require('node:test')('other', () => {});\n");
+    fs.writeFileSync(path.join(dir, 'two.test.js'), "require('node:test')('wanted', () => {});\n");
+    const miss = runVerifyCommand('node --test --test-name-pattern absent one.test.js two.test.js', dir);
+    assert.equal(miss.ok, false);
+    assert.equal(miss.reason, 'verify_no_tests');
+    assert.match(miss.stderr, /no matching test/);
+    const hit = runVerifyCommand('node --test --test-name-pattern=wanted one.test.js two.test.js', dir);
+    assert.equal(hit.ok, true, JSON.stringify(hit));
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
 
 let proofTrustRoot;
 

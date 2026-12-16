@@ -82,7 +82,8 @@ function makeProject() {
     return other;
   };
   const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
-  return { dir, root, copy, git, show, ready, addCopy, cleanup };
+  const receipt = (verify, extra = [], extraEnv = {}) => atris(['task', 'receipt', id, '--verify', verify, '--json', ...extra], extraEnv);
+  return { dir, root, copy, git, show, ready, receipt, addCopy, cleanup };
 }
 
 test('--work-root records the commit of the copy the builder built in', () => {
@@ -149,6 +150,45 @@ test('--work-root pointing at a missing folder stops with a plain line and leave
 });
 
 // A check that passes in the main folder and fails in the copy must not pass the copy's job.
+test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', () => {
+  const p = makeProject();
+  try {
+    fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),
+      "require('node:test')('worker proof', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after'));\n");
+    p.git(['commit', '-qam', 'add the named test'], p.copy);
+    const verify = "node --test --test-name-pattern='worker proof' after.test.cjs";
+    const missedReceipt = p.receipt(verify);
+    assert.equal(missedReceipt.status, 1, missedReceipt.stdout);
+    const failure = JSON.parse(missedReceipt.stdout);
+    assert.equal(failure.passed, false);
+    assert.equal(failure.reason, 'verifier_no_tests');
+    assert.match(failure.error, /no matching test/i);
+    const verified = p.receipt(verify, ['--work-root', p.copy], { ATRIS_WORK_ROOT: p.root });
+    assert.equal(verified.status, 0, verified.stderr);
+    const artifact = JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(verified.stdout).receipt_path), 'utf8'));
+    assert.equal(artifact.result.passed, true);
+    assert.equal(artifact.commit, p.git(['rev-parse', 'HEAD'], p.copy));
+    assert.equal(artifact.work_root, p.copy);
+    assert.equal(artifact.receipt_root, p.root);
+    assert.equal(p.show().status, 'claimed');
+    const miss = p.ready(['--verify', verify]);
+    assert.notEqual(miss.status, 0, miss.stdout);
+    assert.match(miss.stderr, /no matching test/i);
+    assert.equal(p.show().status, 'claimed');
+    const file = /receipt: (atris\/runs\/\S+\.json)/.exec(miss.stderr);
+    assert.ok(file, miss.stderr);
+    const receipt = JSON.parse(fs.readFileSync(path.join(p.root, file[1]), 'utf8'));
+    assert.equal(receipt.result.passed, false);
+    assert.equal(receipt.result.exit, 0);
+    assert.equal(receipt.result.error_code, 'NO_MATCHING_TESTS');
+    const pass = p.ready(['--verify', verify], { ATRIS_WORK_ROOT: p.copy });
+    assert.equal(pass.status, 0, pass.stderr + pass.stdout);
+    assert.equal(p.show().metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));
+  } finally {
+    p.cleanup();
+  }
+});
+
 test('--verify runs in the work root and a check that fails in the copy stops ready', () => {
   const p = makeProject();
   try {

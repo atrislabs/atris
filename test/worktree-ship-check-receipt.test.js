@@ -17,6 +17,7 @@ const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
 
 function runCli(args, cwd) {
   const env = { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_SHIP_SKIP_NETS: '1' };
+  delete env.NODE_TEST_CONTEXT;
   return spawnSync(process.execPath, [cliPath, ...args], { cwd, encoding: 'utf8', timeout: 60000, env });
 }
 
@@ -59,6 +60,17 @@ test('ship stops on atris check exit 3: not proven here, never a pass', (t) => {
   assert.match(result.stderr, /needs the no-screen lane/);
   const branch = git(['branch', '--show-current'], copy);
   assert.notEqual(spawnSync('git', ['--git-dir', remote, 'show-ref', '--verify', `refs/heads/${branch}`]).status, 0, 'nothing was pushed');
+});
+
+test('ship refuses a passing file when the requested test did not run', (t) => {
+  const { copy, remote, git } = setup(t);
+  fs.writeFileSync(path.join(copy, 'cases.test.js'), "require('node:test')('other', () => {});\n");
+  const verify = 'node --test --test-name-pattern=missing cases.test.js';
+  const result = runCli(['worktree', 'ship', '--message', 'change', '--verify', verify, '--no-pr'], copy);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /no matching test/);
+  const branch = git(['branch', '--show-current'], copy);
+  assert.notEqual(spawnSync('git', ['--git-dir', remote, 'show-ref', '--verify', 'refs/heads/' + branch]).status, 0);
 });
 
 test('a stray exit 3 without the line is a plain failure, as before', (t) => {
