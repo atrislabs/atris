@@ -2932,6 +2932,10 @@ function collectAutoImproverLogSignals(root) {
       // headings were 13 of the 16 live missing-next-step items. The heading still
       // counts as a repeat failure below, so the blocked state is not hidden.
       const isEventHeading = /^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line);
+      // The mission log writes the next step immediately below its status.
+      // Let that line speak for itself, including when it says "owner unclear".
+      const hasNextField = /^\s*-\s*mission_status:\s*blocked\s*$/i.test(line)
+        && /^\s*-\s*next:.*[\p{L}\p{N}]/iu.test(lines[index + 1] || '');
       // A stop rule ("Stop only when the task is in Review, blocked with a human
       // ask, ...") says when to halt, not that a next step is missing. The CLI
       // writes that exact rule into every goal's acceptance list, so each fresh
@@ -2951,7 +2955,8 @@ function collectAutoImproverLogSignals(root) {
         .replace(/^(?:owner|step|proof)\b\s*(?:is\b\s*)?/i, '')
         .replace(/^still\s+/i, '');
       const namesItsNextStep = Boolean(instruction) && instruction.search(unclearRegex) !== 0;
-      if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
+      if (unclearMatch && !isEventHeading && !hasNextField && !isStopRule && !namesItsNextStep
+        && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line)) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
