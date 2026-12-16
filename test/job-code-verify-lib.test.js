@@ -75,6 +75,15 @@ test('checkedCodeSha falls back to checkout when no distinct work commit exists'
     metadata: { work_commit: 'invalid' } }, repo), sha);
 });
 
+test('a checked submission at its starting commit cannot borrow a later file', (t) => {
+  const { repo, sha } = fixture(t);
+  const task = { workspace_root: repo, metadata: { start_commit: sha, work_commit: sha, work_dirty: false } };
+  fs.writeFileSync(path.join(repo, 'later.js'), 'module.exports = true;\n');
+  const run = runVerifyAtJobCode('node --check later.js', task, { root: repo });
+  assert.strictEqual(run.reason, 'verify_failed');
+  assert.strictEqual(run.code_source, 'work_commit');
+});
+
 test('missing work commit is reported without executing the verification command', (t) => {
   const { repo } = fixture(t);
   const missing = 'a'.repeat(40);

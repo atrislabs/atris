@@ -8,7 +8,7 @@
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let fs, execSync, path, hasFlag, compactSuccessPayload, printCliJson, candidatePolicyGate,
   declaredCandidatePathValues, evaluateAutoAccept, isAgentCertified,
-  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand,
+  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand, runVerifyCommandCached,
   DENIED_TAGS, protectedLaneOf, evaluateAcceptVerify, nonFalsifyingIssue, checkedCodeSha,
   mainLineSha, runVerifyAtJobCode, proveTaskLanding, extractReceiptEvidence, reviewIntegrity,
   DEFAULT_OWNER, MISSION_XP_END_TO_END_REASON, getTaskDb, flag, scopedWorkspaceRoot,
@@ -29,7 +29,7 @@ function bindMain(deps) {
   ({
     fs, execSync, path, hasFlag, compactSuccessPayload, printCliJson, candidatePolicyGate,
     declaredCandidatePathValues, evaluateAutoAccept, isAgentCertified,
-    isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand,
+    isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand, runVerifyCommandCached,
     DENIED_TAGS, protectedLaneOf, evaluateAcceptVerify, nonFalsifyingIssue, checkedCodeSha,
     mainLineSha, runVerifyAtJobCode, proveTaskLanding, extractReceiptEvidence, reviewIntegrity,
     DEFAULT_OWNER, MISSION_XP_END_TO_END_REASON, getTaskDb, flag, scopedWorkspaceRoot,
@@ -909,7 +909,8 @@ function stampVerifyCacheMetadata(taskDb, db, taskId, { verify, result, actor, w
     ran_by: actor,
     // The commit the check ran on: the job's own code when it has some,
     // else the folder the job lives in. Read before the write lock is taken.
-    code_sha: (result && result.code_sha) || currentHeadSha(workspaceRoot),
+    // A failed check of local edits says nothing about the clean commit.
+    code_sha: result?.code_sha === undefined ? currentHeadSha(workspaceRoot) : result.code_sha,
     code_source: (result && result.code_source) || 'checkout',
     // The main line's tip when the check ran. A failure is only trusted again
     // while both this and the job's code are unchanged.
@@ -957,6 +958,12 @@ function stampReadyVerifyMetadata(taskDb, db, taskId, verify) {
 
 function landingVerifyFailureNote(verify, result) {
   const exit = result && result.status != null ? result.status : 'unknown';
+  if (result?.submitted_passed) {
+    if (result.reason === 'verify_unrunnable') {
+      return 'The submitted commit passed. ' + (result.detail || 'The check could not run in the current project folder.');
+    }
+    return `The submitted commit passed. The check failed on later edits in the project folder. ${verify} (exit ${exit}).`;
+  }
   return `Autoland re-ran allowlisted verify at landing and it failed: ${verify} (exit ${exit}).`;
 }
 
@@ -978,7 +985,24 @@ function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', 
     };
   }
   const mainSha = mainLineSha(task, process.cwd());
-  const result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
+  let result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
+  // A job submitted on its starting commit had no branch change of its
+  // own. Preserve the last check of the project before accepting it. A
+  // later edit can stop approval but cannot rescue a failing commit.
+  const meta = task.metadata;
+  if (result.ok && result.code_source === 'work_commit' && result.code_sha === meta?.start_commit && !meta.work_root) {
+    const live = require('../../../lib/task-receipt').submittedCheckout(task.workspace_root, true, { duringLanding: true });
+    if (!live?.head) {
+      result = {
+        ok: false, submitted_passed: true, reason: 'verify_unrunnable', code_source: 'checkout', code_sha: null,
+        unrunnable_cause: live?.timedOut ? 'checkout_timed_out' : 'checkout_unreadable',
+        detail: live?.timedOut ? 'Git timed out reading the current project folder.' : 'Git could not read the current project folder.',
+      };
+    } else if (live.branch === meta.work_branch && (live.dirty || live.head !== result.code_sha)) {
+      const check = runVerifyCommandCached(verify, task.workspace_root, verifyCache);
+      if (!check.ok) result = { ...check, submitted_passed: true, code_source: 'checkout', code_sha: live.dirty ? null : live.head };
+    }
+  }
   stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result, actor, workspaceRoot: task.workspace_root, mainSha });
   if (result.ok) return { ok: true, verify, result };
   const note = landingVerifyFailureNote(verify, result);

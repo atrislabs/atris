@@ -171,12 +171,13 @@ test('without --work-root the job records the main folder commit, as before', (t
   assert.equal(task.metadata.work_commit, mainHead);
 });
 
-for (const claim of [true, false]) test('a teammate branch handed in from its own checkout stays in review, claimed = ' + claim, t => {
+const submissions = [[true, 'builder'], [false, 'builder'], [true, 'teammate']];
+for (const [claim, actor] of submissions) test(`a teammate branch stays in review when submitted by ${actor}, claimed = ${claim}`, t => {
   const p = makeProject(t, { claim });
   const task = p.show();
   const branch = 'codex/member-operate/builder/' + task.display_id.toLowerCase();
   p.git(['branch', '-m', branch], p.copy);
-  const ready = p.atris(['task', 'ready', task.id, '--as', 'builder', '--result', RESULT, '--proof', PROOF], {}, p.copy);
+  const ready = p.atris(['task', 'ready', task.id, '--as', actor, '--result', RESULT, '--proof', PROOF], {}, p.copy);
   assert.equal(ready.status, 0, ready.stderr || ready.stdout);
   const submitted = p.show();
   assert.equal(submitted.metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));
