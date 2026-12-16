@@ -62,10 +62,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(fromEnv.reason, 'verifier_selection_unconfirmed');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
-    log: 'node log.js', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
+    log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
   assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');

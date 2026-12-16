@@ -200,7 +200,7 @@ function cmdAcceptGroup(args) {
 }
 
 // --work-root <path>, or ATRIS_WORK_ROOT only when the flag is absent. Nothing named gives
-// undefined. The job then records the main folder's commit as before. A flag that is present
+// undefined. The job then records the builder's checkout when it belongs to the project. A flag that is present
 // but empty is an error, never a quiet fall back to the env var. A relative path resolves
 // from the current folder. The folder must be a real checkout with a commit, because that
 // commit is what the job records.
@@ -256,7 +256,7 @@ function cmdReady(args) {
     failTask('atris task ready', !id ? 'missing_id' : 'proof_required', usage);
   }
   // The copy the builder actually built in. Its commit is the one the job records.
-  // Without it the job records the main folder's commit, as before.
+  // Without an explicit copy, readyTask checks the builder's working directory.
   const workRoot = readyWorkRoot(args);
   // Two ways to prove: --proof "<note>" (claimed, pattern-checked) or
   // --verify "<command>" which actually RUNS the command and gates ready on exit 0.

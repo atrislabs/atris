@@ -35,11 +35,11 @@ function makeProject(t) {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   }
-  function atris(args, extraEnv = {}) {
+  function atris(args, extraEnv = {}, cwd = root) {
     const childEnv = { ...env, ...extraEnv };
     // A check run under this test would join the outer test runner and exit 0 without running.
     if (args.includes('--verify')) delete childEnv.NODE_TEST_CONTEXT;
-    const result = spawnSync(process.execPath, [cliPath, ...args], { cwd: root, env: childEnv, encoding: 'utf8', timeout: 20000 });
+    const result = spawnSync(process.execPath, [cliPath, ...args], { cwd, env: childEnv, encoding: 'utf8', timeout: 20000 });
     assert.ifError(result.error);
     return result;
   }
@@ -117,6 +117,22 @@ test('without --work-root the job records the main folder commit, as before', (t
   const task = p.show();
   assert.equal(task.status, 'review');
   assert.equal(task.metadata.work_commit, mainHead);
+});
+
+test('a teammate branch handed in from its own checkout stays in review without a work-root flag', t => {
+  const p = makeProject(t);
+  const task = p.show();
+  const branch = 'codex/member-operate/builder/' + task.display_id.toLowerCase();
+  p.git(['branch', '-m', branch], p.copy);
+  const ready = p.atris(['task', 'ready', task.id, '--as', 'builder', '--result', RESULT, '--proof', PROOF], {}, p.copy);
+  assert.equal(ready.status, 0, ready.stderr || ready.stdout);
+  const submitted = p.show();
+  assert.equal(submitted.metadata.work_commit, p.git(['rev-parse', 'HEAD'], p.copy));
+  assert.equal(submitted.metadata.work_branch, branch);
+  const { openPullRequestRefusal } = require('../lib/auto-accept-certified');
+  assert.equal(openPullRequestRefusal(submitted, task.display_id).reason, 'member_landing_unverified');
+  assert.equal(p.ready().status, 0);
+  assert.equal(p.show().metadata.work_commit, submitted.metadata.work_commit, 'a second pass from main cannot relocate the submission');
 });
 
 test('--work-root pointing at a missing folder stops with a plain line and leaves the job alone', (t) => {
