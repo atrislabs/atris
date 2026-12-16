@@ -215,8 +215,8 @@
     "applies_to": [
       "lib/codex-flight.js"
     ],
-    "detector": "node --test test/codex-flight-brief.test.js",
-    "mechanism": "lib/codex-flight.js buildPrompt hook-stop instruction, asserted by test/codex-flight-brief.test.js",
+    "detector": "node --test --test-name-pattern \"forbids bypassing git hooks|orders one concern per PR|carry the every-path rule\" test/generated-line-regressions.test.js",
+    "mechanism": "lib/codex-flight.js buildPrompt hook-stop instruction, asserted by test/generated-line-regressions.test.js",
     "status": "resolved",
     "resolved_at": "2026-07-13"
   },

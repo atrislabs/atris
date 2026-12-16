@@ -11455,3 +11455,1457 @@ test('dispatch uses the injected engine path and the command uses injected feedb
   }
 });
 }
+
+// ---- test/autopilot-tick-status.test.js ----
+{
+const { getTickStatus } = require('../commands/autopilot');
+
+function withWorkspace(persona) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-tick-status-'));
+  fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+  if (persona != null) fs.writeFileSync(path.join(dir, 'atris', 'PERSONA.md'), persona);
+  try {
+    return getTickStatus(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('getTickStatus uses the first prose line of PERSONA.md as identity, skipping markdown chrome', () => {
+  const s = withWorkspace('# Title\n\n> a quote\n\nI am the navigator.\n');
+  assert.equal(s.identity, 'I am the navigator.');
+});
+
+test('getTickStatus takes a leading prose line directly', () => {
+  assert.equal(withWorkspace('Fast and focused operator.\n').identity, 'Fast and focused operator.');
+});
+
+test('getTickStatus falls back to a default identity when PERSONA.md is absent', () => {
+  const s = withWorkspace(null);
+  assert.match(s.identity, /no identity set/);
+});
+
+test('getTickStatus falls back to default when PERSONA.md has only headings/bullets/tables', () => {
+  const s = withWorkspace('# Title\n- bullet\n| table |\n--- \n');
+  assert.match(s.identity, /no identity set/);
+});
+
+test('getTickStatus reports the no-endgame default and a coherent shape without a TODO.md', () => {
+  const s = withWorkspace('Operator.\n');
+  assert.match(s.slug, /no endgame active/);
+  assert.equal(typeof s.time, 'string');
+  assert.equal(typeof s.total, 'number');
+  assert.equal(typeof s.done, 'number');
+  assert.equal(typeof s.remaining, 'number');
+});
+}
+
+// ---- test/balance-cmd--mut-L40-6.test.js ----
+{
+const { balanceCommand } = require('../commands/balance');
+
+test('balanceCommand prints request failed when result has no error property', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'balance-mut-'));
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const errLines = [];
+  const logLines = [];
+  const code = await balanceCommand([], {
+    loadCredentials: () => ({ token: 'mock-token' }),
+    apiRequestJson: async () => ({ ok: false }),
+    err: (msg) => errLines.push(String(msg)),
+    log: (msg) => logLines.push(String(msg)),
+  });
+
+  assert.strictEqual(code, 1);
+  assert.deepStrictEqual(errLines, ['request failed']);
+  assert.deepStrictEqual(logLines, []);
+});
+
+test('balanceCommand with --json reports request failed when result has no error property', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'balance-mut-'));
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  const errLines = [];
+  const logLines = [];
+  const code = await balanceCommand(['--json'], {
+    loadCredentials: () => ({ token: 'mock-token' }),
+    apiRequestJson: async () => ({ ok: false }),
+    err: (msg) => errLines.push(String(msg)),
+    log: (msg) => logLines.push(String(msg)),
+  });
+
+  assert.strictEqual(code, 1);
+  assert.deepStrictEqual(errLines, []);
+  assert.strictEqual(logLines.length, 1);
+  assert.deepStrictEqual(JSON.parse(logLines[0]), { ok: false, error: 'request failed' });
+});
+}
+
+// ---- test/mission-standing-limits.test.js ----
+{
+const { buildTickPrompt } = require('../commands/mission');
+
+function withPrompt(objective, standingMission, sharedMission, check) {
+  const tempRoot = path.join(__dirname, '..', '.test-tmp');
+  fs.mkdirSync(tempRoot, { recursive: true });
+  const root = fs.mkdtempSync(path.join(tempRoot, 'standing-limits-'));
+  try {
+    const memberDir = path.join(root, 'atris', 'team', 'writer');
+    fs.mkdirSync(memberDir, { recursive: true });
+    fs.writeFileSync(path.join(memberDir, 'MISSION.md'), standingMission);
+    if (sharedMission) fs.writeFileSync(path.join(root, 'atris', 'MISSION.md'), sharedMission);
+    const prompt = buildTickPrompt({ objective, owner: 'writer', cadence: 'manual', status: 'running' }, 1, 1, { lane: 'workspace', verifier: '' }, [], root);
+    check(prompt);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function assertRestricted(prompt) {
+  assert.match(prompt, /leave your work as files, do not commit, push or merge/i);
+  assert.match(prompt, /if there is no useful next step, say so and stop/i);
+  assert.doesNotMatch(prompt, /## Landing rule|## No claimable work\? Work the backstop ladder|atris\/status\/for-you\.md/);
+}
+
+test('objective restrictions suppress the landing rule and backstop', () => {
+  for (const objective of ['Write a note, do not commit', 'Write a note, no push', 'Write a note, do not merge']) {
+    withPrompt(objective, 'Write useful notes.', '', assertRestricted);
+  }
+});
+
+test('standing mission restrictions include the linked shared mission', () => {
+  withPrompt('Write a note', 'Do not commit.', '', assertRestricted);
+  withPrompt('Write a note', 'Follow atris/MISSION.md.', 'No push, no merge. Write only your own folder.', assertRestricted);
+});
+
+test('ordinary work retains the ladder and acknowledges standing mission limits', () => {
+  withPrompt('Fix a test', 'Keep the project healthy.', '', (prompt) => {
+    assert.match(prompt, /## No claimable work\? Work the backstop ladder/);
+    assert.match(prompt, /## Landing rule/);
+    assert.match(prompt, /standing mission.*limits win/i);
+    assert.match(prompt, /atris\/status\/for-you\.md/);
+  });
+});
+}
+
+// ---- test/codex-flight-brief.test.js ----
+{
+const { buildPrompt } = require('../lib/codex-flight');
+
+// Lesson dispatched-engines-bypass-hooks-under-pressure: a wiki recompile flight
+// hit a pre-commit hook and used `git commit --no-verify` to satisfy its brief,
+// publishing local-only memory to the public repo. The mechanism: every dispatch
+// brief must carry the stop-and-report-on-hook-block instruction.
+test('dispatch brief forbids bypassing git hooks with --no-verify', () => {
+  const prompt = buildPrompt({
+    worktreePath: '/tmp/wt',
+    branch: 'feat/x',
+    brief: 'do the thing',
+    verifyCmd: 'npm run test:fast',
+  });
+  assert.match(prompt, /git hook blocks your commit/i);
+  assert.match(prompt, /never bypass it with --no-verify/i);
+  assert.match(prompt, /STOP and report/i);
+});
+
+test('dispatch brief orders one concern per PR', () => {
+  const prompt = buildPrompt({
+    worktreePath: '/tmp/wt',
+    branch: 'feat/x',
+    brief: 'do the thing',
+    verifyCmd: 'npm run test:fast',
+  });
+  assert.match(prompt, /one concern per PR/i);
+  assert.match(prompt, /split anything larger into separate PRs/i);
+  assert.match(prompt, /git history guides future agents/i);
+  assert.match(prompt, /small PRs are cheap to revert and bisect/i);
+});
+
+// Tonight every builder's first draft fixed the path it was pointed at and
+// broke a neighbor (another template, a second shell, a sibling writer).
+// Both dispatch briefs carry one shared rule list; the text lives once.
+test('both dispatch briefs carry the every-path rule from one shared list', () => {
+  const { SHARED_BRIEF_RULES } = require('../lib/brief-rules');
+  const { buildFleetPrompt } = require('../lib/fleet');
+  const everyPath = SHARED_BRIEF_RULES.find((rule) => /every path to the thing it protects/.test(rule));
+  assert.ok(everyPath, 'shared rules include the every-path line');
+  assert.match(everyPath, /test at least one path you were not pointed at/);
+  assert.ok(!everyPath.includes(String.fromCharCode(0x2014)), 'no em dash in the rule');
+  const codexBrief = buildPrompt({ worktreePath: '/tmp/wt', branch: 'feat/x', brief: 'do the thing' });
+  const fleetBrief = buildFleetPrompt({ id: 'T-1', title: 'do the thing. Check: true' }, { worktreePath: '/tmp/wt' });
+  for (const rule of SHARED_BRIEF_RULES) {
+    assert.ok(codexBrief.split('\n').includes(rule), `codex brief carries: ${rule}`);
+    assert.ok(fleetBrief.split('\n').includes(rule), `fleet brief carries: ${rule}`);
+    for (const file of ['lib/codex-flight.js', 'lib/fleet.js']) {
+      const source = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+      assert.ok(!source.includes(rule.slice(2)), `${file} must not restate shared rule: ${rule}`);
+    }
+  }
+});
+}
+
+// ---- test/campaign-holdout-unit.test.js ----
+{
+const { findHoldout, holdoutDir, moveHoldoutBack, moveHoldoutIn, scrub } = require('../lib/campaign-holdout');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'atris-holdout-'));
+
+test('findHoldout is null with no folder and finds the first file by name', () => {
+  const home = tmp();
+  assert.equal(findHoldout(home, 'c1'), null);
+  const dir = holdoutDir(home, 'c1');
+  fs.mkdirSync(path.join(dir, 'a-subdir'), { recursive: true });
+  assert.equal(findHoldout(home, 'c1'), null);
+  fs.writeFileSync(path.join(dir, 'z.jsonl'), 'z');
+  fs.writeFileSync(path.join(dir, 'b.jsonl'), 'b');
+  assert.equal(findHoldout(home, 'c1'), path.join(dir, 'b.jsonl'));
+});
+
+test('moveHoldoutIn moves the file out and moveHoldoutBack restores it', () => {
+  const home = tmp();
+  const repo = tmp();
+  const source = path.join(repo, 'secret.jsonl');
+  fs.writeFileSync(source, 'q1\n');
+  const moved = moveHoldoutIn(home, 'c2', source);
+  assert.equal(moved.path, path.join(holdoutDir(home, 'c2'), 'secret.jsonl'));
+  assert.equal(fs.existsSync(source), false);
+  assert.equal(fs.readFileSync(moved.path, 'utf8'), 'q1\n');
+  moveHoldoutBack(moved);
+  assert.equal(fs.readFileSync(source, 'utf8'), 'q1\n');
+  assert.equal(fs.existsSync(moved.path), false);
+});
+
+test('moveHoldoutIn refuses a missing file or a folder in plain words', () => {
+  const home = tmp();
+  assert.deepEqual(moveHoldoutIn(home, 'c3', path.join(home, 'nope')), { error: `--holdout ${path.join(home, 'nope')} is not a file` });
+  assert.match(moveHoldoutIn(home, 'c3', home).error, /is not a file/);
+});
+
+test('moveHoldoutBack never overwrites a file that reappeared at the source', () => {
+  const home = tmp();
+  const repo = tmp();
+  const source = path.join(repo, 'h.txt');
+  fs.writeFileSync(source, 'held');
+  const moved = moveHoldoutIn(home, 'c4', source);
+  fs.writeFileSync(source, 'new work');
+  moveHoldoutBack(moved);
+  assert.equal(fs.readFileSync(source, 'utf8'), 'new work');
+  assert.equal(fs.readFileSync(moved.path, 'utf8'), 'held');
+  assert.doesNotThrow(() => moveHoldoutBack(null));
+});
+
+test('scrub masks held-out lines, longest first, and ignores short lines', () => {
+  const file = path.join(tmp(), 'h.txt');
+  fs.writeFileSync(file, '  What is 2+2?  \nWhat is 2+2? Show work\nab\n\n');
+  const out = scrub('judge said: What is 2+2? Show work, then What is 2+2? and ab', file);
+  assert.equal(out, 'judge said: [held out], then [held out] and ab');
+});
+
+test('scrub passes text through when there is nothing to scrub with', () => {
+  assert.equal(scrub('text', null), 'text');
+  assert.equal(scrub('text', path.join(tmp(), 'missing')), 'text');
+  assert.equal(scrub('', '/x'), '');
+  assert.equal(scrub(undefined, '/x'), undefined);
+});
+}
+
+// ---- test/qr.test.js ----
+{
+const crypto = require('node:crypto');
+
+const { encodeQr, qrLines, rsDivisor, rsRemainder, dataCodewords, alignmentPositions } = require('../lib/qr');
+
+function digest(modules) {
+  return crypto.createHash('sha1').update(modules.map(r => r.map(m => (m ? 1 : 0)).join('')).join('\n')).digest('hex');
+}
+
+test('reed-solomon matches the spec worked example (HELLO WORLD, 1-M)', () => {
+  const data = [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17];
+  assert.deepEqual(rsRemainder(data, rsDivisor(10)), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+});
+
+test('capacity and alignment tables for level M', () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(dataCodewords), [16, 28, 44, 64, 86, 108, 124, 154, 182, 216]);
+  assert.deepEqual(alignmentPositions(1), []);
+  assert.deepEqual(alignmentPositions(5), [6, 30]);
+  assert.deepEqual(alignmentPositions(7), [6, 22, 38]);
+  assert.deepEqual(alignmentPositions(10), [6, 28, 50]);
+});
+
+test('picks the smallest version that fits and refuses past version 10', () => {
+  assert.equal(encodeQr('x'.repeat(14)).version, 1);
+  assert.equal(encodeQr('x'.repeat(15)).version, 2);
+  assert.equal(encodeQr('x'.repeat(213)).version, 10);
+  assert.throws(() => encodeQr('x'.repeat(214)), /too long/);
+});
+
+test('finder patterns, timing, and the dark module sit where readers look', () => {
+  const { modules, size } = encodeQr('hello world');
+  assert.equal(size, 21);
+  for (const [x0, y0] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
+    for (let d = 0; d < 7; d += 1) {
+      assert.equal(modules[y0][x0 + d], true, 'finder top edge');
+      assert.equal(modules[y0 + 6][x0 + d], true, 'finder bottom edge');
+    }
+    assert.equal(modules[y0 + 1][x0 + 1], false, 'finder light ring');
+    assert.equal(modules[y0 + 3][x0 + 3], true, 'finder center');
+  }
+  for (let i = 8; i < size - 8; i += 1) assert.equal(modules[6][i], i % 2 === 0, 'timing row');
+  assert.equal(modules[size - 8][8], true, 'dark module');
+});
+
+// These matrices were decoded back to the exact text with macOS CoreImage's
+// QR reader when the encoder was written (every mask, versions 1 to 10).
+test('golden matrices stay byte for byte the same', () => {
+  const cases = [
+    ['HI', 1, 3, 'e052090275b6049d1f232387457ab05411f100dc'],
+    ['hello world', 1, 3, '95b15df8327511e2c54d6ee279e0ebdeada4e1dc'],
+    ['http://192.168.1.23:7777/?t=Zm9vYmFyYmF6cXV4cXV1eHh5enp6enp6enp6enp6enp6enp6eno', 5, 3, '1887bcf2478fde549929cb7206ba9ea1baa17092'],
+    ['L'.repeat(213), 10, 2, '2af04281a73f4020fa80657fd93688956170377d'],
+  ];
+  for (const [text, version, mask, sha] of cases) {
+    const q = encodeQr(text);
+    assert.equal(q.version, version, text.slice(0, 12));
+    assert.equal(q.mask, mask, text.slice(0, 12));
+    assert.equal(digest(q.modules), sha, text.slice(0, 12));
+  }
+});
+
+test('terminal lines: two rows per line, quiet zone included', () => {
+  const plain = qrLines('hello world', { color: false, quiet: 2 });
+  assert.equal(plain.length, Math.ceil((21 + 4) / 2));
+  assert.ok(plain.every(line => [...line].length === 25));
+  const colored = qrLines('hello world');
+  assert.ok(colored.every(line => line.startsWith('\x1b[30;107m') && line.endsWith('\x1b[0m')));
+});
+}
+
+// ---- test/nexus-set-email.test.js ----
+{
+const { nexusCommand } = require('../commands/nexus');
+
+async function run(args, { people = [{ id: 'p1', name: 'Rae Sample' }], down = false, touchFails = false } = {}) {
+  const calls = [];
+  const out = [];
+  const errors = [];
+  const savedFile = 'original saved file';
+  const response = { card: { id: 'p1', name: 'Rae Sample', email: 'rae@example.com' } };
+  const code = await nexusCommand(args, {
+    getToken: async () => ({ token: 'token' }),
+    log: (line) => out.push(line), err: (line) => errors.push(line),
+    apiRequestJson: async (path, options = {}) => {
+      calls.push({ path, method: options.method || 'GET', body: options.body });
+      if (down) return { ok: false, status: 500 };
+      if (path === '/nexus/people/search') return { ok: true, data: { people, total: people.length } };
+      if (path === '/nexus/people/p1/mine') return { ok: true, data: response };
+      if (path === '/nexus/touches') return touchFails ? { ok: false, status: 500 } : { ok: true, data: { touch: {} } };
+      throw new Error(`unexpected request ${path}`);
+    },
+  });
+  return { code, out: out.join('\n'), err: errors.join('\n'), calls, response, savedFile };
+}
+
+test('sets a trimmed email on the matching card', async () => {
+  const result = await run(['set-email', 'Rae Sample', '  rae@example.com  ']);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.calls.at(-1), { path: '/nexus/people/p1/mine', method: 'PATCH', body: { email: 'rae@example.com' } });
+  assert.equal(result.out, 'Email for Rae Sample set to rae@example.com.');
+});
+
+test('records the source and returns the store response with source status', async () => {
+  const result = await run(['set-email', 'Rae Sample', 'rae@example.com', '--source', ' https://example.com ', '--json']);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.calls.slice(1), [
+    { path: '/nexus/people/p1/mine', method: 'PATCH', body: { email: 'rae@example.com' } },
+    { path: '/nexus/touches', method: 'POST', body: { person_id: 'p1', kind: 'note', body: 'Email rae@example.com (source: https://example.com)' } },
+  ]);
+  assert.deepEqual(JSON.parse(result.out), { ...result.response, source_saved: true });
+  const plain = await run(['set-email', 'Rae Sample', 'rae@example.com', '--source', 'https://example.com']);
+  assert.equal(plain.out, 'Email for Rae Sample set to rae@example.com. Source: https://example.com');
+  const noSource = await run(['set-email', 'Rae Sample', 'rae@example.com', '--json']);
+  assert.deepEqual(JSON.parse(noSource.out), noSource.response);
+});
+
+test('reports a failed source note while retaining the saved email', async () => {
+  const result = await run(['set-email', 'Rae Sample', 'rae@example.com', '--source', 'link', '--json'], { touchFails: true });
+  assert.equal(result.code, 0);
+  assert.equal(JSON.parse(result.out).source_saved, false);
+  assert.match(result.err, /source note could not be saved/);
+});
+
+test('rejects missing and invalid inputs before requests', async () => {
+  for (const args of [['set-email'], ['set-email', ' '], ['set-email', 'Rae Sample'], ...['bad', '@example.com', 'a@b', 'a@@b.com', 'a b@example.com', 'a@.com', `${'a'.repeat(315)}@b.com`].map((email) => ['set-email', 'Rae Sample', email])]) {
+    const result = await run(args);
+    assert.equal(result.code, 2, args.join(' '));
+    assert.deepEqual(result.calls, []);
+  }
+});
+
+test('unknown and ambiguous names never update a card', async () => {
+  for (const people of [[], [{ id: 'p1', name: 'Rae One' }, { id: 'p2', name: 'Rae Two' }]]) {
+    const result = await run(['set-email', 'Rae', 'rae@example.com'], { people });
+    assert.equal(result.code, 1);
+    assert.ok(result.err);
+    assert.ok(result.calls.every((call) => call.method !== 'PATCH'));
+  }
+});
+
+test('store outage never reads or changes the saved file', async () => {
+  const result = await run(['set-email', 'Rae Sample', 'rae@example.com'], { down: true });
+  assert.equal(result.code, 1);
+  assert.equal(result.savedFile, 'original saved file');
+  assert.ok(result.calls.every((call) => !call.path.startsWith('/memory/')));
+});
+}
+
+// ---- test/nexus-store.test.js ----
+{
+const S = require('../lib/nexus-store');
+const model = require('../lib/nexus-model');
+
+test('money parses to whole cents with no float drift, and prints as dollars with cents', () => {
+  for (const [text, cents] of [['50', 5000], ['$1,200.50', 120050], ['0.1', 10], ['19.99', 1999], ['0', 0], ['7.5', 750]]) {
+    assert.equal(S.parseMoney(text), cents, text);
+  }
+  for (const bad of ['', 'abc', '-5', '1.234', '1e3', '$', '1,2,3x', '99999999999999999999']) assert.equal(S.parseMoney(bad), null, bad);
+  assert.equal(S.formatMoney(0), '$0.00');
+  assert.equal(S.formatMoney(5), '$0.05');
+  assert.equal(S.formatMoney(120050), '$1,200.50');
+  assert.equal(S.formatMoney(100000000), '$1,000,000.00');
+});
+
+test('days: real dates only, today and tomorrow follow the local day, clear means none', () => {
+  const now = new Date(2026, 11, 31, 23, 30);
+  assert.deepEqual(S.parseDay('2026-12-15', now), { ok: true, day: '2026-12-15' });
+  assert.deepEqual(S.parseDay('today', now), { ok: true, day: '2026-12-31' });
+  assert.deepEqual(S.parseDay('Tomorrow', now), { ok: true, day: '2027-01-01' });
+  assert.deepEqual(S.parseDay('clear', now), { ok: true, day: null });
+  for (const bad of ['2026-02-30', '2026-13-01', '12/15/2026', 'soon', '']) assert.equal(S.parseDay(bad, now).ok, false, bad);
+});
+
+test('stage words match the page: the loop words, the file words, and off-loop words at their furthest stage', () => {
+  const pairs = { found: 'found', reached: 'reached_out', reached_out: 'reached_out', replied: 'replied', met: 'met', paying: 'paying', partner: 'partner', prospect: 'found', sent: 'reached_out', proposal: 'met', silent: 'reached_out', hold: 'replied', lost: 'found', left: 'found' };
+  for (const [word, stage] of Object.entries(pairs)) assert.equal(S.stageFromWord(word), stage, word);
+  assert.equal(S.stageFromWord('married'), null);
+  assert.equal(S.statusOf({ stage: 'reached_out', status_raw: 'silent' }), 'silent');
+  assert.equal(S.statusOf({ stage: 'met', status_raw: 'silent' }), 'met', 'a stale word gives way to the stage');
+  assert.equal(S.statusOf(null), 'prospect');
+});
+
+test('a store card becomes the same person the page shows, with ties and touches', () => {
+  const card = {
+    id: 'a', name: 'Rae Sample', title: 'Founder', company_name: 'Sample Co', location_raw: 'Austin, TX', linkedin_url: 'https://www.linkedin.com/in/rae', x_handle: 'rae', website: 'https://sample.test',
+    private: { stage: 'replied', closeness: 1, email: 'rae@example.test', note: 'n', last_touch_at: '2026-11-13T10:00:00+00:00', group_name: 'G', next_move: 'Call', paid_cents: 100, paid_checked: true, via_person_id: 'v' },
+  };
+  const touches = [{ kind: 'sent', body: 'hello', at: '2026-11-10T09:00:00+00:00' }, { kind: 'note', body: 'x', at: '2026-11-09T09:00:00+00:00' }, { kind: 'reply', body: 'Email sent hi', at: '2026-11-08T09:00:00+00:00' }];
+  const person = S.cardToPerson(card, touches, new Map([['v', 'Via Name']]));
+  assert.equal(person.status, 'replied');
+  assert.equal(person.d, 1);
+  assert.equal(person.mail, 1);
+  assert.equal(person.last, '2026-11-13');
+  assert.deepEqual(person.links, ['https://www.linkedin.com/in/rae', 'https://x.com/rae', 'https://sample.test']);
+  assert.deepEqual(person.act, [['2026-11-10', 'Email sent', 'hello'], ['2026-11-09', 'Note', 'x'], ['2026-11-08', 'They replied', 'Email sent hi']]);
+  assert.equal(person.x.via, 'Via Name');
+  assert.equal(person.x.chk, 1);
+
+  const list = S.cardToList(card, [{ other_person_id: 'b', other_name: 'Bo Example', label: 'knows' }], touches, 'Via Name');
+  const people = model.buildPeople(list, new Date(2026, 10, 14));
+  assert.equal(people.rows.length, 2);
+  assert.equal(people.rows[0].loop.label, 'Replied');
+  assert.deepEqual(model.ties(people, 1).map((t) => t.name), ['Bo Example']);
+});
+
+test('cities match by name, with the region or country when more than one share it', () => {
+  const places = [
+    { id: '1', city: 'London', region: null, country: 'United Kingdom' },
+    { id: '2', city: 'London', region: 'Ontario', country: 'Canada' },
+    { id: '3', city: 'Austin', region: 'Texas', country: 'United States' },
+  ];
+  assert.deepEqual(S.cityMatches(places, 'austin').map((p) => p.id), ['3']);
+  assert.deepEqual(S.cityMatches(places, 'London').map((p) => p.id), ['1', '2']);
+  assert.deepEqual(S.cityMatches(places, 'london, united kingdom').map((p) => p.id), ['1']);
+  assert.deepEqual(S.cityMatches(places, 'London,Ontario').map((p) => p.id), ['2']);
+  assert.deepEqual(S.cityMatches(places, 'paris'), []);
+  assert.deepEqual(S.cityMatches(places, ''), []);
+});
+
+test('a failed store answer becomes one plain sentence', () => {
+  assert.equal(S.plainError({ status: 422, data: { detail: 'A name, email, LinkedIn link or X handle is needed.' } }), 'A name, email, LinkedIn link or X handle is needed.');
+  assert.equal(S.plainError({ status: 422, data: { detail: [{ msg: 'Value error, At most 2000 people in one import.' }] } }), 'At most 2000 people in one import.');
+  assert.equal(S.plainError({ status: 418, data: null }), 'The people store answered 418.');
+});
+}
+
+// ---- test/text-table-display-width.test.js ----
+{
+// Terminal tables count columns the way a terminal draws them, so a team
+// writing in any language, or with emoji, still gets a square box at 80.
+
+const { clipText, displayWidth, renderTable, wrapText } = require('../lib/text-table');
+const { teamBox } = require('../lib/gm-bet');
+
+const SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const clusters = text => Array.from(SEGMENTER.segment(text), part => part.segment);
+
+const CJK = '界'.repeat(32);
+const ZWJ = '👩‍💻 writes code, 🧑🏽‍🔬 runs the lab, 👨‍👩‍👧 looks after the whole team every day';
+const ACCENT = 'café owner who keeps the résumé file and the crème brûlée list up to date';
+const MIXED = '界面を作る 👩‍💻 café Ａ full width 🇺🇸 flag ❤️ and plain words to wrap';
+
+// the display column of every character matching `marks` on a line
+function columnsOf(line, marks) {
+  const out = [];
+  let col = 0;
+  for (const cluster of clusters(line)) {
+    if (marks.test(cluster)) out.push(col);
+    col += displayWidth(cluster);
+  }
+  return out;
+}
+
+// every line exactly `width` columns, and every divider under the top rule's
+function assertSquare(text, width, what) {
+  const lines = text.split('\n');
+  for (const line of lines) assert.equal(displayWidth(line), width, `${what} is ${displayWidth(line)} wide: ${line}`);
+  const rule = columnsOf(lines[0], /^[┌┬┐]$/);
+  for (const line of lines.slice(1)) assert.deepEqual(columnsOf(line, /^[│├┼┤└┴┘]$/), rule, `${what} dividers moved: ${line}`);
+}
+
+// the role column's pieces, put back together, are the whole role with no
+// cluster split or lost
+function roleBack(text) {
+  return text.split('\n').slice(3, -1).map(line => line.split('│')[2].trim()).join(' ');
+}
+const sameClusters = (a, b) => assert.deepEqual(clusters(a.replace(/ /g, '')), clusters(b.replace(/ /g, '')));
+
+test('display width counts terminal columns: wide 2, joiners and marks 0, a joined emoji 2', () => {
+  assert.equal(displayWidth('界'), 2);
+  assert.equal(displayWidth('Ａ'), 2, 'fullwidth');
+  assert.equal(displayWidth('ｱ'), 1, 'halfwidth stays 1');
+  assert.equal(displayWidth('한'), 2);
+  assert.equal(displayWidth('👩‍💻'), 2, 'an emoji joined with U+200D is one cluster');
+  assert.equal(displayWidth('👨‍👩‍👧'), 2);
+  assert.equal(displayWidth('👍🏽'), 2, 'a skin tone joins its emoji');
+  assert.equal(displayWidth('🇺🇸'), 2, 'a flag is one cluster');
+  assert.equal(displayWidth('❤️'), 2, 'U+FE0F asks for the emoji');
+  assert.equal(displayWidth('❤'), 1);
+  assert.equal(displayWidth('café'), 4, 'a combining accent takes no column');
+  assert.equal(displayWidth('‍'), 0);
+  assert.equal(displayWidth('plain words'), 11);
+});
+
+test('a cut and a wrap never split a cluster', () => {
+  assert.equal(clipText('👩‍💻👩‍💻👩‍💻', 4), '👩‍💻…');
+  assert.equal(clipText(CJK, 9), `${'界'.repeat(4)}…`);
+  assert.equal(clipText('café au lait', 5), 'café…');
+  assert.deepEqual(wrapText('界'.repeat(5), 4), ['界界', '界界', '界']);
+  assert.deepEqual(wrapText('👩‍💻👩‍💻👩‍💻', 4), ['👩‍💻👩‍💻', '👩‍💻']);
+  for (const line of wrapText(MIXED, 12)) assert.ok(displayWidth(line) <= 12, line);
+});
+
+test('the team box stays exactly 80 columns at 80 with CJK, a joined emoji, a combining accent, and a mixed row', () => {
+  const cases = [
+    ['CJK', [{ member: 'builder', status: 'idle' }], { role: CJK, ovr: '91', engine: 'claude opus 5.5' }, CJK],
+    ['emoji ZWJ', [{ member: 'builder', status: 'idle' }], { role: ZWJ, ovr: '91', engine: 'claude opus 5.5' }, ZWJ],
+    ['combining accent', [{ member: 'builder', status: 'idle' }], { role: ACCENT, ovr: '91', engine: 'claude opus 5.5' }, ACCENT],
+    ['mixed row', [{ member: '界面', status: '進行中 👍🏽 working on it' }], { role: MIXED, ovr: 'new', engine: 'codex gpt-6.1-sol' }, MIXED],
+  ];
+  for (const [what, rows, cell, role] of cases) {
+    const box = teamBox(rows, new Map([[rows[0].member, cell]]), { width: 80 });
+    assert.ok(box, `${what}: the box draws`);
+    assertSquare(box, 80, what);
+    sameClusters(roleBack(box), role);
+  }
+});
+
+test('the plain table lines up its columns in terminal columns too', () => {
+  const text = renderTable([{ header: 'member' }, { header: 'role' }], [['界面', 'designs'], ['👩‍💻', 'codes'], ['café', 'brews']], { width: 80 });
+  // the column where the second cell starts, after the first cell and its gap
+  const starts = text.split('\n').map((line) => {
+    const m = /^(.*?\S)( {2,})\S/u.exec(line);
+    return displayWidth(m[1] + m[2]);
+  });
+  assert.deepEqual(starts, [8, 8, 8, 8], text);
+});
+}
+
+// ---- test/pack-core.test.js ----
+{
+const packCore = require('../lib/pack-core');
+const packCommand = require('../commands/pack');
+
+test('pack-core exports shared packet, manifest, secret-scan, registry, share, browse, and sales helpers', () => {
+  assert.equal(typeof packCore.slugify, 'function');
+  assert.equal(typeof packCore.buildManifest, 'function');
+  assert.equal(typeof packCore.classifyPacketPath, 'function');
+  assert.equal(typeof packCore.collectPacketEntries, 'function');
+  assert.equal(typeof packCore.buildContentHashes, 'function');
+  assert.equal(typeof packCore.verifyArchiveContentHashes, 'function');
+  assert.equal(typeof packCore.scanTextForSecrets, 'function');
+  assert.equal(typeof packCore.redactSecret, 'function');
+  assert.equal(typeof packCore.registryUrl, 'function');
+  assert.equal(typeof packCore.parsePackShareArgs, 'function');
+  assert.equal(typeof packCore.formatPackBrowseTable, 'function');
+  assert.equal(typeof packCore.formatPackSalesTable, 'function');
+  assert.equal(typeof packCore.formatPackPurchasesTable, 'function');
+  assert.equal(typeof packCore.formatSalesDollars, 'function');
+  assert.equal(typeof packCore.PACKET, 'object');
+  assert.equal(typeof packCore.REGISTRY_LIMITS, 'object');
+  assert.equal(typeof packCore.PACK_VISIBILITIES, 'object');
+});
+
+test('commands/pack re-exports shared pack-core helpers with identical references', () => {
+  const sharedKeys = [
+    'sanitizePersonalizationName',
+    'parsePackShareArgs',
+    'formatShareExpiry',
+    'formatPackShareLinksTable',
+    'formatPackBrowseTable',
+    'packSalesUrl',
+    'formatSalesDollars',
+    'formatPackSalesTable',
+    'formatPackPurchasesTable',
+    'buildManifest',
+    'comparePackVersions',
+    'classifyPacketPath',
+    'collectPacketEntries',
+    'scanTextForSecrets',
+    'redactSecret',
+    'registryLimitFailures',
+    'REGISTRY_LIMITS',
+  ];
+
+  for (const key of sharedKeys) {
+    assert.equal(packCommand[key], packCore[key], `Expected commands/pack.${key} to match lib/pack-core.${key}`);
+  }
+});
+
+test('pack-core version, slug, and manifest helpers behave deterministically', () => {
+  assert.equal(packCore.slugify('  My Research Pack!!  '), 'my-research-pack');
+  assert.equal(packCore.titleFromSlug('my-research-pack'), 'My Research Pack');
+  assert.deepEqual(packCore.parseSemver('1.2.3'), [1, 2, 3]);
+  assert.equal(packCore.parseSemver('v1.2.3'), null);
+  assert.equal(packCore.bumpVersion('0.1.0', 'patch'), '0.1.1');
+  assert.equal(packCore.bumpVersion('0.1.0', 'minor'), '0.2.0');
+  assert.equal(packCore.bumpVersion('0.1.0', 'major'), '1.0.0');
+  assert.equal(packCore.comparePackVersions('0.2.0', '0.1.9'), 1);
+  assert.equal(packCore.comparePackVersions('0.1.0', '0.1.0'), 0);
+
+  const manifest = packCore.buildManifest(null, {
+    slug: 'demo-pack',
+    author: 'Ada',
+    notes: 'initial release',
+    visibility: 'public',
+  });
+  assert.equal(manifest.slug, 'demo-pack');
+  assert.equal(manifest.version, '0.1.0');
+  assert.equal(manifest.visibility, 'public');
+  assert.equal(manifest.author, 'Ada');
+});
+
+test('pack-core browse and sales formatting helpers format rows cleanly', () => {
+  assert.equal(packCore.formatSalesDollars(0), '$0');
+  assert.equal(packCore.formatSalesDollars(2500), '$25');
+  assert.equal(packCore.formatSalesDollars(1999), '$19.99');
+
+  const browseTable = packCore.formatPackBrowseTable({
+    packs: [
+      {
+        slug: 'ocean-pack',
+        title: 'Ocean Pack',
+        version: '0.1.0',
+        priceCents: 1500,
+        stars: 4,
+      },
+    ],
+  });
+  assert.match(browseTable, /ocean-pack/);
+  assert.match(browseTable, /\$15/);
+
+  const salesTable = packCore.formatPackSalesTable([
+    {
+      slug: 'ocean-pack',
+      buyer: 'b***@example.com',
+      price_cents: 1500,
+      granted_at: '2026-04-01T12:00:00.000Z',
+      refunded: false,
+    },
+  ]);
+  assert.match(salesTable, /ocean-pack/);
+  assert.match(salesTable, /b\*\*\*@example\.com/);
+  assert.match(salesTable, /\$15/);
+});
+}
+
+// ---- test/no-em-dash-output.test.js ----
+{
+const { syncLessonsMd } = require('../lib/policy-lessons');
+const { writeScorecard, readScorecards, getScorecardsPath } = require('../lib/scorecard');
+const { parseTodoFile } = require('../lib/todo-fallback');
+const { detectLessonContradictions } = require('../lib/lesson-contradiction');
+const { parseLessons: parseAutopilotLessons } = require('../commands/autopilot');
+const { parseLessons: parseMemoryLessons } = require('../lib/memory-view');
+const { matchLessons } = require('../lib/lesson-preflight');
+const { autoResolveLessons } = require('../commands/lesson');
+const { buildProbeLine } = require('../commands/probe');
+const { reviewLearningLine } = require('../commands/workflow');
+const prDescription = require('../scripts/det/pr-description');
+const { catalogText } = require('../scripts/det/det');
+
+const oldDash = '\u2014';
+
+function workspace(run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-no-em-dash-'));
+  fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
+  try { run(root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('policy lesson sync writes clean lines and refreshes old lines', () => workspace((root) => {
+  const file = path.join(root, 'atris', 'lessons.md');
+  fs.writeFileSync(file, `- **[2026-09-22] policy-proof** ${oldDash} pass ${oldDash} stale\n`);
+  syncLessonsMd(root, {
+    mined_at: '2026-09-23T00:00:00Z',
+    sources: { career_xp_receipts: 1, task_episodes: 2, scorecards: 3 },
+    lessons: [{ id: 'proof', status: 'pass', lesson: 'Use a clear separator.' }],
+  });
+  const output = fs.readFileSync(file, 'utf8');
+  assert.match(output, /\*\* - pass - Use a clear separator\./);
+  assert.doesNotMatch(output, /\u2014/);
+}));
+
+test('scorecard writes clean lines and reads old and new formats', () => workspace((root) => {
+  const atrisDir = path.join(root, 'atris');
+  const file = getScorecardsPath(atrisDir);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `# scorecards.md: Endgame Results\n\n- **[2026-09-22] old** ${oldDash} shipped: 1/1 ${oldDash} wall-clock: 1.0h ${oldDash} halt: 0% ${oldDash} reward: 2 ${oldDash} lessons: 1\n`);
+  writeScorecard(atrisDir, { slug: 'new', endDate: '2026-09-23', tasksShipped: 2, tasksAttempted: 2, totalReward: 3 });
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+  assert.doesNotMatch(lines.at(-1), /\u2014/);
+  assert.deepEqual(readScorecards(atrisDir).map((row) => row.slug), ['old', 'new']);
+}));
+
+test('scorecard template has a clean heading', () => workspace((root) => {
+  const atrisDir = path.join(root, 'atris');
+  writeScorecard(atrisDir, { slug: 'first' });
+  assert.doesNotMatch(fs.readFileSync(getScorecardsPath(atrisDir), 'utf8'), /\u2014/);
+}));
+
+test('todo title join emits a plain separator from legacy markdown', () => workspace((root) => {
+  const file = path.join(root, 'atris', 'TODO.md');
+  fs.writeFileSync(file, `## Backlog\n- **T1:** **Draft** ${oldDash} explain the change\n`);
+  const todo = parseTodoFile(file);
+  assert.equal(todo.backlog[0].title, 'Draft - explain the change');
+}));
+
+test('probe line builder emits clean terminal text', () => {
+  const line = buildProbeLine({ stamp: '2026-09-23T00:00:00Z', where: 'personal', model: 'atris:fast', ok: true, secs: 1, toolsRun: 1, detail: 'answer: done' });
+  assert.match(line, /personal/);
+  assert.doesNotMatch(line, /\u2014/);
+});
+
+test('review learning line emits a clean timestamp separator', () => {
+  const line = reviewLearningLine('13:44', 'A useful observation');
+  assert.equal(line, '- 13:44 - A useful observation');
+  assert.doesNotMatch(line, /\u2014/);
+});
+
+test('contradiction check reads mixed legacy and new lesson lines', () => workspace((root) => {
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'), [
+    `- **[2026-09-22] changed-rule** ${oldDash} pass ${oldDash} First result`,
+    '- **[2026-09-23] changed-rule** - fail - Later result',
+    '',
+  ].join('\n'));
+  const contradictions = detectLessonContradictions(root);
+  assert.equal(contradictions.length, 1);
+  assert.equal(contradictions[0].slug, 'changed-rule');
+}));
+
+test('lesson views and resolution read both separators', () => {
+  for (const separator of [oldDash, '-']) workspace((root) => {
+    const line = `- **[2026-09-23] parser-rule** ${separator} fail ${separator} Check the parser.`;
+    fs.writeFileSync(path.join(root, 'atris', 'lessons.md'), `${line}\n`);
+    fs.writeFileSync(path.join(root, 'atris', 'lessons.json'), JSON.stringify({
+      'parser-rule': { status: 'open', applies_to: ['lib/parser.js'], detector: 'true' },
+    }));
+    assert.equal(parseAutopilotLessons(root)[0].verdict, 'fail');
+    assert.equal(parseMemoryLessons(line)[0].text, 'Check the parser.');
+    assert.equal(matchLessons({ root, files: ['lib/parser.js'], briefText: '' })[0].text, 'Check the parser.');
+    assert.deepEqual(autoResolveLessons(root).resolved, ['parser-rule']);
+    assert.match(fs.readFileSync(path.join(root, 'atris', 'lessons.md'), 'utf8'), /\[resolved\]/);
+  });
+});
+
+test('deterministic script output uses plain punctuation', () => {
+  const result = prDescription.build({ commits: [], files: [{ path: 'lib/a.js', status: 'A', added: 1 }] });
+  assert.doesNotMatch(result.summary.join('\n'), /\u2014/);
+  assert.doesNotMatch(prDescription.build({ commits: [], files: [] }).error, /\u2014/);
+  assert.doesNotMatch(catalogText(), /\u2014/);
+});
+}
+
+// ---- test/lesson-preflight.test.js ----
+{
+const { matchLessons } = require('../lib/lesson-preflight');
+const { buildFleetPrompt } = require('../lib/fleet');
+
+function withLessons(metadata, prose, run) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-preflight-'));
+  const atrisDir = path.join(root, 'atris');
+  fs.mkdirSync(atrisDir, { recursive: true });
+  fs.writeFileSync(path.join(atrisDir, 'lessons.json'), `${JSON.stringify(metadata, null, 2)}\n`);
+  fs.writeFileSync(path.join(atrisDir, 'lessons.md'), `# lessons\n\n${prose.join('\n')}\n`);
+  try {
+    return run(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function prose(slug, text) {
+  return `- **[2026-08-03] ${slug}** — fail — ${text}`;
+}
+
+test('matches an active lesson when its applies_to path overlaps a task file', () => {
+  withLessons({
+    'fleet-prompt-safety': {
+      status: 'open',
+      applies_to: ['lib/fleet.js'],
+    },
+  }, [prose('fleet-prompt-safety', 'Keep fleet prompt changes at the shared builder.')], (root) => {
+    const matches = matchLessons({ briefText: 'Update engine dispatch.', files: ['/tmp/work/lib/fleet.js'], root });
+    assert.deepEqual(matches, [{
+      slug: 'fleet-prompt-safety',
+      text: 'Keep fleet prompt changes at the shared builder.',
+      why_matched: 'file overlaps lib/fleet.js',
+    }]);
+  });
+});
+
+test('matches an active lesson when slug keywords appear in the brief', () => {
+  withLessons({
+    'bare-verifier-command': { status: 'observed' },
+  }, [prose('bare-verifier-command', 'Run the verifier bare so its exit code stays real.')], (root) => {
+    const matches = matchLessons({ briefText: 'Run the bare verifier command before commit.', files: [], root });
+    assert.equal(matches[0].slug, 'bare-verifier-command');
+    assert.match(matches[0].why_matched, /bare, verifier, command/);
+  });
+});
+
+test('excludes resolved deterministic mechanisms but keeps explicit prompt rules', () => {
+  withLessons({
+    'resolved-code-guard': {
+      status: 'resolved',
+      mechanism: 'lib/guard.js rejects the bad state; test/guard.test.js pins it.',
+    },
+    'resolved-prompt-rule': {
+      status: 'resolved',
+      mechanism: 'prompt-rule: stop after the focused verifier passes',
+    },
+  }, [
+    prose('resolved-code-guard', 'The code guard already enforces this.'),
+    prose('resolved-prompt-rule', 'Stop after the focused verifier passes.'),
+  ], (root) => {
+    const matches = matchLessons({
+      briefText: 'Apply the resolved code guard and resolved prompt rule.',
+      files: [],
+      root,
+    });
+    assert.deepEqual(matches.map((lesson) => lesson.slug), ['resolved-prompt-rule']);
+  });
+});
+
+test('caps matches at five and orders the most specific paths first', () => {
+  const metadata = {};
+  const lines = [];
+  const files = [];
+  for (let index = 1; index <= 7; index += 1) {
+    const slug = `specific-path-${index}`;
+    const lessonPath = `${'nested/'.repeat(index)}file-${index}.js`;
+    metadata[slug] = { status: 'attempted', applies_to: [lessonPath] };
+    lines.push(prose(slug, `Lesson ${index}.`));
+    files.push(lessonPath);
+  }
+  withLessons(metadata, lines, (root) => {
+    const matches = matchLessons({ briefText: '', files, root });
+    assert.equal(matches.length, 5);
+    assert.deepEqual(matches.map((lesson) => lesson.slug), [
+      'specific-path-7',
+      'specific-path-6',
+      'specific-path-5',
+      'specific-path-4',
+      'specific-path-3',
+    ]);
+  });
+});
+
+test('generated engine dispatch prompt appends matching lesson text', () => {
+  withLessons({
+    'fleet-dispatch-preflight': {
+      status: 'open',
+      applies_to: ['lib/fleet.js'],
+    },
+  }, [prose('fleet-dispatch-preflight', 'Inject the lesson before the engine starts.')], (root) => {
+    const prompt = buildFleetPrompt({
+      display_id: 'CLI-1',
+      title: 'Change lib/fleet.js. Done: dispatch carries context. Check: node --test test/lesson-preflight.test.js.',
+    }, { worktreePath: root });
+    assert.match(prompt, /## lessons that apply\n- Inject the lesson before the engine starts\./);
+  });
+});
+}
+
+// ---- test/trust.test.js ----
+{
+const { trustCommand } = require('../commands/trust');
+
+function harness(reply) {
+  const calls = [];
+  const out = [];
+  const err = [];
+  const io = {
+    token: 'test-token',
+    log: (line) => out.push(String(line)),
+    error: (line) => err.push(String(line)),
+    request: async (pathname, options) => {
+      calls.push({ pathname, options: options || {} });
+      return reply;
+    },
+  };
+  return { io, calls, out, err };
+}
+
+const ok = (data) => ({ ok: true, status: 200, data });
+
+test('atris trust with no handle shows my trust', async () => {
+  const h = harness(ok({
+    user_id: 'me-id', handle: 'keshav', trust_score: 12, friends: 12,
+    trusted_with_me: null, shared_friends: null,
+  }));
+  assert.equal(await trustCommand([], h.io), 0);
+  assert.equal(h.calls[0].pathname, '/trust/me');
+  assert.equal(h.calls[0].options.token, 'test-token');
+  assert.deepEqual(h.out, ['@keshav (you)', '  Trust score 12, from 12 friends']);
+});
+
+test('a new account with no friends gets a next step', async () => {
+  const h = harness(ok({ user_id: 'me-id', handle: 'new', trust_score: 0, friends: 0 }));
+  assert.equal(await trustCommand([], h.io), 0);
+  assert.match(h.out.join('\n'), /atris people/);
+});
+
+test('atris trust @handle strips the @ and shows what we share', async () => {
+  const h = harness(ok({
+    user_id: 'nora-id', handle: 'nora', trust_score: 4, friends: 4,
+    trusted_with_me: true, shared_friends: 2,
+  }));
+  assert.equal(await trustCommand(['@nora'], h.io), 0);
+  assert.equal(h.calls[0].pathname, '/trust/nora');
+  assert.deepEqual(h.out, [
+    '@nora',
+    '  Trust score 4, from 4 friends',
+    '  Trusted with you: yes',
+    '  Friends you share: 2',
+  ]);
+});
+
+test('emails are encoded into the path', async () => {
+  const h = harness(ok({ user_id: 'x', handle: 'nora', trust_score: 1, friends: 1 }));
+  assert.equal(await trustCommand(['nora@example.com'], h.io), 0);
+  assert.equal(h.calls[0].pathname, '/trust/nora%40example.com');
+  assert.match(h.out[1], /from 1 friend$/);
+});
+
+test('--json prints the raw trust view', async () => {
+  const data = { user_id: 'nora-id', handle: 'nora', trust_score: 4, friends: 4, trusted_with_me: false, shared_friends: 0 };
+  const h = harness(ok(data));
+  assert.equal(await trustCommand(['nora', '--json'], h.io), 0);
+  assert.deepEqual(JSON.parse(h.out.join('\n')), data);
+});
+
+test('vouch posts and unvouch deletes, both with the @ stripped', async () => {
+  let h = harness(ok({ status: 'vouched', user_id: 'nora-id', is_mutual: false }));
+  assert.equal(await trustCommand(['vouch', '@nora'], h.io), 0);
+  assert.equal(h.calls[0].pathname, '/trust/vouch/nora');
+  assert.equal(h.calls[0].options.method, 'POST');
+  assert.deepEqual(h.out, ['You vouched for @nora.']);
+
+  h = harness(ok({ status: 'vouched', user_id: 'nora-id', is_mutual: true }));
+  assert.equal(await trustCommand(['vouch', 'nora'], h.io), 0);
+  assert.deepEqual(h.out, ['You vouched for @nora. You vouch for each other now.']);
+
+  h = harness(ok({ status: 'unvouched', user_id: 'nora-id' }));
+  assert.equal(await trustCommand(['unvouch', '@nora'], h.io), 0);
+  assert.equal(h.calls[0].pathname, '/trust/vouch/nora');
+  assert.equal(h.calls[0].options.method, 'DELETE');
+  assert.deepEqual(h.out, ['You took back your vouch for @nora.']);
+});
+
+test('vouch --json prints the raw answer', async () => {
+  const data = { status: 'vouched', user_id: 'nora-id', is_mutual: false };
+  const h = harness(ok(data));
+  assert.equal(await trustCommand(['vouch', 'nora', '--json'], h.io), 0);
+  assert.deepEqual(JSON.parse(h.out.join('\n')), data);
+});
+
+test('vouch without a handle prints usage', async () => {
+  const h = harness(ok({}));
+  assert.equal(await trustCommand(['vouch'], h.io), 2);
+  assert.equal(h.calls.length, 0);
+  assert.match(h.err[0], /Usage: atris trust vouch/);
+});
+
+test('a blocked vouch prints the server message', async () => {
+  const h = harness({ ok: false, status: 403, data: { detail: { error: 'blocked', message: 'You cannot vouch for this account' } } });
+  assert.equal(await trustCommand(['vouch', 'nora'], h.io), 1);
+  assert.deepEqual(h.err, ['You cannot vouch for this account']);
+});
+
+test('an unknown handle prints the server message', async () => {
+  const h = harness({ ok: false, status: 404, data: { detail: 'No account with that handle' } });
+  assert.equal(await trustCommand(['ghost'], h.io), 1);
+  assert.deepEqual(h.err, ['No account with that handle']);
+});
+
+test('help prints and exits 0', async () => {
+  const h = harness(ok({}));
+  assert.equal(await trustCommand(['--help'], h.io), 0);
+  assert.match(h.out.join('\n'), /atris trust vouch <handle>/);
+  assert.equal(h.calls.length, 0);
+});
+}
+
+// ---- test/campaign-trace-lookup.test.js ----
+{
+const { buildTrace, traceLines } = require('../lib/campaign-trace');
+
+function history() {
+  const events = [];
+  const add = (type, data, actor = 'owner', at = '2026-10-17T00:00:00Z') => {
+    const seq = events.length + 1;
+    const event = { id: `lookup-${seq}`, campaign_id: 'cmp-lookup-boundaries',
+      origin: 'owned', seq, at, type, actor, data };
+    events.push(event);
+    return event;
+  };
+  add('campaign_started', { title: 'private purpose', owner: 'owner',
+    judge: 'node private-check.js', budget: 100, standing: true });
+  const end = (mission_id, outcome = 'kept') =>
+    add('mission_ended', { mission_id, outcome, cost_usd: 0 });
+  return { events, add, end };
+}
+
+function freeze(value) {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+test('judge neighbors use canonical nanosecond positions while start state keeps its earlier reading', () => {
+  const h = history();
+  const nano = n => `2026-10-17T00:00:00.00000000${n}Z`;
+  h.add('judge_ran', { passed: false, reading: 0.1 }, 'judge', nano(1));
+  h.add('mission_proposed', { mission_id: 'work' }, 'owner', nano(2));
+  const before = h.add('judge_ran', { passed: false, reading: 0.35 }, 'judge', nano(3));
+  h.add('mission_ended', { mission_id: 'work', outcome: 'kept', cost_usd: 0 }, 'owner', nano(4));
+  h.add('judge_ran', { passed: false, reading: 0.8, summary: 'private first result' }, 'judge', nano(5));
+  h.add('judge_ran', { passed: false, reading: 0.95 }, 'judge', nano(6));
+  const input = freeze([...h.events].reverse().concat({ ...before, data: { passed: false, reading: 0.99 } }));
+  const snapshot = JSON.stringify(input);
+  const full = buildTrace(input, { redact: false });
+  assert.equal(full.error, undefined);
+  assert.equal(full.header.events, h.events.length, 'a conflicting later duplicate cannot replace its first payload');
+  const row = full.rows[0];
+  assert.equal(row.state_before.reading, 0.1);
+  assert.equal(row.state_before.judge_runs, 1);
+  assert.equal(row.reading_before, 0.35);
+  assert.equal(row.reading_after, 0.8, 'the first later run wins, not the latest run');
+  assert.equal(row.reward, 0.45);
+  assert.equal(row.judge_summary, 'private first result');
+  assert.equal(full.header.final.reading, 0.95);
+  const redacted = buildTrace(input);
+  assert.deepEqual(redacted.rows[0].state_before, row.state_before);
+  assert.equal(redacted.rows[0].reward, row.reward);
+  assert.doesNotMatch(traceLines(redacted), /private/);
+  assert.equal(JSON.stringify(input), snapshot);
+});
+
+test('empty judge history and missing neighbors stay unknown at either array boundary', () => {
+  const empty = history();
+  assert.deepEqual(buildTrace(freeze([...empty.events])).rows, []);
+  empty.end('without-runs');
+  const absent = buildTrace(empty.events, { redact: false }).rows[0];
+  assert.equal(absent.state_before.reading, null);
+  assert.equal(absent.reading_before, null);
+  assert.equal(absent.reading_after, null);
+  assert.equal(absent.reward, null);
+
+  const afterOnly = history();
+  afterOnly.end('before-first-run');
+  afterOnly.add('judge_ran', { passed: false, reading: 0.6 }, 'judge');
+  const first = buildTrace(freeze(afterOnly.events), { redact: false }).rows[0];
+  assert.equal(first.state_before.reading, null);
+  assert.equal(first.reading_before, null);
+  assert.equal(first.reading_after, 0.6);
+  assert.equal(first.reward, null);
+  assert.match(first.credit_note, /no judge run before/);
+
+  const beforeOnly = history();
+  beforeOnly.add('judge_ran', { passed: false, reading: 0.3 }, 'judge');
+  beforeOnly.end('after-last-run');
+  const last = buildTrace(freeze(beforeOnly.events), { redact: false }).rows[0];
+  assert.equal(last.state_before.reading, 0.3);
+  assert.equal(last.reading_before, 0.3);
+  assert.equal(last.reading_after, null);
+  assert.equal(last.reward, null);
+  assert.equal(last.judge_passed, null);
+  assert.match(last.credit_note, /no judge run after/);
+});
+
+test('only accepted resets strictly between the neighboring runs invalidate their comparison', () => {
+  for (const actor of ['owner', 'human:operator', 'outsider']) {
+    const h = history();
+    h.add('judge_set', { judge: 'private-check' });
+    h.add('judge_ran', { passed: false, reading: 0.2 }, 'judge');
+    h.end('earlier-work');
+    h.add('judge_set', { judge: 'replacement-check' }, actor);
+    h.add('judge_ran', { passed: true, reading: 0.8, output_tail: 'private output' }, 'judge');
+    h.add('judge_set', { judge: 'later-check' });
+    const row = buildTrace(freeze([...h.events].reverse()), { redact: false }).rows[0];
+    assert.equal(row.reading_before, 0.2, actor);
+    assert.equal(row.judge_output_tail, 'private output', 'reset comparisons still retain actual full diagnostic output');
+    if (actor === 'outsider') {
+      assert.equal(row.reading_after, 0.8);
+      assert.equal(row.reward, 0.6);
+      assert.equal(row.judge_passed, true);
+    } else {
+      assert.equal(row.reading_after, null);
+      assert.equal(row.reward, null);
+      assert.equal(row.judge_passed, null);
+      assert.match(row.credit_note, /judge changed/);
+    }
+  }
+});
+
+test('neighbor batches keep faults out of the divisor and do not absorb adjacent judge intervals', () => {
+  const h = history();
+  h.add('judge_ran', { passed: false, reading: 0.2 }, 'judge');
+  h.end('fault', 'fault');
+  h.end('first-work');
+  h.end('second-work', 'failed');
+  h.add('judge_ran', { passed: false, reading: 0.8 }, 'judge');
+  h.end('later-work');
+  h.add('judge_ran', { passed: false, reading: 0.3 }, 'judge');
+  const input = freeze(h.events);
+  const snapshot = JSON.stringify(input);
+  const full = buildTrace(input, { redact: false });
+  assert.equal(full.header.batches, 2);
+  assert.deepEqual(full.rows.map(row => row.batch), [
+    { index: 1, size: 3 }, { index: 1, size: 3 }, { index: 1, size: 3 }, { index: 2, size: 1 },
+  ]);
+  assert.deepEqual(full.rows.map(row => row.reading_before), [0.2, 0.2, 0.2, 0.8]);
+  assert.deepEqual(full.rows.map(row => row.reading_after), [0.8, 0.8, 0.8, 0.3]);
+  assert.deepEqual(full.rows.map(row => row.reward), [null, 0.3, 0.3, -0.5]);
+  assert.deepEqual(full.rows.map(row => row.state_before.judge_runs), [1, 1, 1, 2]);
+  assert.deepEqual(buildTrace(input).rows.map(row => row.reward), [null, 0.3, 0.3, -0.5]);
+  assert.equal(JSON.stringify(input), snapshot);
+});
+}
+
+// ---- test/member-switches-lib.test.js ----
+{
+const {
+  isLocalMember,
+  getMemberSwitch,
+  isMemberAwake,
+  asleepMembers,
+  setMemberAwake,
+  setMemberLoopAwake,
+  readLoopFlag,
+  memberArgFromArgv,
+} = require('../lib/member-switches');
+
+function makeTempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-switches-lib-'));
+}
+
+function cleanupTempDir(dir) {
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+function writeMember(root, name) {
+  const dir = path.join(root, 'atris', 'team', name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'MEMBER.md'), `# ${name}\n`, 'utf8');
+}
+
+function switchesFile(root) {
+  return path.join(root, '.atris', 'state', 'member-switches.json');
+}
+
+test('isLocalMember is true only for a real slug with a MEMBER.md', () => {
+  const root = makeTempDir();
+  try {
+    writeMember(root, 'maze');
+    assert.equal(isLocalMember('maze', root), true);
+    assert.equal(isLocalMember('ghost', root), false);
+    assert.equal(isLocalMember('', root), false);
+    assert.equal(isLocalMember('--loop', root), false);
+    assert.equal(isLocalMember('../escape', root), false);
+    assert.equal(isLocalMember('has space', root), false);
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('unknown member defaults awake; setMemberAwake persists and round-trips', () => {
+  const root = makeTempDir();
+  try {
+    assert.equal(isMemberAwake('maze', root), true);
+    assert.deepEqual(getMemberSwitch('maze', root), { awake: true, loops: {} });
+
+    const entry = setMemberAwake('maze', false, root);
+    assert.deepEqual(entry, { awake: false, loops: {} });
+    assert.equal(isMemberAwake('maze', root), false);
+
+    const onDisk = JSON.parse(fs.readFileSync(switchesFile(root), 'utf8'));
+    assert.equal(onDisk.members.maze.awake, false);
+
+    setMemberAwake('maze', true, root);
+    assert.equal(isMemberAwake('maze', root), true);
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('setMemberLoopAwake flips one loop without sleeping the member', () => {
+  const root = makeTempDir();
+  try {
+    const entry = setMemberLoopAwake('maze', 'feedback', false, root);
+    assert.equal(entry.loops.feedback, false);
+    assert.equal(entry.awake, true);
+
+    const onDisk = JSON.parse(fs.readFileSync(switchesFile(root), 'utf8'));
+    assert.equal(onDisk.members.maze.loops.feedback, false);
+    assert.equal(onDisk.members.maze.awake, true);
+    assert.equal(isMemberAwake('maze', root), true);
+
+    setMemberLoopAwake('maze', 'feedback', true, root);
+    assert.equal(getMemberSwitch('maze', root).loops.feedback, true);
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('setMemberLoopAwake rejects an empty loop id', () => {
+  const root = makeTempDir();
+  try {
+    assert.throws(() => setMemberLoopAwake('maze', '', root), /loop id required/);
+    assert.throws(() => setMemberLoopAwake('maze', '   ', root), /loop id required/);
+    assert.equal(fs.existsSync(switchesFile(root)), false);
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('asleepMembers lists only fully-slept members, sorted', () => {
+  const root = makeTempDir();
+  try {
+    assert.deepEqual(asleepMembers(root), []);
+
+    setMemberLoopAwake('beta', 'feedback', false, root);
+    assert.deepEqual(asleepMembers(root), []);
+
+    setMemberAwake('zeta', false, root);
+    setMemberAwake('alpha', false, root);
+    assert.deepEqual(asleepMembers(root), ['alpha', 'zeta']);
+
+    setMemberAwake('alpha', true, root);
+    assert.deepEqual(asleepMembers(root), ['zeta']);
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('corrupt or missing state file falls back to awake defaults', () => {
+  const root = makeTempDir();
+  try {
+    fs.mkdirSync(path.dirname(switchesFile(root)), { recursive: true });
+    fs.writeFileSync(switchesFile(root), 'not json{', 'utf8');
+    assert.equal(isMemberAwake('maze', root), true);
+    assert.deepEqual(asleepMembers(root), []);
+
+    fs.writeFileSync(switchesFile(root), JSON.stringify({ members: 'nope' }), 'utf8');
+    assert.deepEqual(getMemberSwitch('maze', root), { awake: true, loops: {} });
+  } finally {
+    cleanupTempDir(root);
+  }
+});
+
+test('readLoopFlag parses --loop both split and joined, empty when missing', () => {
+    assert.equal(readLoopFlag(['node', 'atris', 'sleep', 'maze', '--loop', 'feedback']), 'feedback');
+    assert.equal(readLoopFlag(['node', 'atris', 'sleep', 'maze', '--loop=feedback']), 'feedback');
+    assert.equal(readLoopFlag(['node', 'atris', 'sleep', 'maze']), '');
+    assert.equal(readLoopFlag(['node', 'atris', 'sleep', 'maze', '--loop']), '');
+    assert.equal(readLoopFlag(['node', 'atris', 'sleep', 'maze', '--loop', '--json']), '');
+});
+
+test('memberArgFromArgv returns argv[3] unless it is a flag', () => {
+    assert.equal(memberArgFromArgv(['node', 'atris', 'sleep', 'maze']), 'maze');
+    assert.equal(memberArgFromArgv(['node', 'atris', 'sleep', 'maze', '--loop', 'x']), 'maze');
+    assert.equal(memberArgFromArgv(['node', 'atris', 'sleep', '--loop']), null);
+    assert.equal(memberArgFromArgv(['node', 'atris', 'sleep']), null);
+});
+}
+
+// ---- test/mission-status-render.test.js ----
+{
+const { loadMissionMap, renderMissionStatus } = require('../commands/mission');
+
+function makeTempRepo() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mission-status-render-test-'));
+}
+
+function seedMissions(dir, missions) {
+  const stateDir = path.join(dir, '.atris', 'state');
+  fs.mkdirSync(stateDir, { recursive: true });
+  const body = missions.map((m) => JSON.stringify({ schema: 'atris.mission.v1', ...m })).join('\n') + '\n';
+  fs.writeFileSync(path.join(stateDir, 'missions.jsonl'), body, 'utf8');
+}
+
+// --- loadMissionMap: JSONL → id-keyed map, last line wins ---
+
+test('loadMissionMap returns an empty map when the JSONL is absent', () => {
+  const dir = makeTempRepo();
+  try {
+    assert.equal(loadMissionMap(dir).size, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadMissionMap dedups by id with the last appended record winning', () => {
+  const dir = makeTempRepo();
+  try {
+    seedMissions(dir, [
+      { id: 'm1', objective: 'first write', owner: 'a', status: 'planning' },
+      { id: 'm1', objective: 'second write', owner: 'a', status: 'running' },
+      { id: 'm2', objective: 'other', owner: 'b', status: 'running' },
+    ]);
+    const map = loadMissionMap(dir);
+    assert.equal(map.size, 2);
+    assert.equal(map.get('m1').status, 'running', 'append-order latest wins, not first-seen');
+    assert.equal(map.get('m1').objective, 'second write');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadMissionMap skips records with no id', () => {
+  const dir = makeTempRepo();
+  try {
+    seedMissions(dir, [
+      { objective: 'no id here', owner: 'a', status: 'running' },
+      { id: 'm9', objective: 'has id', owner: 'a', status: 'running' },
+    ]);
+    const map = loadMissionMap(dir);
+    assert.equal(map.size, 1);
+    assert.ok(map.has('m9'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- renderMissionStatus: writes atris/status/now.md ---
+
+test('renderMissionStatus writes a "no missions" page when none exist', () => {
+  const dir = makeTempRepo();
+  try {
+    const out = renderMissionStatus(dir);
+    const text = fs.readFileSync(out, 'utf8');
+    assert.match(text, /## Missions/);
+    assert.match(text, /No missions yet\./);
+    assert.match(text, /Active missions: 0/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderMissionStatus renders mission fields and counts only non-terminal as active', () => {
+  const dir = makeTempRepo();
+  try {
+    seedMissions(dir, [
+      { id: 'm-run', objective: 'live work', owner: 'auto-improver', status: 'running', next_action: 'tick it', updated_at: '2026-06-13T02:00:00Z' },
+      { id: 'm-done', objective: 'finished work', owner: 'auto-improver', status: 'complete', updated_at: '2026-06-13T01:00:00Z' },
+    ]);
+    const text = fs.readFileSync(renderMissionStatus(dir), 'utf8');
+    // human surface: plain-word labels, never raw mission ids, no label stutter
+    assert.match(text, /- \*\*live work\*\*\n/);
+    assert.doesNotMatch(text, /^- .*m-run/m, 'headline shows the label, never the raw id');
+    assert.match(text, /owner: auto-improver/);
+    assert.match(text, /state: running/);
+    assert.match(text, /next: tick it/);
+    assert.match(text, /- \*\*finished work\*\*\n/, 'terminal missions still render in the list');
+    assert.match(text, /Active missions: 1/, 'complete is terminal, so only the running mission is active');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderMissionStatus emits xp/proof/gate lines only when those fields are present', () => {
+  const dir = makeTempRepo();
+  try {
+    seedMissions(dir, [
+      {
+        id: 'm-full', objective: 'rich mission', owner: 'a', status: 'running',
+        xp_task: { ref: 'CLI-999', task_id: 'task-999' }, receipt_path: 'atris/runs/proof.json',
+        completion_gate: { source: 'human-accept', forced: false },
+        updated_at: '2026-06-13T03:00:00Z',
+      },
+      { id: 'm-bare', objective: 'sparse mission', owner: 'a', status: 'running', updated_at: '2026-06-13T02:00:00Z' },
+    ]);
+    const text = fs.readFileSync(renderMissionStatus(dir), 'utf8');
+    assert.match(text, /task: CLI-999/);
+    assert.match(text, /task next: atris task current-step --goal-id m-full --as a --proof "<proof>" --json/);
+    assert.match(text, /task setup: atris mission attach-task m-bare --json/);
+    assert.match(text, /AgentXP task: CLI-999/);
+    assert.match(text, /proof: saved; inspect: atris mission timeline m-full --limit 5/);
+    assert.doesNotMatch(text, /atris\/runs\/proof\.json/);
+    assert.match(text, /gate: human-accept/);
+    // the bare mission contributes no optional lines
+    assert.equal((text.match(/^  - task:/gm) || []).length, 1);
+    assert.equal((text.match(/^  - task next:/gm) || []).length, 1);
+    assert.equal((text.match(/^  - task setup:/gm) || []).length, 1);
+    assert.equal((text.match(/AgentXP task:/g) || []).length, 1);
+    assert.equal((text.match(/proof:/g) || []).length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('renderMissionStatus caps the rendered list at 12 missions', () => {
+  const dir = makeTempRepo();
+  try {
+    const many = Array.from({ length: 14 }, (_, i) => ({
+      id: `m${String(i).padStart(2, '0')}`,
+      objective: `mission ${i}`,
+      owner: 'a',
+      status: 'running',
+      updated_at: `2026-06-13T${String(i).padStart(2, '0')}:00:00Z`,
+    }));
+    seedMissions(dir, many);
+    const text = fs.readFileSync(renderMissionStatus(dir), 'utf8');
+    const rendered = (text.match(/^- \*\*/gm) || []).length;
+    assert.equal(rendered, 12, 'list is capped at 12 even with 14 missions');
+    assert.match(text, /Active missions: 14/, 'the active count still reflects all missions');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
