@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
-const { workspaceRoot } = require('../lib/task-db');
+const { workspaceRoot } = require('../lib/workspace-root');
 const { collectOrbContext, appendOrbChoice } = require('../lib/orb-context');
 const {
   readOrbScorecard,
