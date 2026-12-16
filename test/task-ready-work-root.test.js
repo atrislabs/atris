@@ -295,6 +295,22 @@ test('a check that restores local edits or moves HEAD cannot certify the final c
   }
 });
 
+test('changing into main or naming a test there cannot certify the worker checkout', t => {
+  const p = makeProject(t);
+  const receipt = command => {
+    const result = p.receipt(command, ['--work-root', p.copy]);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(result.stdout).receipt_path)));
+  };
+  const cross = 'cd ../repo && node --test before.test.cjs';
+  assert.equal(receipt(cross).commit, null);
+  assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
+  assert.equal(receipt('node --test after.test.cjs').commit, p.git(['rev-parse','HEAD'],p.copy));
+  const ready = p.ready(['--work-root',p.copy,'--verify',cross]);
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.equal(p.show().metadata.work_check_unbound, true);
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),

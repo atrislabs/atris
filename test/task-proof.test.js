@@ -99,6 +99,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || npm --loglevel silent test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || corepack pnpm test -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
+  const { packageManager } = require('../lib/node-test-selection.cjs');
+  assert.equal(packageManager('corepack', ['enable','pnpm']), null);
+  assert.deepEqual(packageManager('corepack', ['pnpm@10.0.0','test']), {bin:'pnpm',args:['test']});
   assert.equal(run('npm --offline config get registry').ok, true);
   assert.equal(run('npm --offline --version').ok, true);
   const count = fs.readFileSync(path.join(dir, 'ran'), 'utf8').length;
