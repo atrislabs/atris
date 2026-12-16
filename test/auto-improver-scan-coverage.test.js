@@ -188,3 +188,129 @@ test('auto-improver scan dates undated logs by when they were last written', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// Journal event headings name what happened; the "- ask:" line under each one
+// carries the next step. On 2026-12-14, 13 of the 16 live missing-next-step
+// items were "## HH:MM · Member goal-from-mission blocked" headings whose ask
+// line already said exactly what to run.
+test('auto-improver scan counts event headings as failures but not as missing next steps', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-headings-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# builder log',
+      '## 00:58 · Member goal-from-mission blocked',
+      '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '## 01:12 · Member goal-from-mission blocked',
+      '- ask: Mission m-1 is stopped. Start a living mission, then run: atris member goal-from-mission builder --force',
+      '- next: owner unclear for the stale lock cleanup',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), ['- next: owner unclear for the stale lock cleanup']);
+    assert.equal(signals.unclear_next_action_count, 1);
+    const blocked = signals.repeated_failures.find((failure) => /goal-from-mission blocked/.test(failure.pattern));
+    assert.ok(blocked, `blocked heading dropped from repeat failures: ${JSON.stringify(signals.repeated_failures)}`);
+    assert.equal(blocked.count, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The CLI writes "Stop only when ... blocked with a human ask ..." into every
+// goal's acceptance list. That is a halt rule, not a missing next step.
+test('auto-improver scan does not count goal stop rules as missing next steps', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-stoprule-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'builder', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# builder log',
+      '          "Stop only when the task is in Review, blocked with a human ask, or accepted by a human."',
+      '- Stop if proof is unclear.',
+      '- next: owner unclear for the stale lock cleanup',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text), ['- next: owner unclear for the stale lock cleanup']);
+    assert.equal(signals.unclear_next_action_count, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// "add a regression check" is a goal, not a failure. On 2026-12-14 the
+// validator's goal line was the top repeat failure (15 hits) only because the
+// word "regression" matched. A real regression report still counts.
+test('auto-improver scan does not count "regression check" goals as failures', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-regression-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'validator', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# validator log',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- goal: add a regression check for explicitly named human-only work.',
+      '- 02:10 regression in task render after the projection change',
+      '- 03:40 regression in task render after the projection change',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const patterns = JSON.parse(wake.stdout).auto_improver.scan.log_signals.repeated_failures.map((failure) => failure.pattern);
+    assert.ok(!patterns.some((pattern) => /regression check/.test(pattern)), `goal line counted as failure: ${JSON.stringify(patterns)}`);
+    assert.ok(patterns.some((pattern) => /regression in task render/.test(pattern)), `real regression dropped: ${JSON.stringify(patterns)}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A note that names its own next step or proof after the unclear word is not
+// missing one. On 2026-12-15 these were 4 of the 5 live missing-next-step items.
+test('auto-improver scan skips notes that name their own next step', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-scan-names-next-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    assert.equal(runCli(['member', 'create', 'auto-improver', '--description="Finds problems before they grow"'], dir).status, 0);
+
+    const logs = path.join(dir, 'atris', 'team', 'executor', 'logs');
+    fs.mkdirSync(logs, { recursive: true });
+    fs.writeFileSync(path.join(logs, `${dateDaysAgo(1)}.md`), [
+      '# executor log',
+      '- note: ready blocked: verifier fails in the runner. Next: rerun ready with only the goal tests.',
+      '- note: a non-numeric branch count is now unknown instead of zero. Verify: node --test test/scoreboard.test.js (14 pass, 0 fail).',
+      '- next: owner unclear for the stale lock cleanup',
+      '- ask: the queue cap is blocked. fix verifier failure or revise mission',
+      '',
+    ].join('\n'), 'utf8');
+
+    const wake = runCli(['member', 'wake', 'auto-improver', '--json'], dir);
+    assert.equal(wake.status, 0, wake.stderr || wake.stdout);
+    const signals = JSON.parse(wake.stdout).auto_improver.scan.log_signals;
+    assert.deepEqual(signals.unclear_next_actions.map((item) => item.text).sort(), [
+      '- ask: the queue cap is blocked. fix verifier failure or revise mission',
+      '- next: owner unclear for the stale lock cleanup',
+    ]);
+    assert.equal(signals.unclear_next_action_count, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

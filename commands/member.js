@@ -2927,7 +2927,25 @@ function collectAutoImproverLogSignals(root) {
       // A file name is not a next step ("receipt: atris/runs/...-unknown-word-...json"),
       // and "learned:" / "why:" lines explain the past, so neither counts as unclear.
       const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' ');
-      if (!/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
+      // A journal event heading ("## 00:58 · Member goal-from-mission blocked") is a
+      // title; its own "- ask:" line below carries the next step. On 2026-12-14 these
+      // headings were 13 of the 16 live missing-next-step items. The heading still
+      // counts as a repeat failure below, so the blocked state is not hidden.
+      const isEventHeading = /^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line);
+      // A stop rule ("Stop only when the task is in Review, blocked with a human
+      // ask, ...") says when to halt, not that a next step is missing. The CLI
+      // writes that exact rule into every goal's acceptance list, so each fresh
+      // goals.json added one false item (1 of 6 live on 2026-12-15).
+      const isStopRule = /^\s*"?\s*[-*]?\s*stop\s+(?:only\s+)?(?:when|if)\b/i.test(line);
+      // A note that names its own next step or proof after the unclear word
+      // ("ready blocked: ... Next: rerun ready with ...", "count is now unknown
+      // ... Verify: node --test ...") is not missing one. These were 4 of 5 live
+      // items on 2026-12-15. "- next: owner unclear" still counts, because there
+      // the unclear word sits inside the next step itself.
+      const unclearMatch = unclearRegex.exec(unclearText);
+      const namesItsNextStep = Boolean(unclearMatch)
+        && /\b(?:next|verify)\s*:\s*\S/i.test(unclearText.slice(unclearMatch.index + unclearMatch[0].length));
+      if (!isEventHeading && !isStopRule && !namesItsNextStep && !/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearMatch) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
@@ -2936,7 +2954,12 @@ function collectAutoImproverLogSignals(root) {
           text: compactSentence(line, 180),
         });
       }
-      if (!failureRegex.test(line)) continue;
+      // "regression check" / "regression test" names a test to write, not a
+      // failure. On 2026-12-14 the validator goal "add a regression check for
+      // explicitly named human-only work" was the top repeat failure (15 lines
+      // plus 6 successful "operated" lines) only because of that word.
+      const failureText = line.replace(/\bregression[\s-]+(?:checks?|tests?|guards?|suites?|coverage)\b/gi, ' ');
+      if (!failureRegex.test(failureText)) continue;
       const pattern = normalizeFailurePattern(line);
       if (!pattern) continue;
       const existing = counts.get(pattern) || { pattern, count: 0, evidence: [] };
