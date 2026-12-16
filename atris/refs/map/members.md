@@ -1,5 +1,7 @@
 # Members
 
+For Auto-improver, `commands/member.js` routes journal entries through `collectAutoImproverLogSignals`. Check `journalReport` for the outcome recorded by Desktop and `nextStepMissing` for the separate Next and Verify fields. A blocked mission points to its adjacent next step. A missing step stays attached to the original status line. Run `node --test test/auto-improver-scan-coverage.test.js` to check both types of evidence.
+
 Member runs, wake announcements, goal loops, assigned jobs and member maintenance. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
 - Team status reads local and cloud results in `commands/team-status.js` (`teamStatus`); `blockedSummary` previews approval titles from the blocked tasks it already reads, and the dashboard link uses the selected business ID. Test with `node --test test/team-status.test.js test/dashboard-links.test.js`.

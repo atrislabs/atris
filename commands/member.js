@@ -2789,7 +2789,8 @@ function isAutoImproverGeneratedLogLine(line, relativePath = '') {
   if (/^[-*]?\s*(status|action|state|verifier)\s*:\s*(failed|blocked)\s*$/i.test(text)) return true;
   // Mission lines state a goal; their words ("leftover error text", "done failed") are not failures.
   // Goal files say the same in JSON ("stop_rule": "Stop if ... risk is unclear").
-  if (/^[-*]?\s*"?(title|proof|proof_target|mission|objective|acceptance|stop_rule)"?\s*:\s*/i.test(text)) return true;
+  if (/^[-*]?\s*"?(title|goal|proof|proof_target|mission|objective|acceptance|stop_rule)"?\s*:\s*/i.test(text)) return true;
+  if (/^"?\s*[-*]?\s*stop\s+(?:only\s+)?(?:when|if)\b/i.test(text)) return true;
   // Driver logs print "error": null on every clean run.
   if (/^"?(error|failure)s?"?\s*:\s*(null|false|""|\[\]|\{\})\s*,?$/i.test(text)) return true;
   if (String(relativePath || '').startsWith('atris/team/auto-improver/logs/') && /^-\s*summary:\s*/i.test(text)) return true;
@@ -2874,6 +2875,52 @@ function listAutoImproverRuntimeLogs(root) {
   return files;
 }
 
+// The journal writes one field per line, while a handoff note can hold
+// several. Read each declared action separately from the issue it follows.
+const unclearStep = /\b(tbd|unclear|unknown|needs user|needs owner|needs proof|no next|blocked)\b/i;
+
+function emptyActionField(field) {
+  // Keep paths and non-English instructions. Only strip markup around a
+  // placeholder or a label such as "Next: owner: **TBD**".
+  const value = field.replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+    .replace(/^(?:owner|step|proof)\b\s*(?:is\b\s*)?/i, '')
+    .replace(/^still\s+/i, '');
+  return !value || value.search(unclearStep) === 0
+    || /^(?:pending|not assigned|to be determined|n a)$/i.test(value);
+}
+
+// Desktop receipts quote the assignment after the outcome. Keep the outcome,
+// the reason and any explicit action. A repeated title alone is no evidence.
+function journalReport(line) {
+  const daily = line.match(/^- \d\d:\d\d(?: to \d\d:\d\d, \d+ times)? (Done|Waited|Needs you|Failed|No change): (.*) Proof: \S+/);
+  if (daily) {
+    const field = daily[2].search(/\b(?:Why|Did|Changed|Next):\s/);
+    return daily[1] + (field < 0 ? '' : ' ' + daily[2].slice(field));
+  }
+  return line.replace(
+    /^(\s*-\s*\d{1,2}:\d{2} operate operated \([^)]+\)) - .*? - receipt: atris\/runs\/member-operate-\S+\.json\b/i,
+    '$1',
+  );
+}
+
+function nextStepMissing(line, following, previous) {
+  if (/^\s*[-*]?\s*(?:learned|why)\s*:/i.test(line)) return false;
+  if (/^##\s+\d{1,2}:\d{2}\s+·\s+/.test(line)) return false;
+  // Point to the actual next field for an empty or unresolved value.
+  // A status with no adjacent next field still needs its own entry.
+  if (/^\s*-\s*mission_status:\s*blocked\s*$/i.test(line)) {
+    return !/^\s*-\s*next\s*:/i.test(following || '');
+  }
+  const text = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' file ')
+    .replace(/(["'`])[-*]?\s*(?:next|verify):.*?\1/gi, ' ');
+  const fields = text.split(/(?:^|\s)[*_]*(?:next|verify)[*_]*\s*:/i).slice(1);
+  if (fields.length) return fields.some(emptyActionField);
+  // A comment on a finished-work card can describe a past blocker. Keep
+  // explicit unresolved fields above, even when they appear in a reply.
+  if (/^- card: task:[^:]+:\d+:accept$/.test(previous || '') && /^- text: /.test(line)) return false;
+  return unclearStep.test(text);
+}
+
 function collectAutoImproverLogSignals(root) {
   const passLessonText = safeReadText(path.join(root, 'atris', 'lessons.md'), 500000)
     .split(/\r?\n/)
@@ -2881,7 +2928,6 @@ function collectAutoImproverLogSignals(root) {
     .join('\n');
   const passLessonLower = passLessonText.toLowerCase();
   const failureRegex = /\b(error|failed|failure|blocked|timeout|regression|crash|missing proof|naraka|suffering)\b/i;
-  const unclearRegex = /\b(tbd|unclear|unknown|needs user|needs owner|needs proof|no next|blocked)\b/i;
   const counts = new Map();
   const unclearActions = [];
   let filesScanned = 0;
@@ -2924,10 +2970,8 @@ function collectAutoImproverLogSignals(root) {
       if (/\b(errors?|fail(?:ed|ures?)|blocked|timeouts?)\s*:\s*0\b/i.test(line)) continue;
       if (/\bblocked\s*(?:->|→|to)\s*ready\b/i.test(line)) continue;
       if (failureCoveredByPassLesson(line, passLessonText, passLessonLower)) continue;
-      // A file name is not a next step ("receipt: atris/runs/...-unknown-word-...json"),
-      // and "learned:" / "why:" lines explain the past, so neither counts as unclear.
-      const unclearText = line.replace(/[\w.@~-]*\/[\w./@~-]*\.\w{1,5}\b/g, ' ');
-      if (!/^\s*[-*]?\s*(learned|why)\s*:/i.test(line) && unclearRegex.test(unclearText)) {
+      const report = journalReport(line);
+      if (nextStepMissing(report, lines[index + 1], lines[index - 1])) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
@@ -2936,7 +2980,7 @@ function collectAutoImproverLogSignals(root) {
           text: compactSentence(line, 180),
         });
       }
-      if (!failureRegex.test(line)) continue;
+      if (/^\s*[-*]?\s*(?:next|verify)\s*:/i.test(report) || !failureRegex.test(report)) continue;
       const pattern = normalizeFailurePattern(line);
       if (!pattern) continue;
       const existing = counts.get(pattern) || { pattern, count: 0, evidence: [] };
