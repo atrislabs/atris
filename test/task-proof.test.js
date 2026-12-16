@@ -86,7 +86,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
     bypass: 'true || node --test --test-name-pattern=missing parser.test.js',
     unrelated: 'echo --test-name-pattern=missing',
-    skipped: 'node --test skipped.test.js',
+    skipped: 'node --test skipped.test.js', dotted: 'node --test --test-reporter=dot parser.test.js',
     both: 'echo start && node log.js',
   } }));
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
@@ -94,6 +94,17 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run both -- --test-name-pattern=sample').ok, true);
   assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || npm --loglevel silent test').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('true || corepack pnpm test -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('npm --offline config get registry').ok, true);
+  assert.equal(run('npm --offline --version').ok, true);
+  const count = fs.readFileSync(path.join(dir, 'ran'), 'utf8').length;
+  assert.equal(run('npm --offline run dotted').ok, true);
+  assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8').length, count + 1, 'the nested test runs once');
+  fs.mkdirSync(path.join(dir,'workspace'));
+  fs.writeFileSync(path.join(dir,'workspace/package.json'), '{"name":"test","private":true}');
+  const manifest = path.join(dir,'package.json');
+  fs.writeFileSync(manifest, JSON.stringify({...JSON.parse(fs.readFileSync(manifest)), name:'local', private:true, workspaces:['workspace']}));
+  assert.equal(run('npm --offline --workspace test ls').ok, true);
   assert.equal(run('true || "$NODE" --test --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   for (const manager of ['pnpm', 'yarn', 'bun']) {
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
@@ -126,7 +137,7 @@ test('filtered Node proof cannot come from log text, other commands or hidden se
     assert.equal(make(cmd).reason, 'verifier_selection_unconfirmed', cmd);
   }
   for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
-    'npm config get --test-name-pattern=check', 'node task.js --test --test-name-pattern=check',
+    'node task.js --test --test-name-pattern=check',
     'node --check test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });
 

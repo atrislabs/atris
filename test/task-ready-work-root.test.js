@@ -281,6 +281,10 @@ test('a named test added in a worker copy cannot earn a pass from the old file i
     "require('node:test')('worker proof', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after'));\n");
   p.git(['commit', '-qam', 'add the named test'], p.copy);
   const verify = "node --test --test-name-pattern='worker proof' after.test.cjs";
+  const isolated = p.receipt('git show HEAD:result.txt | grep -qx after', ['--work-root', p.copy],
+    { GIT_DIR:path.join(p.root,'.git'), GIT_WORK_TREE:p.root });
+  assert.equal(isolated.status, 0, isolated.stderr + isolated.stdout);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(isolated.stdout).receipt_path))).commit, p.git(['rev-parse','HEAD'], p.copy));
   const hidden = JSON.parse(p.receipt(verify + ' > /dev/null', ['--work-root', p.copy]).stdout);
   assert.equal(hidden.reason, 'verifier_selection_unconfirmed');
   const hiddenResult = JSON.parse(fs.readFileSync(path.join(p.root, hidden.receipt_path), 'utf8')).result;
