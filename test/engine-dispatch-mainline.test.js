@@ -27,7 +27,7 @@ function room(t, branch = 'main') {
   git(['config', 'user.email', 'test@example.com']);
   fs.writeFileSync(path.join(root, '.gitignore'), '.atris/\natris/runs/\n');
   fs.writeFileSync(path.join(root, 'result.txt'), 'before\n');
-  fs.writeFileSync(path.join(root, 'check.test.cjs'), "require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after\\n');\n");
+  fs.writeFileSync(path.join(root, 'check.test.cjs'), "require('node:test')('result after the build', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'after\\n'));\n");
   git(['add', '.']);
   git(['commit', '-qm', 'base']);
   const origin = path.join(dir, 'origin.git');
@@ -38,15 +38,29 @@ function room(t, branch = 'main') {
   return { dir, root, origin, git, branch, worktree: path.join(dir, 'worker') };
 }
 
+const COMMIT_RESULT = `
+require('node:fs').writeFileSync('result.txt', 'after\\n');
+const git = (...args) => require('node:child_process').execFileSync('git', args);
+git('add', 'result.txt');
+git('commit', '-qm', 'correct the result');
+`;
+
+function withEnv(t, changes) {
+  for (const [key, next] of Object.entries(changes)) {
+    const previous = process.env[key];
+    const set = value => {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    };
+    set(next);
+    t.after(() => set(previous));
+  }
+}
+
 function withEngine(t, dir, source) {
   const engine = path.join(dir, 'engine.cjs');
   fs.writeFileSync(engine, source);
-  const saved = process.env.ATRIS_RUNNER_COMMAND_TEMPLATE;
-  process.env.ATRIS_RUNNER_COMMAND_TEMPLATE = `'${process.execPath}' '${engine}'`;
-  t.after(() => {
-    if (saved === undefined) delete process.env.ATRIS_RUNNER_COMMAND_TEMPLATE;
-    else process.env.ATRIS_RUNNER_COMMAND_TEMPLATE = saved;
-  });
+  withEnv(t, { ATRIS_RUNNER_COMMAND_TEMPLATE: `'${process.execPath}' '${engine}'` });
 }
 
 function traceNetworkGit(t, setup, failFetch = false, ssh = { GIT_SSH_COMMAND: 'ssh -i /tmp/test-key' }) {
@@ -65,17 +79,9 @@ if (['ls-remote', 'fetch'].includes(args[0])) {
 const run = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' });
 process.exit(run.status === null ? 1 : run.status);
 `, { mode: 0o755 });
-  const saved = { PATH: process.env.PATH, GIT_TERMINAL_PROMPT: process.env.GIT_TERMINAL_PROMPT, GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND, GIT_SSH: process.env.GIT_SSH };
-  process.env.PATH = bin + path.delimiter + process.env.PATH;
-  process.env.GIT_TERMINAL_PROMPT = '1';
-  delete process.env.GIT_SSH_COMMAND;
-  delete process.env.GIT_SSH;
-  Object.assign(process.env, ssh);
-  t.after(() => {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
+  withEnv(t, {
+    PATH: bin + path.delimiter + process.env.PATH, GIT_TERMINAL_PROMPT: '1',
+    GIT_SSH_COMMAND: undefined, GIT_SSH: undefined, ...ssh,
   });
   return () => fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse) : [];
 }
@@ -89,7 +95,10 @@ function renameRemote(setup) {
 
 const TASK = { display_id: 'CLI-900', status: 'open', tag: 'code', title: 'Correct result.txt. Done: result is after. Check: node --test check.test.cjs.' };
 
-function flightCli(setup, calls) {
+function flightCli(setup, calls = []) {
+  const state = path.join(setup.root, '.atris/state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
   return (args, cwd = setup.root) => {
     calls.push(args);
     if (args[0] === 'task') return { status: 0, stdout: JSON.stringify(TASK), stderr: '' };
@@ -110,17 +119,9 @@ for (const mode of ['dispatch', 'fleet']) {
     test(`${mode} builds, rebases, verifies and ships on ${branch}`, async (t) => {
       const setup = room(t, branch);
       withEngine(t, setup.dir, `
-const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
-fs.writeFileSync('result.txt', 'after\\n');
-for (const args of [['add', 'result.txt'], ['commit', '-qm', 'correct the result']]) {
-  const run = spawnSync('git', args);
-  if (run.status !== 0) process.exit(1);
-}
+${COMMIT_RESULT}
 console.log('Not logged in. Run: atris login');
 `);
-      fs.mkdirSync(path.join(setup.root, '.atris/state'), { recursive: true });
-      fs.writeFileSync(path.join(setup.root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
       const calls = [];
       const options = { root: setup.root, ownCli: flightCli(setup, calls), scoutAsk: async () => null, log: () => {} };
       const flight = mode === 'dispatch'
@@ -147,8 +148,6 @@ for (const mode of ['dispatch', 'fleet']) {
     test(`${mode} preserves the exact refusal from ${stream} at exit ${status}`, async (t) => {
       const setup = room(t);
       withEngine(t, setup.dir, `console.${stream === 'stderr' ? 'error' : 'log'}(${JSON.stringify(sentence)}); process.exit(${status});`);
-      fs.mkdirSync(path.join(setup.root, '.atris/state'), { recursive: true });
-      fs.writeFileSync(path.join(setup.root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
       const calls = [];
       const lines = [];
       const options = { root: setup.root, ownCli: flightCli(setup, calls), scoutAsk: async () => null, log: line => lines.push(line) };
@@ -211,21 +210,15 @@ for (const mode of ['dispatch', 'fleet']) {
     const sentence = 'Not logged in. Please log in to continue.';
     withEngine(t, setup.dir, `
 const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
 const marker = ${JSON.stringify(marker)};
 if (!fs.existsSync(marker)) {
   fs.writeFileSync(marker, 'first');
   console.error(${JSON.stringify(sentence)});
   process.exit(1);
 }
-fs.writeFileSync('result.txt', 'after\\n');
-for (const args of [['add', 'result.txt'], ['commit', '-qm', 'correct the result']]) {
-  if (spawnSync('git', args).status !== 0) process.exit(1);
-}
+${COMMIT_RESULT}
 console.log('saved the result');
 `);
-    fs.mkdirSync(path.join(setup.root, '.atris/state'), { recursive: true });
-    fs.writeFileSync(path.join(setup.root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
     const lines = [];
     const options = { root: setup.root, ownCli: flightCli(setup, []), scoutAsk: async () => null, log: line => lines.push(line) };
     const flight = mode === 'dispatch'
@@ -318,16 +311,9 @@ for (const mode of ['dispatch', 'fleet']) {
     const setup = room(t, 'master');
     renameRemote(setup);
     withEngine(t, setup.dir, `
-const fs = require('node:fs');
-const { spawnSync } = require('node:child_process');
-fs.writeFileSync('result.txt', 'after\\n');
-for (const args of [['add', 'result.txt'], ['commit', '-qm', 'correct result']]) {
-  if (spawnSync('git', args).status !== 0) process.exit(1);
-}
+${COMMIT_RESULT}
 console.log('saved the result');
 `);
-    fs.mkdirSync(path.join(setup.root, '.atris/state'), { recursive: true });
-    fs.writeFileSync(path.join(setup.root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [TASK] }));
     const readTrace = traceNetworkGit(t, setup);
     const calls = [];
     const options = { root: setup.root, ownCli: flightCli(setup, calls), scoutAsk: async () => null, log: () => {} };
@@ -439,4 +425,41 @@ if (['ls-remote', 'fetch'].includes(args[0])) {
     cwd: setup.root, encoding: 'utf8', timeout: 12000, killSignal: 'SIGKILL',
   });
   assert.equal(run.status, 0, run.stderr || run.stdout || run.error?.message);
+});
+
+// Cursor's real weekly limit, copied from a failed run on 2026-12-15. The real
+// launch commands run against stand-in programs, so the backup is judged on the
+// command Atris builds for it, not on a test double.
+test('a cursor weekly usage limit hands the job to codex with the same plain permissions', async (t) => {
+  const setup = room(t);
+  const bin = path.join(setup.dir, 'bin');
+  const argvLog = path.join(setup.dir, 'argv.jsonl');
+  fs.mkdirSync(bin);
+  const stub = (name, action) => fs.writeFileSync(path.join(bin, name), `#!${process.execPath}
+const call = { name: ${JSON.stringify(name)}, args: process.argv.slice(2) };
+require('node:fs').appendFileSync(${JSON.stringify(argvLog)}, JSON.stringify(call) + '\\n');
+${action}
+`, { mode: 0o755 });
+  stub('cursor-agent', "console.error('ActionRequiredError: Weekly usage limit reached. It resets in 1 day.'); process.exit(1);");
+  stub('codex', COMMIT_RESULT + "console.log('done');");
+  withEnv(t, {
+    PATH: bin + path.delimiter + process.env.PATH,
+    ATRIS_RUNNER_COMMAND_TEMPLATE: undefined, ATRIS_RUNNER_BIN: undefined, ATRIS_RUNNER_PROFILE: undefined,
+  });
+  const flight = await fleet.runDispatchFlight({
+    root: setup.root, ownCli: flightCli(setup), scoutAsk: async () => null, log: () => {},
+    taskIds: [TASK.display_id], engine: 'cursor', installedEngines: ['cursor', 'codex'],
+  });
+  const launches = fs.readFileSync(argvLog, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(launches.map(run => run.name), ['cursor-agent', 'codex']);
+  assert.equal(flight.results[0].restaffed.from, 'cursor');
+  assert.equal(flight.results[0].restaffed.to, 'codex');
+  assert.equal(flight.results[0].restaffed.reason, 'usage_limit');
+  assert.deepEqual(flight.paused, [], JSON.stringify(flight.paused));
+  assert.equal(flight.landed[0].engine, 'codex');
+  // Cursor ran with no permission switch beyond trusting the folder, so the
+  // backup must not bypass its approvals or sandbox either.
+  assert.deepEqual(launches[0].args.filter(arg => arg.startsWith('--')), ['--trust']);
+  assert.equal(launches[1].args[0], 'exec');
+  assert.deepEqual(launches[1].args.filter(arg => arg.startsWith('--')), []);
 });

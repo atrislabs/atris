@@ -638,6 +638,7 @@ require('./task/core/core.js').bindMain({
   reviewIntegrity, scopedWorkspaceRoot, failTask, readProjectionFile,
 });
 require('./task/review-evidence/review-evidence.js').bindMain({
+  openPullRequestRefusal, plainLandingReason,
   hasFlag, evaluateAutoAccept, isAutoCertifyVerifyCommandAllowed, extractReceiptEvidence,
   reviewIntegrity, isRetiredFillerReason, landingWhyClause, DEFAULT_OWNER,
   AGENT_CERTIFICATION_REVIEW_PASSES, PROOF_BOUNDARY_BLOCKED_ACTION, MISSION_XP_END_TO_END_REASON,

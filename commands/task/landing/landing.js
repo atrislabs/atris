@@ -200,7 +200,7 @@ function cmdAcceptGroup(args) {
 }
 
 // --work-root <path>, or ATRIS_WORK_ROOT only when the flag is absent. Nothing named gives
-// undefined. The job then records the main folder's commit as before. A flag that is present
+// undefined. The job then records the builder's checkout when it belongs to the project. A flag that is present
 // but empty is an error, never a quiet fall back to the env var. A relative path resolves
 // from the current folder. The folder must be a real checkout with a commit, because that
 // commit is what the job records.
@@ -256,7 +256,7 @@ function cmdReady(args) {
     failTask('atris task ready', !id ? 'missing_id' : 'proof_required', usage);
   }
   // The copy the builder actually built in. Its commit is the one the job records.
-  // Without it the job records the main folder's commit, as before.
+  // Without an explicit copy, readyTask checks the builder's working directory.
   const workRoot = readyWorkRoot(args);
   // Two ways to prove: --proof "<note>" (claimed, pattern-checked) or
   // --verify "<command>" which actually RUNS the command and gates ready on exit 0.
@@ -319,6 +319,7 @@ function cmdReady(args) {
   // proof that names a command the verifier did not run is refused before the verifier runs. The
   // command's output and the receipt path follow it. Then the same check runs again on the whole
   // proof.
+  let checked;
   const verifiedLead = usedVerify
     ? `[verified] \`${verifyFlag}\` passed (exit 0)${proof.trim() ? `, ${proof.trim()}` : ''}`
     : '';
@@ -345,6 +346,13 @@ function cmdReady(args) {
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
+    checked = receipt.checked;
+    if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
+      console.error(receipt.error);
+      if (receipt.reason === 'verifier_no_tests') console.error('use --work-root to check the copy where you added the test.');
+      console.error('receipt: ' + receipt.receiptPath);
+      process.exit(1);
+    }
     if (!receipt.passed) {
       const detail = receipt.exit != null ? ` (exit ${receipt.exit})` : (receipt.signal ? ` (signal ${receipt.signal})` : '');
       console.error(`atris task ready: verifier failed${detail}: ${verifyFlag}`);
@@ -437,6 +445,8 @@ function cmdReady(args) {
       result: resultSentence,
       builtWith,
       workRoot,
+      submittedFrom: process.cwd(),
+      checked,
     });
   } catch (err) {
     if (err.code !== 'claim_lost') throw err;
@@ -457,22 +467,23 @@ function cmdReady(args) {
   if (usedVerify) stampReadyVerifyMetadata(taskDb, db, taskId, usedVerify);
   const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title);
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
-  const agentCertified = result.event.payload.agent_certified === true;
   const projectionTask = taskFromProjection(projection, taskId)
-    || compactTaskFromProjection(projection, taskId)
+    || taskDetail(taskDb, db, taskId)
     || result.row;
+  const hold = projectionTask.review?.handoff;
+  const agentCertified = !hold && result.event.payload.agent_certified === true;
   const verifierTask = taskWithReviewEvidence(taskWithAgentCertification(projectionTask, agentCertified), {
     proof: String(proof),
     lesson: typeof lesson === 'string' ? lesson : '',
     nextTask: nextTaskInput.nextTask,
   });
-  const reviewChat = taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
+  const reviewChat = !hold && taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
   const autolandLib = require('../../../lib/autoland');
   const workspaceRoot = taskDb.workspaceRoot();
   const autolandOn = autolandLib.liveAcceptAuthorization(workspaceRoot).ok;
   const whenLands = autolandLib.whenAutolandLands(workspaceRoot);
   const needsExternalVerifier = Boolean(usedVerify && !verifyAutoCertifyAllowed);
-  const handoff = {
+  const handoff = hold ? { ...hold } : {
     native_goal_status: agentCertified ? 'agent_certified' : 'needs_second_agent_review',
     career_xp_status: 'pending_human_accept',
     next_action: agentCertified ? certifiedReviewNextAction(nextTaskInput.nextTask) : 'agent_review_again',
@@ -501,7 +512,9 @@ function cmdReady(args) {
   if (readyPolicyGate.gate.advisories.length) handoff.policy_gate = readyPolicyGate.gate;
   if (wantsJson(args)) {
     const taskCard = compactTaskFromProjection(projection, taskId);
-    const nextCommand = handoff.review_chat_command
+    const nextCommand = hold
+      ? `atris task show ${taskRef(taskCard || result.row || taskId)}`
+      : handoff.review_chat_command
       || (agentCertified
         ? `atris task accept ${taskRef(taskCard || result.row || taskId)}`
         : `atris task reviews`);
@@ -531,6 +544,7 @@ function cmdReady(args) {
           selected_ref: taskRef(taskCard || result.row || taskId),
           version: result.event.version,
           agent_certified: agentCertified,
+          ...(hold ? { handoff } : {}),
         },
         next_command: nextCommand,
       }),
@@ -538,13 +552,13 @@ function cmdReady(args) {
     );
     return;
   }
-  console.log(`ready for approval ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
+  console.log(`${hold ? 'proof saved for review' : 'ready for approval'} ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
   if (resultTrace) console.log('Result trace recorded.');
   warnStaleMemberExport(actor, wantsJson(args));
   console.log(handoff.rule);
-  if (!verifyAutoCertifyAllowed) {
+  if (!hold && !verifyAutoCertifyAllowed) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId) || result.row || taskId);
-    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or git diff --check, or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
+    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
   }
   for (const hint of policyHints) {
     console.log(`policy (${hint.id}): ${hint.hint}`);
@@ -572,7 +586,9 @@ function cmdTaskReceipt(args) {
   const db = taskDb.open();
   const taskId = requireTaskId(taskDb, db, id, 'atris task receipt');
   const { writeTaskReceipt } = require('../../../lib/task-receipt');
-  const receipt = writeTaskReceipt({ taskId, command: verifyFlag, root: process.cwd() });
+  const receipt = writeTaskReceipt({
+    taskId, command: verifyFlag, root: readyWorkRoot(args) || process.cwd(), receiptRoot: process.cwd(),
+  });
   if (wantsJson(args)) {
     printJson({
       ok: receipt.passed,
@@ -581,6 +597,7 @@ function cmdTaskReceipt(args) {
       receipt_path: receipt.receiptPath,
       exit: receipt.exit,
       passed: receipt.passed,
+      ...(receipt.reason ? { reason: receipt.reason, error: receipt.error } : {}),
     });
     if (!receipt.passed) process.exit(1);
     return;
@@ -589,7 +606,8 @@ function cmdTaskReceipt(args) {
     console.log(`receipt written: ${receipt.receiptPath} (exit 0)`);
     console.log(`use: atris task ready ${taskId} --proof "Receipt: ${receipt.receiptPath}" --result "<what someone can do now and why it matters>"`);
   } else {
-    console.error(`verifier failed (exit ${receipt.exit}); receipt written: ${receipt.receiptPath}`);
+    const error = receipt.error || `verifier failed (exit ${receipt.exit})`;
+    console.error(`${error} receipt written: ${receipt.receiptPath}`);
     if (receipt.output) console.error(receipt.output);
     process.exit(1);
   }

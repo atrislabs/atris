@@ -97,6 +97,12 @@ function makeTempRepo() {
   runGit(['config', 'user.email', 'test@example.com'], repo);
   runGit(['config', 'user.name', 'Test'], repo);
   fs.writeFileSync(path.join(repo, 'README.md'), '# fixture\n');
+  fs.writeFileSync(path.join(repo, 'fixture.test.cjs'), [
+    "require('node:test')('project title', () => {",
+    "  require('node:assert/strict').match(require('node:fs').readFileSync('README.md', 'utf8'), /^# fixture/);",
+    "});",
+  ].join('\n'));
+  fs.writeFileSync(path.join(repo, '.gitignore'), 'atris/\n.atris/\n');
   runGit(['add', '.'], repo);
   runGit(['commit', '-m', 'init'], repo);
   fs.mkdirSync(path.join(repo, 'atris'), { recursive: true });
@@ -143,15 +149,19 @@ test('autoland status, land status, and task reviews speak without snake_case', 
     const parsed = JSON.parse(created.stdout);
     const ref = String(parsed.task?.display_id || parsed.task?.id || parsed.display_id || parsed.id);
     assert.equal(runCli(['task', 'claim', ref, '--as', 'builder'], repo).status, 0);
-    assert.equal(runCli(['task', 'ready', ref, '--verify', 'git diff --check', '--as', 'builder'], repo).status, 0);
-    assert.equal(runCli(['task', 'ready', ref, '--verify', 'git diff --check', '--as', 'codex-review'], repo).status, 0);
+    function ready(task, member) {
+      const result = runCli(['task', 'ready', task, '--verify', 'node --test fixture.test.cjs', '--as', member], repo);
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+    }
+    ready(ref, 'builder');
+    ready(ref, 'codex-review');
 
     const single = runCli(['task', 'new', 'Tighten the retry sentence so operators trust the pause', '--tag', 'code', '--json'], repo);
     assert.equal(single.status, 0, single.stderr || single.stdout);
     const singleParsed = JSON.parse(single.stdout);
     const singleRef = String(singleParsed.task?.display_id || singleParsed.task?.id || singleParsed.display_id || singleParsed.id);
     assert.equal(runCli(['task', 'claim', singleRef, '--as', 'builder'], repo).status, 0);
-    assert.equal(runCli(['task', 'ready', singleRef, '--verify', 'git diff --check', '--as', 'builder'], repo).status, 0);
+    ready(singleRef, 'builder');
 
     const autolandStatus = runCli(['autoland', 'status'], repo);
     assert.equal(autolandStatus.status, 0, autolandStatus.stderr || autolandStatus.stdout);

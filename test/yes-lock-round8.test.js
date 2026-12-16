@@ -111,7 +111,10 @@ test('codex 4: task ready, its falsifier probe, verified proofs and mission veri
   assert.match(receipt.output, /wrapped/, `task ready ran the real npm: ${receipt.output}`);
   const { buildVerifiedProof } = require('../lib/task-proof');
   const proof = withPath(PATHV, () => buildVerifiedProof('npm publish --dry-run | grep -q wrapped', '', undefined, { cwd: ws }));
-  assert.equal(proof.ok, true, JSON.stringify(proof));
+  // grep succeeds only when the guard ran. A shell stand-in still cannot
+  // certify an npm invocation that the guard never passed through.
+  assert.equal(proof.exit, 0, JSON.stringify(proof));
+  assert.equal(proof.reason, 'verifier_selection_unconfirmed', JSON.stringify(proof));
   const { envWithNodeDir } = require('../lib/spawn-env');
   const env = envWithNodeDir({ PATH: PATHV });
   assert.equal(env.PATH.split(path.delimiter)[0], dir, 'the wrapper folder stays first');

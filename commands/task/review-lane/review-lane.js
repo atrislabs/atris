@@ -56,8 +56,10 @@ function proofBoundaryBlockedDrain(action) {
     safe_for_agent: false,
     command: null,
     api: null,
-    reason: PROOF_BOUNDARY_BLOCKED_REASON,
-    revise_command: action.revise_command || action.command || null,
+    reason: action.reason || PROOF_BOUNDARY_BLOCKED_REASON,
+    next_action_detail: action.next_action_detail || null,
+    revise_command: action.reason && action.reason !== PROOF_BOUNDARY_BLOCKED_REASON
+      ? null : action.revise_command || action.command || null,
   };
 }
 
@@ -124,7 +126,8 @@ function taskReviewLaneDrainSelection(actions = {}, capabilitiesCheck = {}) {
       command: null,
       api: null,
       task: taskReviewLaneDrainTask(actions.proof_boundary_blocked),
-      reason: PROOF_BOUNDARY_BLOCKED_REASON,
+      reason: actions.proof_boundary_blocked.reason || PROOF_BOUNDARY_BLOCKED_REASON,
+      next_action_detail: actions.proof_boundary_blocked.next_action_detail || null,
       proof_boundary_blocked: proofBoundaryBlockedDrain(actions.proof_boundary_blocked),
       human_accept_waiting: humanAcceptWaitingDrain(actions.human_accept_waiting),
     };
@@ -477,8 +480,14 @@ function normalizeReviewLaneLoopMaxSteps(value) {
   return Math.max(1, Math.min(REVIEW_LANE_LOOP_MAX_STEPS, Math.floor(parsed)));
 }
 
+// A hold is a safe stop. It never authorizes a review or a write.
+const landingStops = ['pull_request_open', 'member_landing_unverified', 'uncommitted_handoff',
+  'member_origin_unknown', 'member_mainline_unknown', 'member_commit_unavailable',
+  'verification_checkout_changed', 'verification_command_unsupported'];
+
 function taskReviewLaneLoopStopIsSafe(reason) {
   const expected = new Set([
+    ...landingStops,
     'dry_run_preview',
     PROOF_BOUNDARY_BLOCKED_REASON,
     'human_accept_waiting_is_human_only',
@@ -738,6 +747,7 @@ function taskReviewLaneRunOptionsFromBody(body = {}, searchParams = new URLSearc
 
 function taskReviewLaneRunStopIsSafe(reason) {
   const expected = new Set([
+    ...landingStops,
     'dry_run_preview',
     PROOF_BOUNDARY_BLOCKED_REASON,
     'human_accept_waiting_is_human_only',

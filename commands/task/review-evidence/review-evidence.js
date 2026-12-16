@@ -7,13 +7,15 @@
 // README.md first.
 
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
-let hasFlag, evaluateAutoAccept, isAutoCertifyVerifyCommandAllowed, extractReceiptEvidence,
+let openPullRequestRefusal, plainLandingReason,
+  hasFlag, evaluateAutoAccept, isAutoCertifyVerifyCommandAllowed, extractReceiptEvidence,
   reviewIntegrity, isRetiredFillerReason, landingWhyClause, DEFAULT_OWNER,
   AGENT_CERTIFICATION_REVIEW_PASSES, PROOF_BOUNDARY_BLOCKED_ACTION, MISSION_XP_END_TO_END_REASON,
   warnIfTaskTitleNeedsOperatorWhy, missionReceiptResultForProof, missionXpProofBoundaryEvaluation,
   taskRef, taskAssignee, clipStatusText, taskHasReviewFollowUpChild, taskAllowsReviewChat;
 function bindMain(deps) {
   ({
+    openPullRequestRefusal, plainLandingReason,
     hasFlag, evaluateAutoAccept, isAutoCertifyVerifyCommandAllowed, extractReceiptEvidence,
     reviewIntegrity, isRetiredFillerReason, landingWhyClause, DEFAULT_OWNER,
     AGENT_CERTIFICATION_REVIEW_PASSES, PROOF_BOUNDARY_BLOCKED_ACTION, MISSION_XP_END_TO_END_REASON,
@@ -702,6 +704,27 @@ function taskInspectFieldValues(task, fields) {
 
 function reviewSummaryWithVerificationChat(task, review) {
   if (!review || task.status !== 'review' || review.approval_status !== 'pending') return review;
+  // Write the current hold into the projection. Recompute it on a fresh read
+  // so landing the branch lifts the hold without a second submission.
+  const ref = taskRef(task);
+  const hold = openPullRequestRefusal(task, ref);
+  if (hold) {
+    const rule = plainLandingReason(hold.reason) + '.';
+    return {
+      ...review,
+      agent_certified: false,
+      landing: { ...review.landing, decision: rule },
+      result: { ...review.result, saved: `Proof saved for review as ${ref}.`, accept: rule },
+      handoff: {
+        native_goal_status: 'needs_landing_review',
+        career_xp_status: 'pending_human_accept',
+        next_action: PROOF_BOUNDARY_BLOCKED_ACTION,
+        reason: hold.reason,
+        next_action_detail: hold.next_action,
+        rule,
+      },
+    };
+  }
   const verifierTask = taskWithReviewEvidence(task, {
     proof: review.proof,
     lesson: review.lesson,
@@ -784,6 +807,7 @@ function reviewHandoffForTask(task, { suppressExistingFollowUp = false, hasExist
   const review = task && task.review || {};
   if (task && task.status !== 'review') return null;
   if (review.approval_status !== 'pending') return null;
+  if (review.handoff?.native_goal_status === 'needs_landing_review') return review.handoff;
   const agentCertified = review.agent_certified === true;
   const nextTask = reviewNextTaskTitle(task);
   const hasExistingFollowUp = Boolean(suppressExistingFollowUp && taskHasReviewFollowUpChild(task, { hasExistingReviewFollowUp }));
