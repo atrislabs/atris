@@ -164,13 +164,16 @@ function taskReviewQueue(projection, args = []) {
     .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
   // Count the entire queue before clipping either list for display.
   const blocking = [], certified = [];
-  let proofBoundaryBlocked = 0, landingHolds = 0, needsAgent = 0;
+  let proofBoundaryBlocked = 0, landingHolds = 0, needsAgent = 0, mergeChecks = 0;
   for (const task of reviewTasks) {
     const handoff = task.review.handoff || reviewHandoffForTask(task, { suppressExistingFollowUp: true });
     if (handoff?.native_goal_status === 'agent_certified') certified.push(task);
     else blocking.push(task);
     if (handoff?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION) proofBoundaryBlocked++;
-    if (handoff?.native_goal_status === 'needs_landing_review') landingHolds++;
+    if (handoff?.native_goal_status === 'needs_landing_review') {
+      landingHolds++;
+      if (['pull_request_open', 'member_landing_unverified'].includes(handoff.reason)) mergeChecks++;
+    }
     if (handoff?.next_action === 'agent_review_again') needsAgent++;
   }
   const limit = reviewQueueLimit(args, certified.length);
@@ -195,6 +198,7 @@ function taskReviewQueue(projection, args = []) {
       blocking: blocking.length,
       proof_boundary_blocked: proofBoundaryBlocked,
       landing_holds: landingHolds,
+      merge_checks: mergeChecks,
       needs_agent: needsAgent,
       shown: certifiedItems.length,
       blocking_shown: blockedItems.length,
@@ -338,16 +342,22 @@ function cmdReviews(args) {
       : `${numberWord(queue.counts.certified)} finished things are waiting for your ok. all of them passed both checks.`;
     console.log(gateForHuman(header).text);
   }
-  const { needs_agent: needsAgent, landing_holds: landingHolds } = queue.counts;
+  const { needs_agent: needsAgent, merge_checks: mergeChecks, landing_holds: landingHolds } = queue.counts;
   if (needsAgent) {
     console.log(gateForHuman(needsAgent === 1
       ? 'one task needs another review.'
       : `${numberWord(needsAgent)} tasks need another review.`).text);
   }
-  if (landingHolds) {
-    console.log(gateForHuman(landingHolds === 1
+  if (mergeChecks) {
+    console.log(gateForHuman(mergeChecks === 1
       ? 'one task is waiting for a merge check.'
-      : `${numberWord(landingHolds)} tasks are waiting for a merge check.`).text);
+      : `${numberWord(mergeChecks)} tasks are waiting for a merge check.`).text);
+  }
+  const missingProof = landingHolds - mergeChecks;
+  if (missingProof) {
+    console.log(gateForHuman(missingProof === 1
+      ? 'one task needs a change before Atris can verify it.'
+      : `${numberWord(missingProof)} tasks need a change before Atris can verify them.`).text);
   }
   approvalItems.forEach((item, index) => {
     if (index > 0) console.log('');

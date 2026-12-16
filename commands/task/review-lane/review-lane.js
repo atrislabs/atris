@@ -482,6 +482,7 @@ function normalizeReviewLaneLoopMaxSteps(value) {
 
 // A hold is a safe stop. It never authorizes a review or a write.
 const landingStops = ['pull_request_open', 'member_landing_unverified', 'uncommitted_handoff',
+  'member_origin_unknown', 'member_mainline_unknown', 'member_commit_unavailable',
   'verification_checkout_changed', 'verification_command_unsupported'];
 
 function taskReviewLaneLoopStopIsSafe(reason) {

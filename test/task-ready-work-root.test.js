@@ -165,6 +165,7 @@ test('a merge hold beyond the visible review rows stays separate from second che
   const { queue } = JSON.parse(p.atris([...args, '--json']).stdout);
   assert.deepEqual(queue.items.map(row => row.id), [task.id]);
   assert.equal(queue.counts.landing_holds, 1);
+  assert.equal(queue.counts.merge_checks, 1);
   assert.equal(queue.counts.needs_agent, 1);
   const out = p.atris(args).stdout;
   assert.match(out, /one task needs another review/);
@@ -258,7 +259,7 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   const fromCopy = { ...task, workspace_root: p.copy };
   assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_landing_unverified');
   p.git(['branch', '-m', 'local-feature']);
-  assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_landing_unverified');
+  assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_mainline_unknown');
   p.git(['branch', '-m', 'main']);
   p.git(['merge', '--ff-only', branch]);
   assert.notEqual(p.show().review.handoff?.reason, 'member_landing_unverified', 'the merge lifts the hold on a fresh read');
@@ -288,6 +289,32 @@ test('a teammate branch still needs proof when a merge is reported, including a 
   task.metadata.merge_commit = p.git(['rev-parse', 'HEAD']);
   if (task.metadata.pull_request) task.metadata.pull_request.merge_commit = task.metadata.merge_commit;
   assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(task, display_id), null);
+});
+
+test('a missing default branch blocks review until the local copy knows the actual origin branch', t => {
+  const p = makeProject(t);
+  const id = p.show().display_id;
+  p.git(['branch', '-m', 'codex/member-operate/builder/' + id.toLowerCase()], p.copy);
+  const ready = p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']);
+  assert.equal(ready.status, 0, ready.stderr);
+  p.git(['merge', '--ff-only', p.git(['rev-parse', 'HEAD'], p.copy)]);
+  const remote = path.join(p.dir, 'upstream.git');
+  p.git(['clone', '--bare', '--quiet', p.root, remote]);
+  p.git(['remote', 'add', 'origin', remote]);
+  const review = () => p.atris(['task', 'reviews']);
+  assert.match(review().stdout, /git remote set-head origin --auto/);
+  assert.doesNotMatch(review().stdout, /--pr-url|waiting for a merge check|almost ready/);
+  const { queue } = JSON.parse(p.atris(['task', 'reviews', '--json']).stdout);
+  assert.equal(queue.counts.landing_holds, 1);
+  assert.equal(queue.counts.merge_checks, 0);
+  assert.equal(queue.items[0].blocked_accept_reason, 'member_origin_unknown');
+  p.git(['fetch', '-q', 'origin']);
+  p.git(['remote', 'set-head', 'origin', '--auto']);
+  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(p.show(), id), null);
+  const missing = p.show();
+  missing.metadata.work_commit = 'b'.repeat(40);
+  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(missing, id).reason,
+    'member_commit_unavailable');
 });
 
 test('a later teammate branch needs its own merge when a finished change is sent back', t => {
@@ -343,6 +370,7 @@ test('a teammate branch needs a clean hand-in even when its previous commit land
   assert.equal(submitted.status, 0, submitted.stderr);
   const saved = JSON.parse(submitted.stdout);
   assert.equal(saved.handoff.reason, 'uncommitted_handoff');
+  assert.doesNotMatch(p.atris(['task','reviews']).stdout, /waiting for a merge check|still running/);
   assert.equal(saved.agent_certified, false);
   assert.equal(saved.task.review.handoff.native_goal_status, 'needs_landing_review');
   const task = p.show();
