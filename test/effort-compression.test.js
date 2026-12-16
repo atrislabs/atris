@@ -350,3 +350,22 @@ test('repeated 3x tool-use drift escalates medium to hard and easy to hard', () 
   assert.equal(nonConsecutive.counts.drift_events, 2);
   assert.equal(nonConsecutive.streak, 0);
 });
+
+// Shared parity cases: an identical copy lives in atrisos-backend at
+// backend/tests/fixtures/effort_evidence_cases.json and is run by the Python
+// evaluator, so both implementations must agree on every case.
+test('shared evidence contract parity', async (t) => {
+  const cases = require('./fixtures/effort-evidence-cases.json');
+  const { classifyEpisodeRow: classify, evaluateFamilyEffort: evaluate } = require('../lib/effort-compression');
+  for (const c of cases.episodes) {
+    await t.test(`classifies: ${c.name}`, () => {
+      assert.deepStrictEqual(classify(c.row), { kind: c.kind, reason: c.reason });
+    });
+  }
+  for (const s of cases.sequences) {
+    await t.test(`evaluates: ${s.name}`, () => {
+      const result = evaluate(s.episodes, { taskFamily: 'f', startingDifficulty: s.starting });
+      assert.strictEqual(result.difficulty, s.effort);
+    });
+  }
+});
