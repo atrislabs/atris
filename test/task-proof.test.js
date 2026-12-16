@@ -67,10 +67,15 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
   assert.equal(run('npm --offline run unit -- --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run --if-present missing -- --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
+  fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
+  const failed = run('node --test fails.test.js');
+  assert.equal(failed.reason, 'verifier_failed');
+  assert.equal(fs.readFileSync(path.join(dir, 'attempt'), 'utf8'), 'ran');
 });
 
 test('filtered Node proof cannot come from log text, other commands or hidden selections', () => {

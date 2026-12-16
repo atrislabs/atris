@@ -16,7 +16,7 @@ const ESC = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const RESULT = 'Anyone can now see the saved result is correct because the file was fixed.';
 const PROOF = 'Verifier passed: the saved file was read back after the change and matches the expected text.';
 
-function makeProject(t) {
+function makeProject(t, { claim = true } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-ready-work-root-')));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const root = path.join(dir, 'repo');
@@ -65,8 +65,10 @@ function makeProject(t) {
   const listed = atris(['task', 'list', '--json']);
   assert.equal(listed.status, 0, listed.stderr);
   const id = JSON.parse(listed.stdout).tasks[0].id;
-  const claimed = atris(['task', 'claim', id, '--as', 'builder']);
-  assert.equal(claimed.status, 0, claimed.stderr);
+  if (claim) {
+    const claimed = atris(['task', 'claim', id, '--as', 'builder']);
+    assert.equal(claimed.status, 0, claimed.stderr);
+  }
   const show = () => {
     const shown = atris(['task', 'show', id, '--json']);
     assert.equal(shown.status, 0, shown.stderr);
@@ -119,8 +121,8 @@ test('without --work-root the job records the main folder commit, as before', (t
   assert.equal(task.metadata.work_commit, mainHead);
 });
 
-test('a teammate branch handed in from its own checkout stays in review without a work-root flag', t => {
-  const p = makeProject(t);
+for (const claim of [true, false]) test('a teammate branch handed in from its own checkout stays in review, claimed = ' + claim, t => {
+  const p = makeProject(t, { claim });
   const task = p.show();
   const branch = 'codex/member-operate/builder/' + task.display_id.toLowerCase();
   p.git(['branch', '-m', branch], p.copy);
