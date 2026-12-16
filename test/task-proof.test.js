@@ -80,8 +80,12 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('true || nohup node --test --test-name-pattern=absent parser.test.js').ok, false);
   assert.equal(run("true || env -S 'node --test parser.test.js'").reason, 'verifier_selection_unconfirmed');
   assert.equal(run("time printf '%s' 'node --test --test-name-pattern=sample'").ok, true);
-  assert.equal(run('node --test parser.test.js skipped.test.js').reason, 'verifier_no_tests');
-  assert.equal(run('node --test --test-skip-pattern=irrelevant parser.test.js skipped.test.js').reason, 'verifier_no_tests');
+  for (const option of ['', '--test-skip-pattern=irrelevant']) {
+    const partial = run('node --test ' + option + ' parser.test.js skipped.test.js');
+    assert.equal(partial.reason, 'verifier_selection_unconfirmed');
+    assert.match(partial.output,/skipped\.test\.js/);
+    assert.doesNotMatch(partial.output,/no matching test passed/i);
+  }
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
   const example = "cat <<'EXAMPLE'\nnode --test missing.test.js\nEXAMPLE\n";
@@ -152,6 +156,13 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   manifestWith({pretest:'node --test parser.test.js',test:'echo skipped'});
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
+  for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"']) {
+    manifestWith({test});
+    assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed',test);
+  }
+  fs.writeFileSync(path.join(dir,'ls-tests'),"#!/bin/sh\ntest -f parser.test.js\n",{mode:0o755});
+  manifestWith({test:'./ls-tests'});
+  assert.equal(run('npm --offline test').ok,true);
   // A package can run a different test framework. Check a real assertion
   // in a separate process without requiring a Node test reporter.
   fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
