@@ -17,6 +17,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 
 | Task | Primary path | Notes |
 |------|--------------|-------|
+| full release check | `commands/release.js`, `bin/atris.js`, `test/release-preflight.test.js` | see [release test load](refs/map/release-and-tests.md#release-test-load) to limit simultaneous browser tests |
 | interview context | `commands/interview.js`, `lib/scratch-root.js` | a nested folder can use its project. A project in the shared temporary directory cannot supply context to its neighbors. |
 | browser checks that hang | `scripts/gm-phone-trace.js`, `test/headless-chrome-flags.test.js` | see [browser checks](refs/map/release-and-tests.md#browser-checks) for a failed launch or a lost connection |
 | shipped brief and undo | `lib/shipped-brief.js`, `commands/element.js`, `lib/element-inspect.js`, `lib/orb-context.js`, `commands/orb.js` | recent changes, held decisions, safe revert, local viewer and Orb suggestion |

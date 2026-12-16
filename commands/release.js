@@ -220,10 +220,29 @@ function readPackageVersion(cwd) {
   }
 }
 
-function runFullTestSuite(cwd) {
-  return spawnSync('npm', ['test'], {
+function runFullTestSuite(cwd, testConcurrency) {
+  const args = ['test'];
+  if (testConcurrency !== undefined) {
+    const count = Number(testConcurrency);
+    if (!Number.isSafeInteger(count) || count < 1 || String(count) !== String(testConcurrency)) {
+      return { error: new Error('--test-concurrency needs a positive whole number') };
+    }
+    // Pass only the validated count. Never forward a filter or file list.
+    args.push('--', `--test-concurrency=${count}`);
+  }
+  const env = { ...process.env, CI: 'true' };
+  // An npm test cannot start itself through preflight. Other packages
+  // (for example, a throwaway project being checked) have their own suite.
+  if (env.npm_lifecycle_event === 'test' && env.npm_package_json
+    && path.resolve(env.npm_package_json) === path.resolve(cwd, 'package.json')) {
+    return { error: new Error('This project is already running npm test. Run preflight separately.') };
+  }
+  // A preflight started by a Node test is a separate suite. With the
+  // parent's worker marker, Node skips every file and returns success.
+  delete env.NODE_TEST_CONTEXT;
+  return spawnSync('npm', args, {
     cwd,
-    env: { ...process.env, CI: 'true' },
+    env,
     stdio: 'inherit',
   });
 }
@@ -241,7 +260,7 @@ function gitStdout(result) {
  */
 // tagVersion: the version whose tag must be free. `atris release` passes the version it is about to
 // make; the bare preflight checks the version package.json already carries.
-function releasePreflight({ cwd = process.cwd(), runTests = runFullTestSuite, tagVersion = null } = {}) {
+function releasePreflight({ cwd = process.cwd(), runTests = runFullTestSuite, tagVersion = null, testConcurrency } = {}) {
   let failed = false;
 
   const branchResult = runGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd);
@@ -294,7 +313,7 @@ function releasePreflight({ cwd = process.cwd(), runTests = runFullTestSuite, ta
   if (failed) {
     console.log('skip: test suite (earlier checks failed)');
   } else {
-    const testResult = runTests(cwd);
+    const testResult = runTests(cwd, testConcurrency);
     if (testResult && testResult.error) {
       failed = true;
       console.log(`fail: test suite could not run (${testResult.error.message})`);

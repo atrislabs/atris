@@ -1,5 +1,7 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
+For release checks on a busy computer, see [release test load](map/release-and-tests.md#release-test-load).
+
 For interviews in temporary projects, see [interview context](map/boot-and-first-minute.md#interview-context).
 
 The short routing table is `atris/MAP.md`. This page points to one note per area, each with refs that name the file and the function, plus `rg` search shortcuts. Open only the note your work touches. `atris doc-health` checks every ref in these notes and `atris doc-health --fix-refs` pins old line refs to their function names.
