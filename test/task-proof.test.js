@@ -139,6 +139,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run log -- --test-name-pattern --test').ok, true);
+  assert.equal(run('npm --offline run log -- --label --test').ok, true);
   assert.equal(run('npm --offline run log -- -- --test').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test --test-name-pattern=parser').ok, true);
@@ -157,7 +158,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
   for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"',
-    'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"']) {
+    'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"',
+    'exit 0 && node assert.cjs','exec true && node assert.cjs']) {
     manifestWith({test});
     assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed',test);
   }
