@@ -17,6 +17,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 
 | Task | Primary path | Notes |
 |------|--------------|-------|
+| interview context | `commands/interview.js`, `lib/scratch-root.js` | a nested folder can use its project. A project in the shared temporary directory cannot supply context to its neighbors. |
 | browser checks that hang | `scripts/gm-phone-trace.js`, `test/headless-chrome-flags.test.js` | see [browser checks](refs/map/release-and-tests.md#browser-checks) for a failed launch or a lost connection |
 | shipped brief and undo | `lib/shipped-brief.js`, `commands/element.js`, `lib/element-inspect.js`, `lib/orb-context.js`, `commands/orb.js` | recent changes, held decisions, safe revert, local viewer and Orb suggestion |
 | publish a result for a voice walk | `commands/element.js`, `lib/element-publish.js`, `lib/feed-room.js`, `lib/shipped-brief.js`, `commands/computer.js` | `element result` saves a recap, worker and linked evidence. `element publish --to <business> --from-shipped` sends landed changes once per destination. Add `--dry-run` to preview. |
