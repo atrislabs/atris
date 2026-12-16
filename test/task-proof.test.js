@@ -474,7 +474,7 @@ test('buildVerifiedProof turns a passing command into executed proof', t => {
   assert.equal(taskProofLooksMeaningful(withReceipt), true);
   // It actually ran the command via bash.
   assert.deepEqual(calls[0][0], 'bash');
-  assert.deepEqual(calls[0][1], ['-lc', 'set -o pipefail\nnpm test']);
+  assert.deepEqual(calls[0][1], ['-c', 'set -o pipefail\nnpm test']);
 });
 
 test('namedUnrunProofCommand spots npm test, node --test, and git diff --check until this process ran them', () => {
