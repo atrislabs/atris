@@ -304,6 +304,9 @@ test('changing into main or naming a test there cannot certify the worker checko
   };
   const cross = 'cd ../repo && node --test before.test.cjs';
   assert.equal(receipt(cross).commit, null);
+  assert.equal(receipt('cd ../repo && grep -qx before result.txt').commit, null);
+  assert.equal(receipt('git -C ../repo diff --check').commit, null);
+  assert.equal(receipt('git diff --check').commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
   assert.equal(receipt('node --test after.test.cjs').commit, p.git(['rev-parse','HEAD'],p.copy));
   const ready = p.ready(['--work-root',p.copy,'--verify',cross]);
@@ -320,7 +323,9 @@ test('a named test added in a worker copy cannot earn a pass from the old file i
   const isolated = p.receipt('git show HEAD:result.txt | grep -qx after', ['--work-root', p.copy],
     { GIT_DIR:path.join(p.root,'.git'), GIT_WORK_TREE:p.root });
   assert.equal(isolated.status, 0, isolated.stderr + isolated.stdout);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(isolated.stdout).receipt_path))).commit, p.git(['rev-parse','HEAD'], p.copy));
+  const scope = JSON.parse(fs.readFileSync(path.join(p.root, JSON.parse(isolated.stdout).receipt_path)));
+  assert.equal(scope.checkout.before.head, p.git(['rev-parse','HEAD'], p.copy));
+  assert.equal(scope.commit, null, 'an arbitrary pipeline cannot certify a commit');
   const hidden = JSON.parse(p.receipt(verify + ' > /dev/null', ['--work-root', p.copy]).stdout);
   assert.equal(hidden.passed, true);
   const hiddenResult = JSON.parse(fs.readFileSync(path.join(p.root, hidden.receipt_path), 'utf8')).result;
