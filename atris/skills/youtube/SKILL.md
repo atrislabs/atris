@@ -228,8 +228,9 @@ atris youtube process "https://www.youtube.com/watch?v=..." \
 
 ### "What does this video say about X?"
 1. Run bootstrap
-2. Notes or process with focused query: `atris youtube process <url> --query "What does this say about X?"`
-3. Show the focused analysis as prose; cite the speaker, not the clock
+2. Notes first (free): `atris youtube notes <url>`. Answer the question from those notes.
+3. Run `atris youtube process <url> --query "What does this say about X?"` (5 credits) only when the person asked to process or store the video.
+4. Show the focused analysis as prose; cite the speaker, not the clock
 
 ### "Process multiple videos on a topic"
 1. Search to discover links (free), or use URLs the user already has
