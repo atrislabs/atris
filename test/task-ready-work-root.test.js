@@ -171,6 +171,11 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(openPullRequestRefusal(legacy, id), null);
   p.git(['config', 'branch.' + branch + '.atris-member-operate', 'builder']);
   assert.equal(openPullRequestRefusal(legacy, id).commit, task.metadata.work_commit);
+  const fromCopy = { ...task, workspace_root: p.copy };
+  assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_landing_unverified');
+  p.git(['branch', '-m', 'local-feature']);
+  assert.equal(openPullRequestRefusal(fromCopy, id).reason, 'member_landing_unverified');
+  p.git(['branch', '-m', 'main']);
   p.git(['merge', '--ff-only', branch]);
   assert.equal(openPullRequestRefusal(legacy, id), null);
   assert.equal(openPullRequestRefusal(task, id), null);
