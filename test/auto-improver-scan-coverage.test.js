@@ -128,23 +128,27 @@ test('a successful run can quote a regression goal without reporting a failure',
   const signals = scan([
     ...twice('- goal: ' + goal), ...twice('- 06:33 operate operated' + report),
     ...twice('- 06:40 to 06:55, 2 times Waited: ' + goal + ' Why: No work. Next: Review changes. Proof: run.json'),
-    ...twice('- 06:57 Done: ' + goal + ' Did: Ran checks. Proof: next.json'),
+    ...twice('- 06:57 Done: ' + goal + ' Did: Fixed the regression in task render. Proof: next.json'),
+    ...twice('- 07:00 Done. Did: Fixed a crash. Proof: ok.json'),
+    ...twice('- 07:30 Waited: Check. Why: No work. Next: Rerun the blocked export. Proof: later.json'),
+    ...twice('- 07:40 operate operated (codex) - Check - receipt: atris/runs/member-operate-validator.json - fixed a crash'),
     ...twice('- next: fix verifier failure or revise mission'),
     ...twice('- 12:55 operate failed' + report),
+    ...twice('- 13:08 operate timed_out (codex) - Check export - receipt: atris/runs/member-operate-builder.json'),
     '- 02:10 regression in task render', '- 03:40 regression in task render',
     '   "Stop only when the task is in Review, blocked with a human ask, or accepted."',
     '- Stop if proof is unclear.',
   ]);
   assert.equal(signals.unclear_next_action_count, 0);
-  assert.equal(signals.repeated_failures.length, 2);
-  for (const pattern of [/operate failed/, /regression in task render/]) {
+  assert.equal(signals.repeated_failures.length, 3);
+  for (const pattern of [/operate failed/, /operate timed_out/, /regression in task render/]) {
     assert.equal(signals.repeated_failures.find(row => pattern.test(row.pattern)).count, 2);
   }
 });
 
 test('a daily receipt keeps its failure and unresolved action after the goal', t => {
   const { scan } = workspace(t);
-  const signals = scan(twice('- 15:04 Failed: Check export. Why: Timeout. Next: owner TBD. Proof: run.json'));
+  const signals = scan(twice('- 15:04 Failed: Check export. Why: HTTP 409. Next: owner TBD. Proof: run.json'));
   assert.equal(signals.repeated_failures[0].count, 2);
   assert.equal(signals.unclear_next_action_count, 2);
 });

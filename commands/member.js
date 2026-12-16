@@ -2887,18 +2887,20 @@ function emptyActionField(field) {
     || /^(?:still )?unclear (?:if|whether) .+$/i.test(value);
 }
 
-// Desktop receipts quote the assignment after the outcome. Keep the outcome,
-// the reason and any explicit action. A repeated title alone is no evidence.
+// Desktop writes the outcome separately from the goal, reason and next
+// action. Only the recorded outcome establishes a failed run.
 function journalReport(line) {
-  const daily = line.match(/^- \d\d:\d\d(?: to \d\d:\d\d, \d+ times)? (Done|Waited|Needs you|Failed|No change): (.*) Proof: \S+/);
+  const daily = line.match(/^- \d\d:\d\d(?: to \d\d:\d\d, \d+ times)? (Done|Waited|Needs you|Failed|No change)[:.] (.*) Proof: \S+/);
   if (daily) {
-    const field = daily[2].search(/\b(?:Why|Did|Changed|Next):\s/);
-    return daily[1] + (field < 0 ? '' : ' ' + daily[2].slice(field));
+    const next = daily[2].match(/\bNext:\s*.*/);
+    return { text: next?.[0] ?? '', failed: daily[1] === 'Failed' };
   }
-  return line.replace(
-    /^(\s*-\s*\d{1,2}:\d{2} operate operated \([^)]+\)) - .*? - receipt: atris\/runs\/member-operate-\S+\.json\b/i,
-    '$1',
-  );
+  // Older Desktop versions put the goal before a receipt link.
+  const legacy = line.match(/^\s*-\s*\d{1,2}:\d{2} operate (\S+)(?: \([^)]+\))? - .*? - receipt: atris\/runs\/member-operate-\S+\.json\b(.*)$/);
+  if (legacy) {
+    return { text: legacy[2], failed: ['failed', 'blocked', 'rate_limited', 'timed_out'].includes(legacy[1]) };
+  }
+  return null;
 }
 
 function nextStepMissing(line, following) {
@@ -2971,7 +2973,7 @@ function collectAutoImproverLogSignals(root) {
       if (/\bblocked\s*(?:->|→|to)\s*ready\b/i.test(line)) continue;
       if (failureCoveredByPassLesson(line, passLessonText, passLessonLower)) continue;
       const report = journalReport(line);
-      if (nextStepMissing(report, lines[index + 1])) {
+      if (nextStepMissing(report?.text ?? line, lines[index + 1])) {
         unclearNextActions += 1;
         unclearActions.push({
           path: relative,
@@ -2980,7 +2982,9 @@ function collectAutoImproverLogSignals(root) {
           text: compactSentence(line, 180),
         });
       }
-      if (/^\s*[-*]?\s*(?:next|verify)\s*:/i.test(report) || !failureRegex.test(report)) continue;
+      const failed = report ? report.failed
+        : !/^\s*[-*]?\s*(?:next|verify)\s*:/i.test(line) && failureRegex.test(line);
+      if (!failed) continue;
       const pattern = normalizeFailurePattern(line);
       if (!pattern) continue;
       const existing = counts.get(pattern) || { pattern, count: 0, evidence: [] };
