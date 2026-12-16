@@ -23,15 +23,20 @@ Notes a person will copy by hand. Writing is slow. Every word has to earn its in
 
 Find the 3 to 7 ideas the source would be poorer without. Each one becomes a section. Stories, repeats and warm-up go.
 
+When there are too many, keep the ideas that change what the reader does. Drop the ones that only describe.
+
 More than 7 means the weakest ones go too. A sheet that keeps everything is a transcript.
+
+A source that runs for hours gets one sheet per chapter, not one crowded sheet.
 
 ## Line rules
 
 1. No full sentences. One idea per line, about 8 words at most. It has to fit one line of handwriting.
 2. Cut filler: the, a, is, that, very, really, in order to.
-3. Bold only the anchor, the one or two words that carry the line. One bold per line.
+3. Bold only the anchor, the one or two words that carry the line. One bold per line. A header is the exception: all of it is bold.
 4. Keep numbers and names exact. "3x" and "Feynman" stay. "A lot" and "an expert" go.
 5. Keep the speaker's own name for an idea. Do not rename it.
+6. Most lines carry one of the marks below. A line with no mark is usually a sentence that only got shorter. Turn "agents know a lot but lack expertise" into "**knowledge** ≠ expertise".
 
 ## Symbols
 
@@ -47,16 +52,16 @@ Only these marks. A sheet with twelve symbols needs a key. A key is more writing
 
 ## Shape of the page
 
-- Title line: the source and who said it.
+- Title line: the title of the source and the people speaking or writing.
 - 3 to 7 numbered sections with `---` between them.
 - Each header is bold and says what to do, not the topic. "Guard the first hour", not "Mornings".
 - 2 to 5 lines per section.
-- Videos: end each header with a timestamp. It lets them jump back. `[MM:SS]`, or `[H:MM:SS]` past an hour. Take it from the transcript. Never guess one.
-- The whole sheet stays near 30 lines. That is one notebook page.
+- Videos: end each header with a timestamp. It lets them jump back. `[MM:SS]`, or `[H:MM:SS]` past an hour. Use the earliest time the notes give for that section. Never guess one. A section with no time in the notes gets none.
+- The whole sheet stays near 30 written lines. Blank lines and `---` do not count. That is one notebook page.
 
 ## Bottom of page
 
-Always end with one small block. Pick the one that fits the source.
+Always end with one small block. Pick the one that fits the source. Build it from ideas already on the sheet. It adds nothing new.
 
 - Filter: three `[ ]` checkboxes to run before acting.
 - Formula: one line to repeat daily.
@@ -107,4 +112,4 @@ The same sheet works on our own script or transcript.
 - The sheet is the whole reply. No opening paragraph, no summary after it.
 - Read it with the source closed. A line that means nothing alone gets rewritten or cut.
 - No full sentence left. No line that the source did not say.
-- Near 30 lines. They should be able to copy it in ten minutes.
+- Near 30 written lines. They should be able to copy it in ten minutes.
