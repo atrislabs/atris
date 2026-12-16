@@ -49,6 +49,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   }
   assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8'), '111', 'each verifier ran once');
   assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
+  assert.equal(run('(node --test --test-name-pattern=absent parser.test.js)').reason, 'verifier_selection_unconfirmed');
+  fs.writeFileSync(path.join(dir, 'task.js'), "if (process.env.ATRIS_NODE_TEST_SELECTION) process.exit(1)");
+  assert.equal(run('node --trace-warnings task.js --test --test-name-pattern=example').ok, true);
 });
 
 test('filtered Node proof cannot come from log text, other commands or hidden selections', () => {
