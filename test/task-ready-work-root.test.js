@@ -307,11 +307,22 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt('cd ../repo && grep -qx before result.txt').commit, null);
   assert.equal(receipt('git -C ../repo diff --check').commit, null);
   assert.equal(receipt('git diff --check').commit, p.git(['rev-parse','HEAD'],p.copy));
+  assert.equal(receipt(Array(9).fill('git diff --check').join(' && ')).commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
   assert.equal(receipt('node --test after.test.cjs').commit, p.git(['rev-parse','HEAD'],p.copy));
   const ready = p.ready(['--work-root',p.copy,'--verify',cross]);
   assert.equal(ready.status, 0, ready.stderr);
   assert.equal(p.show().metadata.work_check_unbound, true);
+});
+
+test('a shell pipeline has local evidence and explains how to get an independent check', t => {
+  const p = makeProject(t);
+  const ready = p.ready(['--work-root',p.copy,'--verify','git show HEAD:result.txt | grep -qx after']);
+  assert.equal(ready.status,0,ready.stderr);
+  const task = p.show();
+  const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);
+  assert.equal(held.reason, 'verification_command_unsupported');
+  assert.match(held.next_action, /node --test/);
 });
 
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
