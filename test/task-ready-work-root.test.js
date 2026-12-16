@@ -208,6 +208,25 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(openPullRequestRefusal(p.show(), id).reason, 'pull_request_open');
 });
 
+test('a later teammate branch needs its own merge when a finished change is sent back', t => {
+  const p = makeProject(t);
+  const { id, display_id } = p.show();
+  p.git(['branch', '-m', 'codex/member-operate/builder/' + display_id.toLowerCase()], p.copy);
+  const tasks = require('../lib/task-db');
+  const db = tasks.open(path.join(p.dir, 'tasks.db'));
+  t.after(() => tasks.close());
+  const handIn = merge => tasks.readyTask(db, { id, actor: 'builder', proof: PROOF, workRoot: p.copy, merge });
+  const merge = { number: 88, merge_commit: p.git(['rev-parse', 'HEAD'], p.copy) };
+  p.git(['merge', '--ff-only', merge.merge_commit]);
+  assert.ok(handIn(merge).ready);
+  assert.ok(tasks.reviseTask(db, { id, actor: 'reviewer', note: 'cover one more case' }).revised);
+  p.git(['commit', '--allow-empty', '-m', 'cover the extra case'], p.copy);
+  assert.ok(handIn().ready);
+  const changed = p.show();
+  assert.ok(!changed.metadata.merge_commit && !changed.metadata.pull_request);
+  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(changed, id)?.reason, 'member_landing_unverified');
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),

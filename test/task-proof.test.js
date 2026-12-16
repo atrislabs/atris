@@ -66,6 +66,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     spawnSync(cmd, args, { ...options, env:{ ...options.env, FILTER:'--test-name-pattern=absent' } }), { cwd:dir });
   assert.equal(fromEnv.reason, 'verifier_selection_unconfirmed');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
+  assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
+  assert.equal(run('if false; then node --test --test-name-pattern=missing parser.test.js; fi').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run("if false; then true; else node --test '--test-name-pattern=#tag' parser.test.js; fi").ok, false);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
     log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
     bypass: 'true || node --test --test-name-pattern=missing parser.test.js',
