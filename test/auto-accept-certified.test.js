@@ -267,56 +267,16 @@ const HELD_PROOF = `Built by codex engine via atris engine dispatch. This task s
 const OPEN_PULL_REQUEST = { state: 'open', number: 77, url: HELD_URL };
 const MERGED_PULL_REQUEST = { state: 'merged', number: 77, url: HELD_URL, merge_commit: '93b6d4bcf66276bbd6a53aebe72ab48bf9a7b136', merged_at: '2026-10-31T02:10:45Z' };
 
-const NOTE_URL = 'https://github.com/example/project/pull/107';
-const submission = (content, actor = 'builder') => ({ event_type: 'message', actor, payload: { content } });
-const branchNote = submission(`Checks passed. Commit 4e0cba6fb, branch team/builder-tasks/project-7, PR ${NOTE_URL}. More to check.`);
-const noteTask = (events, extra = {}) => reviewTask({
-  metadata: { built_by: 'builder', ...extra },
-  events: [{ event_type: 'claimed', actor: 'builder' }, ...events,
+test('a message about a branch is never a submission or a merge record', () => {
+  const events = [
+    { event_type: 'claimed', actor: 'builder' },
+    { event_type: 'message', actor: 'builder', payload: { content: 'Branch old, PR ' + HELD_URL + ' was unrelated.' } },
     { event_type: 'proof_ready', actor: 'builder', payload: {} },
-    { event_type: 'proof_ready', actor: 'autoland-verifier', payload: {} }],
-});
-
-test('a builder who put the submitted branch and request only in a note still needs to link the request', () => {
-  const task = noteTask([branchNote]);
-  const before = JSON.stringify(task);
-  for (const options of [{}, { acceptAll: true }, { includeProtected: true, acceptAll: true }]) {
-    const result = evaluateAutoAccept(task, { ...options, executeVerify: false });
-    assert.equal(result.eligible, false);
-    assert.equal(result.reason, 'pull_request_unlinked');
-    assert.equal(result.unlinked_pr_url, NOTE_URL);
-    assert.equal(result.pull_request, undefined, 'a note cannot declare an open or merged request');
-    assert.match(result.next_action, /--pr-url.*--pr-number/);
-  }
-  assert.equal(openPullRequestRefusal(noteTask([submission(`Commit 0123456789, draft pull request: ${NOTE_URL}`)]), 'T').reason, 'pull_request_unlinked');
-  assert.match(require('../lib/voice-gate').plainLandingReason('pull_request_unlinked'), /link.*pull request/);
-  assert.equal(JSON.stringify(task), before, 'evaluation never attaches a request from prose');
-});
-
-test('an explicit request or merge record wins over an earlier submission note', () => {
-  const refusal = task => openPullRequestRefusal(task, 'T');
-  assert.equal(refusal(noteTask([branchNote], { pull_request: OPEN_PULL_REQUEST })).reason, 'pull_request_open');
-  assert.equal(refusal(noteTask([branchNote], { pull_request: MERGED_PULL_REQUEST })), null);
-  assert.equal(refusal(noteTask([branchNote], { merge_commit: MERGED_PULL_REQUEST.merge_commit })), null);
-  assert.equal(refusal(noteTask([branchNote, { event_type: 'proof_ready', payload: { pull_request: MERGED_PULL_REQUEST } }])), null);
-});
-
-test('only a current builder submission can hold work, never link chatter or another attempt', () => {
-  for (const events of [
-    [submission(`See related PR ${NOTE_URL} and issue #4.`)],
-    [submission(`Reproduced on branch main, see previous PR ${NOTE_URL}`)],
-    [submission(`Reproduced on branch main, PR ${NOTE_URL}.`)],
-    [submission(`Branch topic, PR https://github.com/example/project/pull/new/topic`)],
-    [submission(`Branch topic, PR https://github.com.example.com/example/project/pull/107`)],
-    [submission(`Branch topic, PR ${NOTE_URL}bad`)],
-    [submission(`Branch topic, PR ${NOTE_URL}/files`)],
-    [{ ...branchNote, actor: 'reviewer' }],
-    [branchNote, { event_type: 'reopened' }],
-    [branchNote, { event_type: 'claimed', actor: 'builder' }],
-  ]) {
-    assert.equal(openPullRequestRefusal(noteTask(events), 'T'), null, JSON.stringify(events));
-  }
-  assert.equal(openPullRequestRefusal(noteTask([branchNote, { event_type: 'revised' }]), 'T').reason, 'pull_request_unlinked');
+  ];
+  const refusal = metadata => openPullRequestRefusal(reviewTask({ events, metadata }), 'T');
+  assert.equal(refusal({ built_by: 'builder' }), null);
+  assert.equal(refusal({ pull_request: OPEN_PULL_REQUEST }).reason, 'pull_request_open');
+  assert.equal(refusal({ pull_request: MERGED_PULL_REQUEST }), null);
 });
 
 function heldTask(pullRequest, { tag = 'feedback', proof = HELD_PROOF, events } = {}) {

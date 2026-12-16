@@ -83,7 +83,7 @@ function makeProject(t) {
     return other;
   };
   const receipt = (verify, extra = [], extraEnv = {}) => atris(['task', 'receipt', id, '--verify', verify, '--json', ...extra], extraEnv);
-  return { dir, root, copy, git, show, ready, receipt, addCopy };
+  return { dir, root, copy, git, show, ready, receipt, addCopy, atris };
 }
 
 test('--work-root records the commit of the copy the builder built in', (t) => {
@@ -134,6 +134,48 @@ test('--work-root pointing at a missing folder stops with a plain line and leave
 });
 
 // A check that passes in the main folder and fails in the copy must not pass the copy's job.
+test('a teammate branch needs a verified landing even when the worker omitted the pull request', (t) => {
+  const p = makeProject(t);
+  const id = p.show().display_id;
+  const branch = 'codex/member-operate/builder/' + id.toLowerCase();
+  p.git(['branch', '-m', branch], p.copy);
+  const submit = ['--work-root', p.copy, '--verify', 'node --test after.test.cjs'];
+  const ready = p.ready(submit);
+  assert.equal(ready.status, 0, ready.stderr);
+  const task = p.show();
+  assert.equal(task.metadata.work_branch, branch);
+  const { evaluateAutoAccept, openPullRequestRefusal } = require('../lib/auto-accept-certified');
+  for (const acceptAll of [true, false]) {
+    const held = evaluateAutoAccept(task, { acceptAll });
+    assert.equal(held.eligible, false);
+    assert.equal(held.reason, 'member_landing_unverified');
+    assert.equal(held.commit, task.metadata.work_commit);
+    assert.match(held.next_action, /--pr-url.*--pr-number/);
+  }
+  for (const args of [['auto-accept-certified', '--all', '--dry-run'], ['sweep', '--auto-accept']]) {
+    const result = p.atris(['task', ...args, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).results[0].reason, 'member_landing_unverified', result.stdout);
+  }
+  assert.equal(p.show().status, 'review');
+  assert.equal(p.show().metadata.pull_request, undefined);
+
+  // Older workers recorded the original project commit. An unowned branch
+  // with a similar name must never decide a task.
+  const source = p.git(['rev-parse', 'HEAD']);
+  const legacy = { ...task, metadata: { built_by: 'builder', start_commit: source, work_commit: source } };
+  assert.equal(openPullRequestRefusal(legacy, id), null);
+  p.git(['config', 'branch.' + branch + '.atris-member-operate', 'builder']);
+  assert.equal(openPullRequestRefusal(legacy, id).commit, task.metadata.work_commit);
+  p.git(['merge', '--ff-only', branch]);
+  assert.equal(openPullRequestRefusal(legacy, id), null);
+  assert.equal(openPullRequestRefusal(task, id), null);
+  const url = 'https://github.com/example/project/pull/107';
+  const linked = p.ready([...submit, '--pr-url', url, '--pr-number', '107']);
+  assert.equal(linked.status, 0, linked.stderr);
+  assert.equal(openPullRequestRefusal(p.show(), id).reason, 'pull_request_open');
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),

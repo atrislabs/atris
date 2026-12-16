@@ -36,6 +36,10 @@ test('filtered Node proof rejects file-only and skipped results without discardi
   const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
   assert.equal(make(spec).reason, 'verifier_no_tests');
   assert.equal(make('', filter + ' > results.txt').reason, 'verifier_no_tests');
+  const green = '✔ unrelated (3ms)\nℹ pass 1\n';
+  assert.equal(make(green, filter + ' > results.txt && node --test b.test.js').ok, false);
+  assert.equal(make(green, 'node --test b.test.js\n' + filter + ' | cat').ok, false);
+  assert.equal(make(green, "node --test --test-name-pattern='check|unrelated' b.test.js").ok, true);
   assert.equal(make('✔ other (2ms)\nℹ pass 1\n', 'node --test example.js --test-name-pattern=check').ok, false);
   assert.equal(make('1..0\n# tests 0\n# pass 0\n').reason, 'verifier_no_tests');
   assert.equal(make('ok 1 - check # SKIP\nok 2 - test/example.test.js\n# pass 1\n').ok, false);
