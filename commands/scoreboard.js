@@ -64,10 +64,50 @@ function repoCommits(cwd = process.cwd(), now = new Date()) {
     }
     const bodies = [...byHash.values()];
     const members = bodies.filter((b) => b.includes(MEMBER_TRAILER)).length;
-    return { total: bodies.length, you: bodies.length - members, members };
+    const result = { total: bodies.length, you: bodies.length - members, members };
+    const here = countSince(cwd, 'HEAD', midnight);
+    if (here !== null && here < result.total) {
+      result.here = here;
+      result.busiest = busiestBranch(cwd, midnight);
+    }
+    return result;
   } catch {
     return null;
   }
+}
+
+function countSince(cwd, ref, midnight) {
+  try {
+    const out = execFileSync('git', ['rev-list', '--count', `--since=${midnight.toISOString()}`, ref], {
+      cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    // A reply that is not a whole number means the count is unknown, not zero.
+    return /^\d+$/.test(out.trim()) ? Number(out.trim()) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The branch holding the most of today's commits. Only a branch whose tip
+// moved today can hold any, so the others are skipped without a count.
+function busiestBranch(cwd, midnight) {
+  let refs;
+  try {
+    refs = execFileSync('git', ['for-each-ref', '--format=%(refname)%09%(refname:short)%09%(committerdate:unix)', 'refs/heads', 'refs/remotes'], {
+      cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+  } catch {
+    return null;
+  }
+  const cutoff = Math.floor(midnight.getTime() / 1000);
+  let best = null;
+  for (const line of refs.split('\n')) {
+    const [full, name, unix] = line.split('\t');
+    if (!full || full.endsWith('/HEAD') || Number(unix) < cutoff) continue;
+    const count = countSince(cwd, full, midnight);
+    if (count && (!best || count > best.count)) best = { branch: name, count };
+  }
+  return best;
 }
 
 function render(s, commits) {
@@ -84,7 +124,19 @@ function render(s, commits) {
   lines.push(commits
     ? `this repo today: ${commits.total} commit${commits.total === 1 ? '' : 's'}, you ${commits.you}, members ${commits.members}`
     : 'this repo today: not a git repo');
+  const behind = behindLine(commits);
+  if (behind) lines.push(behind);
   return lines.join('\n');
+}
+
+// When this checkout misses some of today's commits, say where most of them are.
+function behindLine(commits) {
+  if (!commits || commits.here === undefined) return null;
+  const missing = commits.total - commits.here;
+  const where = commits.busiest
+    ? `, most are on ${commits.busiest.branch} (${commits.busiest.count})`
+    : '';
+  return `this checkout is missing ${missing} of them${where}`;
 }
 
 // One cheer line per multiple of 50 crossed between two readings.
@@ -148,4 +200,4 @@ async function scoreboardCommand(args = []) {
   return 0;
 }
 
-module.exports = { scoreboardCommand, score, render, toJson, cheers, bar, localDate };
+module.exports = { scoreboardCommand, score, render, toJson, cheers, bar, localDate, repoCommits, behindLine };

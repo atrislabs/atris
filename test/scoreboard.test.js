@@ -156,8 +156,14 @@ test('atris scoreboard counts today on every branch when an old branch is checke
     for (const args of [['scoreboard'], ['scoreboard', '--json']]) {
       const r = spawnSync(process.execPath, [CLI, ...args], { cwd: sb.repo, env: sb.env, encoding: 'utf8' });
       assert.strictEqual(r.status, 0, r.stderr);
-      if (args[1]) assert.deepStrictEqual(JSON.parse(r.stdout).repo, { total: 3, you: 1, members: 2 });
-      else assert.match(r.stdout, /this repo today: 3 commits, you 1, members 2/);
+      if (args[1]) {
+        assert.deepStrictEqual(JSON.parse(r.stdout).repo, {
+          total: 3, you: 1, members: 2, here: 0, busiest: { branch: 'feature', count: 3 },
+        });
+      } else {
+        assert.match(r.stdout, /this repo today: 3 commits, you 1, members 2/);
+        assert.match(r.stdout, /this checkout is missing 3 of them, most are on feature \(3\)/);
+      }
     }
   } finally {
     fs.rmSync(sb.dir, { recursive: true, force: true });
