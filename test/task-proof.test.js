@@ -54,6 +54,16 @@ test('filtered Node proof counts actual cases even with a filename as the title 
     assert.equal(result.ok, true, JSON.stringify(result));
   }
   assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8'), '111', 'each verifier ran once');
+  assert.equal(run("node --test '*.test.js'").reason, 'verifier_selection_unconfirmed');
+  assert.equal(run("node --test --test-name-pattern=parser '*.test.js'").ok,true);
+  // With shared-process isolation Node accepts a literal option-shaped
+  // filename and reports its real file on the test event.
+  const literal = '--test-name-pattern=case.js';
+  fs.writeFileSync(path.join(dir,literal), "require('node:test')('literal path', () => {});");
+  assert.equal(run('node --test --experimental-test-isolation=none -- ' + literal).ok,true);
+  assert.equal(run('node --test parser.test.js --test-name-pattern=missing').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('! node --check missing.js').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('! test -f missing.js').reason,'verifier_selection_unconfirmed');
   assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
   assert.equal(run(base + "--test-skip-pattern='.*' parser.test.js").reason, 'verifier_no_tests');
   assert.equal(run(base + "--test-skip-pattern='skip' parser.test.js").ok, true);
