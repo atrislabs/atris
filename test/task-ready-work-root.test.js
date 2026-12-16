@@ -318,6 +318,13 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt('node --check linked.cjs').commit,null);
   assert.equal(receipt('test -s linked.cjs').commit,null);
   assert.equal(receipt('node --check local.cjs').commit,p.git(['rev-parse','HEAD'],p.copy));
+  const scripts = { test:'test -s result.txt', cross:'cd ../repo && test -s result.txt',
+    sibling:'test -f linked.cjs', nested:'npm run cross', unsupported:'grep -q before ../repo/result.txt' };
+  fs.writeFileSync(path.join(p.copy,'package.json'), JSON.stringify({scripts}));
+  p.git(['add','package.json'],p.copy);
+  p.git(['commit','-qm','check the exact package script'],p.copy);
+  assert.equal(receipt('npm test').commit,p.git(['rev-parse','HEAD'],p.copy));
+  for (const name of ['cross','sibling','nested','unsupported']) assert.equal(receipt('npm run ' + name).commit,null,name);
   const ignored = 'atris/ignored.test.cjs';
   fs.mkdirSync(path.join(p.copy,'atris'),{recursive:true});
   fs.copyFileSync(path.join(p.copy,'after.test.cjs'),path.join(p.copy,ignored));

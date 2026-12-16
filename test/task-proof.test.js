@@ -77,6 +77,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('CHECK=grep; "$CHECK" test parser.test.js').ok, true);
   assert.equal(run('true || cross-env CI=1 node --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run("printf '' | xargs -r node --test --test-name-pattern=missing parser.test.js").ok, false);
+  assert.equal(run("printf '' | xargs -r python -m pytest").reason, 'verifier_selection_unconfirmed');
   assert.equal(run('true || nohup node --test --test-name-pattern=absent parser.test.js').ok, false);
   assert.equal(run("true || env -S 'node --test parser.test.js'").reason, 'verifier_selection_unconfirmed');
   assert.equal(run("time printf '%s' 'node --test --test-name-pattern=sample'").ok, true);
@@ -162,6 +163,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
   for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"',
+    'command -v grep', 'command -pV grep', 'type grep', 'command -v grep && echo ready',
     'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"',
     'exit 0 && node assert.cjs','exec true && node assert.cjs']) {
     manifestWith({test});
@@ -201,6 +203,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline test').ok,true);
   fs.copyFileSync(path.join(dir,'ls-tests'),path.join(dir,'echo'));
   manifestWith({test:'./echo'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'command -v grep && command grep -q parser parser.test.js'});
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'grep missing-text parser.test.js | cat'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
