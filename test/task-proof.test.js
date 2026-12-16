@@ -16,6 +16,7 @@ const {
   PROOF_COMMAND_NOT_RUN,
 } = require('../lib/task-proof');
 const { evaluateAutoAccept, runVerifyCommand } = require('../lib/auto-accept-certified');
+const { evaluateAcceptVerify } = require('../lib/accept-verify-gate');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 const { withTaskReadyResult } = require('./helpers/task-result');
 
@@ -121,6 +122,20 @@ function certifiedReviewTaskWithProof(proof) {
     ],
   };
 }
+
+test('a trusted worker cannot land a file-only result through any review mode', () => {
+  const task = certifiedReviewTaskWithProof('node --test checks.test.js passed');
+  fs.writeFileSync(path.join(task.workspace_root, 'checks.test.js'), "require('node:test')('other', () => {});\n");
+  task.metadata.verify = 'node --test --test-name-pattern=missing checks.test.js';
+  for (const acceptAll of [true, false]) {
+    const approval = evaluateAutoAccept(task, { acceptAll });
+    assert.equal(approval.eligible, false, JSON.stringify(approval));
+    assert.equal(approval.reason, 'verify_no_tests');
+  }
+  const human = evaluateAcceptVerify(task, task.workspace_root);
+  assert.equal(human.ok, false);
+  assert.match(human.detail, /no matching test/);
+});
 
 test('task proof helper rejects generic or vague completion proof', () => {
   for (const proof of ['', 'done', 'ok', 'looks good', 'I finished the implementation and checked it', 'Proof: done', 'Archived from Tasks focus by human: Raw task']) {
