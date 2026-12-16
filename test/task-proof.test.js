@@ -61,6 +61,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   const literal = '--test-name-pattern=case.js';
   fs.writeFileSync(path.join(dir,literal), "require('node:test')('literal path', () => {});");
   assert.equal(run('node --test --experimental-test-isolation=none -- ' + literal).ok,true);
+  fs.copyFileSync(path.join(dir,literal),path.join(dir,'--test-reporter=case.js'));
+  const fileOperand = 'node --test --experimental-test-isolation=none -- --test-reporter=case.js';
+  assert.equal(run(fileOperand).ok,true);
   assert.equal(run('node --test parser.test.js --test-name-pattern=missing').reason,'verifier_selection_unconfirmed');
   assert.equal(run('! node --check missing.js').reason,'verifier_selection_unconfirmed');
   assert.equal(run('! test -f missing.js').reason,'verifier_selection_unconfirmed');
@@ -71,9 +74,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('node --test 2>/dev/null --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
   assert.equal(run('node --test --test-name-pattern=parser parser.test.js >/dev/null').ok, true);
   assert.equal(run('node --test \\\n --test-name-pattern=absent parser.test.js').reason, 'verifier_no_tests');
-  fs.writeFileSync(path.join(dir, 'task.js'), "if (process.argv[2] !== '--test') process.exit(1)");
-  const ordinary = 'node --trace-warnings task.js --test --test-name-pattern=example';
+  fs.writeFileSync(path.join(dir, 'task.js'), "if (!process.argv.includes('--test')) process.exit(1)");
+  const ordinary = 'node --trace-warnings task.js -- --test --test-name-pattern=example';
   assert.equal(run(ordinary).ok, true);
+  assert.equal(run('node task.js --test --test-name-pattern=example').reason,'verifier_selection_unconfirmed');
   assert.equal(run('true || ' + ordinary).reason, 'verifier_selection_unconfirmed');
   assert.equal(run(ordinary + ' && true').ok, true);
   assert.equal(run(ordinary + ' || node --test --test-name-pattern=missing parser.test.js').ok, false);
@@ -214,6 +218,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline test').ok,true);
   fs.copyFileSync(path.join(dir,'ls-tests'),path.join(dir,'echo'));
   manifestWith({test:'./echo'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:fileOperand});
   assert.equal(run('npm --offline test').ok,true);
   manifestWith({test:'command -v grep && command grep -q parser parser.test.js'});
   assert.equal(run('npm --offline test').ok,true);

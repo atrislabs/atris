@@ -425,6 +425,17 @@ test('--verify that passes in the work root readies the job and records its comm
   assert.equal(receipt.work_root, p.copy);
   assert.equal(receipt.receipt_root, p.root);
   assert.equal(fs.existsSync(path.join(p.copy, 'atris', 'runs')), false);
+  const review = (...extra) => p.atris(['task','ready',task.id,'--as','reviewer','--result',RESULT,'--proof',PROOF,...extra]);
+  const other = review('--verify','node --test before.test.cjs');
+  assert.equal(other.status,1,other.stderr + other.stdout);
+  assert.match(other.stderr,/submitted commit/);
+  const untouched = p.show();
+  assert.equal(untouched.metadata.latest_agent_proof,task.metadata.latest_agent_proof);
+  assert.equal(untouched.metadata.agent_review_pass_count,task.metadata.agent_review_pass_count);
+  assert.equal(untouched.metadata.verify,task.metadata.verify);
+  const same = review('--work-root',p.copy,'--verify','node --test after.test.cjs');
+  assert.equal(same.status,0,same.stderr);
+  assert.equal(p.show().metadata.agent_review_pass_count,task.metadata.agent_review_pass_count+1);
 });
 
 test('the same check passes without --work-root, which is why the copy has to be named', (t) => {
