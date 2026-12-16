@@ -81,6 +81,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run("true || env -S 'node --test parser.test.js'").reason, 'verifier_selection_unconfirmed');
   assert.equal(run("time printf '%s' 'node --test --test-name-pattern=sample'").ok, true);
   assert.equal(run('node --test parser.test.js skipped.test.js').reason, 'verifier_no_tests');
+  assert.equal(run('node --test --test-skip-pattern=irrelevant parser.test.js skipped.test.js').reason, 'verifier_no_tests');
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
   const example = "cat <<'EXAMPLE'\nnode --test missing.test.js\nEXAMPLE\n";
@@ -151,6 +152,13 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   manifestWith({pretest:'node --test parser.test.js',test:'echo skipped'});
   assert.equal(run('npm --offline test').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
+  // A package can run a different test framework. Check a real assertion
+  // in a separate process without requiring a Node test reporter.
+  fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
+  manifestWith({test:'node assert.cjs ok'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'node assert.cjs broken'});
+  assert.equal(run('npm --offline test').reason,'verifier_failed');
   manifestWith({pretest:'echo preparing',test:'node --test parser.test.js',posttest:'echo done'});
   assert.equal(run('npm --offline test').ok, true);
   fs.writeFileSync(path.join(dir, 'fails.test.js'), "require('node:test')('fails', () => { require('node:fs').writeFileSync('attempt', 'ran'); throw Error('expected'); });");
