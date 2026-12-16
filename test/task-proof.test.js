@@ -106,6 +106,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir,'package.json'), JSON.stringify(pkg));
   assert.equal(run('node drops.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node drops.js --test-name-pattern parser').ok, true);
+  fs.writeFileSync(path.join(dir,'adds.js'),"require('node:child_process').execFileSync(process.execPath, ['--test',process.argv[2],'--test-name-pattern=parser','parser.test.js'])");
+  assert.equal(run('node adds.js --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern=absent').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test-name-pattern parser').ok, true);
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
@@ -132,6 +134,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   }
   assert.equal(run('npm --offline run say -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run log -- --test-name-pattern --test').ok, true);
+  assert.equal(run('npm --offline run log -- -- --test').ok, true);
   assert.equal(run('npm --offline run say -- --test --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('npm --offline run drop -- --test --test-name-pattern=parser').ok, true);
   assert.equal(run('node log.js --test-name-pattern=sample || node --test --test-name-pattern=missing parser.test.js').ok, false);
