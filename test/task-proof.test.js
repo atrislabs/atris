@@ -174,6 +174,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   // in a separate process without requiring a Node test reporter.
   fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
   assert.equal(run('true || node assert.cjs ok').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('true || python -m pytest').reason,'verifier_selection_unconfirmed');
+  assert.equal(run('node assert.cjs ok || python -m pytest').reason,'verifier_selection_unconfirmed');
   assert.equal(run('false || node assert.cjs ok').ok,true);
   manifestWith({test:'npm run unit',unit:'echo skipped'});
   assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed');
