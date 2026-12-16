@@ -182,3 +182,171 @@ test('tool-call drift on easy escalates back to medium', () => {
   assert.equal(drifted.difficulty, 'medium');
   assert.equal(drifted.counts.drift_events, 1);
 });
+
+test('replayed episodes never inflate streak and conflicting duplicate fails closed', () => {
+  const single = makeEpisode(1, { task_family: 'creative' });
+  const replayed = evaluateFamilyEffort([{ ...single }, { ...single }, { ...single }], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(replayed.difficulty, 'hard');
+  assert.equal(replayed.streak, 1);
+  assert.equal(replayed.compressed_steps, 0);
+  assert.equal(replayed.counts.total, 1);
+  assert.equal(replayed.counts.verified_passes, 1);
+  assert.equal(replayed.counts.duplicates_skipped, 2);
+
+  // Conflicting duplicate with same episode_id fails closed as verified_fail.
+  const episodes = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { task_family: 'creative' }));
+  episodes.push(makeEpisode(7, { task_family: 'creative', owner_verdict: 'good' }));
+  episodes.push(makeEpisode(7, { task_family: 'creative', owner_verdict: 'bad' }));
+  const conflict = evaluateFamilyEffort(episodes, {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(conflict.difficulty, 'medium');
+  assert.equal(conflict.counts.verified_fails, 1);
+  assert.equal(conflict.counts.duplicates_skipped, 1);
+
+  // Anonymous (empty episode_id) identical replays also deduplicate.
+  const anon = makeEpisode(1, { task_family: 'creative', episode_id: '' });
+  const anonResult = evaluateFamilyEffort([{ ...anon }, { ...anon }, { ...anon }], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(anonResult.difficulty, 'hard');
+  assert.equal(anonResult.counts.total, 1);
+  assert.equal(anonResult.counts.duplicates_skipped, 2);
+});
+
+test('false and failing check evidence never counts as success', () => {
+  const badValues = ['false', 'False', '0', 'no', 'failed', 'error', null];
+  for (const badPassed of badValues) {
+    const episodes = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { task_family: 'creative' }));
+    episodes.push(makeEpisode(7, {
+      task_family: 'creative',
+      checks: [{ name: 'links_valid', passed: badPassed }],
+      checks_total: 1,
+      checks_passed: 1,
+    }));
+    const res = evaluateFamilyEffort(episodes, {
+      taskFamily: 'creative',
+      startingDifficulty: 'hard',
+    });
+    assert.equal(res.difficulty, 'medium', `expected escalate for passed=${String(badPassed)}`);
+    assert.equal(res.counts.verified_fails, 1);
+    assert.equal(res.transitions[res.transitions.length - 1].direction, 'escalate');
+  }
+
+  // Unnamed failing check must not be dropped.
+  const unnamedEpisodes = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { task_family: 'creative' }));
+  unnamedEpisodes.push(makeEpisode(7, {
+    task_family: 'creative',
+    checks: [{ name: 'links_valid', passed: true }, { passed: 'false' }],
+  }));
+  const resUnnamed = evaluateFamilyEffort(unnamedEpisodes, {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(resUnnamed.difficulty, 'medium');
+  assert.equal(resUnnamed.counts.verified_fails, 1);
+
+  // goal_hit="false" overrides status="completed".
+  const goalEpisodes = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { task_family: 'creative' }));
+  goalEpisodes.push(makeEpisode(7, {
+    task_family: 'creative',
+    status: 'completed',
+    goal_hit: 'false',
+  }));
+  const resGoal = evaluateFamilyEffort(goalEpisodes, {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(resGoal.difficulty, 'medium');
+  assert.equal(resGoal.counts.verified_fails, 1);
+});
+
+test('blank task family never mixes recipes or compresses', () => {
+  const mixedEpisodes = [
+    makeEpisode(1, { task_family: 'creative', tools_used: ['figma'], result_summary: 'Creative recipe' }),
+    makeEpisode(2, { task_family: 'billing', tools_used: ['stripe'], result_summary: 'Billing recipe' }),
+    makeEpisode(3, { task_family: '', tools_used: ['shell'], result_summary: 'Blank recipe' }),
+    makeEpisode(4, { task_family: 'creative', tools_used: ['figma'], result_summary: 'Creative recipe 2' }),
+  ];
+  const blank = evaluateFamilyEffort(mixedEpisodes, {
+    taskFamily: '',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(blank.difficulty, 'hard');
+  assert.equal(blank.compressed_steps, 0);
+  assert.equal(blank.recipe, null);
+  assert.equal(blank.counts.total, 0);
+
+  // Named family ignores blank-family and other-family episodes.
+  const named = evaluateFamilyEffort(mixedEpisodes, {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(named.counts.total, 2);
+  assert.ok(named.recipe);
+  assert.deepEqual(named.recipe.recommended_tools, ['figma']);
+
+  // Mission rollup with blank missionFamily also fails closed.
+  const blankMission = summarizeMissionEffort({
+    taskDifficulties: ['hard'],
+    missionEpisodes: mixedEpisodes,
+    missionFamily: '',
+  });
+  assert.equal(blankMission.difficulty, 'hard');
+  assert.equal(blankMission.compressed_steps, 0);
+  assert.equal(blankMission.recipe, null);
+  assert.equal(blankMission.counts.total, 0);
+});
+
+test('repeated 3x tool-use drift escalates medium to hard and easy to hard', () => {
+  // 3 passes compress hard -> medium with baseline tool_calls=4.
+  const base = [1, 2, 3].map((i) => makeEpisode(i, { task_family: 'creative', tool_calls: 4 }));
+  const escalated = evaluateFamilyEffort([
+    ...base,
+    makeEpisode(4, { task_family: 'creative', tool_calls: 12 }),
+    makeEpisode(5, { task_family: 'creative', tool_calls: 12 }),
+  ], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(escalated.difficulty, 'hard');
+  assert.equal(escalated.counts.drift_events, 2);
+  const last = escalated.transitions[escalated.transitions.length - 1];
+  assert.equal(last.from, 'medium');
+  assert.equal(last.to, 'hard');
+  assert.equal(last.direction, 'escalate');
+
+  // From easy (6 passes), two consecutive 3x spikes escalate easy -> medium -> hard.
+  const easyBase = [1, 2, 3, 4, 5, 6].map((i) => makeEpisode(i, { task_family: 'creative', tool_calls: 4 }));
+  const fromEasy = evaluateFamilyEffort([
+    ...easyBase,
+    makeEpisode(7, { task_family: 'creative', tool_calls: 12 }),
+    makeEpisode(8, { task_family: 'creative', tool_calls: 12 }),
+  ], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(fromEasy.difficulty, 'hard');
+  assert.equal(fromEasy.counts.drift_events, 2);
+  const tail = fromEasy.transitions.slice(-2).map((t) => [t.from, t.to]);
+  assert.deepEqual(tail, [['easy', 'medium'], ['medium', 'hard']]);
+
+  // Non-consecutive single 3x drift on medium breaks streak without escalating to hard.
+  const nonConsecutive = evaluateFamilyEffort([
+    ...base,
+    makeEpisode(4, { task_family: 'creative', tool_calls: 12 }),
+    makeEpisode(5, { task_family: 'creative', tool_calls: 4 }),
+    makeEpisode(6, { task_family: 'creative', tool_calls: 12 }),
+  ], {
+    taskFamily: 'creative',
+    startingDifficulty: 'hard',
+  });
+  assert.equal(nonConsecutive.difficulty, 'medium');
+  assert.equal(nonConsecutive.counts.drift_events, 2);
+  assert.equal(nonConsecutive.streak, 0);
+});
