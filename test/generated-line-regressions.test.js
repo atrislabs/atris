@@ -10472,3 +10472,989 @@ test('the pause line names the lane', () => {
   assert.equal(pausedLane('Run paused: max-wall-reached.'), null);
 });
 }
+
+// ---- test/cleanup-summary.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { appendOvernightNote, latestCleanupLine, tickSummaryLine } = require('../lib/cleanup-summary');
+
+test('the tick line is plain, counts what happened, and is silent when nothing did', () => {
+  assert.equal(tickSummaryLine({}), null);
+  assert.equal(tickSummaryLine({ needYou: 6 }), null);
+  assert.equal(
+    tickSummaryLine({ landed: 12, closed: 1, needYou: 6 }),
+    'Autoland: Landed 12 finished items; closed 1 idle item that could never land on their own, each with a plain reason; 6 need you (money, deploys, security, or customers).',
+  );
+});
+
+test('notes land in the project overnight section once, and boot reads the newest one back', (t) => {
+  function project(name = 'project-demo') {
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-cleanup-summary-'));
+    t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+    const root = path.join(parent, name);
+    fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
+    return root;
+  }
+
+  const root = project();
+  const now = new Date(2026, 9, 6, 9);
+  assert.equal(appendOvernightNote(root, 'Review sweep: Closed 3 duplicates.', now), true);
+  assert.equal(appendOvernightNote(root, 'Review sweep: Closed 3 duplicates.', now), false);
+  assert.equal(appendOvernightNote(root, 'Autoland: Landed 2 finished items.', now), true);
+  const file = path.join(root, 'atris', 'logs', '2026', '2026-10-06.md');
+  const text = fs.readFileSync(file, 'utf8');
+  assert.match(text, /## demo overnight\n- Review sweep: Closed 3 duplicates\.\n- Autoland: Landed 2 finished items\.\n/);
+  assert.equal(latestCleanupLine(root, { now }), 'Autoland: Landed 2 finished items.');
+  assert.equal(latestCleanupLine(root, { now, max: 22 }), 'Autoland: Landed 2...');
+  // Yesterday's line still shows first thing in the morning.
+  assert.equal(latestCleanupLine(root, { now: new Date(2026, 9, 7, 7) }), 'Autoland: Landed 2 finished items.');
+  assert.equal(latestCleanupLine(project('empty')), '');
+});
+}
+
+// ---- test/improve-skill-contract.test.js ----
+{
+const fs = require('node:fs');
+const path = require('node:path');
+
+const {
+  LOCAL_FALLBACK_ARGS,
+  isBareVitalsArgs,
+} = require('../commands/improve');
+
+const skillPath = path.join(__dirname, '..', 'atris', 'skills', 'improve', 'SKILL.md');
+
+test('improve skill matches the live tick, vitals, receipt, and fallback contract', () => {
+  const skill = fs.readFileSync(skillPath, 'utf8');
+
+  assert.match(skill, /`atris improve tick`/);
+  assert.match(skill, /`atris improve` alone shows .*vitals/i);
+  assert.match(skill, /\.atris\/state\/scorecards\.jsonl/);
+  assert.match(skill, new RegExp(LOCAL_FALLBACK_ARGS.join(' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(skill, /exactly one (?:mission )?tick/i);
+  assert.match(skill, /verifier.*pass/i);
+  assert.doesNotMatch(skill, /atris autopilot --auto --iterations=1/);
+
+  assert.equal(isBareVitalsArgs([]), true);
+  assert.equal(isBareVitalsArgs(['--json']), true);
+  assert.equal(isBareVitalsArgs(['status']), true);
+  assert.equal(isBareVitalsArgs(['status', '--json']), true);
+  assert.equal(isBareVitalsArgs(['vitals']), true);
+  assert.equal(isBareVitalsArgs(['vitals', '--json']), true);
+  assert.equal(isBareVitalsArgs(['tick']), false);
+});
+}
+
+// ---- test/loop-build-report.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { buildReport } = require('../commands/loop');
+
+function makeRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-loop-report-'));
+}
+
+test('buildReport on a fresh wiki reports good shape with a zeroed breakdown', () => {
+  const dir = makeRoot();
+  try {
+    const r = buildReport(dir); // ensureWikiScaffold runs inside
+    assert.match(r.health, /good shape/);
+    assert.equal(r.pageCount, 0);
+    assert.equal(r.stalePages.length, 0);
+    assert.equal(r.orphanPages.length, 0);
+    assert.equal(r.nextSources.length, 0);
+    assert.deepEqual(r.details, ['pages=0', 'stale=0', 'orphans=0', 'suggested=0']);
+    assert.ok(r.wikiDir.endsWith(path.join('atris', 'wiki')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('buildReport surfaces an unlinked page as an orphan and points the next move at linking', () => {
+  const dir = makeRoot();
+  try {
+    buildReport(dir); // scaffold first
+    const concepts = path.join(dir, 'atris', 'wiki', 'concepts');
+    fs.mkdirSync(concepts, { recursive: true });
+    fs.writeFileSync(path.join(concepts, 'lonely.md'), '---\ntitle: Lonely\n---\n\nNo inbound links.\n');
+
+    const r = buildReport(dir);
+    assert.equal(r.pageCount, 1);
+    assert.equal(r.orphanPages.length, 1);
+    assert.match(r.health, /orphan/);
+    assert.match(r.nextMove, /link|index/i);
+    assert.equal(r.details[2], 'orphans=1');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/skill-audit-codeblocks.test.js ----
+{
+// skill audit's no-xml-tags rule must not flag placeholders inside code
+// blocks/spans or single-letter prose placeholders: only real XML in prose.
+
+const { runAuditChecks, parseFrontmatter } = require('../commands/skill');
+
+function makeSkill(body) {
+  const content = [
+    '---',
+    'name: fixture-skill',
+    'description: Fixture skill. Use when testing the audit rules.',
+    'version: 1.0.0',
+    'tags: [test]',
+    '---',
+    '',
+    body,
+  ].join('\n');
+  return {
+    name: 'fixture-skill',
+    path: '/tmp/skills/fixture-skill/SKILL.md',
+    content,
+    frontmatter: parseFrontmatter(content),
+  };
+}
+
+function xmlCheck(skill) {
+  return runAuditChecks(skill).find((check) => check.id === 'no-xml-tags');
+}
+
+test('placeholders inside fenced code blocks do not count as XML', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Run the command below.',
+    '',
+    '```bash',
+    'atris write aeo "<topic>"',
+    'cat /workspace/atris/aeo/drafts/<slug>.md',
+    '```',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+
+test('placeholders inside longer fenced code examples do not count as XML', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Show the nested example below.',
+    '',
+    '````markdown',
+    '```bash',
+    'cd <worktree-path>',
+    '```',
+    '````',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+
+test('placeholders inside inline code spans do not count as XML', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Save the draft to `/workspace/atris/aeo/drafts/<slug>.md` first.',
+    '2. Then audit `<slug>-<date>.md` for citations.',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+
+test('placeholders inside longer inline code spans do not count as XML', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Run ``cd <worktree-path>`` before shipping.',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+
+test('single-letter prose placeholders like <X> and <N> are allowed', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Tell the user: "job id <X>. fires roughly every <N> minutes."',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+
+test('real XML tags in prose still fail the audit', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Wrap output in <answer>...</answer> tags.',
+  ].join('\n')));
+  assert.equal(check.pass, false);
+  assert.match(check.message, /<answer>/);
+});
+
+test('known placeholder words in prose stay allowed', () => {
+  const check = xmlCheck(makeSkill([
+    '# Fixture',
+    '',
+    '1. Replace <name> with the member and <path> with the target file.',
+  ].join('\n')));
+  assert.equal(check.pass, true, check.message);
+});
+}
+
+// ---- test/member-skill-crystallize.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const { crystallizeMemberSkillLesson } = require('../commands/mission');
+
+function workspace() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-skill-')));
+  fs.mkdirSync(path.join(root, 'atris', 'team', 'nav'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris', 'team', 'nav', 'MEMBER.md'), '# nav\n');
+  return root;
+}
+
+test('a learned lesson never ends mid-word and keeps its whole check command', () => {
+  const root = workspace();
+  try {
+    const summary = 'The pruner now runs every day at 6:05 from cron and lands its own result on master, '
+      + 'and the README shows that exact line so anyone can install it again later without guessing.';
+    const verifier = "python3 atris/features/context-pruning/judge.py | grep -q 'lands on its own yes'";
+    const file = crystallizeMemberSkillLesson('nav', { summary, verifier, next_push: 'warn when a map file passes 12 KB' }, root);
+    const bullet = fs.readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('- **'));
+    assert.ok(bullet.includes(`Verify: \`${verifier}\``), bullet);
+    const lesson = bullet.split(' -> ')[0];
+    assert.ok(summary.startsWith(lesson.replace(/^- \*\*[^*]+\*\*: /, '').replace(/\.\.\.$/, '')), lesson);
+    assert.match(lesson, /\w\.\.\.$|\.$/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a new lesson keeps the sections a person wrote around the lessons', () => {
+  const root = workspace();
+  try {
+    const file = path.join(root, 'atris', 'team', 'nav', 'skills', 'auto-learned', 'SKILL.md');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, [
+      '---', 'name: auto-learned', 'description: Use when pruning context.', '---', '',
+      '## When to use', '', 'Before editing the pruner.', '',
+      '## What we learned', '', '- **2026-10-15 (environment)**: old lesson.', '',
+      '## Done when', '', 'The judge passes.', '',
+    ].join('\n'));
+
+    crystallizeMemberSkillLesson('nav', { summary: 'A new verified lesson.' }, root);
+    const text = fs.readFileSync(file, 'utf8');
+    assert.match(text, /description: Use when pruning context\./);
+    assert.match(text, /## When to use\n\nBefore editing the pruner\./);
+    assert.match(text, /## Done when\n\nThe judge passes\./);
+    assert.match(text, /- \*\*[^*]+\*\*: A new verified lesson\.\n- \*\*2026-10-15 \(environment\)\*\*: old lesson\./);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/mission-core.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const missionCore = require('../lib/mission-core');
+const missionCmd = require('../commands/mission');
+
+test('lib/mission-core exports shared constants, slug/id helpers, and route validators', () => {
+  assert.ok(missionCore.VALID_STATUSES.has('running'));
+  assert.ok(missionCore.TERMINAL_STATUSES.has('complete'));
+  assert.equal(missionCore.slugify('Cut 1,500+ Lines From Commands!'), 'cut-1-500-lines-from-commands');
+  assert.match(missionCore.missionId('Ship modular helpers'), /^mission-\d{4}-\d{2}-\d{2}-ship-modular-helpers-[0-9a-f]{8}$/);
+
+  const validProposal = {
+    legs: [
+      {
+        id: 'leg-1',
+        objective: 'Extract task helpers',
+        verifier: 'node --test test/generated-line-regressions.test.js',
+        stop_condition: 'tests pass',
+        files: ['lib/task-core.js'],
+      },
+    ],
+  };
+  assert.equal(missionCore.validateMissionRouteProposal(validProposal), null);
+  assert.equal(missionCore.validateMissionRouteProposal({ legs: [] }).code, 'missing_legs');
+});
+
+test('lib/mission-core runner selection, verifier lint, and flag helpers work deterministically', () => {
+  assert.deepEqual(missionCore.resolveMissionRunnerSelection('auto'), {
+    requested: 'auto',
+    runner: 'auto',
+    engine: null,
+    kind: 'auto',
+  });
+  assert.equal(missionCore.lintMissionVerifier('node --test test/generated-line-regressions.test.js'), null);
+  assert.match(missionCore.lintMissionVerifier('test 5 -ge 3'), /shell substitution expanded/);
+  assert.deepEqual(
+    missionCore.stripKnownFlags(['--json', 'mission-123', '--owner', 'builder'], ['--owner'], ['--json']),
+    ['mission-123'],
+  );
+});
+
+test('lib/mission-core member log and handoff helpers write bounded workspace files', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mission-core-'));
+  try {
+    const navigatorDir = path.join(tmp, 'atris', 'team', 'navigator');
+    const executorDir = path.join(tmp, 'atris', 'team', 'executor');
+    fs.mkdirSync(navigatorDir, { recursive: true });
+    fs.mkdirSync(executorDir, { recursive: true });
+    fs.writeFileSync(path.join(navigatorDir, 'MEMBER.md'), '# Navigator\n', 'utf8');
+    fs.writeFileSync(path.join(executorDir, 'MEMBER.md'), '# Executor\n', 'utf8');
+
+    const logPath = missionCore.appendMemberLog('navigator', 'tick passed', { mission: 'M1' }, tmp);
+    assert.ok(logPath && fs.existsSync(logPath));
+    assert.match(fs.readFileSync(logPath, 'utf8'), /tick passed/);
+
+    const handoff = missionCore.recordMemberHandoff('navigator', 'executor', 'Ready to build slice', tmp);
+    assert.ok(handoff && handoff.id);
+    assert.equal(handoff.to, 'executor');
+    const closed = missionCore.closeMemberHandoffsForReceiver('executor', tmp);
+    assert.equal(closed, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('commands/mission.js re-exports compatible public surface alongside lib/mission-core.js', () => {
+  assert.equal(missionCmd.resolveMissionRunnerSelection, missionCore.resolveMissionRunnerSelection);
+  assert.equal(missionCmd.resolveMissionTickRunner, missionCore.resolveMissionTickRunner);
+  assert.equal(missionCmd.resolveMissionTickRunnerModel, missionCore.resolveMissionTickRunnerModel);
+  assert.equal(missionCmd.crystallizeMemberSkillLesson, missionCore.crystallizeMemberSkillLesson);
+  assert.equal(missionCmd.recordMemberHandoff, missionCore.recordMemberHandoff);
+  assert.equal(missionCmd.businessIdForAtris2Mission, missionCore.businessIdForAtris2Mission);
+  assert.equal(typeof missionCmd.missionCommand, 'function');
+});
+}
+
+// ---- test/autopilot-task-age.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { getTaskAgeDays } = require('../commands/autopilot');
+
+// Date N days before now, as the YYYY-MM-DD the helper extracts.
+const isoDaysAgo = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+
+test('getTaskAgeDays derives age from the date in task.claimed', () => {
+  const age = getTaskAgeDays({ claimed: `claimed by alice ${isoDaysAgo(30)}` });
+  // range tolerates the UTC-date vs local-now boundary (never flaky at midnight)
+  assert.ok(age >= 29 && age <= 31, `expected ~30, got ${age}`);
+});
+
+test('getTaskAgeDays returns 0 for a task claimed today', () => {
+  assert.equal(getTaskAgeDays({ claimed: isoDaysAgo(0) }), 0);
+});
+
+test('getTaskAgeDays returns 0 when claimed has no date and no endgame fallback', () => {
+  assert.equal(getTaskAgeDays({ claimed: 'no date in here' }), 0);
+  assert.equal(getTaskAgeDays({}), 0);
+});
+
+test('getTaskAgeDays falls back to the endgame **Picked:** date for endgame tasks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-task-age-'));
+  try {
+    const todoPath = path.join(dir, 'TODO.md');
+    fs.writeFileSync(todoPath, `# TODO\n\n## Endgame\n**Picked:** ${isoDaysAgo(10)}\n`);
+    const age = getTaskAgeDays({ tag: 'endgame' }, todoPath);
+    assert.ok(age >= 9 && age <= 11, `expected ~10, got ${age}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('getTaskAgeDays ignores the endgame fallback for non-endgame tasks', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-task-age-'));
+  try {
+    const todoPath = path.join(dir, 'TODO.md');
+    fs.writeFileSync(todoPath, `## Endgame\n**Picked:** ${isoDaysAgo(10)}\n`);
+    // no claimed date + tag !== endgame → 0, even though the file has a Picked date
+    assert.equal(getTaskAgeDays({ tag: 'reactive' }, todoPath), 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/campaign-held-neutral.test.js ----
+{
+const { summarizeTrace } = require('../lib/campaign-rsi');
+
+// A mission paused for a person's yes ends held. The learning loop must not
+// score that as a failure, count it in a streak, or draw a lesson from it.
+function events() {
+  const out = [];
+  const add = (type, data, actor = 'owner') => {
+    const seq = out.length + 1;
+    out.push({ id: `held-event-${seq}`, campaign_id: 'cmp-held', origin: 'owned', seq,
+      at: new Date(Date.UTC(2026, 9, 26, 10, 0, seq)).toISOString(), type, actor, data });
+  };
+  add('campaign_started', { title: 'held work', judge: 'exec check', budget: 10, owner: 'owner' });
+  add('judge_ran', { passed: false, reading: 0.2 }, 'judge');
+  for (const [id, outcome] of [['m1', 'held'], ['m2', 'held'], ['m3', 'failed']]) {
+    add('mission_started', { mission_id: id, member: 'builder', objective: 'one slice' });
+    add('step', { mission_id: id, engine: 'codex', cost_usd: 0 });
+    add('mission_ended', { mission_id: id, outcome, cost_usd: 0.1 });
+  }
+  return out;
+}
+
+test('held missions add no failure, streak, or lesson; a real failure still does', () => {
+  const summary = summarizeTrace(events());
+  const builder = summary.members.find((row) => row.member === 'builder');
+  assert.equal(builder.missions, 1, 'held is not decided, so ratings do not divide by it');
+  assert.equal(builder.held, 2);
+  assert.equal(builder.failed, 1, 'only the failed mission counts');
+  assert.equal(builder.repeat_failures, 0, 'two holds then one failure is not a streak');
+  const lessons = summary.lessons.join('\n');
+  assert.doesNotMatch(lessons, /end held/);
+  assert.match(lessons, /m3 end failed/);
+});
+
+test('two holds in a row do not bench a member, and a hold does not end a real streak', () => {
+  const { rankCampaignMembers } = require('../lib/campaign-loop');
+  const view = (outcomes) => ({
+    owner: 'builder',
+    seats: [{ member: 'helper' }],
+    missions: outcomes.map((outcome, i) => ({ id: `m${i}`, member: 'builder', status: 'ended', outcome })),
+  });
+  const row = (outcomes) => rankCampaignMembers(view(outcomes)).find((r) => r.member === 'builder');
+  assert.deepEqual([row(['held', 'held']).consecutiveFailures, row(['held', 'held']).benched], [0, false]);
+  assert.equal(row(['failed', 'held', 'failed']).consecutiveFailures, 2);
+  assert.equal(row(['failed', 'failed']).benched, true, 'two real failures still bench');
+});
+
+test('a round with a hold says it waits on you, not that it failed', () => {
+  const { roundSummary, roundTally } = require('../lib/campaign-cadence');
+  const before = { missions: [], budget: { spent: 0 } };
+  const after = { budget: { spent: 0 }, missions: [
+    { id: 'm1', status: 'ended', outcome: 'held' },
+    { id: 'm2', status: 'ended', outcome: 'failed' },
+    { id: 'm3', status: 'ended', outcome: 'kept' },
+  ] };
+  const summary = roundSummary(before, after);
+  assert.deepEqual([summary.kept, summary.failed, summary.held], [1, 1, 1]);
+  assert.match(roundTally({}, summary), /^1 kept, 1 failed, 1 waiting on you/);
+  const quiet = roundSummary(before, { ...after, missions: after.missions.slice(1) });
+  assert.doesNotMatch(roundTally({}, quiet), /waiting on you/);
+});
+}
+
+// ---- test/nexus-doubles.test.js ----
+{
+const { nexusCommand } = require('../commands/nexus');
+
+async function run(args, request) {
+  const out = [];
+  const errs = [];
+  const code = await nexusCommand(args, {
+    log: (line) => out.push(String(line)),
+    err: (line) => errs.push(String(line)),
+    getToken: async () => ({ token: 'tok' }),
+    apiRequestJson: request,
+    now: () => new Date(2026, 10, 30, 12),
+    useStore: false,
+  });
+  return { code, out: out.join('\n'), errs: errs.join('\n') };
+}
+
+const PAIRS = {
+  pairs: [{
+    keep: 'a', drop: 'b', reasons: ['same_name_and_company', 'same_email'],
+    cards: [{ id: 'a', name: 'Rae Sample', company_name: 'Sample Co' }, { id: 'b', name: 'Rae Sample', company_name: 'Sample Co' }],
+  }],
+  total: 1,
+  capped: false,
+};
+
+test('doubles lists each pair with its reasons and never asks for a person called "doubles"', async () => {
+  const calls = [];
+  const request = async (pathname, options) => {
+    calls.push(`${options.method} ${pathname}`);
+    return { ok: true, status: 200, data: PAIRS };
+  };
+  for (const word of ['doubles', 'duplicates']) {
+    const { code, out } = await run([word], request);
+    assert.equal(code, 0);
+    assert.match(out, /1 person looks saved twice\./);
+    assert.match(out, /Rae Sample \(Sample Co\) and Rae Sample \(Sample Co\): same name and company, same email/);
+    assert.match(out, /Merge them on the Nexus screen/);
+  }
+  assert.deepEqual(calls, ['GET /nexus/people/duplicates?limit=20', 'GET /nexus/people/duplicates?limit=20']);
+});
+
+test('doubles says so when no one is saved twice, and refuses a bad limit before any call', async () => {
+  const empty = await run(['doubles'], async () => ({ ok: true, status: 200, data: { pairs: [], total: 0 } }));
+  assert.equal(empty.code, 0);
+  assert.equal(empty.out, 'No one is saved twice.');
+  const bad = await run(['doubles', '--limit', 'zero'], async () => { throw new Error('no call expected'); });
+  assert.equal(bad.code, 2);
+});
+
+test('search with a list and no words means everyone on that list, not "needs words"', async () => {
+  const { errs } = await run(['search', '--group', 'Florida'], async () => { throw new Error('no call expected'); });
+  assert.doesNotMatch(errs, /needs words/);
+  const bare = await run(['search'], async () => { throw new Error('no call expected'); });
+  assert.match(bare.errs, /needs words to look for/);
+});
+}
+
+// ---- test/member-wake-idle-backoff.test.js ----
+{
+// An idle member is checked less often the longer it stays idle: one-minute
+// checks at first, then waits of 5, 10, 20 and at most 30 minutes. Finding
+// work resets it to quick checks.
+
+
+const {
+  createMemberUp, idleWaitMs, CHECK_MS, IDLE_CHECK_MS, IDLE_MAX_CHECK_MS,
+} = require('../lib/member-up');
+
+const MIN = 60 * 1000;
+
+function fakeTeam(tasks = []) {
+  let clock = Date.UTC(2026, 9, 14, 12, 0, 0);
+  const checks = [];
+  const exits = [];
+  const deps = {
+    listMembers: () => [{ name: 'scout' }],
+    pickTask: (name, taken) => {
+      checks.push(clock);
+      const task = tasks.find((t) => !taken.has(t.id));
+      return task ? { ...task, metadata: { verify: 'node --test test/x.test.js' } } : null;
+    },
+    spawn: (name, onExit) => { exits.push(onExit); },
+    now: () => clock,
+    print: () => {},
+  };
+  return {
+    deps,
+    tasks,
+    checks,
+    exits,
+    advance(ms) { clock += ms; },
+    // Minutes since the start at which the member was checked.
+    minutes() { return checks.map((at) => (at - checks[0]) / MIN); },
+  };
+}
+
+// Run the supervisor the way `member up` does: one check per minute.
+function runMinutes(up, team, minutes) {
+  for (let i = 0; i < minutes; i += 1) {
+    up.check();
+    team.advance(CHECK_MS);
+  }
+}
+
+test('the wait grows 5, 10, 20 minutes and stops at 30', () => {
+  assert.equal(idleWaitMs(0), 0);
+  assert.equal(idleWaitMs(2), 0);
+  assert.equal(idleWaitMs(3), IDLE_CHECK_MS);
+  assert.equal(idleWaitMs(4), 10 * MIN);
+  assert.equal(idleWaitMs(5), 20 * MIN);
+  assert.equal(idleWaitMs(6), IDLE_MAX_CHECK_MS);
+  assert.equal(idleWaitMs(500), IDLE_MAX_CHECK_MS, 'a member idle all week still gets checked every 30 minutes');
+  assert.equal(IDLE_MAX_CHECK_MS, 30 * MIN);
+});
+
+test('an idle member is checked less often the longer it stays idle', () => {
+  const team = fakeTeam();
+  const up = createMemberUp(team.deps, {});
+  runMinutes(up, team, 180);
+  // three quick checks, then gaps of 5, 10, 20, 30, 30, ...
+  assert.deepEqual(team.minutes(), [0, 1, 2, 7, 17, 37, 67, 97, 127, 157]);
+  // a flat 5-minute wait checks 38 times in the same 3 hours
+  assert.equal(team.checks.length, 10);
+});
+
+test('finding work resets the wait to quick checks', () => {
+  const team = fakeTeam();
+  const up = createMemberUp(team.deps, {});
+  runMinutes(up, team, 70); // idle long enough to reach the 30 minute wait
+  team.tasks.push({ id: 't1', title: 'Fix the login page' });
+  runMinutes(up, team, 30);
+  assert.equal(team.exits.length, 1, 'the new task is picked up at the next due check');
+  team.tasks.length = 0;
+  team.exits[0](0, { ok: true, summary: 'fixed' });
+  const before = team.checks.length;
+  runMinutes(up, team, 3);
+  assert.equal(team.checks.length - before, 3, 'after finishing work it checks every minute again');
+});
+}
+
+// ---- test/mission-ledger-compact.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { compactMissionLedger, compactRows } = require('../lib/mission-ledger-compact');
+
+function makeTempDir(t, prefix) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  return tmp;
+}
+
+function tempLedger(t, rows) {
+  const dir = makeTempDir(t, 'atris-ledger-compact-');
+  const file = path.join(dir, 'missions.jsonl');
+  fs.writeFileSync(file, rows.map((row) => JSON.stringify(row)).join('\n') + '\n', 'utf8');
+  return file;
+}
+
+test('compaction keeps the latest state, the first display number, and first-seen order', () => {
+  const rows = [
+    { id: 'a', n: 7, status: 'planning' },
+    { id: 'b', status: 'ready' },
+    { id: 'a', n: 99, status: 'ready' },
+    { id: 'b', n: 12, status: 'complete' },
+    { id: 'a', status: 'complete', proof: 'atris/runs/new-receipt.json' },
+  ];
+  const compacted = compactRows(rows);
+  assert.deepEqual(compacted.map((row) => row.id), ['a', 'b']);
+  assert.equal(compacted[0].status, 'complete');
+  assert.equal(compacted[0].n, 7, 'first assigned number survives, later renumber attempts do not');
+  assert.equal(compacted[0].proof, 'atris/runs/new-receipt.json');
+  assert.equal(compacted[1].status, 'complete');
+  assert.equal(compacted[1].n, 12, 'a number assigned later still sticks');
+});
+
+test('below the ratio threshold the file is left untouched', (t) => {
+  const rows = Array.from({ length: 70 }, (unused, i) => ({ id: `m${i}`, status: 'ready' }));
+  const file = tempLedger(t, rows);
+  const before = fs.readFileSync(file, 'utf8');
+  const receipt = compactMissionLedger(file, { minBytes: 0 });
+  assert.equal(receipt.compacted, false);
+  assert.equal(receipt.reason, 'below_threshold');
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+});
+
+test('history-heavy ledger compacts to one row per mission and shrinks on disk', (t) => {
+  const rows = [];
+  for (let i = 0; i < 20; i += 1) {
+    for (let save = 0; save < 10; save += 1) {
+      rows.push({ id: `m${i}`, n: i + 1, status: save === 9 ? 'complete' : 'running', tick: save });
+    }
+  }
+  const file = tempLedger(t, rows);
+  const receipt = compactMissionLedger(file, { minBytes: 0 });
+  assert.equal(receipt.compacted, true);
+  assert.equal(receipt.rows_before, 200);
+  assert.equal(receipt.rows_after, 20);
+  assert.ok(receipt.bytes_after < receipt.bytes_before);
+  const survived = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  assert.equal(survived.length, 20);
+  assert.ok(survived.every((row) => row.status === 'complete' && row.tick === 9));
+});
+
+test('rows without an id (cloud mission receipts) survive compaction in order', (t) => {
+  const rows = [];
+  for (let i = 0; i < 30; i += 1) {
+    rows.push({ cloud: true, task_id: `t${i}`, text: `receipt ${i}` });
+    for (let save = 0; save < 10; save += 1) rows.push({ id: `m${i}`, status: 'running', tick: save });
+  }
+  const file = tempLedger(t, rows);
+  const receipt = compactMissionLedger(file, { minBytes: 0 });
+  assert.equal(receipt.compacted, true);
+  const survived = fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const cloudRows = survived.filter((row) => row.cloud === true);
+  assert.equal(cloudRows.length, 30, 'every cloud receipt survives');
+  assert.equal(cloudRows[29].task_id, 't29', 'cloud order preserved so latest-receipt readers still work');
+  assert.equal(survived.filter((row) => row.id).length, 30, 'missions still compact to one row each');
+});
+
+test('malformed lines are dropped by compaction, not crashed on', (t) => {
+  const file = tempLedger(t, []);
+  const junk = Array.from({ length: 80 }, () => JSON.stringify({ id: 'x', status: 'running' }));
+  fs.writeFileSync(file, `${junk.join('\n')}\nnot json at all\n{"broken": \n`, 'utf8');
+  const receipt = compactMissionLedger(file, { minBytes: 0 });
+  assert.equal(receipt.compacted, true);
+  assert.equal(receipt.rows_after, 1);
+});
+
+test('a missing ledger reports missing instead of throwing', () => {
+  const receipt = compactMissionLedger(path.join(os.tmpdir(), 'atris-ledger-compact-none', 'missions.jsonl'));
+  assert.equal(receipt.compacted, false);
+  assert.equal(receipt.reason, 'missing');
+});
+}
+
+// ---- test/team-prune.test.js ----
+{
+// The pruning pass keeps the team lean: atris team prune flags members with
+// no recent signal (MEMBER.md mtime, logs/*.md mtime, or an owned mission
+// still active/running) and never deletes anything. Contract: plain lowercase
+// sentences, no ids, and a stable --json shape.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { collectTeamPrune, renderTeamPrune, teamCommand } = require('../commands/team');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function makeRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-team-prune-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris', 'team'), { recursive: true });
+  return root;
+}
+
+function addMember(root, name, { memberAgeDays, logAgeDays } = {}) {
+  const dir = path.join(root, 'atris', 'team', name);
+  fs.mkdirSync(dir, { recursive: true });
+  const memberFile = path.join(dir, 'MEMBER.md');
+  fs.writeFileSync(memberFile, `# ${name}\n`);
+  if (Number.isFinite(memberAgeDays)) {
+    const when = new Date(Date.now() - memberAgeDays * DAY_MS);
+    fs.utimesSync(memberFile, when, when);
+  }
+  if (Number.isFinite(logAgeDays)) {
+    const logsDir = path.join(dir, 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const logFile = path.join(logsDir, 'work.md');
+    fs.writeFileSync(logFile, 'did a thing\n');
+    const when = new Date(Date.now() - logAgeDays * DAY_MS);
+    fs.utimesSync(logFile, when, when);
+  }
+  return dir;
+}
+
+test('quiet member is flagged, recently active member is not', (t) => {
+  const root = makeRoot(t);
+  addMember(root, 'ghost', { memberAgeDays: 90 });
+  addMember(root, 'worker', { memberAgeDays: 90, logAgeDays: 2 });
+
+  const report = collectTeamPrune({ root, missions: [] });
+  assert.deepEqual(report.quiet.map((m) => m.name), ['ghost']);
+  assert.equal(report.active_count, 1);
+  const ghost = report.quiet[0];
+  assert.ok(ghost.days_quiet >= 89 && ghost.days_quiet <= 90, `days_quiet near 90, got ${ghost.days_quiet}`);
+  assert.ok(!Number.isNaN(Date.parse(ghost.last_signal)), 'last_signal is a parseable timestamp');
+
+  const rendered = renderTeamPrune(report, 30);
+  assert.match(rendered, /^ghost has been quiet for \d+ days; keep, hand off, or retire\.$/m);
+  assert.ok(!/worker/.test(rendered), 'active member is not flagged');
+  assert.match(rendered, /nothing was deleted/);
+  assert.equal(rendered, rendered.toLowerCase(), 'output stays lowercase');
+  assert.ok(!rendered.includes(String.fromCharCode(0x2014)), 'no em dashes in output');
+});
+
+test('a member with an active mission is not flagged even with old files', (t) => {
+  const root = makeRoot(t);
+  addMember(root, 'pilot', { memberAgeDays: 120, logAgeDays: 120 });
+
+  const missions = [{ id: 'm1', owner: 'pilot', status: 'running' }];
+  const report = collectTeamPrune({ root, missions });
+  assert.equal(report.quiet.length, 0);
+  assert.equal(report.active_count, 1);
+
+  // A finished mission is not a signal.
+  const done = collectTeamPrune({ root, missions: [{ id: 'm2', owner: 'pilot', status: 'complete' }] });
+  assert.deepEqual(done.quiet.map((m) => m.name), ['pilot']);
+});
+
+test('--days widens or narrows the window', (t) => {
+  const root = makeRoot(t);
+  addMember(root, 'drifter', { memberAgeDays: 10 });
+
+  assert.equal(collectTeamPrune({ root, missions: [], days: 30 }).quiet.length, 0);
+  assert.deepEqual(collectTeamPrune({ root, missions: [], days: 5 }).quiet.map((m) => m.name), ['drifter']);
+});
+
+test('team prune --json returns the report shape through the command', (t) => {
+  const root = makeRoot(t);
+  addMember(root, 'ghost', { memberAgeDays: 60 });
+  addMember(root, 'worker', { logAgeDays: 1 });
+
+  let out = '';
+  const code = teamCommand(['prune', '--days', '30', '--json'], { root, missions: [], write: (s) => { out += s; } });
+  assert.equal(code, 0);
+  const parsed = JSON.parse(out);
+  assert.deepEqual(Object.keys(parsed).sort(), ['active_count', 'quiet']);
+  assert.equal(parsed.active_count, 1);
+  assert.equal(parsed.quiet.length, 1);
+  assert.deepEqual(Object.keys(parsed.quiet[0]).sort(), ['days_quiet', 'last_signal', 'name']);
+  assert.equal(parsed.quiet[0].name, 'ghost');
+});
+
+test('empty team renders the create hint and prune deletes nothing', (t) => {
+  const root = makeRoot(t);
+  const before = fs.readdirSync(path.join(root, 'atris', 'team'));
+
+  let out = '';
+  const code = teamCommand(['prune'], { root, missions: [], write: (s) => { out += s; } });
+  assert.equal(code, 0);
+  assert.match(out, /no team members yet/);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'atris', 'team')), before, 'prune touched nothing on disk');
+});
+
+test('bad --days values fail with usage', () => {
+  let err = '';
+  const code = teamCommand(['prune', '--days', 'soon'], { error: (s) => { err += s; } });
+  assert.equal(code, 2);
+  assert.match(err, /usage: atris team prune/);
+});
+}
+
+// ---- test/feedback-triage.test.js ----
+{
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const {
+  TRIAGE_VERDICTS,
+  planFeedbackTriage,
+  dispatchFeedbackTriage,
+  recordFeedbackTriageVerdict,
+  triageLedgerPath,
+} = require('../lib/feedback-triage');
+const { triageFeedback } = require('../commands/feedback');
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-feedback-triage-'));
+}
+
+function fixtureFeedback() {
+  return {
+    id: 'feed-12345678',
+    message: [
+      'Resolved feedback remains visible in the open queue.',
+      'Steps to reproduce:',
+      '1. Resolve a feedback row.',
+      '2. Run atris feedback list.',
+      '3. Observe the resolved row in the open queue.',
+      'Expected: only open feedback is shown.',
+    ].join('\n'),
+    context: {
+      verify_command: 'node --test test/generated-line-regressions.test.js',
+    },
+  };
+}
+
+test('a feedback row produces reproduction steps, a verifier, and the three-verdict contract', () => {
+  const root = tempRoot();
+  try {
+    const brief = planFeedbackTriage(fixtureFeedback(), root);
+    assert.deepEqual(brief.steps_to_reproduce, [
+      'Resolve a feedback row.',
+      'Run atris feedback list.',
+      'Observe the resolved row in the open queue.',
+    ]);
+    assert.equal(brief.verify_command, 'node --test test/generated-line-regressions.test.js');
+    assert.deepEqual(brief.allowed_verdicts, TRIAGE_VERDICTS);
+    for (const verdict of TRIAGE_VERDICTS) {
+      assert.match(brief.prompt, new RegExp(verdict));
+      assert.ok(brief.verdict_contract[verdict]);
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('verdict recording appends one row per feedback id', () => {
+  const root = tempRoot();
+  try {
+    const first = recordFeedbackTriageVerdict(fixtureFeedback(), root, {
+      verdict: 'reproduced',
+      evidence: 'The queue still contains the resolved fixture.\nverdict: reproduced',
+      verify_command: 'node --test test/generated-line-regressions.test.js',
+      engine: 'codex',
+    }, { now: () => new Date('2026-08-26T17:00:00.000Z') });
+    const duplicate = recordFeedbackTriageVerdict(fixtureFeedback(), root, {
+      verdict: 'cannot reproduce',
+      evidence: 'A later duplicate attempt must not append another row.',
+    });
+
+    assert.equal(first.appended, true);
+    assert.equal(duplicate.appended, false);
+    assert.equal(duplicate.record.verdict, 'reproduced');
+    const lines = fs.readFileSync(triageLedgerPath(root), 'utf8').trim().split('\n');
+    assert.equal(lines.length, 1);
+    assert.deepEqual(JSON.parse(lines[0]), first.record);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('malformed feedback and invalid verdicts fail with honest errors', () => {
+  const root = tempRoot();
+  try {
+    assert.throws(() => planFeedbackTriage(null, root), /needs a feedback row object/);
+    assert.throws(() => planFeedbackTriage({ message: 'missing id' }, root), /needs a feedback id/);
+    assert.throws(() => planFeedbackTriage({ id: 'feed-empty', message: '  ' }, root), /has no report text/);
+    assert.throws(
+      () => recordFeedbackTriageVerdict(fixtureFeedback(), root, { verdict: 'probably', evidence: 'guess' }),
+      /verdict must be one of/
+    );
+    assert.equal(fs.existsSync(triageLedgerPath(root)), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('dispatch uses the injected engine path and the command uses injected feedback data', async () => {
+  const root = tempRoot();
+  try {
+    const brief = planFeedbackTriage(fixtureFeedback(), root);
+    const engineCalls = [];
+    const dispatched = await dispatchFeedbackTriage(brief, root, {
+      resolveEngine: () => ({ engine: { id: 'codex' } }),
+      dispatch: async (jobs, options) => {
+        engineCalls.push({ jobs, options });
+        return [{
+          ...jobs[0],
+          ok: true,
+          stdout: 'The fixture fails on step 3.\nverdict: reproduced',
+          stderr: '',
+        }];
+      },
+    });
+    assert.equal(dispatched.verdict, 'reproduced');
+    assert.equal(engineCalls.length, 1);
+    assert.equal(engineCalls[0].options.root, root);
+    assert.match(engineCalls[0].jobs[0].prompt, /Reproduce this feedback before a human reads it/);
+
+    let fetchCalls = 0;
+    let dispatchCalls = 0;
+    const output = [];
+    const commandResult = await triageFeedback('feed-1234', {
+      workspace: root,
+      token: 'fixture-token',
+      dispatch: true,
+      fetchFeedbackItems: async () => {
+        fetchCalls += 1;
+        return [fixtureFeedback()];
+      },
+      dispatchFeedbackTriage: async () => {
+        dispatchCalls += 1;
+        return {
+          verdict: 'already fixed on master',
+          evidence: 'The regression test passes on origin/master.\nverdict: already fixed on master',
+          engine: 'codex',
+        };
+      },
+      write: (line) => output.push(line),
+    });
+    assert.equal(fetchCalls, 1);
+    assert.equal(dispatchCalls, 1);
+    assert.equal(commandResult.verdict.record.verdict, 'already fixed on master');
+    assert.match(output.join('\n'), /steps to reproduce:/);
+    assert.match(output.join('\n'), /recorded: \.atris\/state\/feedback-triage\.jsonl/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
