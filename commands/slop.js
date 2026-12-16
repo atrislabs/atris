@@ -143,11 +143,11 @@ function addProjectRule(rule, root = process.cwd()) {
 }
 
 // Map<absFile, Set<changedLineNumber>> from the working-tree (or --cached) git diff.
-function gitChangedLines(staged, cwd = process.cwd(), range = null) {
+function gitChangedLines(staged, cwd = process.cwd(), range = null, env = process.env) {
   const map = new Map();
   let out;
   try {
-    out = execFileSync('git', ['diff', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd });
+    out = execFileSync('git', ['diff', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd, env });
   }
   catch { return map; }
   let cur = null;

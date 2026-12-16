@@ -421,6 +421,7 @@ function cmdReady(args) {
     metadata: {
       ...(beforeTask && beforeTask.metadata || {}),
       ...(resultFields.files ? { changed_files: resultFields.files } : {}),
+      ...(merge?.merge_commit ? { merge_commit: merge.merge_commit } : {}),
     },
   };
   const readyPolicyGate = candidatePolicyGate(readyPolicyTask, { executeDetectors: true });
