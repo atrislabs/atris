@@ -6,6 +6,8 @@ For a worker handoff, `readyWorkRoot` in `commands/task/landing/landing.js` reso
 
 After a merge, `task ready --work-root <copy> --files <paths> --merge-commit <full hash>` can review the submitted lines in the original clean copy. In `lib/auto-accept-certified.js`, `mergedCandidateLines` checks the main branch history, both parents, the entire tree and coverage of every declared file. A mismatch keeps the full file check when the normal diff is empty. See `test/task-ready-work-root.test.js`.
 
+The review event keeps the full list in `submitted_files` when the displayed list is shorter. For an older receipt, repeat the complete list on the next check. A local shell check can be replaced by a direct check on the same clean commit. A dirty handoff or a check against another revision stays on hold.
+
 `reviewSummaryWithVerificationChat` in `commands/task/review-evidence/review-evidence.js` records the current hold in the task projection. The task card, board and review queue read the same reason. A fresh read checks the branch again after a merge.
 
 In a verification command, leading Node test selectors after a script name or npm's `--` request a matching run. Use `node check.js --test-name-pattern=parser` to forward a filter. The wrapper must run Node tests with that selection and a matching test must pass. The same rule covers `--test-skip-pattern`, `--test-only` and `--test-shard` with or without a leading `--test`. To pass those flags as ordinary data, use `node tool.js -- --test-name-pattern=example` or `npm run tool -- -- --test-name-pattern=example`. Internal scripts started by an ordinary Node program have no forwarding requirement of their own.

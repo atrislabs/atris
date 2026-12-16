@@ -111,8 +111,19 @@ test('a verified merge lets the worker hand in clean changes beside inherited fi
   assert.equal(JSON.parse(unrelated.stdout).reason, 'slop_gate');
   const incomplete = p.submit(undefined, 'note.md,before.test.cjs');
   assert.equal(JSON.parse(incomplete.stdout).reason, 'slop_gate');
-  const ready = p.submit();
+  const full = 'result.txt,'.repeat(48) + 'note.md';
+  const ready = p.submit(undefined, full);
   assert.equal(ready.status, 0, ready.stdout + ready.stderr);
+  const task = p.show();
+  const trace = task.events.find(e => e.payload?.result_trace).payload;
+  assert.equal(trace.submitted_files, full);
+  assert.match(trace.result_trace.files, /\.\.\.$/);
+  delete trace.submitted_files; // Before the complete list was saved.
+  const gate = require('../lib/auto-accept-certified').candidatePolicyGate;
+  const check = files => gate({ ...task, workspace_root: p.copy, submitted_files: files });
+  assert.equal(check('note.md').reason, 'slop_gate');
+  assert.equal(check(full).ok, true);
+  assert.equal(p.submit().status, 0);
 });
 
 test('a merged tree different from the worker copy keeps the full review', (t) => {
@@ -499,6 +510,14 @@ test('a shell pipeline has local evidence and explains how to get an independent
   const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);
   assert.equal(held.reason, 'verification_command_unsupported');
   assert.match(held.next_action, /node --test/);
+  assert.notEqual(p.ready(['--verify', 'node --test before.test.cjs']).status, 0);
+  assert.equal(p.show().metadata.work_check_unbound, 'unsupported');
+  const retry = p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']);
+  assert.equal(retry.status, 0, retry.stderr);
+  const fresh = p.show();
+  assert.equal(fresh.metadata.work_check_unbound, undefined);
+  assert.equal(fresh.metadata.verify, 'node --test after.test.cjs');
+  assert.equal(fresh.metadata.agent_certified, undefined);
 });
 
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {

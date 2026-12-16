@@ -153,6 +153,8 @@ test('the commit autoland queued wins over the builder\'s stamp, and a job in a 
     // A nested project of its own inside the repo.
     fs.mkdirSync(path.join(fx.repo, 'backend', 'atris'), { recursive: true });
     fs.writeFileSync(path.join(fx.repo, 'backend', 'atris', 'atris.md'), '# backend\n');
+    git(['add', 'backend/atris/atris.md'], fx.repo);
+    git(['commit', '-qm', 'Register the nested project'], fx.repo);
     fs.mkdirSync(path.join(fx.repo, '.atris', 'state'), { recursive: true });
     const verify = 'node --test test/branch-only.test.js';
     const backend = path.join(fx.repo, 'backend');
