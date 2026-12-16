@@ -275,6 +275,26 @@ test('a teammate branch needs a clean hand-in even when its previous commit land
   assert.equal(check(task, id)?.reason, 'uncommitted_handoff');
 });
 
+test('a check that restores local edits or moves HEAD cannot certify the final commit', t => {
+  const { openPullRequestRefusal } = require('../lib/auto-accept-certified');
+  for (const dirty of [true, false]) {
+    const p = makeProject(t);
+    if (dirty) fs.writeFileSync(path.join(p.copy, 'result.txt'), 'temporary');
+    const command = dirty ? 'grep -qx temporary result.txt && git restore -- result.txt'
+      : 'git commit --allow-empty -qm changed-during-check';
+    const ready = p.ready(['--work-root', p.copy, '--verify', command]);
+    assert.equal(ready.status, 0, ready.stderr);
+    const task = p.show();
+    assert.equal(p.git(['status','--porcelain'],p.copy), '');
+    assert.equal(openPullRequestRefusal(task, task.display_id)?.reason, 'verification_checkout_changed');
+    const pathInProof = /atris\/runs\/[^\s]+?\.json/.exec(ready.stdout)?.[0];
+    const record = JSON.parse(fs.readFileSync(path.join(p.root,pathInProof)));
+    assert.equal(record.result.passed,true);
+    assert.equal(record.commit,null);
+    assert.equal(record.checkout.before.dirty,dirty);
+  }
+});
+
 test('a named test added in a worker copy cannot earn a pass from the old file in the main folder', (t) => {
   const p = makeProject(t);
   fs.appendFileSync(path.join(p.copy, 'after.test.cjs'),

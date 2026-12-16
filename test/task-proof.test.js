@@ -75,6 +75,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(fromEnv.reason, 'verifier_no_tests');
   assert.equal(run('GREP=grep; "$GREP" -q test parser.test.js').ok, true);
   assert.equal(run('true || cross-env CI=1 node --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run("printf '' | xargs -r node --test --test-name-pattern=missing parser.test.js").ok, false);
   assert.equal(run('echo --test-name-pattern=example && node --test parser.test.js').ok, true);
   assert.equal(run('node --test parser.test.js # --test-name-pattern=example').ok, true);
   const example = "cat <<'EXAMPLE'\nnode --test missing.test.js\nEXAMPLE\n";

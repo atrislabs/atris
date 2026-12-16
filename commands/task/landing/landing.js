@@ -319,6 +319,7 @@ function cmdReady(args) {
   // proof that names a command the verifier did not run is refused before the verifier runs. The
   // command's output and the receipt path follow it. Then the same check runs again on the whole
   // proof.
+  let checked;
   const verifiedLead = usedVerify
     ? `[verified] \`${verifyFlag}\` passed (exit 0)${proof.trim() ? `, ${proof.trim()}` : ''}`
     : '';
@@ -345,6 +346,7 @@ function cmdReady(args) {
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
+    checked = receipt.checked;
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       console.error(receipt.error);
       if (receipt.reason === 'verifier_no_tests') console.error('use --work-root to check the copy where you added the test.');
@@ -444,6 +446,7 @@ function cmdReady(args) {
       builtWith,
       workRoot,
       submittedFrom: process.cwd(),
+      checked,
     });
   } catch (err) {
     if (err.code !== 'claim_lost') throw err;
