@@ -17,12 +17,22 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const readline = require('readline');
+const { isGenericScratchRoot } = require('../lib/scratch-root');
 
 function findWorkspaceRoot(start) {
-  let dir = start;
+  let dir = path.resolve(start);
   while (dir !== path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, 'atris'))) return dir;
-    dir = path.dirname(dir);
+    try {
+      if (fs.statSync(path.join(dir, 'atris'), { throwIfNoEntry: false })?.isDirectory()) return dir;
+    } catch {
+      // An unreadable project must not send the interview to a different one.
+      return null;
+    }
+    // A temporary workspace can contain subfolders. Its shared parent
+    // may also have an unrelated project and must never supply context.
+    const parent = path.dirname(dir);
+    if (isGenericScratchRoot(parent)) return null;
+    dir = parent;
   }
   return null;
 }
