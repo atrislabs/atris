@@ -1177,6 +1177,7 @@ test('tick revises certified stale allowlisted verify instead of awarding reward
     assert.equal(byRef[codeTask].metadata.auto_accepted_at, undefined);
     assert.equal(byRef[codeTask].metadata.accepted_at, undefined);
     assert.match(byRef[codeTask].metadata.human_revision_note, /node --check stale-proof\.js \(exit 1\)/);
+    assert.match(byRef[codeTask].metadata.human_revision_note, /submitted commit passed.*later edits/i);
     assert.equal(byRef[codeTask].metadata.verify_cache.code_source, 'checkout');
     assert.equal(byRef[codeTask].metadata.verify_cache.code_sha, null);
   } finally {
@@ -1210,9 +1211,10 @@ test('tick lands certified allowlisted verify when the landing re-run passes', (
   }
 });
 
-test('one heartbeat runs an identical verifier once for every matching task', () => {
+for (const edited of [false, true]) test('one heartbeat shares identical checks across tasks, project edited = ' + edited, () => {
   const { base, repo } = makeTempRepo();
-  const marker = path.join(repo, 'shared-verify-runs.txt');
+  // Counting the checks must not itself add a change to the project.
+  const marker = path.join(base, 'shared-verify-runs.txt');
   try {
     const first = certifiedVerifiedTask(repo, 'First task shares a verifier', {
       verify: VERIFIED_DIFF_CHECK,
@@ -1223,6 +1225,7 @@ test('one heartbeat runs an identical verifier once for every matching task', ()
     const before = projectionByRef(repo);
     assert.equal(before[first].metadata.verify, VERIFIED_DIFF_CHECK);
     assert.equal(before[second].metadata.verify, VERIFIED_DIFF_CHECK);
+    if (edited) fs.writeFileSync(path.join(repo, 'new.txt'), 'local change\n');
     const fakeBin = path.join(base, 'fake-bin');
     const fakeGit = path.join(fakeBin, 'git');
     fs.mkdirSync(fakeBin, { recursive: true });
@@ -1250,7 +1253,7 @@ test('one heartbeat runs an identical verifier once for every matching task', ()
     const receipt = JSON.parse(sweep.stdout);
     assert.deepEqual(receipt.results.filter((row) => row.action === 'accepted').map((row) => row.ref).sort(), [first, second].sort());
     const runs = fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length;
-    assert.equal(runs, 1, JSON.stringify(receipt));
+    assert.equal(runs, edited ? 2 : 1, JSON.stringify(receipt));
   } finally {
     cleanupTempDir(base);
   }
