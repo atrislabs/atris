@@ -251,9 +251,14 @@ test('a teammate branch needs a clean hand-in even when its previous commit land
   const p = makeProject(t);
   const { id, display_id } = p.show();
   p.git(['branch', '-m', 'codex/member-operate/builder/' + display_id.toLowerCase()], p.copy);
+  fs.mkdirSync(path.join(p.copy, 'sub'));
+  fs.writeFileSync(path.join(p.copy, 'sub', 'check.test.cjs'), "require('node:test')('checks the sibling', () => require('node:assert/strict').equal(require('node:fs').readFileSync('../result.txt','utf8'), 'after'));\n");
+  p.git(['add', 'sub/check.test.cjs'], p.copy);
+  p.git(['commit', '-qm', 'test from subfolder'], p.copy);
   p.git(['merge', '--ff-only', p.git(['rev-parse', 'HEAD'], p.copy)]);
   fs.writeFileSync(path.join(p.copy, 'unsaved.js'), 'module.exports = true;');
-  assert.equal(p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']).status, 0);
+  const submitted = p.ready(['--work-root', path.join(p.copy, 'sub'), '--verify', 'node --test check.test.cjs']);
+  assert.equal(submitted.status, 0, submitted.stderr);
   const task = p.show();
   assert.equal(task.metadata.work_dirty, true);
   const check = require('../lib/auto-accept-certified').openPullRequestRefusal;
