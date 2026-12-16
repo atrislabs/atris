@@ -118,7 +118,7 @@ rg "workspace-free help smoke|showSearchHelp|showLearnHelp|showSoulHelp|showHelp
 
 - `atris task lineage <id> [--json]`: endgame → parents → target → children chain + commits grepped by display refs (`cmdLineage` in `commands/task.js`; test: `test/commands-1.test.js` 'task lineage')
 - `atris member history <name> [--limit N] [--json]`: git log per identity file (MEMBER.md/SOUL.md) (`memberHistory` in `commands/member.js`; test: `test/member-history.test.js`)
-- `atris lesson sweep [--dry-run] [--json]`: contradiction detection (opposite outcomes, dead file refs) leads to idempotent dissolve tasks (`lib/lesson-contradiction.js:14`, `commands/lesson.js`; tests: `test/lesson-sweep.test.js`, `test/no-em-dash-output.test.js`).
+- `atris lesson sweep [--dry-run] [--json]`: contradiction detection (opposite outcomes, dead file refs) leads to idempotent dissolve tasks (`lib/lesson-contradiction.js:14`, `commands/lesson.js`; tests: `test/lesson-sweep.test.js`, `test/generated-line-regressions.test.js`).
 - Lesson contracts + ledger: `atris lesson add --detector "<cmd>"` validates the detector at write time (rejects empty/127/126) and writes md + sidecar + ledger in one step (`addLesson` in `commands/lesson.js`, `validateDetector` in `lib/lesson-ledger.js`); every add/resolve/revert appends evidence to `.atris/state/lesson_ledger.jsonl` (`appendLedgerEntry`/`readLedger`); `atris lesson revert <slug>` reopens a wrongly-resolved lesson (`revertLessonResolution`) and `atris lesson ledger` shows the trail (test: `test/lesson-ledger.test.js`)
 - Boot impression: boot status shows the newest `atris/wiki/briefs/*.md` mtime as one `learned ... overnight` line, renders the active endgame slug+horizon verbatim (`bin/atris.js` showWelcomeVisualization), and `listTasks` ranks `tag='endgame'` first within status (`lib/task-db.js`; test: `test/boot-impression.test.js`)
 - Layer receipts: every mission tick stores `layer`/`layer_source` (explicit `layer: x` receipt line or path-class fallback) + `last_tick_layer` on the mission; heartbeat shows it (`extractLayerFromReceiptText`/`classifyPathsByLayer` in `commands/mission.js`; test: `test/mission-layer-receipts.test.js`)
@@ -150,7 +150,7 @@ rg "workspace-free help smoke|showSearchHelp|showLearnHelp|showSoulHelp|showHelp
 
 ## Concern: Output Quality Policies
 
-- `lib/lesson-preflight.js` (`matchLessons`) - reads typed lesson metadata plus prose, ranks path and brief-keyword matches, excludes resolved code-enforced mechanisms, and caps generated fleet prompts at five lessons before engine dispatch; regression: `test/lesson-preflight.test.js`
+- `lib/lesson-preflight.js` (`matchLessons`) - reads typed lesson metadata plus prose, ranks path and brief-keyword matches, excludes resolved code-enforced mechanisms, and caps generated fleet prompts at five lessons before engine dispatch; regression: `test/generated-line-regressions.test.js`
 
 ## Revision reports across out-of-order commit dates
 

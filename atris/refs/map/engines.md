@@ -56,7 +56,7 @@ rg "pickLane|loadOverrides|routerCommand|promotionCandidates|autoLaneForMessage|
 
 - `lib/router-brain.js` (`loadRouterHistory`, `readRosterRunObservations`, `recordRunRef`, `computeEngineTaskStats`, `rankEngines`) - receipt-backed engine routing by task type: reads task receipts, verified per-task entries from `dispatch-*.json`, roster run records (including the rotated logs), and mission events; a receipt and a roster run sharing the same task id (`task` / `task_id` / brief or run id) pair when the engine matches and timestamps sit within five minutes, a time-ordered sweep per task and engine keeping the pair count maximal with each receipt covering at most one run; requires three verified outcomes per ready candidate, scores pass rate, median duration, and recency, then preserves engine registry fallback order whenever evidence is thin; wired through `lib/engine-registry.js` `resolveEngineForRole`; `test/router-brain.test.js`
 
-- `lib/brief-rules.js` (`SHARED_BRIEF_RULES`) - rule lines both builder briefs carry (one concern per PR, every-path guards), spread into `lib/codex-flight.js` `buildPrompt` and `lib/fleet.js` `buildFleetPrompt`; regression: `test/codex-flight-brief.test.js`.
+- `lib/brief-rules.js` (`SHARED_BRIEF_RULES`) - rule lines both builder briefs carry (one concern per PR, every-path guards), spread into `lib/codex-flight.js` `buildPrompt` and `lib/fleet.js` `buildFleetPrompt`; regression: `test/generated-line-regressions.test.js`.
 
 **Purpose:** Enforce quality standards and prevent generic AI output.
 

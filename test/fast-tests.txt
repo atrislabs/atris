@@ -16,7 +16,6 @@ test/autopilot-glass-logging.test.js
 test/autopilot-plan-review.test.js
 test/autopilot-runner-model.test.js
 test/autopilot-shared-checkout.test.js
-test/autopilot-tick-status.test.js
 test/autopilot-timeout-typing.test.js
 test/autopilot-verify-falsifiability.test.js
 test/autopilot-verify-vocabulary.test.js
@@ -95,7 +94,6 @@ test/mission-budget-tier.test.js
 test/mission-dedup.test.js
 test/mission-layer-receipts.test.js
 test/mission-model-resolution.test.js
-test/mission-status-render.test.js
 test/mission-tick-prompt.test.js
 test/mission-verifier.test.js
 test/mission-worktree-baseline.test.js
@@ -110,8 +108,6 @@ test/outbound-send-gate.test.js
 test/permission-grants.test.js
 test/policy-lessons.test.js
 test/probe.test.js
-test/qr.test.js
-test/pack-core.test.js
 test/pack-craft.test.js
 test/pack-safety.test.js
 test/pack-run.test.js
@@ -165,7 +161,6 @@ test/worktree-thin-copies.test.js
 test/write.test.js
 test/youtube.test.js
 test/youtube-teach.test.js
-test/codex-flight-brief.test.js
 test/avail.test.js
 test/member-type.test.js
 test/roster-team-tables.test.js
@@ -173,7 +168,6 @@ test/engine-launch-shapes.test.js
 test/link-command.test.js
 test/member-result.test.js
 test/pay.test.js
-test/trust.test.js
 test/idea-inbox.test.js
 test/idea-tick.test.js
 test/idea-timer.test.js
