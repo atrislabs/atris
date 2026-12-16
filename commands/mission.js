@@ -222,6 +222,12 @@ const {
   runMissionAudible,
 } = require('../lib/mission-core');
 const { EFFORT_LEVELS } = require('../lib/effort-router');
+const {
+  DIFFICULTY_LEVELS,
+  normalizeDifficultyLabel,
+  inferStartingDifficulty,
+  buildEffortGuidance,
+} = require('../lib/effort-compression');
 
 // A tick's time limit: the time left on the mission, capped by the roster
 // line's "max 20 min" when it sets one, else by the default tick cap.
@@ -2055,6 +2061,7 @@ function missionFromArgs(args) {
     '--visible-goal-status',
     '--visible-goal-objective',
     '--effort',
+    '--difficulty',
   ], ['--json', '--always-on', '--xp-task', '--agent-xp', '--worktree', '--shared-checkout', '--duplicate', '--no-verify', '--spend-full-budget', '--use-whole-budget', '--stop-when-done', '--preflight', '--no-preflight', '--room-preflight', '--no-room-preflight', '--manual-ack', '--allow-native-goal-supersede', '--supersede-paused-native-goal', '--take-goal-slot'])
     .filter((part) => String(part || '').trim() !== '...');
   const objective = objectiveParts.join(' ').trim();
@@ -2125,9 +2132,20 @@ function missionFromArgs(args) {
   if (rawEffort && !EFFORT_LEVELS.includes(rawEffort)) {
     exitMissionError(`Invalid --effort "${rawEffort}". Expected one of: ${EFFORT_LEVELS.join(', ')}.`, 2, wantsJson(args));
   }
+  const rawDifficulty = String(readFlag(args, '--difficulty', '') || '').trim().toLowerCase();
+  if (rawDifficulty && !normalizeDifficultyLabel(rawDifficulty)) {
+    exitMissionError(`Invalid --difficulty "${rawDifficulty}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}.`, 2, wantsJson(args));
+  }
+  const startingDifficulty = inferStartingDifficulty({
+    title: objective,
+    explicitLabel: rawDifficulty || null,
+  });
+  const effortGuidance = buildEffortGuidance(startingDifficulty.difficulty, { source: startingDifficulty.source });
   const id = givenId || missionId(objective);
   const mission = {
     ...(rawEffort ? { effort: rawEffort, roster_effort: rawEffort } : {}),
+    difficulty: startingDifficulty.difficulty,
+    effort_guidance: effortGuidance,
     schema: 'atris.mission.v1',
     id,
     slug: slugify(objective),
@@ -3739,6 +3757,8 @@ async function startMissionFromRunObjective(objective, args) {
   if (model) startArgs.push('--model', model);
   const effort = readFlag(args, '--effort', '');
   if (effort) startArgs.push('--effort', effort);
+  const difficulty = readFlag(args, '--difficulty', '');
+  if (difficulty) startArgs.push('--difficulty', difficulty);
   if (hasFlag(args, '--always-on') || inferredLoop.wantsLongRun) startArgs.push('--always-on');
   if (hasFlag(args, '--xp-task') || hasFlag(args, '--agent-xp') || missionRunPreflight?.task_spine_required) startArgs.push('--xp-task');
 

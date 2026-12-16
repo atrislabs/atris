@@ -2,6 +2,12 @@
 
 const { isPlanAwaitingApproval } = require('../../../lib/member-task-pick');
 const { workerEnvMarker } = require('../../../lib/task-core');
+const {
+  DIFFICULTY_LEVELS,
+  normalizeDifficultyLabel,
+  inferStartingDifficulty,
+  buildEffortGuidance,
+} = require('../../../lib/effort-compression');
 
 // commands/task/board/board.js: The everyday board commands: add, list, status, day, home, keep,
 // delegate, claim, release, and moving a task between plan, doing and backlog.
@@ -56,6 +62,8 @@ function compactTaskForStatus(task) {
     approval: task.approval || taskApprovalFor(task),
   };
   if (task.tag) out.tag = task.tag;
+  if (metadata.difficulty) out.difficulty = metadata.difficulty;
+  if (metadata.effort_guidance) out.effort_guidance = metadata.effort_guidance;
   if (task.claimed_by) out.claimed_by = task.claimed_by;
   const assignedTo = taskAssignee(task);
   if (assignedTo) out.assigned_to = assignedTo;
@@ -421,7 +429,18 @@ function cmdAdd(args) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
-  const metadata = {};
+  const rawDifficulty = flag(args, '--difficulty');
+  if (rawDifficulty && rawDifficulty !== true && !normalizeDifficultyLabel(rawDifficulty)) {
+    failTask('atris task add', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  }
+  const startingDifficulty = inferStartingDifficulty({
+    title,
+    explicitLabel: rawDifficulty && rawDifficulty !== true ? rawDifficulty : null,
+  });
+  const metadata = {
+    difficulty: startingDifficulty.difficulty,
+    effort_guidance: buildEffortGuidance(startingDifficulty.difficulty, { source: startingDifficulty.source }),
+  };
   if (goalId && goalId !== true) metadata.goal_id = String(goalId);
   if (goalObjective && goalObjective !== true) {
     metadata.task_goal = String(goalObjective);
@@ -518,6 +537,15 @@ function delegateTask(args, options = {}) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
+  const rawDifficulty = flag(args, '--difficulty');
+  if (rawDifficulty && rawDifficulty !== true && !normalizeDifficultyLabel(rawDifficulty)) {
+    failTask('atris task delegate', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  }
+  const startingDifficulty = inferStartingDifficulty({
+    title,
+    description: note && note !== true ? String(note) : '',
+    explicitLabel: rawDifficulty && rawDifficulty !== true ? rawDifficulty : null,
+  });
   const claimNow = hasFlag(args, '--claim');
   const requestedOwner = flag(args, '--to') || flag(args, '--as');
   const explicitExecutedBy = flag(args, '--executed-by');
@@ -543,6 +571,8 @@ function delegateTask(args, options = {}) {
     swarlo_channel: via === 'swarlo' ? String(tag || 'tasks') : null,
     created_for_day: localDay(),
     owner_resolution: ownerResolution.reason,
+    difficulty: startingDifficulty.difficulty,
+    effort_guidance: buildEffortGuidance(startingDifficulty.difficulty, { source: startingDifficulty.source }),
   };
   if (ownerResolution.requested_owner) metadata.requested_owner = ownerResolution.requested_owner;
   if (executedBy) metadata.executed_by = executedBy;
