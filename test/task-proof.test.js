@@ -164,6 +164,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run test').reason, 'verifier_selection_unconfirmed');
   for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"',
     'command -v grep', 'command -pV grep', 'type grep', 'command -v grep && echo ready',
+    'echo skipped | cat', 'printf done | cat - | tee', 'echo skipped | /bin/cat -n',
     'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"',
     'exit 0 && node assert.cjs','exec true && node assert.cjs']) {
     manifestWith({test});

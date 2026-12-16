@@ -310,6 +310,11 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt('git diff --check').commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt(Array(9).fill('git diff --check').join(' && ')).commit, p.git(['rev-parse','HEAD'],p.copy));
   assert.equal(receipt('node --test ../repo/after.test.cjs').commit, null);
+  const failed = p.receipt('node --test ../repo/before.test.cjs',['--work-root',p.copy]);
+  assert.equal(failed.status,1);
+  const external = JSON.parse(fs.readFileSync(path.join(p.root,JSON.parse(failed.stdout).receipt_path)));
+  assert.equal(external.commit,null);
+  assert.equal(external.checkout.scope,'outside');
   assert.equal(receipt('node --test after.test.cjs').commit, p.git(['rev-parse','HEAD'],p.copy));
   fs.symlinkSync('../repo/before.test.cjs',path.join(p.copy,'linked.cjs'));
   fs.symlinkSync('after.test.cjs',path.join(p.copy,'local.cjs'));
