@@ -15,8 +15,13 @@ test('autopilot preserves an explicit leg wall in the saved mission budget', asy
     fs.mkdirSync(path.join(root, 'atris'));
     // An empty room has no runnable work or members. One leg only creates a
     // planning mission, exposing the budget without calling an AI engine.
+    // Home is its own folder inside the room, not the room itself. The project
+    // finder skips the home folder, so HOME = root sent it up into any project
+    // that happened to sit in the parent temp folder.
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = home;
     process.env.ATRIS_SKIP_UPDATE_CHECK = '1';
     process.chdir(root);
 
