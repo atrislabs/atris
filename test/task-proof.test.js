@@ -78,6 +78,9 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run(example).ok, true);
   assert.equal(run(example + 'true || node --test missing.test.js').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('if false; then node --test --test-name-pattern=missing parser.test.js; fi').reason, 'verifier_selection_unconfirmed');
+  for (const prefix of ['2>/dev/null node', 'node --title worker', '< /dev/null node', 'command 2>&1 node']) {
+    assert.equal(run('true || ' + prefix + ' --test --test-name-pattern=missing parser.test.js').reason, 'verifier_selection_unconfirmed', prefix);
+  }
   assert.equal(run("if false; then true; else node --test '--test-name-pattern=#tag' parser.test.js; fi").ok, false);
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
     log: 'node log.js', say: 'echo', unit: 'node --test', test: 'node --test --test-name-pattern=missing parser.test.js',
