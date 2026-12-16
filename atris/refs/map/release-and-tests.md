@@ -14,6 +14,13 @@ Run `node --test test/headless-chrome-flags.test.js` to check startup, disconnec
 rg "releaseAtris|releasePreflight|release preflight" commands/release.js bin/atris.js test/release-preflight.test.js  # Release command plus pre-tag preflight
 ```
 
+## Release test load
+
+Use `atris release preflight --test-concurrency 1` to run one Node test file at a time. This is useful when several files start Chrome at once.
+`runFullTestSuite` in `commands/release.js` runs the full `npm test` command with CI enabled. Omitting the option keeps the default parallelism.
+The check rejects an attempt to run the same package’s tests from inside its own test script.
+Run `node --test test/release-preflight.test.js` to check both passing and failing releases.
+
 ## Choosing CI tests
 
 `scripts/ci-test-plan.js` (`comparisonBase`, `buildMatrix`) finds changes in pull requests and queued commits and divides the selected files among workers. If the target advanced, the planner uses the tested pull request merge's base only when GitHub identifies that exact merge and Git proves the earlier base is its ancestor. If it cannot prove the base it runs all eight groups.

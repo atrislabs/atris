@@ -9,7 +9,6 @@ const { execFileSync, spawnSync } = require('node:child_process');
 
 const repoRoot = path.resolve(__dirname, '..');
 const cliPath = path.join(repoRoot, 'bin', 'atris.js');
-const releaseSrc = fs.readFileSync(path.join(repoRoot, 'commands', 'release.js'), 'utf8');
 
 function runCli(args, cwd, extraEnv = {}) {
   const env = {
@@ -39,6 +38,7 @@ function makeReleaseRepo({
   version = '1.2.3',
   tagged = false,
   localAhead = false,
+  testFiles = {},
   testScript = "node -e \"process.exit(process.env.CI === 'true' ? 0 : 1)\"",
 } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-release-preflight-'));
@@ -58,6 +58,10 @@ function makeReleaseRepo({
     scripts: { test: testScript },
   }, null, 2)}\n`);
   git(repo, 'add', 'package.json');
+  for (const [file, contents] of Object.entries(testFiles)) {
+    fs.writeFileSync(path.join(repo, file), contents);
+    git(repo, 'add', file);
+  }
   git(repo, 'commit', '-m', 'seed');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '-u', 'origin', 'master');
@@ -169,7 +173,30 @@ test('release preflight uses the real test-suite exit code', () => {
   }
 });
 
-test('release preflight runs npm test with CI=true', () => {
-  assert.match(releaseSrc, /spawnSync\('npm', \['test'\]/);
-  assert.match(releaseSrc, /CI:\s*'true'/);
+test('limiting release load runs every file under CI and keeps a failing result', t => {
+  const { base, repo } = makeReleaseRepo({
+    testScript: 'node --test',
+    testFiles: {
+      'first.test.js': "console.log('first file CI', process.env.CI); process.exitCode = 1;",
+      'second.test.js': "console.log('second file CI', process.env.CI);",
+    },
+  });
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const run = (...args) => runCli(['release', 'preflight', ...args], repo, { npm_config_loglevel: 'notice' });
+  const res = run('--test-concurrency', '1');
+  assert.equal(res.status, 1, res.stdout + res.stderr);
+  assert.match(res.stdout, /node --test --test-concurrency=1/);
+  assert.match(res.stdout, /first file CI true/);
+  assert.match(res.stdout, /second file CI true/);
+  assert.match(res.stdout, /release preflight failed/);
+  const nested = runCli(['release', 'preflight'], repo, {
+    npm_lifecycle_event: 'test', npm_package_json: path.join(repo, 'package.json'),
+  });
+  assert.equal(nested.status, 1);
+  assert.match(nested.stdout, /already running npm test/);
+  for (const value of ['0', '1 --test-only', '']) {
+    const refused = run('--test-concurrency=' + value);
+    assert.notEqual(refused.status, 0);
+    assert.doesNotMatch(refused.stdout, /first file CI/);
+  }
 });
