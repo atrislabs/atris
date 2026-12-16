@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
-const { checkSkippedHere, nodeTestSelectionIssue } = require('../lib/task-proof');
+const { checkSkippedHere, runWithTestSelection } = require('../lib/task-proof');
 const { stampLatestOpenBriefForWorktree } = require('../lib/brief-ledger');
 const { installKeep, removeKeep } = require('../lib/campaign-keep');
 const { isConductorUntracked } = require('../lib/conductor-artifacts');
@@ -367,7 +367,7 @@ function shipWorktree(args) {
     const beforeVerify = dryRun ? [] : statusSnapshot(root);
     console.log(`verify: ${verify}`);
     if (!dryRun) {
-      const verifyResult = runCommand(verify, { cwd: root, check: false });
+      const verifyResult = runWithTestSelection(verify, env => runCommand(verify, { cwd: root, check: false, env }));
       // `atris check` exit 3 (or an app check that skipped itself): nothing was
       // proven here. It needs the no-screen lane, and it is never a pass.
       if (checkSkippedHere(verifyResult)) {
@@ -377,7 +377,7 @@ function shipWorktree(args) {
       if (verifyResult.status !== 0) {
         throw new Error((verifyResult.stderr || verifyResult.stdout || `${verify} failed`).trim());
       }
-      const issue = nodeTestSelectionIssue(verify, verifyResult, root);
+      const issue = verifyResult.selectionIssue;
       if (issue) throw new Error(issue.message);
     }
     const afterVerifyRows = dryRun ? [] : statusSnapshot(root);

@@ -30,39 +30,40 @@ function cleanupTempDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
-test('filtered Node proof rejects file-only and skipped results without discarding a real match', () => {
-  const filter = "node --test --test-name-pattern='check' test/example.test.js";
-  const make = (stdout, command = filter) => buildVerifiedProof(command, '', () => ({ status: 0, stdout }));
-  const spec = '\x1b[32m✔ test/example.test.js (5.233ms)\x1b[39m\nℹ pass 1\n';
-  assert.equal(make(spec).reason, 'verifier_no_tests');
-  assert.equal(make('', "echo '--test-name-pattern' | cat").ok, true);
-  assert.equal(make(spec, 'npm test -- --test-name-pattern=missing').reason, 'verifier_selection_unconfirmed');
-  assert.equal(make('', 'echo node --test --test-name-pattern=example').ok, true);
-  assert.equal(make(spec, "bash -c 'node --test --test-name-pattern=missing cases.test.js'").reason, 'verifier_selection_unconfirmed');
-  assert.equal(make('# pass 0\n', 'pnpm test --test-name-pattern=missing').ok, false);
-  assert.equal(make('ok 1 - unrelated\n# pass 1\n', 'npm test -- --test-name-pattern=check').ok, false);
-  assert.equal(make('', 'npm config get --test-name-pattern=check').ok, true);
-  for (const prefix of ['env -u NODE_TEST_CONTEXT node --test', 'command node --test',
-    'npm --prefix . test --', 'npm --workspace packages/app run check --']) {
-    assert.equal(make(spec, prefix + ' --test-name-pattern=missing test/example.test.js').ok, false, prefix);
+test('filtered Node proof counts actual cases even with a filename as the title or a custom reporter', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  fs.writeFileSync(path.join(dir, 'parser.test.js'), [
+    "const test = require('node:test');",
+    "test('parser.test.js', () => require('node:fs').appendFileSync('ran', '1'));",
+    "test.skip('skip', () => {}); test.todo('todo');",
+  ].join('\n'));
+  const run = cmd => buildVerifiedProof(cmd, '', null, { cwd:dir });
+  const base = 'node --conditions development --test ';
+  for (const option of ['--test-name-pattern=absent', "'--test-name-pattern=skip'", '--test-name-pattern todo']) {
+    assert.equal(run(base + option + ' parser.test.js').reason, 'verifier_no_tests', option);
   }
-  assert.equal(make('', 'node task.js --test --test-name-pattern=check').ok, true);
-  assert.equal(make('ok 1 - check one\n# pass 1\nok 1 - check two\n# pass 1\n').ok, true);
-  assert.equal(make(spec, "node '--test' '--test-name-pattern=missing' test/example.test.js").reason, 'verifier_no_tests');
-  assert.equal(make(spec, 'node --test --test-name-pattern=missing test/example.test.js && true').ok, false);
-  assert.equal(make('', filter + ' > results.txt').reason, 'verifier_selection_unconfirmed');
-  const green = '✔ unrelated (3ms)\nℹ pass 1\n';
-  assert.equal(make(green, filter + ' > results.txt && node --test b.test.js').ok, false);
-  assert.equal(make(green, 'node --test b.test.js\n' + filter + ' | cat').ok, false);
-  assert.equal(make(green, "node --test --test-name-pattern='check|unrelated' b.test.js").ok, true);
-  assert.equal(make('✔ other (2ms)\nℹ pass 1\n', 'node --test example.js --test-name-pattern=check').ok, false);
-  assert.equal(make('1..0\n# tests 0\n# pass 0\n').reason, 'verifier_no_tests');
-  assert.equal(make('ok 1 - check # SKIP\nok 2 - test/example.test.js\n# pass 1\n').ok, false);
-  assert.equal(make('ok 1 - test/example.test.js\nok 2 - check works\n# pass 2\n').ok, true);
-  assert.equal(make('✔ check package.json (2ms)\nℹ pass 1\n').ok, true);
-  assert.equal(make('✔ check app.js (2ms)\nℹ pass 1\n').ok, true);
-  assert.equal(make(spec, 'node --test test/example.test.js').ok, true);
-  assert.equal(make('✔ check (2ms)\n' + 'log\n'.repeat(200) + 'ℹ pass 1\n').ok, true);
+  for (const reporter of ['tap', 'spec', 'dot']) {
+    const result = run(base + '--test-reporter=' + reporter + " --test-name-pattern='parser|other' parser.test.js");
+    assert.equal(result.ok, true, JSON.stringify(result));
+  }
+  assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8'), '111', 'each verifier ran once');
+  assert.equal(run(base + 'parser.test.js --test-name-pattern=absent').ok, false);
+});
+
+test('filtered Node proof cannot come from log text, other commands or hidden selections', () => {
+  const filter = "node --test --test-name-pattern='check' test/example.test.js";
+  const make = command => buildVerifiedProof(command, '', () => ({ status: 0, stdout: 'ok 1 - check\n# pass 1\n' }));
+  for (const cmd of [filter, filter + ' && true', filter + ' > results.txt',
+    'node --test b.test.js\n' + filter + ' | cat', "bash -c 'node --test --test-name-pattern=missing cases.test.js'",
+    ...['npm test --', 'pnpm test', 'env -u NODE_TEST_CONTEXT node --test', 'command node --test',
+      'npm --prefix . test --', 'npm --workspace packages/app run check --'].map(prefix =>
+      prefix + ' --test-name-pattern=missing test/example.test.js')]) {
+    assert.equal(make(cmd).reason, 'verifier_selection_unconfirmed', cmd);
+  }
+  for (const cmd of ["echo '--test-name-pattern' | cat", 'echo node --test --test-name-pattern=example',
+    'npm config get --test-name-pattern=check', 'node task.js --test --test-name-pattern=check',
+    'node --test test/example.test.js']) assert.equal(make(cmd).ok, true, cmd);
 });
 
 test('a certification rerun needs a matching test, even across multiple files', () => {
