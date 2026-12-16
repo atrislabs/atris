@@ -222,7 +222,9 @@ atris youtube process "https://www.youtube.com/watch?v=..." \
 ### "Notebook notes on this video" or "cheat sheet for this video"
 1. Notes first: `atris youtube notes <url>`
 2. Open the `notebook-shorthand` skill and write the one-page sheet from those notes.
-3. This is the one reply that keeps timestamps. The person asked for a page to copy by hand, and the timestamps let them jump back to a section.
+3. This is the one reply that keeps timestamps. The person asked for a page to copy by hand. The timestamps let them jump back to a section.
+4. If the `notebook-shorthand` skill is not installed, write the sheet yourself: 3 to 7 numbered sections, short lines in place of sentences, `→` for leads to, `=` for means, `≠` for is not, one timestamp per section from the notes, near 30 lines in all.
+5. If notes fails, say so and stop. Do not write the sheet from memory.
 
 ### "What does this video say about X?"
 1. Run bootstrap
@@ -268,7 +270,7 @@ Atris/product implications
 next actions
 ```
 
-Two layers, never mixed. The reply the person reads is flowing prose: ideas, speakers, quotes, no timecodes, nothing that reads like a stopwatch. The stored notes file keeps timestamps beside each claim so verification stays possible; that receipt layer never leaks into the reply. Treat native-video/cloud fallback output as less auditable unless the stored file includes equivalent time anchors.
+Two layers, never mixed. The reply the person reads is flowing prose: ideas, speakers, quotes, no timecodes, nothing that reads like a stopwatch. The stored notes file keeps timestamps beside each claim so verification stays possible; that receipt layer never leaks into the reply. The one exception is a notebook sheet the person asked for (see "Notebook notes on this video"), which carries one timestamp per section. Treat native-video/cloud fallback output as less auditable unless the stored file includes equivalent time anchors.
 
 ## How It Works
 

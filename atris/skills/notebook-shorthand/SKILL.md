@@ -16,6 +16,7 @@ Notes a person will copy by hand. Writing is slow. Every word has to earn its in
 ## Get the source first
 
 - Video link: run `atris youtube notes <url>` (free) and work from that. Never write from memory of a video. That is making it up.
+- If that command fails or `atris` is not installed, say so and ask for a transcript. Do not write the sheet anyway.
 - Article, transcript or script: read all of it before the first line.
 - Every line on the sheet traces to the source. Add no advice of your own.
 
