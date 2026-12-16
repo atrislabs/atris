@@ -93,6 +93,8 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.equal(run('npm --offline run log -- --test-name-pattern=sample').ok, true);
   assert.equal(run('npm --offline run both -- --test-name-pattern=sample').ok, true);
   assert.equal(run('true || npm test').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('true || npm --loglevel silent test').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('true || "$NODE" --test --test-name-pattern=absent parser.test.js').reason, 'verifier_selection_unconfirmed');
   for (const manager of ['pnpm', 'yarn', 'bun']) {
     assert.equal(run('true || ' + manager + ' test').reason, 'verifier_selection_unconfirmed');
   }

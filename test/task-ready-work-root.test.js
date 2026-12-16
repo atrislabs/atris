@@ -191,6 +191,14 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(openPullRequestRefusal(legacy, id).commit, task.metadata.work_commit);
   const fromMain = { ...legacy, metadata: { ...legacy.metadata, work_branch: 'main' } };
   assert.equal(openPullRequestRefusal(fromMain, id).commit, task.metadata.work_commit);
+  const override = process.env.GIT_DIR;
+  try {
+    process.env.GIT_DIR = path.join(p.root, 'not-this-repository');
+    assert.equal(openPullRequestRefusal(fromMain, id)?.commit, task.metadata.work_commit);
+  } finally {
+    if (override === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = override;
+  }
   const moved = { ...fromMain, metadata: { ...fromMain.metadata, start_commit: '0'.repeat(40) } };
   assert.equal(openPullRequestRefusal(moved, id).commit, task.metadata.work_commit);
   const fromCopy = { ...task, workspace_root: p.copy };
