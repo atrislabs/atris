@@ -122,6 +122,14 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir, 'log.js'), 'console.log(process.argv[2])');
   assert.equal(run('node log.js --test-name-pattern=sample').reason, 'verifier_selection_unconfirmed');
   assert.equal(run('node log.js -- --test-name-pattern=sample').ok, true);
+  assert.equal(run('FILTER=--test-name-pattern=missing && node log.js "$FILTER"').reason, 'verifier_selection_unconfirmed');
+  assert.equal(run('FILTER=--test-name-pattern=parser && node wrapper.js "$FILTER"').ok, true);
+  fs.mkdirSync(path.join(dir,'tools'));
+  for (const binary of ['node','bash']) {
+    fs.writeFileSync(path.join(dir,'tools',binary), '#!/bin/sh\ntest -f parser.test.js\n', {mode:0o755});
+  }
+  assert.equal(run('./tools/node --test').ok,true);
+  assert.equal(run("./tools/bash -c 'node --test missing.test.js'").ok,true);
   fs.writeFileSync(path.join(dir, 'parent.js'), "require('node:child_process').execFileSync(process.execPath, ['log.js','--test','--test-name-pattern=sample'])");
   assert.equal(run('node parent.js').ok, true, 'an internal child has no forwarding contract');
   fs.writeFileSync(path.join(dir, 'drops.js'), "require('node:child_process').execFileSync(process.execPath, ['--test','--test-name-pattern=parser','parser.test.js'])");
@@ -184,7 +192,7 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   for (const test of ['echo skipped && exit 0','CI=1 echo skipped','env CHECK=1 sh -c "printf done"',
     'command -v grep', 'command -pV grep', 'type grep', 'command -v grep && echo ready',
     'echo skipped | cat', 'printf done | cat - | tee', 'echo skipped | /bin/cat -n',
-    'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"',
+    'cd workspace && echo skipped','true || node assert.cjs','sh -c "true || node assert.cjs"','npm --version',
     'exit 0 && node assert.cjs','exec true && node assert.cjs']) {
     manifestWith({test});
     assert.equal(run('npm --offline test').reason,'verifier_selection_unconfirmed',test);
