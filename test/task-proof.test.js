@@ -40,6 +40,10 @@ test('filtered Node proof rejects file-only and skipped results without discardi
   assert.equal(make('# pass 0\n', 'pnpm test --test-name-pattern=missing').ok, false);
   assert.equal(make('ok 1 - unrelated\n# pass 1\n', 'npm test -- --test-name-pattern=check').ok, false);
   assert.equal(make('', 'npm config get --test-name-pattern=check').ok, true);
+  for (const prefix of ['env -u NODE_TEST_CONTEXT node --test', 'command node --test',
+    'npm --prefix . test --', 'npm --workspace packages/app run check --']) {
+    assert.equal(make(spec, prefix + ' --test-name-pattern=missing test/example.test.js').ok, false, prefix);
+  }
   assert.equal(make('', 'node task.js --test --test-name-pattern=check').ok, true);
   assert.equal(make('ok 1 - check one\n# pass 1\nok 1 - check two\n# pass 1\n').ok, true);
   assert.equal(make(spec, "node '--test' '--test-name-pattern=missing' test/example.test.js").reason, 'verifier_no_tests');
