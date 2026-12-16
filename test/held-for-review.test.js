@@ -2570,6 +2570,36 @@ test('atris task release by row id does what it does by display id for a job in 
 // job has both, and its pull request is still open: it must not be completed,
 // and so must not count as landed on the rating.
 
+test('a submitted request mentioned only in a worker note stays in Review through both automatic paths', (t) => {
+  const { dir, run } = cliWorkspace(t);
+  fs.writeFileSync(path.join(dir, 'app.js'), 'module.exports = 1;\n');
+  const invoke = (...args) => JSON.parse(run(['task', ...args, '--json']).stdout);
+  const id = invoke('new', 'Keep the approval button visible', '--verify', 'node --check app.js').task.display_id;
+  const url = 'https://github.com/example/project/pull/107';
+  invoke('claim', id, '--as', 'builder');
+  invoke('note', id, `Commit 012345678, branch team/fix, PR ${url}. Checks passed.`, '--as', 'builder');
+  invoke('ready', id, '--as', 'builder', '--verify', 'node --check app.js',
+    '--result', 'People can reach the approval button on a small screen so they can finish reviews from their phones.');
+  for (const result of [
+    invoke('auto-accept-certified', '--all', '--certify-first', '--dry-run'),
+    invoke('sweep', '--auto-accept'),
+  ]) {
+    assert.equal(result.results[0].reason, 'pull_request_unlinked', JSON.stringify(result.results));
+    assert.equal(result.results[0].unlinked_pr_url, url);
+  }
+  const held = invoke('show', id);
+  assert.equal(held.status, 'review');
+  assert.equal(held.metadata.pull_request, undefined);
+  assert.equal(held.metadata.auto_accepted_at, undefined);
+
+  // Only the explicit record can turn this into a known pull request.
+  invoke('ready', id, '--as', 'builder', '--verify', 'node --check app.js',
+    '--result', 'Reviewers can open the proposed change so they can check the button before it reaches people.',
+    '--pr-url', url, '--pr-number', '107');
+  assert.equal(invoke('sweep', '--auto-accept').results[0].reason, 'pull_request_open');
+  assert.equal(invoke('show', id).status, 'review');
+});
+
 test('auto-approval with --all --include-protected leaves a job whose pull request is still open in Review, and the rating sees no landing', async (t) => {
   const plane = planeFor(FEEDBACK_TASK);
   await flyWith(t, plane);
