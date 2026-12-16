@@ -151,7 +151,28 @@ test('--work-root pointing at a missing folder stops with a plain line and leave
   assert.equal(after.metadata.work_commit, undefined);
 });
 
-// A check that passes in the main folder and fails in the copy must not pass the copy's job.
+test('a merge hold beyond the visible review rows stays separate from second checks', t => {
+  const p = makeProject(t);
+  p.git(['branch', '-m', 'codex/member-operate/builder/' + p.show().display_id.toLowerCase()], p.copy);
+  const held = p.ready(['--work-root', p.copy, '--verify', 'node --test after.test.cjs']);
+  assert.equal(held.status, 0, held.stderr);
+  const added = p.atris(['task', 'add', 'Check the saved title in the project summary', '--tag', 'cli', '--json']);
+  assert.equal(added.status, 0, added.stderr);
+  const { task } = JSON.parse(added.stdout);
+  const ready = p.atris(['task', 'ready', task.id, '--as', 'builder', '--proof', PROOF, '--result', RESULT]);
+  assert.equal(ready.status, 0, ready.stderr);
+  const args = ['task', 'reviews', '--limit', '1'];
+  const { queue } = JSON.parse(p.atris([...args, '--json']).stdout);
+  assert.deepEqual(queue.items.map(row => row.id), [task.id]);
+  assert.equal(queue.counts.landing_holds, 1);
+  assert.equal(queue.counts.needs_agent, 1);
+  const out = p.atris(args).stdout;
+  assert.match(out, /one task needs another review/);
+  assert.match(out, /one task is waiting for a merge check/);
+  assert.match(out, /--all/);
+  assert.doesNotMatch(out, /still running|almost ready/);
+});
+
 test('a teammate branch needs a verified landing even when the worker omitted the pull request', (t) => {
   const p = makeProject(t);
   const id = p.show().display_id;

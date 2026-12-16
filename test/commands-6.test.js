@@ -1165,7 +1165,7 @@ test('task reviews gives a compact certified accept queue', () => {
     const text = runCli(['task', 'reviews'], { cwd: dir, env });
     assert.equal(text.status, 0, text.stderr);
     assert.match(text.stdout, /one finished thing is waiting for your ok\. it passed both checks\./);
-    assert.match(text.stdout, /two more are almost ready; second checks are still running\./);
+    assert.match(text.stdout, /two tasks need another review\./);
     assert.match(text.stdout, /1\. Ship certified proof packet/);
     assert.match(text.stdout, /what's new: Operators can now review one compact certified proof packet, reducing the risk of approving against stale context\./);
     assert.match(text.stdout, /why it matters: Human approval queue shows a compact certified packet without stale objective text\./);
@@ -1174,7 +1174,7 @@ test('task reviews gives a compact certified accept queue', () => {
     assert.doesNotMatch(text.stdout, /decision:/i);
     assert.match(text.stdout, new RegExp(`${blockingTask.display_id} needs a second reviewer before it can land; next: atris task review-chat ${blockingTask.display_id} --as codex-review`));
     assert.match(text.stdout, new RegExp(`${unsafeTask.display_id} used a check command the system does not allow; rerun with an approved check; next: atris task review-chat ${unsafeTask.display_id} --as codex-review`));
-    assert.match(text.stdout, /still being checked:/);
+    assert.match(text.stdout, /waiting for review/);
     assert.doesNotMatch(text.stdout, /needs_second_actor_review|verify_command_not_allowed/);
     assert.doesNotMatch(text.stdout, /   details:/);
     assert.doesNotMatch(text.stdout, /   receipt:/);

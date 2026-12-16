@@ -162,10 +162,17 @@ function taskReviewQueue(projection, args = []) {
   const reviewTasks = (projection.tasks || [])
     .filter(task => task && task.status === 'review' && task.review && task.review.approval_status === 'pending')
     .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
-  const reviewHandoff = (task) => task.review?.handoff || reviewHandoffForTask(task, { suppressExistingFollowUp: true });
-  const blocking = reviewTasks.filter(task => reviewHandoff(task)?.native_goal_status !== 'agent_certified');
-  const proofBoundaryBlocked = reviewTasks.filter(task => reviewHandoff(task)?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION);
-  const certified = reviewTasks.filter(task => reviewHandoff(task)?.native_goal_status === 'agent_certified');
+  // Count the entire queue before clipping either list for display.
+  const blocking = [], certified = [];
+  let proofBoundaryBlocked = 0, landingHolds = 0, needsAgent = 0;
+  for (const task of reviewTasks) {
+    const handoff = task.review.handoff || reviewHandoffForTask(task, { suppressExistingFollowUp: true });
+    if (handoff?.native_goal_status === 'agent_certified') certified.push(task);
+    else blocking.push(task);
+    if (handoff?.next_action === PROOF_BOUNDARY_BLOCKED_ACTION) proofBoundaryBlocked++;
+    if (handoff?.native_goal_status === 'needs_landing_review') landingHolds++;
+    if (handoff?.next_action === 'agent_review_again') needsAgent++;
+  }
   const limit = reviewQueueLimit(args, certified.length);
   const root = projection.workspace_root || process.cwd();
   // Green-evidence items float to the top: they are the cheapest accepts.
@@ -186,7 +193,9 @@ function taskReviewQueue(projection, args = []) {
       certified: certified.length,
       evidence_passing: certified.filter((task) => evidenceByTaskId.get(task.id)?.all_passing).length,
       blocking: blocking.length,
-      proof_boundary_blocked: proofBoundaryBlocked.length,
+      proof_boundary_blocked: proofBoundaryBlocked,
+      landing_holds: landingHolds,
+      needs_agent: needsAgent,
       shown: certifiedItems.length,
       blocking_shown: blockedItems.length,
     },
@@ -329,11 +338,16 @@ function cmdReviews(args) {
       : `${numberWord(queue.counts.certified)} finished things are waiting for your ok. all of them passed both checks.`;
     console.log(gateForHuman(header).text);
   }
-  const hasLandingHolds = blockedItems.some(item => item.blocked_accept_reason);
-  if (!hasLandingHolds && queue.counts.blocking > 0) {
-    console.log(gateForHuman(queue.counts.blocking === 1
-      ? 'one more is almost ready; a second check is still running.'
-      : `${numberWord(queue.counts.blocking)} more are almost ready; second checks are still running.`).text);
+  const { needs_agent: needsAgent, landing_holds: landingHolds } = queue.counts;
+  if (needsAgent) {
+    console.log(gateForHuman(needsAgent === 1
+      ? 'one task needs another review.'
+      : `${numberWord(needsAgent)} tasks need another review.`).text);
+  }
+  if (landingHolds) {
+    console.log(gateForHuman(landingHolds === 1
+      ? 'one task is waiting for a merge check.'
+      : `${numberWord(landingHolds)} tasks are waiting for a merge check.`).text);
   }
   approvalItems.forEach((item, index) => {
     if (index > 0) console.log('');
@@ -368,7 +382,7 @@ function cmdReviews(args) {
   });
   if (blockedItems.length > 0) {
     if (approvalItems.length > 0) console.log('');
-    console.log(hasLandingHolds ? 'waiting for review' : 'still being checked:');
+    console.log('waiting for review');
     for (const item of blockedItems) {
       console.log(`${plainReviewBlockerMessage(item)}; next: ${item.next_command}`);
     }
@@ -376,6 +390,9 @@ function cmdReviews(args) {
   if (queue.counts.shown < queue.counts.certified) {
     console.log('');
     console.log(`showing ${numberWord(queue.counts.shown)} of ${numberWord(queue.counts.certified)}; rerun with --all for every row or --verbose for proof details.`);
+  }
+  if (queue.counts.blocking_shown < queue.counts.blocking) {
+    console.log('run atris task reviews --all to see every task waiting for review.');
   }
 }
 
