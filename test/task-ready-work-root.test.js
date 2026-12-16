@@ -181,7 +181,21 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(current.review_state_counts.certified, 0);
   assert.equal(page.review.handoff.reason, card.handoff.reason);
   assert.equal(page.review.human_accept.enabled, false);
+  for (const step of [['step', id], ['current-step', '--review-state', 'proof-boundary-blocked']]) {
+    const stopped = p.atris(['task', ...step, '--as', 'builder', '--json']);
+    assert.notEqual(stopped.status, 0);
+    assert.equal(JSON.parse(stopped.stdout).reason, card.handoff.reason);
+    assert.doesNotMatch(stopped.stdout, /revise the row|open\/draft\/unmerged/);
+  }
+  const { drain } = JSON.parse(p.atris(['task', 'review-lane-drain', '--json']).stdout);
+  assert.equal(drain.reason, card.handoff.reason);
+  assert.equal(drain.safe_for_agent, false);
+  assert.equal(drain.proof_boundary_blocked.reason, card.handoff.reason);
   const { evaluateAutoAccept, openPullRequestRefusal } = require('../lib/auto-accept-certified');
+  for (const merge_commit of ['7'.repeat(40), p.git(['rev-parse', 'HEAD']), task.metadata.work_commit]) {
+    const metadata = { ...task.metadata, merge_commit, pull_request: { state: 'merged', merge_commit } };
+    assert.equal(openPullRequestRefusal({ ...task, metadata }, id)?.reason, 'member_landing_unverified');
+  }
   for (const state of ['closed', 'unknown']) {
     const metadata = { ...task.metadata, pull_request: { state, number: 107 } };
     assert.equal(openPullRequestRefusal({ ...task, metadata }, id).reason, 'member_landing_unverified');
@@ -237,6 +251,22 @@ test('a teammate branch needs a verified landing even when the worker omitted th
   assert.equal(openPullRequestRefusal(waiting, id).reason, 'pull_request_open');
   assert.equal(waiting.review.agent_certified, false);
   assert.equal(waiting.review.handoff.reason, 'pull_request_open');
+});
+
+test('a teammate branch still needs proof when a merge is reported, including a squash', t => {
+  const p = makeProject(t);
+  const { display_id } = p.show();
+  const branch = 'codex/member-operate/builder/' + display_id.toLowerCase();
+  p.git(['branch', '-m', branch], p.copy);
+  const ready = p.ready(['--work-root', p.copy, '--merge-commit', 'd'.repeat(40)]);
+  assert.equal(ready.status, 0, ready.stderr);
+  assert.equal(p.show().review.handoff?.reason, 'member_landing_unverified');
+  p.git(['merge', '--squash', branch]);
+  p.git(['commit', '-qm', 'squashed change']);
+  const task = p.show();
+  task.metadata.merge_commit = p.git(['rev-parse', 'HEAD']);
+  if (task.metadata.pull_request) task.metadata.pull_request.merge_commit = task.metadata.merge_commit;
+  assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(task, display_id), null);
 });
 
 test('a later teammate branch needs its own merge when a finished change is sent back', t => {

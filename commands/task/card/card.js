@@ -550,14 +550,15 @@ function taskPageNextAction(task, current, actions, { hasExistingReviewFollowUp 
       };
     }
     if (handoffIsProofBoundaryBlocked(handoff)) {
+      const landing = handoff.native_goal_status === 'needs_landing_review';
       return {
         key: PROOF_BOUNDARY_BLOCKED_ACTION,
         label: handoff.rule || 'Proof boundary blocked',
-        command: actions.revise_command || null,
+        command: landing ? null : actions.revise_command || null,
         api: null,
-        reason: handoff.native_goal_status === 'needs_landing_review' ? handoff.reason : PROOF_BOUNDARY_BLOCKED_REASON,
+        reason: landing ? handoff.reason : PROOF_BOUNDARY_BLOCKED_REASON,
         next_action_detail: handoff.next_action_detail || null,
-        revise_command: actions.revise_command || null,
+        revise_command: landing ? null : actions.revise_command || null,
         human_accept_command: null,
       };
     }
