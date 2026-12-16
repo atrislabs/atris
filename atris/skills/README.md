@@ -72,6 +72,7 @@ Each line says what the skill does and when to open it. A skill with a review po
 - Research sweep across papers, code and the web. Open [research-search](research-search/SKILL.md) when you need the latest work on a topic.
 - YouTube search, notes and learning. Open [youtube](youtube/SKILL.md) when you get a video link or need videos on a topic.
 - Search posts on X. Open [x-search](x-search/SKILL.md) for social listening. It costs credits.
+- One-page cheat sheets made to be copied by hand: short lines, arrows and trap vs fix pairs. Open [notebook-shorthand](notebook-shorthand/SKILL.md) when someone wants notebook notes on a video, article or script, or one of our videos needs a recap sheet.
 
 ### Connected accounts
 

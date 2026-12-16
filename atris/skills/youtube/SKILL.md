@@ -1,7 +1,7 @@
 ---
 name: youtube
 description: "YouTube discovery and learning. Get watch permalinks with atris youtube search QUERY (free, local ytsearch/yt-dlp). On 429 use printed rows if any; else the CLI retries once, then cached rows if printed, else STOP. Never run --paid after a 429. --paid only when the user explicitly asked to buy permalinks (5 credits). After a URL is picked, atris youtube notes URL (free, ephemeral unless --save). atris youtube process only to store knowledge (5 credits). Never paste tokens. Never /auth/cli. Mint with atris login --agent from a stored login. Never summarize a video from model memory. Triggers on: youtube search, find videos, paid youtube search, any youtube.com or youtu.be link, youtube, video, watch this, notes on this."
-version: 2.18.24
+version: 2.18.25
 tags:
   - youtube
   - research
@@ -218,6 +218,11 @@ atris youtube process "https://www.youtube.com/watch?v=..." \
 1. Run bootstrap
 2. Notes first: `atris youtube notes <url>`
 3. Display the analysis as flowing prose: ideas and who said them, never timecodes. Timestamps stay in the stored notes file for verification, not in the reply.
+
+### "Notebook notes on this video" or "cheat sheet for this video"
+1. Notes first: `atris youtube notes <url>`
+2. Open the `notebook-shorthand` skill and write the one-page sheet from those notes.
+3. This is the one reply that keeps timestamps. The person asked for a page to copy by hand, and the timestamps let them jump back to a section.
 
 ### "What does this video say about X?"
 1. Run bootstrap
