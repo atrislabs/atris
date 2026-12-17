@@ -25,7 +25,7 @@ function proposal(t) {
   };
 }
 
-for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted']) {
+for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base']) {
   test('work returned for a decision reflects this run and its actual files: ' + mode, async (t) => {
     const p = proposal(t);
     const git = (...args) => execFileSync('git', ['-c', 'user.name=Scout', '-c', 'user.email=test@example.invalid', ...args], { cwd: p.root });
@@ -41,19 +41,21 @@ for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchan
     p.approve();
     const entry = feed.readRuns(p.root).find((e) => e.card_id === p.card.id);
     const spawnSync = () => {
-      const worktree = { branch: 'scout/tabs', base: 'main' };
+      const worktree = { branch: 'scout/tabs', base: mode === 'missing base' ? 'missing' : 'main' };
       const work_step = { ran: mode !== 'no step', summary: 'I saved the change.' };
       if (mode === 'empty') git('commit', '-q', '--allow-empty', '-m', 'Nothing changed');
       else if (mode !== 'unchanged') commit('new');
       if (mode === 'reverted') git('revert', '--no-edit', 'HEAD');
       const result = mode === 'quoted' ? { work_step, text: JSON.stringify({ worktree }) } : { mission: { worktree }, work_step };
       fs.mkdirSync(path.dirname(path.join(p.root, entry.log)), { recursive: true });
-      fs.writeFileSync(path.join(p.root, entry.log), JSON.stringify(result));
+      fs.writeFileSync(path.join(p.root, entry.log), mode === 'timeout' ? '' : JSON.stringify(result));
       return mode === 'timeout' ? { status: null, error: { code: 'ETIMEDOUT' } } : { status: 0 };
     };
     await feed.runEntry(p.root, entry.id, { ...p.deps, memberStillWorking: () => false, spawnSync });
     const back = p.read();
-    const saved = mode === 'change' || mode === 'timeout';
+    const saved = mode === 'change';
+    if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
+    if (mode === 'missing base') assert.match(back.last_failure.reason, /could not verify/);
     assert.ok(back.needs_decision);
     assert.equal(back.last_failure.saved, saved);
     assert.equal(back.trail.some((s) => /^Saved, not checked/.test(s.text)), saved);
@@ -61,7 +63,6 @@ for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchan
       assert.match(back.last_failure.reason, /not checked yet.*Let people choose/);
       assert.equal(p.linked().status, 'needs_you');
       assert.equal(p.linked().message, back.last_failure.reason);
-      if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
     } else assert.doesNotMatch(back.last_failure.reason, /I saved/);
   });
 }
@@ -71,6 +72,11 @@ test('missing teammate, declined retry, new assignee and repeated clicks preserv
   p.approve();
   assert.ok(p.working());
   fs.unlinkSync(feed._internal.runsFile(p.root));
+  assert.ok(!p.read().needs_decision, 'a click cannot repeat while its launch is in progress');
+  p.update((m) => {
+    m.feed.decisions[p.card.id].at = new Date(Date.now() - 120_000).toISOString();
+    return m;
+  });
   const events = () => p.db.prepare("SELECT * FROM task_events WHERE task_id = ? AND event_type = 'feed_decision'").all(p.card.source.id);
   const original = events();
   assert.equal(original.length, 1);
