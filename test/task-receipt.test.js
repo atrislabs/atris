@@ -73,6 +73,7 @@ test('a real configured timeout writes nonpassing evidence with its reason', () 
     }));
     assert.equal(receipt.passed, false);
     assert.notEqual(receipt.exit, 0);
+    assert.equal(receipt.reason, 'verifier_timed_out');
     assert.ok(receipt.receiptPath);
     const saved = JSON.parse(fs.readFileSync(path.join(dir, receipt.receiptPath), 'utf8'));
     assert.equal(saved.result.passed, false);
@@ -125,6 +126,7 @@ test('real task readiness keeps a timed-out check out of review and names its fa
     assert.equal(retry.status, 1);
     const result = JSON.parse(retry.stdout);
     assert.deepEqual([result.ok, result.error_code, result.timeout_ms], [false, 'ETIMEDOUT', 100]);
+    assert.equal(result.reason, 'verifier_timed_out');
     assert.equal(JSON.parse(fs.readFileSync(path.join(dir, result.receipt_path), 'utf8')).result.passed, false);
     const shown = runCli(['task', 'show', ref, '--json'], { cwd: dir, env });
     assert.equal(shown.status, 0, shown.stderr);
