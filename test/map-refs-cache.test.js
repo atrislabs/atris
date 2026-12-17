@@ -63,6 +63,13 @@ test('an edit that keeps the size and modified time still recomputes the result'
   const stamp = 1700000000;
   fs.utimesSync(code, stamp, stamp);
   const before = fs.statSync(code);
+  // On a coarse filesystem two edits can have identical change times.
+  const stat = fs.statSync;
+  t.mock.method(fs, 'statSync', (file, ...args) => {
+    const info = stat(file, ...args);
+    if (file === code) info.ctimeMs = before.ctimeMs;
+    return info;
+  });
   assert.equal(checkMapDocs(root).refs[0].status, 'ok');
   // Same length, alpha pushed off its line, modified time put back by hand.
   fs.writeFileSync(code, '// a\nfunction omega() {}\n');
