@@ -13724,3 +13724,877 @@ test('plain engine names score exactly like the old picker', () => {
   }
 });
 }
+
+// ---- test/nexus-model.test.js ----
+{
+// Ported from atrisos-web app/dashboard/people/people-model.test.ts and
+// people-list.test.ts, so the command line and the web page agree.
+
+const m = require('../lib/nexus-model');
+
+const NOW = new Date(2026, 10, 14, 12);
+const me = { t: 'p', n: 'You', me: 1, d: 0 };
+
+function map(people, extra = [], edges = []) {
+  const nodes = [me, ...people, ...extra];
+  return { nodes, edges: [...people.map((_, i) => [0, i + 1, 'knows']), ...edges] };
+}
+
+test('the loop: each status maps to its stage', () => {
+  const at = (status) => m.loopOf({ status }, NOW);
+  assert.deepEqual(at(undefined), { stage: 0, label: 'Found', off: false });
+  assert.equal(at('prospect').label, 'Found');
+  assert.deepEqual(at('sent'), { stage: 1, label: 'Reached out', off: false });
+  assert.equal(at('replied').stage, 2);
+  assert.deepEqual(at('met'), { stage: 3, label: 'Met', off: false });
+  assert.deepEqual(at('proposal'), { stage: 3, label: 'Proposal out', off: false });
+  assert.deepEqual(at('paying'), { stage: 4, label: 'Paying', off: false });
+  assert.deepEqual(at('partner'), { stage: 5, label: 'Partner', off: false });
+  assert.deepEqual(at('constructor'), { stage: 0, label: 'Found', off: false });
+});
+
+test('the loop: quiet, held, lost and gone people stay at the furthest stage they reached', () => {
+  assert.deepEqual(m.loopOf({ status: 'silent', last: '2026-11-03' }, NOW), { stage: 1, label: 'Quiet since Nov 3', off: true });
+  assert.deepEqual(m.loopOf({ status: 'silent', act: [['2026-10-01', 'They replied', 'Sure']] }, NOW), { stage: 2, label: 'Quiet', off: true });
+  assert.deepEqual(m.loopOf({ status: 'hold' }, NOW), { stage: 2, label: 'On hold', off: true });
+  assert.deepEqual(m.loopOf({ status: 'lost' }, NOW), { stage: 0, label: 'Lost', off: true });
+  assert.equal(m.loopOf({ status: 'lost', act: [['2026-10-01', 'Email sent', '']] }, NOW).stage, 1);
+  assert.deepEqual(m.loopOf({ status: 'left', act: [['2026-10-02', 'They replied', ''], ['2026-10-01', 'Email sent', '']] }, NOW), { stage: 2, label: 'Left', off: true });
+});
+
+test('closeness names the distance without naming the middle person', () => {
+  assert.equal(m.closeness(1), 'Direct');
+  assert.equal(m.closeness(2), 'One intro');
+  assert.equal(m.closeness(3), '');
+  assert.equal(m.closeness(undefined), '');
+});
+
+test('scores buyers you are talking to above strangers, and zeroes the lost', () => {
+  const paying = m.measure({ t: 'p', n: 'A', status: 'paying', d: 1 });
+  const stranger = m.measure({ t: 'p', n: 'B' });
+  assert.ok(paying.score > stranger.score);
+  assert.equal(m.measure({ t: 'p', n: 'C', status: 'lost', d: 1, title: 'CEO' }).score, 0);
+  assert.equal(m.measure({ t: 'p', n: 'D', d: 2, x: { via: 'Jacob Effron' } }).move, 'Ask Jacob Effron for an intro');
+  assert.equal(m.measure({ t: 'p', n: 'E', d: 2, x: { shared: 'climbing' } }).move, 'Open with climbing');
+  assert.equal(m.measure({ t: 'p', n: 'F', status: 'silent' }).move, 'Find a warmer way in');
+});
+
+test('blanks generic moves in the table only', () => {
+  const people = m.buildPeople(map([{ t: 'p', n: 'Pay', status: 'paying', d: 1 }, { t: 'p', n: 'Pal', status: 'partner', d: 1 }, { t: 'p', n: 'New', d: 1 }]), NOW);
+  const by = (name) => people.rows.find((row) => row.name === name);
+  assert.equal(by('Pay').move, 'Check in and reinforce the win');
+  assert.equal(by('Pay').tableMove, '');
+  assert.equal(by('Pal').tableMove, '');
+  assert.equal(by('New').tableMove, 'Message them yourself');
+});
+
+test('hides unnamed Stripe customers unless searched for, and counts views without them', () => {
+  const people = m.buildPeople(map([{ t: 'p', n: 'Stripe customer cus_123' }, { t: 'p', n: 'Ada' }]), NOW);
+  assert.deepEqual(m.viewRows(people.rows, 'all', '').map((row) => row.name), ['Ada']);
+  assert.deepEqual(m.viewRows(people.rows, 'all', 'stripe').map((row) => row.name), ['Stripe customer cus_123']);
+  assert.deepEqual(m.viewCounts(people.rows), { all: 1, talk: 0, warm: 0, pay: 0 });
+});
+
+test('formats days', () => {
+  assert.equal(m.shortDay('2026-11-03', NOW), 'Nov 3');
+  assert.equal(m.shortDay('2025-01-09', NOW), 'Jan 9, 2025');
+  assert.equal(m.shortDay('', NOW), '');
+  assert.equal(m.daysSince('2026-11-10', NOW), 4);
+  assert.equal(m.daysSince(undefined, NOW), Infinity);
+});
+
+test('the way in: shortest path through people, skipping grouping buckets', () => {
+  // 0 You, 1 Jacob, 2 Dylan, 3 bucket, 4 Far
+  const list = {
+    nodes: [me, { t: 'p', n: 'Jacob', d: 1 }, { t: 'p', n: 'Dylan', d: 2 }, { t: 'c', n: 'Everyone', g: 1 }, { t: 'p', n: 'Far', d: 3 }],
+    edges: [[0, 1, 'knows'], [1, 2, 'knows'], [0, 3, 'in'], [3, 4, 'in']],
+  };
+  const people = m.buildPeople(list, NOW);
+  assert.deepEqual(m.route(people, 2), [0, 1, 2]);
+  assert.equal(m.route(people, 4), null);
+  assert.deepEqual(m.wayIn(people, 2), ['You', 'Jacob', 'Dylan']);
+  assert.equal(m.wayIn(people, 1), null, 'direct people have no way in to show');
+});
+
+test('the way in falls back to the named middle person when the map has no path', () => {
+  const people = m.buildPeople({ nodes: [me, { t: 'p', n: 'Dylan', d: 2, x: { via: 'Jacob Effron' } }], edges: [] }, NOW);
+  assert.deepEqual(m.wayIn(people, 1), ['You', 'Jacob Effron', 'Dylan']);
+});
+
+test('the way in stops past three hops', () => {
+  const chain = [me, ...['A', 'B', 'C', 'D'].map((n) => ({ t: 'p', n }))];
+  const people = m.buildPeople({ nodes: chain, edges: [[0, 1, ''], [1, 2, ''], [2, 3, ''], [3, 4, '']] }, NOW);
+  assert.deepEqual(m.route(people, 3), [0, 1, 2, 3]);
+  assert.equal(m.route(people, 4), null);
+});
+
+test('lists people and orgs as ties, not places or buckets', () => {
+  const list = {
+    nodes: [me, { t: 'p', n: 'Ada', d: 1 }, { t: 'o', n: 'Globe' }, { t: 'l', n: 'Austin' }, { t: 'c', n: 'All', g: 1 }, { t: 'p', n: 'Bo' }],
+    edges: [[0, 1, ''], [1, 2, ''], [1, 3, ''], [1, 4, ''], [1, 5, '']],
+  };
+  const people = m.buildPeople(list, NOW);
+  assert.deepEqual(m.ties(people, 1), [{ at: 2, name: 'Globe', person: false }, { at: 5, name: 'Bo', person: true }]);
+  assert.equal(people.byAt.get(1).city, 'Austin');
+});
+
+test('today puts the longest wait first, then stale meetings, then intros, then old friends', () => {
+  const list = map([
+    { t: 'p', n: 'Fresh reply', status: 'replied', d: 1, last: '2026-11-12' },
+    { t: 'p', n: 'Old reply', status: 'replied', d: 1, last: '2026-10-01' },
+    { t: 'p', n: 'Held', status: 'hold', d: 1, last: '2026-11-01' },
+    { t: 'p', n: 'Met lately', status: 'met', d: 1, last: '2026-11-13' },
+    { t: 'p', n: 'Met long ago', status: 'met', d: 1, last: '2026-11-01' },
+    { t: 'p', n: 'Old friend', status: 'paying', d: 1, last: '2026-09-01' },
+  ]);
+  const feed = m.todayFeed(m.buildPeople(list, NOW), NOW);
+  assert.deepEqual(feed.map((item) => item.name), ['Old reply', 'Held', 'Fresh reply', 'Met long ago', 'Old friend']);
+  assert.equal(feed[0].line, 'Wrote back. Answer them.');
+  assert.equal(feed[3].line, 'Met you. Follow up while it is fresh.');
+  assert.equal(feed[4].line, 'A month since you talked. Check in.');
+});
+
+test('today suggests intros only through people already talking to you, at most two per middle person', () => {
+  const intro = (n, via, title = 'Founder') => ({ t: 'p', n, d: 2, title, x: { via } });
+  const list = map([
+    { t: 'p', n: 'Jacob', status: 'met', d: 1, last: '2026-11-13' },
+    { t: 'p', n: 'Cold Carl', status: 'prospect', d: 1 },
+    intro('One', 'Jacob'), intro('Two', 'Jacob'), intro('Three', 'Jacob'),
+    intro('Four', 'Cold Carl'),
+  ]);
+  const feed = m.todayFeed(m.buildPeople(list, NOW), NOW);
+  assert.deepEqual(feed.map((item) => item.name), ['One', 'Two']);
+  assert.equal(feed[0].line, 'One intro away, through Jacob.');
+});
+
+test('today never shows more than five, one per person, and can be empty', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ t: 'p', n: `P${i}`, status: 'replied', d: 1, last: '2026-11-01' }));
+  const feed = m.todayFeed(m.buildPeople(map(many), NOW), NOW);
+  assert.equal(feed.length, 5);
+  assert.equal(new Set(feed.map((item) => item.at)).size, 5);
+  assert.deepEqual(m.todayFeed(m.buildPeople(map([{ t: 'p', n: 'Quiet one', d: 3 }]), NOW), NOW), []);
+});
+
+// ---- the saved list ----
+
+const added = (list, name = 'Ada Byron') => m.applyChange(list, { do: 'add', name, title: 'Actress', city: 'Los Angeles, CA', email: 'ada@example.com' });
+
+test('a new list holds only the owner', () => {
+  assert.deepEqual(m.starter().nodes, [{ t: 'p', n: 'You', me: 1, d: 0 }]);
+});
+
+test('adds a person tied directly to the owner', () => {
+  const list = added(m.starter());
+  const ada = list.nodes[1];
+  assert.equal(ada.n, 'Ada Byron');
+  assert.equal(ada.d, 1);
+  assert.equal(ada.status, 'met');
+  assert.equal(ada.mail, 1);
+  assert.equal(ada.cid, 1);
+  assert.deepEqual(list.edges, [[0, 1, 'knows']]);
+});
+
+test('refuses a missing name and a repeat', () => {
+  assert.equal(m.applyChange(m.starter(), { do: 'add', name: '  ' }), 'A name is needed.');
+  assert.equal(m.applyChange(added(m.starter()), { do: 'add', name: 'ada byron' }), 'Ada Byron is already on your map.');
+});
+
+test('changes status, details and notes only for the named person', () => {
+  let list = added(m.starter());
+  list = m.applyChange(list, { do: 'status', at: 1, who: 'Ada Byron', status: 'paying' });
+  list = m.applyChange(list, { do: 'details', at: 1, who: 'Ada Byron', company: 'Globe' });
+  list = m.applyChange(list, { do: 'note', at: 1, who: 'Ada Byron', text: 'Loves climbing.' });
+  assert.equal(list.nodes[1].status, 'paying');
+  assert.equal(list.nodes[1].co, 'Globe');
+  assert.equal(list.nodes[1].act[0][2], 'Loves climbing.');
+  assert.equal(m.applyChange(list, { do: 'status', at: 1, who: 'Someone Else', status: 'lost' }), 'That person is not on your map.');
+  assert.equal(m.applyChange(list, { do: 'status', at: 0, who: 'You', status: 'lost' }), 'That person is not on your map.');
+  assert.equal(m.applyChange(list, { do: 'status', at: 1, who: 'Ada Byron', status: 'hacked' }), 'That status is not one we know.');
+  assert.equal(m.applyChange(list, { do: 'status', at: 1, who: 'Ada Byron', status: ['paying'] }), 'That status is not one we know.');
+  assert.equal(m.applyChange(list, { do: 'status', at: '1', who: 'Ada Byron', status: 'paying' }), 'That person is not on your map.');
+  assert.equal(m.applyChange(list, { do: 'wipe', at: 1, who: 'Ada Byron' }), 'That change is not one we know.');
+  assert.equal(m.applyChange(list, { do: 'note', at: 1, who: 'Ada Byron', text: '   ' }), 'The note is empty.');
+});
+
+test('queues changes only for a map fed from the owner\'s computer', () => {
+  assert.equal(added(m.starter()).pending, undefined);
+  const list = added({ ...m.starter(), mine: 'mac' });
+  assert.deepEqual(list.pending, [{ do: 'add', name: 'Ada Byron', title: 'Actress', company: undefined, city: 'Los Angeles, CA', email: 'ada@example.com', note: undefined }]);
+});
+
+test('refuses a map that would not fit', () => {
+  const big = { ...m.starter(), nodes: [...m.starter().nodes, { t: 'p', n: 'Big', note: 'x'.repeat(960000) }] };
+  assert.equal(m.applyChange(big, { do: 'add', name: 'One More' }), 'Your map is full. Remove some people before adding more.');
+});
+
+test('reads only real maps', () => {
+  assert.equal(m.readList('not json'), null);
+  assert.equal(m.readList('{"nodes":1}'), null);
+  assert.equal(m.readList('null'), null);
+  assert.equal(m.readList(JSON.stringify(m.starter())).nodes.length, 1);
+  assert.equal(m.readList('{"nodes":[{"t":"p","n":"A"}],"edges":[[0,5,"knows"]]}'), null);
+  assert.equal(m.readList('{"nodes":[{"t":"p","n":7}],"edges":[]}'), null);
+  assert.equal(m.readList('{"nodes":[{"t":"p","n":"A","act":"x"}],"edges":[]}'), null);
+});
+}
+
+// ---- test/pay.test.js ----
+{
+const {
+  payCommand,
+  formatCredits,
+  cleanTarget,
+  targetLabel,
+  apiErrorMessage,
+} = require('../commands/pay');
+
+const PAY_ID = '7f1c2d3e-4b5a-4c6d-8e9f-0a1b2c3d4e5f';
+
+function receipt(overrides = {}) {
+  return {
+    id: PAY_ID,
+    status: 'settled',
+    from: 'me-id',
+    to: 'nora-id',
+    amount_credits: 500,
+    memo: '',
+    created_at: '2026-10-22T14:03:00Z',
+    settled_at: '2026-10-22T14:03:01Z',
+    request_id: 'req-1',
+    ...overrides,
+  };
+}
+
+// A fake API helper: replies come off a queue, every call is recorded.
+function harness(replies) {
+  const queue = Array.isArray(replies) ? [...replies] : [replies];
+  const calls = [];
+  const out = [];
+  const err = [];
+  let n = 0;
+  const io = {
+    token: 'test-token',
+    newId: () => `req-${++n}`,
+    log: (line) => out.push(String(line)),
+    error: (line) => err.push(String(line)),
+    request: async (pathname, options) => {
+      calls.push({ pathname, options: JSON.parse(JSON.stringify(options || {})) });
+      const next = queue.length > 1 ? queue.shift() : queue[0];
+      return typeof next === 'function' ? next(pathname, options) : next;
+    },
+  };
+  return { io, calls, out, err };
+}
+
+function ok(data) {
+  return { ok: true, status: 200, data };
+}
+
+function apiError(status, code, message) {
+  return { ok: false, status, data: { detail: message ? { code, message } : { code } } };
+}
+
+test('formatCredits shows credits and dollars', () => {
+  assert.equal(formatCredits(500), '500 credits ($5.00)');
+  assert.equal(formatCredits(1), '1 credits ($0.01)');
+  assert.equal(formatCredits(12345), '12345 credits ($123.45)');
+});
+
+test('cleanTarget strips a leading @ and leaves emails and ids alone', () => {
+  assert.equal(cleanTarget('@nora'), 'nora');
+  assert.equal(cleanTarget('nora'), 'nora');
+  assert.equal(cleanTarget('nora@example.com'), 'nora@example.com');
+  assert.equal(cleanTarget(PAY_ID), PAY_ID);
+  assert.equal(targetLabel('nora'), '@nora');
+  assert.equal(targetLabel('@nora'), '@nora');
+  assert.equal(targetLabel('nora@example.com'), 'nora@example.com');
+});
+
+test('a settled payment prints one line and sends the stripped handle', async () => {
+  const h = harness(ok(receipt()));
+  const code = await payCommand(['@nora', '500', 'for', 'the', 'logo'], h.io);
+  assert.equal(code, 0);
+  assert.deepEqual(h.out, ['Paid @nora 500 credits ($5.00). Settled.']);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.calls[0].pathname, '/pay');
+  assert.equal(h.calls[0].options.method, 'POST');
+  assert.equal(h.calls[0].options.token, 'test-token');
+  assert.deepEqual(h.calls[0].options.body, {
+    to: 'nora', amount_credits: 500, request_id: 'req-1', memo: 'for the logo',
+  });
+});
+
+test('a held payment says it is waiting and prints the id', async () => {
+  const h = harness(ok(receipt({ status: 'pending', settled_at: null })));
+  const code = await payCommand(['nora', '500'], h.io);
+  assert.equal(code, 0);
+  assert.deepEqual(h.out, [`Sent @nora 500 credits ($5.00). Waiting for them to accept. id ${PAY_ID}`]);
+  assert.equal(h.calls[0].options.body.memo, undefined);
+});
+
+test('--json prints the raw receipt', async () => {
+  const r = receipt({ status: 'pending' });
+  const h = harness(ok(r));
+  const code = await payCommand(['@nora', '500', '--json'], h.io);
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(h.out.join('\n')), r);
+});
+
+test('a network error retries once with the same request_id', async () => {
+  const h = harness([{ ok: false, status: 0, data: null, error: 'socket hang up' }, ok(receipt())]);
+  const code = await payCommand(['@nora', '500'], h.io);
+  assert.equal(code, 0);
+  assert.equal(h.calls.length, 2);
+  assert.equal(h.calls[0].options.body.request_id, 'req-1');
+  assert.equal(h.calls[1].options.body.request_id, 'req-1');
+  // The helper's own retry is off, so only this one retry happens.
+  assert.equal(h.calls[0].options.retries, 0);
+  assert.deepEqual(h.out, ['Paid @nora 500 credits ($5.00). Settled.']);
+});
+
+test('a second network error stops after one retry', async () => {
+  const h = harness({ ok: false, status: 0, data: null, error: 'socket hang up' });
+  const code = await payCommand(['@nora', '500'], h.io);
+  assert.equal(code, 1);
+  assert.equal(h.calls.length, 2);
+  assert.match(h.err.join('\n'), /Could not reach Atris/);
+});
+
+test('a refused payment is not retried', async () => {
+  const h = harness(apiError(402, 'insufficient_credits', 'You have 120 credits; this payment needs 500.'));
+  const code = await payCommand(['@nora', '500'], h.io);
+  assert.equal(code, 1);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.out.length, 0);
+  assert.equal(h.err[0], 'You have 120 credits; this payment needs 500.');
+  assert.match(h.err[1], /atris topup/);
+});
+
+test('error codes map to plain words when the server sends no message', async () => {
+  const cases = [
+    [402, 'insufficient_credits', /not have enough credits/],
+    [429, 'over_daily_cap', /daily payment limit/],
+    [403, 'blocked', /cannot pay this account/],
+    [400, 'over_payment_cap', /more than one payment/],
+    [503, 'payments_unavailable', /down right now/],
+  ];
+  for (const [status, code, pattern] of cases) {
+    const h = harness(apiError(status, code));
+    const exit = await payCommand(['@nora', '500'], h.io);
+    assert.equal(exit, 1, code);
+    assert.match(h.err[0], pattern, code);
+  }
+});
+
+test('the server error shape {detail: {error, message}} is read too', () => {
+  const res = { ok: false, status: 429, data: { detail: { error: 'over_daily_cap', message: 'Daily limit is 5000 credits.' } } };
+  assert.equal(apiErrorMessage(res, 'x'), 'Daily limit is 5000 credits.');
+  const bare = { ok: false, status: 403, data: { detail: { error: 'blocked' } } };
+  assert.equal(apiErrorMessage(bare, 'x'), 'You cannot pay this account.');
+  const plain = { ok: false, status: 404, data: { detail: 'Not found' } };
+  assert.equal(apiErrorMessage(plain, 'x'), 'Not found');
+});
+
+test('a bad amount never reaches the server', async () => {
+  for (const bad of ['five', '0', '-5', '1.5', '$5']) {
+    const h = harness(ok(receipt()));
+    const code = await payCommand(['@nora', bad], h.io);
+    assert.equal(code, 2, bad);
+    assert.equal(h.calls.length, 0, bad);
+  }
+});
+
+test('a missing amount prints usage', async () => {
+  const h = harness(ok(receipt()));
+  assert.equal(await payCommand(['@nora'], h.io), 2);
+  assert.equal(h.calls.length, 0);
+  assert.match(h.err[0], /Usage: atris pay/);
+});
+
+test('subcommand words never send money', async () => {
+  const h = harness(ok(receipt()));
+  const code = await payCommand(['accept', '5'], h.io);
+  assert.equal(code, 0);
+  assert.equal(h.calls[0].pathname, '/pay/5/accept');
+});
+
+test('history lists payments newest first in plain lines', async () => {
+  const rows = [
+    receipt({ status: 'pending', direction: 'out', memo: 'logo' }),
+    receipt({ id: 'p2', direction: 'in', from: 'sam-id', amount_credits: 100 }),
+  ];
+  for (const data of [rows, { payments: rows, count: 2 }]) {
+    const h = harness(ok(data));
+    const code = await payCommand(['history'], h.io);
+    assert.equal(code, 0);
+    assert.equal(h.calls[0].pathname, '/pay/history');
+    const text = h.out.join('\n');
+    assert.match(text, /Payments \(2\)/);
+    assert.match(text, /sent 500 credits \(\$5\.00\) to nora-id {2}pending {2}"logo"/);
+    assert.match(text, /got 100 credits \(\$1\.00\) from sam-id {2}settled/);
+    assert.match(text, new RegExp(`id ${PAY_ID}`));
+  }
+});
+
+test('history with no payments says so', async () => {
+  const h = harness(ok([]));
+  assert.equal(await payCommand(['history'], h.io), 0);
+  assert.match(h.out[0], /No payments yet/);
+});
+
+test('show prints the receipt and --json prints it raw', async () => {
+  const r = receipt({ memo: 'logo' });
+  let h = harness(ok(r));
+  assert.equal(await payCommand(['show', PAY_ID], h.io), 0);
+  assert.equal(h.calls[0].pathname, `/pay/${PAY_ID}`);
+  assert.match(h.out.join('\n'), /Amount {3}500 credits \(\$5\.00\)/);
+  h = harness(ok(r));
+  assert.equal(await payCommand(['show', PAY_ID, '--json'], h.io), 0);
+  assert.deepEqual(JSON.parse(h.out.join('\n')), r);
+});
+
+test('show with an unknown id prints the server message', async () => {
+  const h = harness(apiError(404, 'payment_not_found', 'No payment with that id'));
+  assert.equal(await payCommand(['show', 'nope'], h.io), 1);
+  assert.equal(h.err[0], 'No payment with that id');
+});
+
+test('accept and cancel post to the right route', async () => {
+  let h = harness(ok(receipt({ status: 'settled' })));
+  assert.equal(await payCommand(['accept', PAY_ID], h.io), 0);
+  assert.equal(h.calls[0].pathname, `/pay/${PAY_ID}/accept`);
+  assert.equal(h.calls[0].options.method, 'POST');
+  assert.deepEqual(h.out, ['Accepted. 500 credits ($5.00) are yours.']);
+
+  h = harness(ok(receipt({ status: 'refunded' })));
+  assert.equal(await payCommand(['cancel', PAY_ID], h.io), 0);
+  assert.equal(h.calls[0].pathname, `/pay/${PAY_ID}/cancel`);
+  assert.deepEqual(h.out, ['Canceled. 500 credits ($5.00) went back to the sender.']);
+
+  h = harness(apiError(409, 'not_pending'));
+  assert.equal(await payCommand(['cancel', PAY_ID], h.io), 1);
+  assert.match(h.err[0], /no longer waiting/);
+});
+
+test('accept without an id prints usage', async () => {
+  const h = harness(ok(receipt()));
+  assert.equal(await payCommand(['accept'], h.io), 2);
+  assert.equal(h.calls.length, 0);
+});
+
+test('not logged in and expired sessions say how to fix it', async () => {
+  let h = harness(ok(receipt()));
+  h.io.token = null;
+  assert.equal(await payCommand(['@nora', '500'], h.io), 1);
+  assert.equal(h.calls.length, 0);
+  assert.match(h.err[0], /atris login/);
+
+  h = harness({ ok: false, status: 401, data: { detail: 'bad token' } });
+  assert.equal(await payCommand(['@nora', '500'], h.io), 1);
+  assert.equal(h.err[0], 'Session expired. Run: atris login');
+});
+
+test('help prints and exits 0', async () => {
+  const h = harness(ok(receipt()));
+  assert.equal(await payCommand(['--help'], h.io), 0);
+  assert.match(h.out.join('\n'), /atris pay <to> <amount>/);
+  assert.equal(h.calls.length, 0);
+});
+}
+
+// ---- test/roster-stale.test.js ----
+{
+// The roster flags a worker on an outdated model (a newer version in the same
+// name prefix is known locally) and a pin whose newest proof is over 30 days
+// old, with a renew command that keeps the rest of the line.
+
+
+const { modelFamily, newerModel, attachStaleModels, modelCatalog } = require('../lib/roster-stale');
+const { rosterPickFromValue } = require('../lib/engine-registry');
+
+const NOW = new Date(2026, 8, 30, 12, 0, 0);
+const CODEX = ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-reserve', 'gpt-5.6-sol', 'gpt-5.5', 'codex-auto-review'];
+const CLAUDE = ['opus 5.5', 'opus 5', 'sonnet 5', 'haiku 4.5', 'fable 5.1'];
+
+test('model family reads prefix, version, and tail', () => {
+  assert.deepEqual(modelFamily('gpt-6-astra'), { prefix: 'gpt', version: [6], variant: 'astra' });
+  assert.deepEqual(modelFamily('gpt-6.1-sol'), { prefix: 'gpt', version: [6, 1], variant: 'sol' });
+  assert.deepEqual(modelFamily('claude-opus-4-6'), { prefix: 'opus', version: [4, 6], variant: '' });
+  assert.deepEqual(modelFamily('grok 4.7 fast'), { prefix: 'grok', version: [4, 7], variant: 'fast' });
+  assert.equal(modelFamily('codex-auto-review'), null);
+  assert.equal(modelFamily('gpt-reserve'), null);
+});
+
+test('a newer version in the same prefix is found; the owner case gpt-6-astra to gpt-6.1-sol', () => {
+  assert.equal(newerModel('gpt-6-astra', CODEX), 'gpt-6.1-sol');
+  assert.equal(newerModel('gpt-6.1-sol', CODEX), null);
+  assert.equal(newerModel('gpt-5.5', CODEX), 'gpt-6.1-sol');
+  // Same tail wins over a higher version with another tail.
+  assert.equal(newerModel('gpt-5.6-sol', ['gpt-7-luna', 'gpt-6-sol']), 'gpt-6-sol');
+  assert.equal(newerModel('claude-opus-4-6', CLAUDE), 'opus 5.5');
+  assert.equal(newerModel('claude-opus-5-5', CLAUDE), null);
+  assert.equal(newerModel('claude-haiku-4-5', CLAUDE), null);
+});
+
+test('a context tag and the claude- prefix do not hide an upgrade', () => {
+  assert.deepEqual(modelFamily('claude-opus-4-6[1m]'), { prefix: 'opus', version: [4, 6], variant: '' });
+  assert.equal(newerModel('claude-opus-4-6[1m]', ['opus 5.5']), 'opus 5.5');
+  assert.equal(newerModel('claude-opus-4-6 [1m]', CLAUDE), 'opus 5.5');
+  assert.equal(newerModel('claude-opus-4-6-thinking', ['claude-opus-5-5-thinking']), 'claude-opus-5-5-thinking');
+  assert.equal(newerModel('claude-opus-5-5[1m]', CLAUDE), null);
+  assert.equal(newerModel('claude-sonnet-4-6[1m]', ['opus 5.5']), null);
+});
+
+test('models with a different prefix never compare', () => {
+  assert.equal(newerModel('sonnet 4.6', ['opus 5.5']), null);
+  assert.equal(newerModel('gemini-3.7-flash-high', ['gpt-9']), null);
+  assert.equal(newerModel('codex-auto-review', CODEX), null);
+});
+
+test('the catalog shares claude names across claude-family engines', () => {
+  const catalog = modelCatalog([
+    { id: 'claude', models: ['opus 5.5'] },
+    { id: 'fable', models: ['fable'] },
+    { id: 'grok', models: ['grok 4.7 fast', 'grok 4.7'] },
+  ]);
+  assert.ok(catalog.fable.includes('opus 5.5'));
+  assert.ok(catalog.claude.includes('sonnet 5.5'));
+  assert.deepEqual(catalog.grok, ['grok 4.7 fast', 'grok 4.7']);
+});
+
+function view(engine, model, source = 'roster') {
+  return { engine, model, model_source: source, text: `${engine} (${model})` };
+}
+
+function report() {
+  return {
+    jobs: [
+      {
+        job: 'review',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        workers: [
+          { engine: 'codex', model: 'gpt-6-astra', effort: 'medium', max_seconds: 1200, prep: 'search', status: 'leads', why: '', line: 11, runs: view('codex', 'gpt-6-astra') },
+          { engine: 'claude', model: 'claude-opus-5', status: 'backup', why: '', line: 12, runs: view('claude', 'claude-opus-5') },
+        ],
+      },
+      {
+        job: 'small build',
+        from: 'this project',
+        file: 'atris/ROSTER.md',
+        workers: [
+          { engine: 'codex', model: '', status: 'leads', why: '', line: 4, runs: view('codex', 'gpt-6-astra', 'codex settings') },
+        ],
+      },
+      {
+        job: 'hard problem',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        workers: [
+          { engine: 'codex', model: 'gpt-6.1-sol', status: 'leads', why: '', line: 15, verified: '2026-08-15', runs: view('codex', 'gpt-6.1-sol') },
+        ],
+      },
+      {
+        job: 'build',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        workers: [
+          { engine: 'claude', model: 'claude-opus-5-5', status: 'leads', why: '', line: 7, verified: '2026-08-01', runs: view('claude', 'claude-opus-5-5') },
+        ],
+      },
+    ],
+    team: [
+      { member: 'orb', engine: 'claude', model: 'claude-opus-4-6', source: 'file', file: '~/.atris/ROSTER.md' },
+      { member: 'scout', engine: 'claude', model: 'claude-haiku-4-5', source: 'auto', file: null },
+    ],
+  };
+}
+
+const CATALOG = { codex: CODEX, claude: CLAUDE };
+
+test('a stale lead gets one line with an assign command that keeps its settings', () => {
+  const out = attachStaleModels(report(), { catalog: CATALOG, runs: [], now: NOW });
+  const review = out.jobs[0];
+  assert.equal(review.stale_model, true);
+  assert.equal(review.newer_model, 'gpt-6.1-sol');
+  assert.equal(review.workers[0].stale_model, true);
+  const line = out.stale.find((item) => item.job === 'review' && item.engine === 'codex');
+  assert.equal(line.text, 'review: codex runs gpt-6-astra, newer gpt-6.1-sol is available. renew: atris engine assign review codex --model gpt-6.1-sol --effort medium --max "20 min" --prep search --everywhere');
+  assert.ok(!line.text.includes('\u2014'));
+});
+
+test('a stale backup points at its own line instead of an assign that would make it lead', () => {
+  const out = attachStaleModels(report(), { catalog: CATALOG, runs: [], now: NOW });
+  const backup = out.stale.find((item) => item.job === 'review' && item.engine === 'claude');
+  assert.match(backup.text, /^review backup: claude code runs opus 5, newer opus 5\.5 is available\. renew: change the model to opus 5\.5 on line 12 of ~\/\.atris\/ROSTER\.md$/);
+});
+
+test('a model that comes from codex settings says so, and a project pick has no scope flag', () => {
+  const out = attachStaleModels(report(), { catalog: CATALOG, runs: [], now: NOW });
+  const small = out.stale.find((item) => item.job === 'small build');
+  assert.equal(small.text, 'small build: codex runs gpt-6-astra from codex settings, newer gpt-6.1-sol is available. renew: atris engine assign "small build" codex --model gpt-6.1-sol');
+  // No pin on the line, so no pin age.
+  assert.equal(out.jobs[1].pin_age_days, null);
+});
+
+test('a pin verified over 30 days ago is flagged with its age; a recent landed run clears it', () => {
+  const old = attachStaleModels(report(), { catalog: CATALOG, runs: [], now: NOW });
+  const hard = old.jobs.find((row) => row.job === 'hard problem');
+  assert.equal(hard.pin_age_days, 46);
+  assert.equal(hard.workers[0].pin_verified_at, '2026-08-15');
+  const flagged = old.stale.find((item) => item.kind === 'old pin' && item.job === 'hard problem');
+  assert.match(flagged.text, /^hard problem: codex on gpt-6\.1-sol was last verified 46 days ago \(roster line\)\. smoke one prompt, then add "verified 2026-09-30" on line 15 of ~\/\.atris\/ROSTER\.md$/);
+
+  const runs = [
+    { at: '2026-09-28T10:00:00.000', engine: 'codex', model: 'gpt-6.1-sol', outcome: 'landed' },
+    { at: '2026-09-29T10:00:00.000', engine: 'codex', model: 'gpt-6.1-sol', outcome: 'failed' },
+    { at: '2026-09-29T10:00:00.000', engine: 'claude', model: 'claude-opus-5-5', outcome: 'landed' },
+  ];
+  const fresh = attachStaleModels(report(), { catalog: CATALOG, runs, now: NOW });
+  const hardFresh = fresh.jobs.find((row) => row.job === 'hard problem');
+  assert.equal(hardFresh.workers[0].pin_verified_at, '2026-09-28');
+  assert.equal(hardFresh.pin_age_days, 2);
+  assert.equal(fresh.jobs.find((row) => row.job === 'build').pin_age_days, 1);
+  assert.ok(!fresh.stale.some((item) => item.kind === 'old pin'));
+});
+
+test('a pinned team line on an old model is flagged; an automatic member is left alone', () => {
+  const out = attachStaleModels(report(), { catalog: CATALOG, runs: [], now: NOW });
+  const orb = out.stale.find((item) => item.member === 'orb');
+  assert.match(orb.text, /^orb: claude code runs opus 4\.6, newer opus 5\.5 is available/);
+  assert.equal(out.team[0].stale_model, true);
+  assert.equal(out.team[1].stale_model, undefined);
+});
+
+test('an expired worker is not checked', () => {
+  const input = report();
+  input.jobs[0].workers[0].why = 'expired';
+  input.jobs[0].workers[0].status = 'skipped';
+  const out = attachStaleModels(input, { catalog: CATALOG, runs: [], now: NOW });
+  assert.ok(!out.stale.some((item) => item.job === 'review' && item.engine === 'codex'));
+});
+
+test('a roster line takes a verified date and refuses one that is not a date', () => {
+  const pick = rosterPickFromValue('codex, model: gpt-6.1-sol, verified 2026-09-30', 'executor');
+  assert.equal(pick.verified, '2026-09-30');
+  const colon = rosterPickFromValue('codex, model: gpt-6.1-sol, verified: sep 30 2026', 'executor');
+  assert.equal(colon.verified, '2026-09-30');
+  assert.throws(() => rosterPickFromValue('codex, verified yesterday', 'executor'), /is not a date/);
+});
+}
+
+// ---- test/voice-gate.test.js ----
+{
+const { gateForHuman, numberWord, scanText } = require('../lib/voice-gate');
+const { taskReviewLanding, taskReviewLandingLines } = require('../commands/task');
+const { missionHumanStatusText } = require('../commands/mission');
+
+const RAW_ULID = '01JABCDEFGHJKMNPQRSTVWXYZ12';
+
+test('scanText names every human voice rule with the offending snippet', () => {
+  const text = `review_queue calls reviewQueue for CLI-123 in foo.js:12; npm test -> ${RAW_ULID}\u2014done`;
+  const findings = scanText(text);
+  assert.deepEqual(new Set(findings.map(finding => finding.rule)), new Set([
+    'em-dash',
+    'agent-jargon',
+    'raw-ulid',
+    'file-path',
+    'shell-command',
+  ]));
+  assert.ok(findings.every(finding => finding.why && finding.snippet));
+});
+
+test('gateForHuman replaces em dashes with plain punctuation', () => {
+  const result = gateForHuman('the review is clear\u2014the decision is safe');
+  assert.equal(result.text, 'the review is clear, the decision is safe');
+  assert.equal(result.ok, true);
+});
+
+test('gateForHuman turns snake case and flags into plain words', () => {
+  const result = gateForHuman('review_queue supports --dry-run for safer checks');
+  assert.equal(result.text, 'review queue supports dry run for safer checks');
+  assert.deepEqual(result.issues, []);
+});
+
+test('gateForHuman drops a raw ULID only when a readable title replaces it', () => {
+  const withoutTitle = gateForHuman(`receipt ${RAW_ULID} passed`);
+  assert.equal(withoutTitle.text, `receipt ${RAW_ULID} passed`);
+  assert.ok(withoutTitle.issues.some(issue => issue.rule === 'raw-ulid'));
+
+  const withTitle = gateForHuman(`receipt ${RAW_ULID} passed`, { title: 'readable receipt' });
+  assert.equal(withTitle.text, 'receipt passed');
+  assert.equal(withTitle.issues.some(issue => issue.rule === 'raw-ulid'), false);
+});
+
+test('gateForHuman keeps information without a clean substitute and reports it', () => {
+  const input = 'keep CLI-123 proof at foo.js:12 and run npm test';
+  const result = gateForHuman(input);
+  assert.equal(result.text, input);
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.some(issue => issue.rule === 'agent-jargon' && issue.snippet === 'CLI-123'));
+  assert.ok(result.issues.some(issue => issue.rule === 'file-path' && issue.snippet === 'foo.js:12'));
+  assert.ok(result.issues.some(issue => issue.rule === 'shell-command' && issue.snippet === 'npm test'));
+});
+
+test('gateForHuman flags a paragraph with more than two sentences without changing its substance', () => {
+  const input = 'the review is ready. the proof is clear. the owner can decide.';
+  const result = gateForHuman(input);
+  const finding = result.issues.find(issue => issue.rule === 'dense-block');
+  assert.equal(result.text, input);
+  assert.equal(finding.snippet, input);
+  assert.match(finding.why, /blank line/);
+});
+
+test('gateForHuman flags a message with more than three paragraphs', () => {
+  const input = 'the change is ready.\n\nthe proof passed.\n\nthe risk is low.\n\nthe owner can decide.';
+  const result = gateForHuman(input);
+  const finding = result.issues.find(issue => issue.rule === 'too-many-ideas');
+  assert.equal(result.text, 'the change is ready. the proof passed. the risk is low. the owner can decide.');
+  assert.equal(finding.snippet, 'the owner can decide.');
+  assert.match(finding.why, /three paragraphs/);
+});
+
+test('gateForHuman suggests a plain replacement for every denied jargon term', () => {
+  const suggestions = {
+    idempotent: 'safe to repeat',
+    deterministic: 'predictable',
+    substrate: 'base',
+    orchestration: 'coordination',
+    invariant: 'rule that must stay true',
+    canonical: 'standard',
+    materialize: 'create',
+    heuristic: 'rule of thumb',
+  };
+  const input = Object.keys(suggestions).join(' ');
+  const result = gateForHuman(input);
+  const findings = result.issues
+    .filter(finding => finding.rule === 'jargon');
+  assert.equal(result.text, input);
+  assert.equal(findings.length, Object.keys(suggestions).length);
+  for (const finding of findings) {
+    assert.match(finding.why, new RegExp(`"${suggestions[finding.snippet]}"`));
+  }
+});
+
+test('gateForHuman accepts a short message with clear spacing and plain words', () => {
+  const result = gateForHuman('the review is ready. the proof passed.\n\nthe risk is low.\n\nthe owner can decide.');
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.issues, []);
+});
+
+test('numberWord spells compact human counts', () => {
+  assert.deepEqual(
+    [0, 1, 2, 12, 13].map(numberWord),
+    ['no', 'one', 'two', 'twelve', '13'],
+  );
+});
+
+test('task reviews sends landing prose through the human voice gate', () => {
+  const lines = taskReviewLandingLines({
+    title: 'readable approval result',
+    landing: {
+      happened: 'review_queue removed --internal-flag noise\u2014operators decide faster',
+      reason: 'the approval_path is easier to read',
+      checked: 'the review_queue stayed readable',
+      tested: 'the task_reviews command stayed readable',
+      decision: 'approve this now',
+    },
+  });
+  assert.deepEqual(lines, [
+    "   what's new: review queue removed internal flag noise, operators decide faster",
+    '   why it matters: the approval path is easier to read',
+    '   checked: the review queue stayed readable; tested: the task reviews command stayed readable.',
+  ]);
+  assert.doesNotMatch(lines.join('\n'), /decision:/i);
+});
+
+test('why it matters comes from the landing sentence itself, not a canned line', () => {
+  const landing = taskReviewLanding({
+    title: 'wire orb menu',
+    status: 'review',
+    metadata: {
+      result: 'Operators can now pick next moves from a terminal menu, so they keep deciding instead of waiting on each job.',
+      latest_agent_proof: 'Checks: node --test passed',
+    },
+  });
+  assert.equal(landing.happened, 'Operators can now pick next moves from a terminal menu.');
+  assert.equal(landing.reason, 'they keep deciding instead of waiting on each job.');
+});
+
+test('a landing with no real why says nothing instead of boilerplate', () => {
+  const landing = taskReviewLanding({
+    title: 'Mission XP: Build Mission Room with architect',
+    status: 'review',
+    metadata: { latest_agent_proof: 'Checks: npm run build passed' },
+  });
+  assert.equal(landing.reason, '');
+  const lines = taskReviewLandingLines({
+    title: 'Mission XP: Build Mission Room with architect',
+    landing,
+  });
+  assert.doesNotMatch(lines.join('\n'), /why it matters/);
+  assert.doesNotMatch(lines.join('\n'), /repeatable check before approval|concrete result the human can approve/);
+});
+
+test('an explicit reason wins and the landing sentence stays whole', () => {
+  const landing = taskReviewLanding({
+    title: 'harden approvals',
+    status: 'review',
+    metadata: {
+      result: 'Approvals now expire after a day, so stale work cannot land itself.',
+      review_reason: 'old approvals stop running after their context changes.',
+    },
+  });
+  assert.equal(landing.happened, 'Approvals now expire after a day, so stale work cannot land itself.');
+  assert.equal(landing.reason, 'old approvals stop running after their context changes.');
+});
+
+test('a mission-bridged landing lifts the receipt sentence instead of echoing the title', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-receipt-lift-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris', 'runs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'atris', 'runs', 'mission-lift.json'), JSON.stringify({
+      mission_id: 'm1',
+      result: {
+        landing: {
+          changed: 'Every pitch number now comes from real records, so nothing in the story is estimated.',
+          reason: '',
+        },
+      },
+    }));
+    const landing = taskReviewLanding({
+      title: 'Mission XP: Build Numbers Pack Mission Room',
+      status: 'review',
+      workspace_root: dir,
+      metadata: {
+        mission_id: 'm1',
+        latest_agent_proof: 'Mission receipt: atris/runs/mission-lift.json; checks passed',
+      },
+    });
+    assert.equal(landing.happened, 'Every pitch number now comes from real records.');
+    assert.equal(landing.reason, 'nothing in the story is estimated.');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missionHumanStatusText sends status prose through the human voice gate', () => {
+  assert.equal(missionHumanStatusText({ status: 'waiting_for_human' }), 'waiting for human');
+});
+
+test('missionHumanStatusText names paused reason instead of remaining budget', () => {
+  assert.equal(
+    missionHumanStatusText({
+      status: 'paused',
+      stop_reason: 'stuck-repeating',
+      budget_contract: {
+        policy: 'spend_full_budget',
+        requested_seconds: 8400,
+        budget_label: '140 minutes',
+      },
+      started_at: new Date().toISOString(),
+    }),
+    'paused: stuck-repeating',
+  );
+});
+}
