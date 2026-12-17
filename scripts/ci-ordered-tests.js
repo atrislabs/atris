@@ -12,9 +12,10 @@ function recordTiming(file, durationMs, success) {
     console.log('ci-file-timing', JSON.stringify([path.relative(process.cwd(), file), durationMs, success]));
   }
 }
-tests.on('test:summary', ({ success, entryFile, duration_ms: durationMs }) => {
+tests.on('test:summary', ({ success, entryFile, file, duration_ms: durationMs }) => {
   if (!success) process.exitCode = 1;
-  recordTiming(entryFile, durationMs, success);
+  // Node 22 and early Node 24 only supply file. The overall summary has neither.
+  recordTiming(entryFile || file, durationMs, success);
 });
 for (const event of ['test:pass', 'test:fail']) {
   tests.on(event, ({ file, name, entryFile, details }) => {

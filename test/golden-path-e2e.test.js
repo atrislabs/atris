@@ -382,11 +382,13 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
       'New users can now finish their first proof loop faster, skipping the hidden setup steps.',
     ]);
     assertGoldenPathStep(ready, 'task-ready after first-talk do');
-    assert.match(ready.stdout, /proof is ready; autoland runs the second check and accepts it once the hourly heartbeat runs \(start one with atris autoland tick\); it lands once committed and merged\./);
+    assert.match(ready.stdout, /proof saved for review/);
+    assert.match(ready.stdout, /uncommitted changes/);
+    assert.doesNotMatch(ready.stdout, /autoland runs the second check and accepts it/);
 
     const landed = runInstalled(['autoland', 'tick']);
     assertGoldenPathStep(landed, 'autoland tick');
-    // The check fails against the committed tree because the edit is uncommitted.
+    // Only the working folder passes. Its local result cannot certify the commit.
     assert.match(landed.stdout, /\b0 landed\b/);
 
     const taskResult = runInstalled(['task', 'show', taskRef, '--json']);
@@ -394,7 +396,11 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
     const task = parseJson(taskResult, 'landed task');
     assert.equal(task.status, 'review');
     assert.equal(task.review?.approval_status, 'pending');
-    assert.equal(task.metadata.verify_cache?.reason, 'verify_failed');
+    assert.equal(task.review.handoff.reason, 'uncommitted_handoff');
+    assert.equal(task.metadata.work_dirty, true);
+    assert.equal(task.metadata.work_commit, runCommand('git', ['rev-parse', 'HEAD'], { cwd: workspace, env }).stdout.trim());
+    assert.notEqual(task.metadata.agent_certified, true);
+    assert.equal(task.metadata.verify_cache, undefined);
     const workspaceDiff = runCommand('git', ['diff', '--', 'README.md'], { cwd: workspace, env });
     assertOk(workspaceDiff, 'workspace diff');
     assert.match(workspaceDiff.stdout, /First useful step complete\./);

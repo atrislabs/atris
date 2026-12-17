@@ -17,7 +17,7 @@ test('successful git identity selects the matching team member without a player 
   let taskDb;
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = fs.mkdtempSync(path.join(root, 'home-'));
     process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
     process.env.GIT_CONFIG_GLOBAL = path.join(root, 'identity');
     process.env.GIT_CONFIG_NOSYSTEM = '1';

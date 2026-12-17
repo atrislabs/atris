@@ -1069,7 +1069,7 @@ function showUpgradeHelp() {
 function showReleaseHelp() {
   console.log('');
   console.log('Usage: atris release [--dry-run]');
-  console.log('       atris release preflight');
+  console.log('       atris release preflight [--test-concurrency <count>]');
   console.log('');
   console.log('Description:');
   console.log('  Draft or publish a release from local git history.');
@@ -1077,6 +1077,7 @@ function showReleaseHelp() {
   console.log('');
   console.log('Options:');
   console.log('  --dry-run    Print the planned release without committing, tagging, or pushing.');
+  console.log('  --test-concurrency <count>    Limit parallel Node test files during preflight. Every test still runs.');
   console.log('  --help, -h   Show this help.');
   console.log('');
 }
@@ -3147,8 +3148,15 @@ if (command === 'guide') {
     showReleaseHelp();
     process.exit(0);
   }
+  const option = '--test-concurrency';
+  const limits = args.filter(arg => arg === option || arg.startsWith(option + '='));
+  if (limits.length && (args[0] !== 'preflight' || limits.length > 1)) {
+    console.error('Use --test-concurrency once with atris release preflight.');
+    process.exit(2);
+  }
   if (args[0] === 'preflight') {
-    const code = require('../commands/release').releasePreflight();
+    const testConcurrency = limits.length ? readOptionArg(args, option) ?? '' : undefined;
+    const code = require('../commands/release').releasePreflight({ testConcurrency });
     process.exit(typeof code === 'number' ? code : 1);
   }
   const dryRun = process.argv.includes('--dry-run');

@@ -73,7 +73,7 @@ test('a real second-actor accept updates the main ledger automatically and survi
   try {
     fs.mkdirSync(main);
     git(main, 'init', '-b', 'main');
-    fs.writeFileSync(path.join(main, 'accepted.test.js'), "const assert = require('node:assert/strict');\nassert.equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'accepted work');\n");
+    fs.writeFileSync(path.join(main, 'accepted.test.js'), "require('node:test')('accepted work', () => require('node:assert/strict').equal(require('node:fs').readFileSync('result.txt', 'utf8'), 'accepted work'));\n");
     fs.writeFileSync(path.join(main, 'result.txt'), 'accepted work');
     git(main, 'add', 'accepted.test.js', 'result.txt');
     git(main, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-m', 'initial');

@@ -152,6 +152,7 @@ function taskStepFailure(command, result, page) {
 }
 
 function readyHandoffForStep(task, proof, lesson, nextTask, agentCertified) {
+  if (task.review?.handoff?.native_goal_status === 'needs_landing_review') return task.review.handoff;
   const verifierTask = taskWithReviewEvidence(taskWithAgentCertification(task, agentCertified), { proof, lesson, nextTask });
   const reviewChat = taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
   const handoff = {
@@ -302,6 +303,9 @@ function runTaskStep(taskDb, db, taskId, options = {}) {
   } else if (current === 'review' && task.status === 'review') {
     const handoffState = reviewHandoffForTask(task, { suppressExistingFollowUp: true });
     if (handoffState && handoffState.next_action === PROOF_BOUNDARY_BLOCKED_ACTION) {
+      if (handoffState.native_goal_status === 'needs_landing_review') {
+        throw taskStepError(handoffState.reason, handoffState.rule, { page: actionPage });
+      }
       const detail = handoffState.reason === MISSION_XP_END_TO_END_REASON
         ? `atris task step: ${MISSION_XP_END_TO_END_DETAIL}`
         : 'atris task step: Review proof cites an open/draft/unmerged PR boundary; revise the row before further stepping';
@@ -434,13 +438,14 @@ function runCurrentTaskStep(taskDb, db, { owner = DEFAULT_OWNER, reviewer = 'cod
     throw error;
   }
   if (nextActionKey === PROOF_BOUNDARY_BLOCKED_ACTION) {
-    const boundaryReason = current.page?.review?.handoff?.reason || current.selected?.review?.handoff?.reason || '';
-    const detail = boundaryReason === MISSION_XP_END_TO_END_REASON
+    const handoff = current.page?.review?.handoff || current.selected?.review?.handoff;
+    const landing = handoff?.native_goal_status === 'needs_landing_review';
+    const detail = handoff?.reason === MISSION_XP_END_TO_END_REASON
       ? `atris task current-step: ${MISSION_XP_END_TO_END_DETAIL}`
       : 'atris task current-step: selected Review row has stale/open/draft/unmerged PR proof; revise it instead of accepting or auto-stepping';
     const error = taskStepError(
-      PROOF_BOUNDARY_BLOCKED_REASON,
-      detail,
+      landing ? handoff.reason : PROOF_BOUNDARY_BLOCKED_REASON,
+      landing ? handoff.rule : detail,
       {
         status: 409,
         exitCode: 1,

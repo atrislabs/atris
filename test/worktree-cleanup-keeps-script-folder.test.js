@@ -51,6 +51,12 @@ test('the program list reads script paths, including flag values', () => {
   assert.equal(paths.includes('--port'), false);
 });
 
+test('a folder an agent may reach (--add-dir) is not a folder it works in', () => {
+  const paths = parseProcessArgPaths('claude --add-dir=/work/c --add-dir /work/d /work/e/run.js');
+  assert.deepEqual(paths.filter((p) => p.startsWith('/work/c') || p.startsWith('/work/d')), []);
+  assert.ok(paths.includes('/work/e/run.js'));
+});
+
 test('the program list keeps script paths that contain a space', () => {
   const paths = parseProcessArgPaths([
     'node /work/my folder/run.js --port 3000',

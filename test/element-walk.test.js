@@ -161,6 +161,7 @@ test('arrival controls the default feed, open decisions carry cleanly, deltas an
 
 test('two fresh results play once with offline evidence, fast handoff, honest replay and dropped-session recovery', async t => {
   const ctx = project(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); // Same arrival time, the question leads.
   const results = [];
   for (const [i, title] of ['Returns are easier.', 'Carts stay saved.'].entries()) {
     const args = ['result', title, '--project', 'store', '--as', 'writer', '--key', 'store:' + i, '--evidence', JSON.stringify(evidence),
@@ -175,6 +176,7 @@ test('two fresh results play once with offline evidence, fast handoff, honest re
   const ahead = await cli(ctx, ['walk', 'prefetch']);
   assert.equal(reads, 1);
   assert.equal(ahead.ahead_count, 2);
+  assert.equal(ahead.cards[0].created_at, ahead.cards[1].created_at);
   assert.deepEqual(ahead.cards.map(c => c.evidence), [evidence, evidence]);
   for (const name of ['history.jsonl', 'handed.json']) assert.ok(!fs.existsSync(state(ctx, 'walk/owner/' + name)));
   const order = ahead.cards.map(c => c.id);

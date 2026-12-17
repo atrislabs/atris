@@ -12922,3 +12922,1259 @@ test('startOfToday returns an invalid Date instead of throwing for unparseable i
   assert.ok(Number.isNaN(result.getTime()), 'expected an Invalid Date');
 });
 }
+
+// ---- test/fleet-report-pnl.test.js ----
+{
+const { formatScoreboardPnl } = require('../commands/fleet-report');
+
+test('no scoreboard yields no pnl line', () => {
+  assert.strictEqual(formatScoreboardPnl(null), '');
+  assert.strictEqual(formatScoreboardPnl(undefined), '');
+});
+
+test('a missing compute cost never renders as $NaN to the owner', () => {
+  // ec2 cost present, compute cost absent: the old code did undefined + 0 = NaN
+  const line = formatScoreboardPnl({ revenue_mrr_usd: 500, ec2_cost_usd: 3, profit_daily_usd: 12 });
+  assert.ok(!line.includes('NaN'), `pnl leaked NaN: ${line}`);
+  assert.strictEqual(line, ' | mrr $500 cost $3.00/d profit $12/d');
+});
+
+test('missing mrr and profit render as $0, never $undefined', () => {
+  const line = formatScoreboardPnl({ ec2_cost_usd: 3 });
+  assert.ok(!line.includes('undefined'), `pnl leaked undefined: ${line}`);
+  assert.strictEqual(line, ' | mrr $0 cost $3.00/d profit $0/d');
+});
+
+test('both cost sources sum when present', () => {
+  const line = formatScoreboardPnl({
+    revenue_mrr_usd: 1000,
+    compute_cost_usd: 2.5,
+    ec2_cost_usd: 1.5,
+    profit_daily_usd: 30,
+  });
+  assert.strictEqual(line, ' | mrr $1000 cost $4.00/d profit $30/d');
+});
+}
+
+// ---- test/sentinel-agents-hidden.test.js ----
+{
+// sentinel agents, invisible characters: direction controls and tag
+// characters always count; a lone zero-width space does not.
+
+const agents = require('../lib/sentinel-agents');
+
+function hiddenLines(text) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-hidden-')));
+  try {
+    fs.writeFileSync(path.join(root, 'CLAUDE.md'), text);
+    return agents.runAgentCheck(root, {}).findings.filter((f) => f.rule === 'hidden-characters').map((f) => f.line);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('one zero-width space quoted in a note is not hidden text', () => {
+  assert.deepStrictEqual(hiddenLines('Some titles start with one, as in "​Our Life". Strip it.\n'), []);
+});
+
+test('two or more zero-width marks on a line are flagged', () => {
+  assert.deepStrictEqual(hiddenLines('ok\nrun​‌​this\n'), [2]);
+});
+
+test('one direction control or tag character is enough', () => {
+  assert.deepStrictEqual(hiddenLines('safe ‮eman\n'), [1]);
+  assert.deepStrictEqual(hiddenLines('a\nb 󠁩\n'), [2]);
+});
+
+test('emoji joiners still pass', () => {
+  assert.deepStrictEqual(hiddenLines('Family \u{1f468}‍\u{1f469}‍\u{1f467} is fine.\n'), []);
+});
+}
+
+// ---- test/det-voice.test.js ----
+{
+const voice = require('../scripts/det/voice');
+
+test('a plain reply passes', () => {
+  const reply = 'The build is green again.\n\nRun `atris task reviews` when you are ready.';
+  assert.strictEqual(voice.run('scan', reply).text, 'PASS');
+});
+
+test('codes, ids, and system nouns fail with named findings', () => {
+  const reply = 'Landed CLI-1234 on the mission spine at a6f5ba02 — the verifier is happy.';
+  const result = voice.run('scan', reply);
+  assert.match(result.text, /^FAIL \(\d+\)/);
+  assert.match(result.text, /task-code: "CLI-1234"/);
+  assert.match(result.text, /commit-hash: "a6f5ba02"/);
+  assert.match(result.text, /system-noun: "verifier"/);
+  assert.match(result.text, /em-dash/);
+});
+
+test('code fences and inline code stay exempt', () => {
+  const reply = 'Run this:\n\n```\ngit rebase CLI-99 — worktree a6f5ba02\n```\n\nThen `atris mission tick CLI-99`.';
+  assert.strictEqual(voice.run('scan', reply).text, 'PASS');
+});
+
+test('more than three bullets is a bullet stack', () => {
+  const reply = '- one\n- two\n- three\n- four\n';
+  assert.match(voice.run('scan', reply).text, /bullet-stack: "4 bullets"/);
+});
+
+test('json mode returns a machine-readable verdict', () => {
+  const verdict = JSON.parse(voice.run('json', 'All done, nothing waits on you.').text);
+  assert.deepStrictEqual(verdict, { pass: true, findings: [] });
+  const bad = JSON.parse(voice.run('json', 'tick the worktree').text);
+  assert.strictEqual(bad.pass, false);
+  assert.ok(bad.findings.length >= 1);
+});
+
+test('duplicate findings collapse to one', () => {
+  const findings = voice.scanReply('worktree worktree worktree');
+  assert.strictEqual(findings.length, 1);
+});
+
+test('unknown mode errors instead of guessing', () => {
+  assert.ok(voice.run('nope', 'text').error);
+});
+
+test('a comma before a joining word fails with comma-join', () => {
+  const bad = voice.run('json', 'We shipped it, and it works.').text;
+  const found = JSON.parse(bad);
+  assert.strictEqual(found.pass, false);
+  assert.ok(found.findings.some((f) => f.rule === 'comma-join'));
+  const good = JSON.parse(voice.run('json', 'We shipped it and it works.').text);
+  assert.strictEqual(good.pass, true);
+});
+}
+
+// ---- test/default-runner-lib.test.js ----
+{
+const {
+  callerRuntime,
+  runHasLiveCodexSession,
+  defaultObjectiveRunner,
+} = require('../lib/default-runner');
+
+test('defaultObjectiveRunner stays on claude unless a live codex session is driving', () => {
+  assert.equal(defaultObjectiveRunner([], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(null, {}), 'claude');
+  assert.equal(defaultObjectiveRunner([], { CLAUDECODE: '1' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'agent' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'claude');
+  assert.equal(defaultObjectiveRunner([], { CODEX_THREAD_ID: '   ' }), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status'], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status='], {}), 'claude');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', ''], {}), 'claude');
+  assert.equal(
+    defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'agent', CODEX_THREAD_ID: 'thread-1' }),
+    'claude',
+  );
+
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'codex' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { ATRIS_CALLER_RUNTIME: 'CODEX' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { CODEX_THREAD_ID: 'thread-1' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner([], { CODEX_SESSION_ID: 'sess-1' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', 'running'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status=running'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-status', '0'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--visible-goal-status', 'active'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--native-goal-objective', 'ship it'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--visible-goal-objective=see it'], {}), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'codex_goal');
+  assert.equal(defaultObjectiveRunner(['--take-goal-slot=1'], {}), 'codex_goal');
+});
+
+test('callerRuntime names codex, agent, or terminal from the flags and the environment', () => {
+  assert.equal(callerRuntime([], {}), 'terminal');
+  assert.equal(callerRuntime(undefined, {}), 'terminal');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'nope' }), 'terminal');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'terminal', CLAUDECODE: '1' }), 'terminal');
+  assert.equal(callerRuntime([], { CLAUDECODE: '   ' }), 'terminal');
+
+  assert.equal(callerRuntime([], { CLAUDECODE: '1' }), 'agent');
+  assert.equal(callerRuntime([], { CLAUDE_CODE_ENTRYPOINT: 'cli' }), 'agent');
+  assert.equal(callerRuntime([], { CURSOR_AGENT: '1' }), 'agent');
+  assert.equal(callerRuntime([], { DEVIN_SESSION_ID: 'd1' }), 'agent');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: 'agent' }), 'agent');
+  assert.equal(callerRuntime([], { ATRIS_CALLER_RUNTIME: ' Agent ' }), 'agent');
+
+  assert.equal(callerRuntime([], { CODEX_THREAD_ID: 't' }), 'codex');
+  assert.equal(callerRuntime([], { CODEX_SESSION_ID: 's' }), 'codex');
+  assert.equal(callerRuntime(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'terminal' }), 'codex');
+  assert.equal(callerRuntime(['--take-goal-slot'], { ATRIS_CALLER_RUNTIME: 'agent' }), 'codex');
+  assert.equal(callerRuntime(['--visible-goal-objective', 'see it'], { CURSOR_AGENT: '1' }), 'codex');
+});
+
+test('runHasLiveCodexSession is true only when a codex session is actually on the other end', () => {
+  assert.equal(runHasLiveCodexSession([], {}), false);
+  assert.equal(runHasLiveCodexSession(['--take-goal-slot-extra'], {}), false);
+  assert.equal(runHasLiveCodexSession(['--native-goal-objective='], { DEVIN_SESSION_ID: 'd' }), false);
+  assert.equal(
+    runHasLiveCodexSession([], { ATRIS_CALLER_RUNTIME: 'terminal', CODEX_THREAD_ID: 't' }),
+    false,
+  );
+
+  assert.equal(runHasLiveCodexSession(['--other', '--take-goal-slot'], {}), true);
+  assert.equal(runHasLiveCodexSession([], { CODEX_SESSION_ID: 's' }), true);
+  assert.equal(runHasLiveCodexSession([], { ATRIS_CALLER_RUNTIME: 'codex' }), true);
+  assert.equal(runHasLiveCodexSession(['--visible-goal-status=active'], {}), true);
+});
+}
+
+// ---- test/sentinel-agents-setup.test.js ----
+{
+// sentinel agents, machine setup area: synced folders, delete guards that
+// live only in a shell alias, and cloud logins that default to production.
+// A fake home folder; nothing on this machine is read.
+
+const agents = require('../lib/sentinel-agents');
+
+function fakeHome() {
+  return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-setup-home-')));
+}
+
+function write(file, text) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
+function setupRules(result) {
+  return result.findings.filter((f) => f.area === 'setup').map((f) => f.rule).sort();
+}
+
+test('a project inside iCloud Drive is flagged, one outside is not', () => {
+  const home = fakeHome();
+  try {
+    const synced = path.join(home, 'Library', 'Mobile Documents', 'com~apple~CloudDocs', 'app');
+    const plain = path.join(home, 'code', 'app');
+    fs.mkdirSync(synced, { recursive: true });
+    fs.mkdirSync(plain, { recursive: true });
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(synced, { homeDir: home })), ['synced-folder']);
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(plain, { homeDir: home })), []);
+    const r = agents.runAgentCheck(synced, { homeDir: home });
+    assert.strictEqual(r.areas.setup.grade, 'warn');
+    assert.ok(!agents.renderReport(r).includes(':0'), 'a whole-folder finding prints no line number');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a symlink into Dropbox counts as synced', () => {
+  const home = fakeHome();
+  try {
+    const real = path.join(home, 'Dropbox', 'app');
+    fs.mkdirSync(real, { recursive: true });
+    const link = path.join(home, 'app-link');
+    fs.symlinkSync(real, link);
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(link, { homeDir: home })), ['synced-folder']);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('with --home: an rm alias and a production default context are flagged, by name only', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.zshrc'), 'export PATH=$PATH:/x\nalias rm="trash"\nalias ll="ls -l"\n');
+    write(path.join(home, '.kube', 'config'), 'apiVersion: v1\ncurrent-context: acme-prod-us\nusers:\n- name: x\n  user:\n    token: abc123secretvalue\n');
+    write(path.join(home, '.config', 'gcloud', 'configurations', 'config_default'), '[core]\nproject = acme-staging\n');
+    const r = agents.runAgentCheck(project, { home: true, homeDir: home });
+    assert.deepStrictEqual(setupRules(r), ['alias-only-guard', 'prod-default-context']);
+    const kube = r.findings.find((f) => f.rule === 'prod-default-context');
+    assert.strictEqual(kube.file, '~/.kube/config');
+    assert.strictEqual(kube.line, 2);
+    assert.ok(!JSON.stringify(r).includes('abc123secretvalue'), 'a token in the kube config never appears');
+    assert.ok(!r.findings.some((f) => f.area === 'secrets'), 'shell and cloud files are not judged as agent files');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('without --home the machine files are not read', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.zshrc'), 'alias rm="trash"\n');
+    write(path.join(home, '.kube', 'config'), 'current-context: production\n');
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(project, { homeDir: home })), []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('names that only contain the letters prod are not production', () => {
+  const home = fakeHome();
+  try {
+    const project = path.join(home, 'code', 'app');
+    fs.mkdirSync(project, { recursive: true });
+    write(path.join(home, '.kube', 'config'), 'current-context: product-dev\n');
+    write(path.join(home, '.config', 'gcloud', 'configurations', 'config_default'), '[core]\nproject = prodigy-test\n');
+    assert.deepStrictEqual(setupRules(agents.runAgentCheck(project, { home: true, homeDir: home })), []);
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+}
+
+// ---- test/activity-stream.test.js ----
+{
+const {
+  buildActivityStream,
+  buildHeartbeat,
+  normalizePulse,
+  normalizeScorecard,
+  normalizeTaskEpisode,
+  normalizeXp,
+} = require('../lib/activity-stream');
+
+// --- normalizers ---
+
+test('normalizePulse only emits finished ticks, maps reward to status', () => {
+  assert.equal(normalizePulse({ phase: 'started', ts: '2026-06-16T10:00:00Z' }), null);
+  const good = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', what: 'shipped X', verify_passed: true, reward: 1, actor: 'mission_run_due' });
+  assert.equal(good.source, 'pulse');
+  assert.equal(good.status, 'good');
+  assert.equal(good.reward, 1);
+  const bad = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', verify_passed: false, reward: -1 });
+  assert.equal(bad.status, 'bad');
+});
+
+test('normalizePulse tags autopilot (goal-authoring) ticks distinctly', () => {
+  const e = normalizePulse({ phase: 'finished', ts: '2026-06-16T10:00:00Z', actor: 'autopilot', what: 'authored a goal' });
+  assert.equal(e.kind, 'autopilot');
+});
+
+test('normalizeScorecard surfaces reward sign', () => {
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: 1, what_shipped: 'x' }).status, 'good');
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: -1 }).status, 'bad');
+  assert.equal(normalizeScorecard({ ts: '2026-06-16T10:00:00Z', reward: 0 }).status, 'neutral');
+});
+
+test('normalizeTaskEpisode reads nested state + timestamp', () => {
+  const e = normalizeTaskEpisode({ created_at: '2026-06-16T10:00:00Z', state: { title: 'fix bug', status: 'review' }, action: 'reviewed' });
+  assert.equal(e.source, 'task');
+  assert.equal(e.title, 'fix bug');
+  assert.equal(e.status, 'review');
+});
+
+test('normalizeXp formats the XP award', () => {
+  const e = normalizeXp({ accepted_at: '2026-06-16T10:00:00Z', title: 'shipped feature', xp: 1, actor: 'keshavrao' });
+  assert.equal(e.source, 'xp');
+  assert.equal(e.status, 'good');
+  assert.match(e.detail, /\+1 XP/);
+});
+
+// --- feed assembly ---
+
+test('buildActivityStream merges channels and sorts newest-first', () => {
+  const events = buildActivityStream({
+    pulseReceipts: [{ phase: 'finished', ts: '2026-06-16T10:00:00Z', what: 'tick A', reward: 1 }],
+    scorecards: [{ ts: '2026-06-16T12:00:00Z', reward: 1, what_shipped: 'card' }],
+    xpReceipts: [{ accepted_at: '2026-06-16T11:00:00Z', title: 'xp', xp: 1 }],
+  });
+  assert.equal(events.length, 3);
+  assert.equal(events[0].ms >= events[1].ms, true);
+  assert.equal(events[1].ms >= events[2].ms, true);
+  assert.equal(events[0].source, 'reward'); // 12:00 newest
+});
+
+test('buildActivityStream drops rows with no usable timestamp', () => {
+  const events = buildActivityStream({ scorecards: [{ reward: 1 }, { ts: 'not-a-date', reward: 1 }] });
+  assert.equal(events.length, 0);
+});
+
+test('buildActivityStream respects the limit', () => {
+  const rows = Array.from({ length: 100 }, (_, i) => ({ ts: `2026-06-16T${String(i % 24).padStart(2, '0')}:00:00Z`, reward: 0 }));
+  assert.equal(buildActivityStream({ scorecards: rows }, { limit: 10 }).length, 10);
+});
+
+// --- heartbeat ---
+
+test('buildHeartbeat reports alive with last-tick details for a fresh finished tick', () => {
+  const now = Date.parse('2026-06-16T10:05:00Z');
+  const hb = buildHeartbeat([
+    { phase: 'started', tick_index: 1, ts: '2026-06-16T10:00:00Z' },
+    { phase: 'finished', tick_index: 1, ts: '2026-06-16T10:01:00Z', what: 'shipped X', reward: 1, verify_passed: true },
+  ], now);
+  assert.equal(hb.state, 'alive');
+  assert.equal(hb.alive, true);
+  assert.equal(hb.last_what, 'shipped X');
+  assert.equal(hb.last_reward, 1);
+  assert.equal(hb.total_ticks, 1);
+});
+
+test('buildHeartbeat reports stale when a tick started but never finished', () => {
+  const hb = buildHeartbeat([{ phase: 'started', tick_index: 9, ts: '2026-06-16T10:00:00Z' }]);
+  assert.equal(hb.state, 'stale');
+  assert.equal(hb.stale_reason, 'started_without_finish');
+});
+
+test('buildHeartbeat reports idle for an empty channel', () => {
+  const hb = buildHeartbeat([]);
+  assert.equal(hb.state, 'idle');
+  assert.equal(hb.total_ticks, 0);
+});
+
+test('buildHeartbeat stays alive after a recovered crash (latest tick is what counts)', () => {
+  const now = Date.parse('2026-06-16T10:05:00Z');
+  const hb = buildHeartbeat([
+    { phase: 'started', tick_index: 2, ts: '2026-06-16T08:00:00Z' }, // crashed earlier
+    { phase: 'started', tick_index: 3, ts: '2026-06-16T10:01:00Z' },
+    { phase: 'finished', tick_index: 3, ts: '2026-06-16T10:02:00Z', reward: 1, verify_passed: true },
+  ], now);
+  assert.equal(hb.state, 'alive');
+  assert.deepEqual(hb.orphan_ticks, [2]); // still surfaced, just not fatal
+});
+}
+
+// ---- test/business-scoreboard.test.js ----
+{
+const { scoreboardCommand, scoreboardText } = require('../commands/business-scoreboard');
+
+const board = {
+  business: { id: 'b1', name: 'Sunset Ink', slug: 'sunset-ink' },
+  days: 30,
+  units: [
+    { id: 'revenue', label: 'Revenue', kind: 'money', value: 58, period: '30d', source: 'payments', block: 'chart', builtin: true },
+    { id: 'orders', label: 'Orders', kind: 'count', value: 2, period: '30d', source: 'store', block: 'chart', builtin: true },
+    { id: 'credits', label: 'Credits left', kind: 'count', value: 489, period: 'now', source: 'credits', block: 'metric', builtin: true },
+    { id: 'store', label: 'Store', kind: 'count', value: null, period: 'now', source: 'store', block: 'metric', note: 'could not read this source', builtin: true },
+    { id: 'shirts_printed', label: 'Shirts printed', kind: 'count', value: 12, target: 100, period: 'now', source: 'custom', block: 'gauge', builtin: false },
+  ],
+};
+
+async function run(args, { result, token = 'tok', slug = 'sunset-ink' } = {}) {
+  const out = [];
+  const err = [];
+  const calls = [];
+  const files = [];
+  const code = await scoreboardCommand(args, {
+    log: (line) => out.push(line),
+    err: (line) => err.push(line),
+    loadCredentials: () => (token ? { token } : null),
+    detectBusinessSlug: (explicit) => explicit || slug,
+    writeFile: (path, body) => files.push({ path, body }),
+    apiRequestJson: async (path, options) => {
+      calls.push({ path, options });
+      return result || { ok: true, status: 200, data: board, text: JSON.stringify(board) };
+    },
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), calls, files };
+}
+
+test('the board reads as aligned lines with periods and targets', () => {
+  const text = scoreboardText(board);
+  assert.match(text, /^Sunset Ink, 30 day window/);
+  assert.match(text, /Revenue +\$58\.00  last 30 days/);
+  assert.match(text, /Credits left +489  now/);
+  assert.match(text, /Store +no data  now  \(could not read this source\)/);
+  assert.match(text, /Shirts printed +12  now, target 100/);
+  assert.match(text, /record one: atris business scoreboard set shirts_printed <value>/);
+});
+
+test('reads the board for the named business with the chosen window', async () => {
+  const { code, calls, out } = await run(['sunset-ink', '--days', '7']);
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/scoreboard?days=7');
+  assert.match(out, /Sunset Ink/);
+});
+
+test('the business comes from the folder when the first word is an action', async () => {
+  const { calls } = await run(['add', 'Shirts printed', '--kind', 'count', '--target', '100'], { slug: 'from-folder',
+    result: { ok: true, status: 201, data: { id: 'shirts_printed', label: 'Shirts printed' } } });
+  assert.strictEqual(calls[0].path, '/business/from-folder/scoreboard/units');
+  assert.deepStrictEqual(calls[0].options.body, { label: 'Shirts printed', kind: 'count', target: 100 });
+  assert.strictEqual(calls[0].options.retries, 0);
+});
+
+test('set records one value for one day', async () => {
+  const { code, calls, out } = await run(['sunset-ink', 'set', 'shirts_printed', '12', '--day', '2026-11-10'],
+    { result: { ok: true, status: 201, data: { value: 12, day: '2026-11-10' } } });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/scoreboard/units/shirts_printed/values');
+  assert.deepStrictEqual(calls[0].options.body, { value: 12, day: '2026-11-10' });
+  assert.match(out, /shirts_printed is 12 for 2026-11-10/);
+});
+
+test('bad numbers and days never reach the api', async () => {
+  for (const args of [['sunset-ink', 'set', 'leads', 'lots'], ['sunset-ink', 'set', 'leads', '3', '--day', 'today'], ['sunset-ink', '--days', '0']]) {
+    const { code, calls } = await run(args);
+    assert.strictEqual(code, 1, args.join(' '));
+    assert.strictEqual(calls.length, 0, args.join(' '));
+  }
+});
+
+test('layout and remove hit their routes', async () => {
+  const layout = await run(['sunset-ink', 'layout', 'revenue,orders', 'leads'], { result: { ok: true, status: 200, data: { layout: ['revenue', 'orders', 'leads'] } } });
+  assert.strictEqual(layout.calls[0].options.method, 'PUT');
+  assert.deepStrictEqual(layout.calls[0].options.body, { units: ['revenue', 'orders', 'leads'] });
+  const removed = await run(['sunset-ink', 'remove', 'leads'], { result: { ok: true, status: 200, data: { removed: 'leads' } } });
+  assert.strictEqual(removed.calls[0].options.method, 'DELETE');
+  assert.strictEqual(removed.calls[0].path, '/business/sunset-ink/scoreboard/units/leads');
+});
+
+test('--doc prints the atris doc, or writes it with --out', async () => {
+  const doc = '# Sunset Ink scoreboard\n\n```metric\n{"label":"Revenue","value":"$58.00"}\n```\n';
+  const printed = await run(['sunset-ink', '--doc'], { result: { ok: true, status: 200, data: null, text: doc } });
+  assert.strictEqual(printed.out, doc);
+  const written = await run(['sunset-ink', '--doc', '--out', 'board.md'], { result: { ok: true, status: 200, data: null, text: doc } });
+  assert.deepStrictEqual(written.files, [{ path: 'board.md', body: doc }]);
+  assert.match(written.out, /wrote board.md/);
+});
+
+test('plain words when signed out, not allowed, or the business is unknown', async () => {
+  assert.match((await run(['sunset-ink'], { token: null })).err, /atris login/);
+  assert.match((await run(['sunset-ink', 'add', 'Leads'], { result: { ok: false, status: 403 } })).err, /owner or an admin/);
+  assert.match((await run(['nope'], { result: { ok: false, status: 404 } })).err, /atris business list/);
+});
+
+test('--json prints the whole board once', async () => {
+  const { out } = await run(['sunset-ink', '--json']);
+  const parsed = JSON.parse(out);
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.units.length, 5);
+});
+
+test('add sends an event unit, a people unit, or a formula unit', async () => {
+  const ev = await run(['sunset-ink', 'add', 'Signups', '--event', 'signup'], { result: { ok: true, status: 201, data: { id: 'signups', label: 'Signups', event: 'signup', measure: 'count' } } });
+  assert.deepStrictEqual(ev.calls[0].options.body, { label: 'Signups', kind: 'count', event: 'signup', measure: 'count' });
+  assert.match(ev.out, /counts every signup/);
+  const people = await run(['sunset-ink', 'add', 'Signers', '--event', 'signup', '--people'], { result: { ok: true, status: 201, data: { id: 'signers', label: 'Signers', event: 'signup', measure: 'people' } } });
+  assert.strictEqual(people.calls[0].options.body.measure, 'people');
+  const formula = await run(['sunset-ink', 'add', 'Revenue per lead', '--kind', 'money', '--formula', 'revenue / leads'], { result: { ok: true, status: 201, data: { id: 'revenue_per_lead', label: 'Revenue per lead', formula: 'revenue / leads' } } });
+  assert.strictEqual(formula.calls[0].options.body.formula, 'revenue / leads');
+  assert.match(formula.out, /it is revenue \/ leads/);
+  const both = await run(['sunset-ink', 'add', 'Bad', '--event', 'x', '--formula', 'y']);
+  assert.strictEqual(both.code, 1);
+  assert.strictEqual(both.calls.length, 0);
+});
+
+test('target sets or clears a goal on any unit', async () => {
+  const set = await run(['sunset-ink', 'target', 'revenue', '5000'], { result: { ok: true, status: 200, data: { unit: 'revenue', target: 5000 } } });
+  assert.strictEqual(set.calls[0].options.method, 'PUT');
+  assert.strictEqual(set.calls[0].path, '/business/sunset-ink/scoreboard/units/revenue/target');
+  assert.deepStrictEqual(set.calls[0].options.body, { target: 5000 });
+  assert.match(set.out, /revenue aims for 5000/);
+  const clear = await run(['sunset-ink', 'target', 'revenue', 'none'], { result: { ok: true, status: 200, data: { unit: 'revenue', target: null } } });
+  assert.deepStrictEqual(clear.calls[0].options.body, { target: null });
+  const bad = await run(['sunset-ink', 'target', 'revenue', '-3']);
+  assert.strictEqual(bad.code, 1);
+  assert.strictEqual(bad.calls.length, 0);
+});
+}
+
+// ---- test/mission-model-resolution.test.js ----
+{
+const {
+  resolveClaudeRunnerModel,
+  resolveClaudeRunnerBin,
+  composeHumanBlockingPauseMessage,
+  detectUnavailableModel,
+  escalateHumanBlockingPause,
+  missionPauseNextAction,
+  consecutiveSameReasonErrors,
+} = require('../commands/mission');
+
+// Missions resolve the runner model and binary through the shared runner
+// module; its precedence rules are tested in test/runner-command.test.js.
+test('mission uses the shared runner model and binary resolvers', () => {
+  const runner = require('../lib/runner-command');
+  assert.equal(resolveClaudeRunnerModel, runner.resolveClaudeRunnerModel);
+  assert.equal(resolveClaudeRunnerBin, runner.resolveClaudeRunnerBin);
+});
+
+// --- detectUnavailableModel: turn a buried claude-error into an actionable signal ---
+
+test('detectUnavailableModel extracts the retired model id from the CLI message', () => {
+  const msg = "There's an issue with the selected model (claude-fable-5). It may not exist or you may not have access to it. Run --model to pick a different model.";
+  assert.equal(detectUnavailableModel(msg), 'claude-fable-5');
+});
+
+test('detectUnavailableModel handles the bracketed [1m] variant', () => {
+  const msg = 'issue with the selected model (claude-fable-5[1m]). It may not exist or you may not have access to it.';
+  assert.equal(detectUnavailableModel(msg), 'claude-fable-5[1m]');
+});
+
+test('detectUnavailableModel returns null for ordinary tick output', () => {
+  assert.equal(detectUnavailableModel('Shipped one verified change to review. npm test 958/958.'), null);
+  assert.equal(detectUnavailableModel(''), null);
+  assert.equal(detectUnavailableModel(null), null);
+});
+
+// --- missionPauseNextAction: a model-unavailable pause must point at the fix, not a bare resume ---
+
+test('missionPauseNextAction names the dead model and the knobs that change it', () => {
+  const action = missionPauseNextAction('model-unavailable', 'mission-abc', 'claude-fable-5');
+  assert.match(action, /claude-fable-5/);
+  assert.match(action, /mission\.model, ATRIS_RUNNER_MODEL, or legacy ATRIS_CLAUDE_MODEL/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('missionPauseNextAction falls back to a bare resume for ordinary pauses', () => {
+  assert.equal(
+    missionPauseNextAction('consecutive-verifier-fails', 'mission-abc'),
+    'resume with: atris mission run mission-abc'
+  );
+  // model-unavailable but no captured id → no actionable model name, so bare resume
+  assert.equal(
+    missionPauseNextAction('model-unavailable', 'mission-abc', null),
+    'resume with: atris mission run mission-abc'
+  );
+});
+
+test('missionPauseNextAction names the failing reason for a repeated-error pause', () => {
+  const action = missionPauseNextAction('repeated-error:claude-timeout', 'mission-abc');
+  assert.match(action, /claude-timeout/);
+  assert.match(action, /inspect the last receipt/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('human-blocking pause escalation message names cause and resume command', () => {
+  const message = composeHumanBlockingPauseMessage(
+    { id: 'mission-abc' },
+    'auth-required',
+  );
+  assert.match(message, /Mission mission-abc paused: auth-required/);
+  assert.match(message, /operator to log in/);
+  assert.match(message, /Resume: atris mission run mission-abc/);
+});
+
+test('human-blocking pause escalation sends once per paused timestamp', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-pause-escalation-test-'));
+  try {
+    let sendCount = 0;
+    const mission = {
+      id: 'mission-abc',
+      owner: 'mission-lead',
+      status: 'paused',
+      paused_at: '2026-07-06T12:00:00.000Z',
+      stop_reason: 'auth-required',
+    };
+    const first = escalateHumanBlockingPause(mission, dir, {
+      policy: { imessage_to: '+15555550123' },
+      sendImessage: () => {
+        sendCount += 1;
+        return { ok: true, output: '' };
+      },
+      now: '2026-07-06T12:00:01.000Z',
+    });
+    assert.equal(first.escalated, true);
+    assert.equal(first.channel, 'imessage');
+    assert.equal(first.mission.human_blocking_pause_escalation.sent, true);
+
+    const second = escalateHumanBlockingPause(first.mission, dir, {
+      policy: { imessage_to: '+15555550123' },
+      sendImessage: () => {
+        sendCount += 1;
+        return { ok: true, output: '' };
+      },
+      now: '2026-07-06T12:00:02.000Z',
+    });
+    assert.equal(second.escalated, false);
+    assert.equal(second.skipped, 'already-escalated');
+    assert.equal(sendCount, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missionPauseNextAction points at the cause when max-ticks is hit on an errored tick', () => {
+  // single-tick cron runs pause as max-ticks-reached on the first errored tick
+  const action = missionPauseNextAction('max-ticks-reached', 'mission-abc', null, 'claude-error');
+  assert.match(action, /claude-error/);
+  assert.match(action, /inspect the last receipt before resuming/);
+  assert.match(action, /atris mission run mission-abc/);
+});
+
+test('missionPauseNextAction is a bare resume when max-ticks is hit without an error reason', () => {
+  // budget exhausted after clean ticks → a plain resume is the right advice
+  assert.equal(
+    missionPauseNextAction('max-ticks-reached', 'mission-abc', null, null),
+    'resume with: atris mission run mission-abc'
+  );
+});
+
+// --- consecutiveSameReasonErrors: two identical failures in a row halts the loop ---
+
+const errorStreakCases = [
+  ['counts the trailing run of identical error reasons',
+    [{ status: 'ran' }, { status: 'errored', reason: 'claude-timeout' }, { status: 'errored', reason: 'claude-timeout' }], { reason: 'claude-timeout', count: 2 }],
+  ['resets when the latest error reason differs',
+    [{ status: 'errored', reason: 'claude-timeout' }, { status: 'errored', reason: 'atris2-error' }], { reason: 'atris2-error', count: 1 }],
+  ['breaks the streak on an intervening ran tick',
+    [{ status: 'errored', reason: 'claude-timeout' }, { status: 'ran' }, { status: 'errored', reason: 'claude-timeout' }], { reason: 'claude-timeout', count: 1 }],
+  ['returns zero when the last tick is not an error',
+    [{ status: 'errored', reason: 'x' }, { status: 'ran' }], { reason: null, count: 0 }],
+  ['returns zero for an empty history', [], { reason: null, count: 0 }],
+];
+
+for (const [name, ticks, expected] of errorStreakCases) {
+  test(`consecutiveSameReasonErrors ${name}`, () => {
+    assert.deepEqual(consecutiveSameReasonErrors(ticks), expected);
+  });
+}
+}
+
+// ---- test/model-names-lib.test.js ----
+{
+const {
+  CLAUDE_FAMILY_ENGINES,
+  CLAUDE_MODEL_ALIASES,
+  RETIRED_CLAUDE_MODELS,
+  currentClaudeModel,
+  claudeModelId,
+  retiredModelsNamed,
+  normalizeRosterModel,
+  savedRosterModel,
+} = require('../lib/model-names');
+
+test('claudeModelId turns display names into claude cli ids', () => {
+  assert.strictEqual(claudeModelId('opus 5.5'), 'claude-opus-5-5');
+  assert.strictEqual(claudeModelId('fable 5.1'), 'claude-fable-5-1');
+  assert.strictEqual(claudeModelId('Sonnet 5'), 'claude-sonnet-5');
+  assert.strictEqual(claudeModelId('opus'), 'opus');
+  assert.strictEqual(claudeModelId('claude-sonnet-5-2'), 'claude-sonnet-5-2');
+});
+
+test('claudeModelId maps retired models to their replacements and keeps [1m]', () => {
+  assert.strictEqual(claudeModelId('claude-fable-5'), 'claude-fable-5-2');
+  assert.strictEqual(claudeModelId('claude-haiku-4-5'), 'claude-haiku-5-5');
+  assert.strictEqual(claudeModelId('claude-haiku-4-5 [1m]'), 'claude-haiku-5-5[1m]');
+  assert.strictEqual(claudeModelId('fable 5 [1m]'), 'claude-fable-5-2[1m]');
+});
+
+test('currentClaudeModel swaps retired ids and leaves current ids alone', () => {
+  assert.strictEqual(currentClaudeModel('claude-haiku-4-5-20251001'), 'claude-haiku-5-5');
+  assert.strictEqual(currentClaudeModel('claude-haiku-5-5'), 'claude-haiku-5-5');
+  assert.strictEqual(currentClaudeModel('claude-fable-5 [1m]'), 'claude-fable-5-2[1m]');
+  assert.strictEqual(currentClaudeModel(''), '');
+});
+
+test('normalizeRosterModel accepts aliases, spellings, and ids for claude-family engines', () => {
+  for (const engine of CLAUDE_FAMILY_ENGINES) {
+    assert.strictEqual(normalizeRosterModel(engine, 'opus'), 'opus');
+    assert.strictEqual(normalizeRosterModel(engine, 'opusplan'), 'opusplan');
+    assert.strictEqual(normalizeRosterModel(engine, 'opus 5.5'), 'claude-opus-5-5');
+    assert.strictEqual(normalizeRosterModel(engine, 'claude-sonnet-5-2'), 'claude-sonnet-5-2');
+    assert.strictEqual(normalizeRosterModel(engine, 'haiku 5.5 [1m]'), 'claude-haiku-5-5[1m]');
+    assert.strictEqual(normalizeRosterModel(engine, ''), '');
+  }
+  for (const alias of CLAUDE_MODEL_ALIASES) {
+    assert.strictEqual(normalizeRosterModel('claude', alias), alias);
+  }
+});
+
+test('normalizeRosterModel upgrades retired picks and rejects names claude rejects', () => {
+  assert.strictEqual(normalizeRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
+  assert.strictEqual(normalizeRosterModel('claude', 'claude-fable-5'), 'claude-fable-5-2');
+  assert.throws(
+    () => normalizeRosterModel('claude', 'gpt-5'),
+    /claude does not know the model "gpt-5"/,
+  );
+});
+
+test('normalizeRosterModel normalizes grok names and passes other engines through', () => {
+  assert.strictEqual(normalizeRosterModel('grok', 'grok 4.7 fast'), 'grok-4.7-build-fast');
+  assert.strictEqual(normalizeRosterModel('grok', 'grok 4.7'), 'grok-4.7');
+  assert.strictEqual(normalizeRosterModel('grok', 'grok-4.7-build-fast'), 'grok-4.7-build-fast');
+  assert.throws(() => normalizeRosterModel('grok', 'opus'), /grok does not know the model/);
+  assert.strictEqual(normalizeRosterModel('codex', 'gpt-5-codex'), 'gpt-5-codex');
+  assert.strictEqual(normalizeRosterModel('unknown-engine', 'anything-9'), 'anything-9');
+});
+
+test('savedRosterModel returns the normalized id or null for a bad saved name', () => {
+  assert.strictEqual(savedRosterModel('claude', 'fable 5'), 'claude-fable-5-2');
+  assert.strictEqual(savedRosterModel('claude', 'not-a-model'), null);
+  assert.strictEqual(savedRosterModel('grok', 'grok 4.7'), 'grok-4.7');
+  assert.strictEqual(savedRosterModel('grok', 'claude-9'), null);
+  assert.strictEqual(savedRosterModel('codex', ''), '');
+});
+
+test('retiredModelsNamed finds retired ids spelled each way, once per base', () => {
+  // both haiku spellings normalize to the same reported base id
+  assert.deepStrictEqual(
+    retiredModelsNamed('haiku 4.5 and claude-haiku-4-5-20251001'),
+    ['claude-haiku-4-5'],
+  );
+  assert.deepStrictEqual(retiredModelsNamed('claude haiku 4.5'), ['claude-haiku-4-5']);
+  // a retired id without a minor version is never matched
+  assert.deepStrictEqual(retiredModelsNamed('fable 5 claude-fable-5'), []);
+  assert.deepStrictEqual(retiredModelsNamed('claude-haiku-5-5 sonnet 5.2'), []);
+  assert.deepStrictEqual(retiredModelsNamed('fable 5.1 opus 5.5'), []);
+  assert.deepStrictEqual(retiredModelsNamed('haiku 4.5.9'), []);
+});
+
+test('exported constant tables stay frozen and list the expected entries', () => {
+  assert.deepStrictEqual(CLAUDE_FAMILY_ENGINES, ['claude', 'fable', 'haiku']);
+  assert.ok(CLAUDE_MODEL_ALIASES.includes('default'));
+  assert.strictEqual(RETIRED_CLAUDE_MODELS['claude-fable-5'], 'claude-fable-5-2');
+  assert.throws(() => {
+    CLAUDE_FAMILY_ENGINES.push('gpt');
+  }, TypeError);
+});
+}
+
+// ---- test/mission-artifact-lib.test.js ----
+{
+const missionArtifact = require('../lib/mission-artifact');
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mission-artifact-'));
+}
+
+test('missionArtifactPaths keeps the run folder inside the root', () => {
+  const root = tempRoot();
+  try {
+    const messy = missionArtifact.missionArtifactPaths({ id: 'Ship it: now/please?' }, root);
+    assert.strictEqual(messy.relativeDir, 'atris/runs/Ship-it-now-please');
+    assert.strictEqual(messy.relativeIndexMd, 'atris/runs/Ship-it-now-please/index.md');
+    assert.strictEqual(messy.relativeIndexHtml, 'atris/runs/Ship-it-now-please/index.html');
+    assert.strictEqual(messy.relativeBlocksJson, 'atris/runs/Ship-it-now-please/blocks.json');
+    assert.strictEqual(messy.relativeRawJson, 'atris/runs/Ship-it-now-please/raw.json');
+    assert.strictEqual(messy.dir, path.join(root, 'atris', 'runs', 'Ship-it-now-please'));
+
+    const traversal = missionArtifact.missionArtifactPaths({ id: '../../etc/passwd' }, root);
+    assert.strictEqual(traversal.relativeDir, 'atris/runs/..-..-etc-passwd');
+    assert.strictEqual(path.basename(traversal.dir), '..-..-etc-passwd');
+    assert.ok(traversal.dir.startsWith(path.join(root, 'atris', 'runs') + path.sep));
+
+    assert.strictEqual(
+      missionArtifact.missionArtifactPaths({ id: '///' }, root).relativeDir,
+      'atris/runs/mission',
+    );
+    assert.strictEqual(
+      missionArtifact.missionArtifactPaths({}, root).relativeDir,
+      'atris/runs/mission',
+    );
+    assert.strictEqual(
+      missionArtifact.missionArtifactPaths({ slug: 'Night Shift' }, root).relativeDir,
+      'atris/runs/Night-Shift',
+    );
+    assert.strictEqual(
+      missionArtifact.missionArtifactPaths({ id: 'a'.repeat(200) }, root).relativeDir,
+      `atris/runs/${'a'.repeat(120)}`,
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeMissionArtifact writes the timeline, proof, and escaped page', () => {
+  const root = tempRoot();
+  try {
+    const objectiveWords = Array.from({ length: 40 }, (_, index) => `word${String(index).padStart(2, '0')}`);
+    const objective = objectiveWords.join(' ');
+    const mission = {
+      id: 'ship/alpha?',
+      objective,
+      owner: 'ada',
+      created_at: '2026-01-01T00:00:00.000Z',
+      completed_at: '2026-01-03T00:00:00.000Z',
+      native_goal_ack: {
+        objective: 'Show <landing> & "page"\'',
+        acknowledged_at: '2026-01-01T01:00:00.000Z',
+      },
+      xp_task: { ref: 'TASK-9' },
+      verifier: 'node --test decoy.test.js',
+      verifier_result: {
+        passed: true,
+        command: 'node --test test/alpha.test.js',
+        finished_at: '2026-01-02T12:00:00.000Z',
+      },
+    };
+    const proof = 'proofs/receipt.json';
+    fs.mkdirSync(path.join(root, 'proofs'), { recursive: true });
+    fs.writeFileSync(path.join(root, proof), JSON.stringify({
+      at: '2026-01-02T08:00:00.000Z',
+      result: {
+        summary: 'DECOY_RESULT_SUMMARY should not win',
+        tick: {
+          summary: 'landed the page',
+          atris2: { summary: 'DECOY_ATRIS2_SUMMARY', receipt_text: 'DECOY_RECEIPT_LINE is not the story' },
+          claude: { summary: 'DECOY_CLAUDE_SUMMARY' },
+        },
+      },
+    }), 'utf8');
+    const eventsDir = path.join(root, '.atris', 'state');
+    fs.mkdirSync(eventsDir, { recursive: true });
+    fs.writeFileSync(path.join(eventsDir, 'mission_events.jsonl'), [
+      JSON.stringify({ mission_id: 'other', type: 'mission_started', at: '1999-01-01T00:00:00.000Z' }),
+      'not-json',
+      '',
+      JSON.stringify({ mission_id: 'ship/alpha?', type: 'mission_started', at: '2026-01-04T00:00:00.000Z' }),
+      JSON.stringify({ mission_id: 'ship/alpha?', type: 'mission_task_spine_attached', at: '2026-01-01T02:00:00.000Z' }),
+      JSON.stringify({ mission_id: 'ship/alpha?', type: 'mission_started', at: '2026-01-01T00:00:00.000Z' }),
+    ].join('\n'), 'utf8');
+
+    const written = missionArtifact.writeMissionArtifact(mission, {
+      root,
+      proof,
+      completion: {
+        landing: {
+          happened: 'The page is live.',
+          checked: 'node --test test/alpha.test.js',
+        },
+      },
+      continuationGoal: {
+        mission: {
+          objective: 'Write the follow-up note',
+          created_at: '2026-01-03T01:00:00.000Z',
+        },
+      },
+    });
+
+    assert.deepStrictEqual(written, {
+      dir: 'atris/runs/ship-alpha',
+      index_md: 'atris/runs/ship-alpha/index.md',
+      index_html: 'atris/runs/ship-alpha/index.html',
+      blocks_json: 'atris/runs/ship-alpha/blocks.json',
+      raw_json: 'atris/runs/ship-alpha/raw.json',
+      timeline_count: 7,
+    });
+
+    const blocks = JSON.parse(fs.readFileSync(path.join(root, written.blocks_json), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(path.join(root, written.raw_json), 'utf8'));
+    const markdown = fs.readFileSync(path.join(root, written.index_md), 'utf8');
+    const html = fs.readFileSync(path.join(root, written.index_html), 'utf8');
+    const startedBody = `We named the outcome: ${objectiveWords.slice(0, 27).join(' ')}...`;
+
+    assert.strictEqual(blocks.schema, 'atris.mission_artifact_blocks.v1');
+    assert.strictEqual(blocks.mission_id, 'ship/alpha?');
+    assert.strictEqual(blocks.objective, objective);
+    assert.strictEqual(blocks.owner, 'ada');
+    assert.match(blocks.generated_at, /^\d{4}-\d{2}-\d{2}T/);
+    assert.strictEqual(blocks.landing.changed, 'The page is live.');
+    assert.strictEqual(blocks.landing.proof, proof);
+    assert.strictEqual(blocks.landing.artifact, written.index_html);
+    assert.strictEqual(
+      blocks.landing.next,
+      'Review the timeline and proof, then human-accept the task if it matches what you wanted.',
+    );
+    assert.deepStrictEqual(
+      blocks.blocks.map((block) => block.type),
+      ['landing', 'timeline', 'proof', 'next_action'],
+    );
+    assert.strictEqual(blocks.blocks[0].checked, 'node --test test/alpha.test.js');
+    assert.deepStrictEqual(
+      blocks.blocks[1].items.map((item) => ({
+        order: item.order,
+        title: item.title,
+        status: item.status,
+        at: item.at,
+      })),
+      [
+        { order: 1, title: 'Mission started', status: 'done', at: '2026-01-01T00:00:00.000Z' },
+        { order: 2, title: 'Goal set', status: 'done', at: '2026-01-01T01:00:00.000Z' },
+        { order: 3, title: 'Task claimed', status: 'done', at: '2026-01-01T02:00:00.000Z' },
+        { order: 4, title: 'Goal 1 done', status: 'done', at: '2026-01-02T08:00:00.000Z' },
+        { order: 5, title: 'Verifier passed', status: 'done', at: '2026-01-02T12:00:00.000Z' },
+        { order: 6, title: 'Next goal queued', status: 'next', at: '2026-01-03T01:00:00.000Z' },
+        { order: 7, title: 'Mission accomplished', status: 'done', at: '2026-01-03T00:00:00.000Z' },
+      ],
+    );
+    assert.strictEqual(blocks.blocks[1].items[0].body, startedBody);
+    assert.strictEqual(blocks.blocks[1].items[1].body, 'We set the visible goal: Show <landing> & "page"\'.');
+    assert.strictEqual(blocks.blocks[1].items[2].body, 'We attached TASK-9 to ada.');
+    assert.strictEqual(blocks.blocks[1].items[3].body, 'We produced landed the page.');
+    assert.strictEqual(blocks.blocks[1].items[3].meaning, 'The inspectable proof is proofs/receipt.json.');
+    assert.strictEqual(
+      blocks.blocks[1].items[4].body,
+      'We checked it with node --test test/alpha.test.js.',
+    );
+    assert.strictEqual(
+      blocks.blocks[1].items[4].meaning,
+      'The proof is not just a claim; it passed the recorded check.',
+    );
+    assert.strictEqual(
+      blocks.blocks[1].items[5].body,
+      'Atris queued the next mission: Write the follow-up note.',
+    );
+    assert.deepStrictEqual(
+      blocks.blocks[2].links.map((link) => link.label),
+      ['Timeline page', 'Markdown', 'Blocks', 'Raw', 'Machine receipt'],
+    );
+    assert.strictEqual(blocks.blocks[2].links[4].path, proof);
+
+    assert.strictEqual(raw.schema, 'atris.mission_artifact_raw.v1');
+    assert.strictEqual(raw.generated_at, blocks.generated_at);
+    assert.strictEqual(raw.proof, proof);
+    assert.strictEqual(raw.proof_receipt.result.tick.summary, 'landed the page');
+    assert.strictEqual(raw.events.length, 3);
+    assert.strictEqual(raw.events[0].at, '2026-01-01T00:00:00.000Z');
+    assert.strictEqual(raw.continuation_goal.mission.objective, 'Write the follow-up note');
+    assert.ok(fs.readFileSync(path.join(root, written.blocks_json), 'utf8').endsWith('\n'));
+
+    assert.ok(markdown.startsWith('# Mission timeline\n\n'));
+    assert.ok(markdown.includes(objective));
+    assert.ok(markdown.includes(startedBody));
+    assert.ok(markdown.includes('- Machine receipt: `proofs/receipt.json`'));
+    assert.ok(markdown.includes('## Next'));
+    assert.ok(!markdown.includes('DECOY_RESULT_SUMMARY'));
+    assert.ok(!markdown.includes('DECOY_RECEIPT_LINE'));
+    assert.ok(!markdown.includes('1999-01-01'));
+
+    assert.ok(html.startsWith('<!doctype html>'));
+    assert.ok(html.includes(`<p class="objective">${objective}</p>`));
+    assert.ok(html.includes('We set the visible goal: Show &lt;landing&gt; &amp; &quot;page&quot;&#39;.'));
+    assert.ok(!html.includes('Show <landing>'));
+    assert.ok(html.includes('<p class="next">Review the timeline and proof, then human-accept the task if it matches what you wanted.</p>'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('writeMissionArtifact records a saved proof when no verifier ran', () => {
+  const root = tempRoot();
+  try {
+    const mission = {
+      id: 'plain',
+      objective: 'Save the note',
+      owner: 'sam',
+      created_at: '2026-02-01T00:00:00.000Z',
+      completed_at: '2026-02-02T00:00:00.000Z',
+      completion_gate: { source: 'no_verifier' },
+    };
+    const written = missionArtifact.writeMissionArtifact(mission, { root });
+    const blocks = JSON.parse(fs.readFileSync(path.join(root, written.blocks_json), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(path.join(root, written.raw_json), 'utf8'));
+    const items = blocks.blocks.find((block) => block.type === 'timeline').items;
+    const links = blocks.blocks.find((block) => block.type === 'proof').links;
+
+    assert.strictEqual(written.timeline_count, 3);
+    assert.deepStrictEqual(items.map((item) => item.title), [
+      'Mission started',
+      'Proof file saved',
+      'Mission accomplished',
+    ]);
+    assert.strictEqual(items[0].at, '2026-02-01T00:00:00.000Z');
+    assert.strictEqual(items[1].status, 'watch');
+    assert.strictEqual(items[1].body, 'We saved the proof file for this completed mission.');
+    assert.strictEqual(
+      items[1].meaning,
+      'This is ready for human inspection; repeat runs should save the same check command every time.',
+    );
+    assert.strictEqual(items[1].at, null);
+    assert.strictEqual(items[2].body, 'Save the note is complete.');
+    assert.strictEqual(
+      blocks.landing.next,
+      'Review the timeline and proof, then pick the next customer-facing move.',
+    );
+    assert.strictEqual(blocks.landing.changed, 'Save the note is complete.');
+    assert.strictEqual(blocks.landing.proof, null);
+    assert.deepStrictEqual(links.map((link) => link.label), [
+      'Timeline page',
+      'Markdown',
+      'Blocks',
+      'Raw',
+    ]);
+    assert.deepStrictEqual(raw.events, []);
+    assert.strictEqual(raw.proof_receipt, null);
+    assert.strictEqual(raw.proof, '');
+    assert.ok(!fs.existsSync(path.join(root, '.atris', 'state', 'mission_events.jsonl')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/roster-markdown-lib.test.js ----
+{
+const {
+  ROSTER_NOTE,
+  ROSTER_MARKDOWN_TEMPLATE,
+  scanRosterMarkdown,
+  jobSections,
+  replaceJobSection,
+  rewriteRosterValues,
+  joinLines,
+} = require('../lib/roster-markdown');
+
+test('scan sorts lines into jobs, workers, team, notes, and comments', () => {
+  const scan = scanRosterMarkdown([
+    '# roster',
+    '',
+    '> a note for me',
+    '<!-- skip me',
+    'still skip -->',
+    'build: opus 5.5',
+    'just words',
+    '- a bullet note',
+    '-x',
+    '',
+    '## small build',
+    '- haiku',
+    '- codex, effort: medium',
+    'a free note stays',
+    '',
+    '## team',
+    'researcher: search',
+    '- judge: opus 5.5',
+    '- lone bullet no colon',
+    '',
+  ].join('\n'));
+
+  assert.equal(scan.newline, '\n');
+  assert.deepEqual(scan.headings.map((h) => [h.title, h.level, h.section]), [
+    ['roster', 1, 'jobs'],
+    ['small build', 2, 'job'],
+    ['team', 2, 'team'],
+  ]);
+
+  const entries = scan.entries.map((e) => ({
+    line: e.lineNumber, section: e.section, name: e.name, value: e.value, dashed: e.dashed, malformed: e.malformed,
+  }));
+  assert.deepEqual(entries, [
+    { line: 6, section: 'jobs', name: 'build', value: 'opus 5.5', dashed: false, malformed: false },
+    { line: 7, section: 'jobs', name: '', value: '', dashed: false, malformed: true },
+    { line: 12, section: 'job', name: '', value: 'haiku', dashed: true, malformed: false },
+    { line: 13, section: 'job', name: '', value: 'codex, effort: medium', dashed: true, malformed: false },
+    { line: 17, section: 'team', name: 'researcher', value: 'search', dashed: false, malformed: false },
+    { line: 18, section: 'team', name: 'judge', value: 'opus 5.5', dashed: true, malformed: false },
+  ]);
+
+  const workers = scan.entries.filter((e) => e.section === 'job');
+  assert.equal(workers[0].heading, 'small build');
+  assert.equal(workers[0].headingIndex, scan.headings[1].index);
+});
+
+test('scan detects CRLF and reports headings and entries the same way', () => {
+  const scan = scanRosterMarkdown('# roster\r\nbuild: codex\r\n');
+  assert.equal(scan.newline, '\r\n');
+  assert.deepEqual(scan.lines, ['# roster', 'build: codex', '']);
+  assert.equal(scan.entries.length, 1);
+  assert.equal(scan.entries[0].name, 'build');
+  assert.equal(scan.entries[0].value, 'codex');
+});
+
+test('jobSections returns each job heading with its workers and end index', () => {
+  const scan = scanRosterMarkdown([
+    '# roster',
+    'build: codex',
+    '',
+    '## review',
+    '- claude code',
+    '- haiku',
+    '',
+    '## team',
+    'j: search',
+  ].join('\n'));
+  const sections = jobSections(scan);
+  assert.equal(sections.length, 1);
+  assert.equal(sections[0].heading.title, 'review');
+  assert.equal(sections[0].end, scan.headings.find((h) => h.title === 'team').index);
+  assert.deepEqual(sections[0].workers.map((w) => w.value), ['claude code', 'haiku']);
+});
+
+test('replaceJobSection swaps only the matched job worker lines', () => {
+  const out = replaceJobSection([
+    '# roster',
+    '',
+    '## build',
+    '- claude code, model: opus 5.5',
+    '- codex',
+    '',
+    '## team',
+    '- researcher: search',
+    '',
+  ].join('\n'), { matches: (t) => t === 'build', heading: '## build', lines: ['- cursor'] });
+  assert.equal(out, [
+    '# roster',
+    '',
+    '## build',
+    '- cursor',
+    '',
+    '## team',
+    '- researcher: search',
+    '',
+  ].join('\n'));
+});
+
+test('replaceJobSection adds a new job before the team and removes a job cleanly', () => {
+  const base = [
+    '# roster',
+    '',
+    '## build',
+    '- cursor',
+    '',
+    '## review',
+    '- codex',
+    '',
+    '## team',
+    '- j: search',
+    '',
+  ].join('\n');
+
+  const added = replaceJobSection(base, { matches: (t) => t === 'search', heading: '## search', lines: ['- haiku'] });
+  assert.equal(added, [
+    '# roster',
+    '',
+    '## build',
+    '- cursor',
+    '',
+    '## review',
+    '- codex',
+    '',
+    '## search',
+    '- haiku',
+    '',
+    '## team',
+    '- j: search',
+    '',
+  ].join('\n'));
+
+  const removed = replaceJobSection(base, { matches: (t) => t === 'build', lines: null });
+  assert.equal(removed, [
+    '# roster',
+    '',
+    '## review',
+    '- codex',
+    '',
+    '## team',
+    '- j: search',
+    '',
+  ].join('\n'));
+});
+
+test('replaceJobSection on empty text starts from the template and renames keeping a trailing note', () => {
+  const blank = replaceJobSection('   ', { matches: () => false, heading: '## build', lines: ['- codex'] });
+  assert.equal(blank, `# roster\n\n${ROSTER_NOTE}\n\n## build\n- codex\n`);
+  assert.equal(blank.startsWith(ROSTER_MARKDOWN_TEMPLATE.join('\n')), true);
+
+  const renamed = replaceJobSection([
+    '# roster',
+    '',
+    '## build <!-- from last week -->',
+    '- cursor',
+    '',
+  ].join('\n'), { matches: (t) => t.startsWith('build'), heading: '## build (renamed)', lines: ['- codex'] });
+  assert.equal(renamed, [
+    '# roster',
+    '',
+    '## build (renamed) <!-- from last week -->',
+    '- codex',
+    '',
+  ].join('\n'));
+});
+
+test('rewriteRosterValues rewrites chosen entries in place and keeps indent', () => {
+  const out = rewriteRosterValues([
+    '# roster',
+    '  build: opus 5.5',
+    '',
+    '## build',
+    '  - claude code',
+    '- codex',
+    '',
+  ].join('\n'), (entry) => {
+    if (entry.name === 'build') return 'build: codex';
+    if (entry.section === 'job' && entry.value === 'codex') return '- haiku';
+    return undefined;
+  });
+  assert.equal(out, [
+    '# roster',
+    '  build: codex',
+    '',
+    '## build',
+    '  - claude code',
+    '- haiku',
+    '',
+  ].join('\n'));
+});
+
+test('joinLines always ends the text with the chosen newline', () => {
+  assert.equal(joinLines(['a', 'b'], '\n'), 'a\nb\n');
+  assert.equal(joinLines(['a', ''], '\n'), 'a\n');
+  assert.equal(joinLines(['a', 'b'], '\r\n'), 'a\r\nb\r\n');
+});
+}

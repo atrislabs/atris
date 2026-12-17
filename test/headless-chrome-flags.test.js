@@ -187,8 +187,33 @@ test('the gm phone trace quits its chrome with every process it started, so one 
   assert.ok(open <= pipes, `its stderr is let go: ${open} pipes open, ${pipes} before`);
 });
 
+test('a missing browser fails the check at launch', async () => {
+  await assert.rejects(gmTrace.launch(path.join(__dirname, 'missing-browser')), { code: 'ENOENT' });
+});
+
 const REAL_CHROME = gmTrace.findChrome();
-test('the gm phone trace\'s real chrome quits whole: nothing left in its process group and its stderr closed', { skip: (!REAL_CHROME && 'no chrome on this machine') || posix.skip, timeout: 120000 }, async () => {
+const realBrowser = { skip: (!REAL_CHROME && 'no chrome on this machine') || posix.skip, timeout: 120000 };
+test('a browser that closes during a check rejects pending and later requests', realBrowser, async (t) => {
+  const request = globalThis.fetch;
+  let discoveryStopped = false;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    options.signal.onabort = () => { discoveryStopped = true; };
+    return request(url, options);
+  });
+  const chrome = await gmTrace.launch(REAL_CHROME);
+  t.after(() => chrome.close());
+  const pending = chrome.send('Runtime.evaluate', { expression: 'window.pending = new Promise(() => {})', awaitPromise: true });
+  const disconnected = /chrome exited|devtools socket|chrome closed/i;
+  await Promise.all([
+    assert.rejects(pending, disconnected),
+    chrome.send('Browser.close').catch(err => assert.match(err.message, disconnected)),
+  ]);
+  await assert.rejects(chrome.send('Page.enable'), disconnected);
+  assert.ok(discoveryStopped, 'the socket preserved the discovery listener');
+  assert.deepEqual(await untilGone(chrome.pid), []);
+});
+
+test('the gm phone trace\'s real chrome quits whole: nothing left in its process group and its stderr closed', realBrowser, async () => {
   const pipes = pipesOpen();
   const chrome = await gmTrace.launch(REAL_CHROME);
   try {

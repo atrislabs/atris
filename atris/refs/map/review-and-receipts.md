@@ -2,6 +2,26 @@
 
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+`buildVerifiedProof` in `lib/task-proof.js` and `writeTaskReceipt` in `lib/task-receipt.js` run checks with the worker's tools. A login profile can change which Git runs during review. Keep the mission guard first when selecting Node. The two paths share a regression test in `test/task-receipt.test.js`.
+
+Before a project's first commit, `readyTask` in `lib/task-db.js` lets a local check in the project folder go to a person. `submittedCheckout` in `lib/task-receipt.js` confirms the initial branch and absence of Git refs. It records uncommitted work so automatic approval stays blocked. A named copy, pull request or known starting commit still needs a revision. See `test/falsifier-probe.test.js`.
+
+The first submission records the copy even if another teammate claimed the task. `openPullRequestRefusal` checks the recorded teammate branch for a merge. In `lib/job-code-verify.js`, `jobCode` keeps a checked submission on its recorded commit even when the task began there. See `test/golden-path-e2e.test.js` and `test/job-code-verify-lib.test.js`.
+
+For a job handed in on the project's starting commit, `reverifyBeforeLanding` in `commands/task/landing/landing.js` also checks later changes in the same branch before acceptance. A failure on uncommitted edits stays separate from the saved commit. See `test/autoland.test.js`.
+
+When a second check fails on a submitted commit, `submittedFailure` in `commands/task/landing/landing.js` names the version it checked. A change to the main branch allows another check. Only a new submission can replace that version. Run `node --test test/certify-no-starve.test.js test/job-code-verify-lib.test.js test/certify-job-code.test.js`.
+
+For a worker handoff, `readyWorkRoot` in `commands/task/landing/landing.js` resolves the copy for both `task ready` and `task receipt`. The check runs there and saves its result in the caller's project. `runWithTestSelection` in `lib/task-proof.js` uses the per-file counts from `lib/node-test-selection.cjs` so an empty match cannot pass as a test. `openPullRequestRefusal` in `lib/auto-accept-certified.js` checks the recorded pull request or the teammate’s commit against the project. A note alone cannot prove a merge or hold a task.
+
+After a merge, `task ready --work-root <copy> --files <paths> --merge-commit <full hash>` can review the submitted lines in the original clean copy. In `lib/auto-accept-certified.js`, `mergedCandidateLines` checks the main branch history, both parents, the entire tree and coverage of every declared file. A mismatch keeps the full file check when the normal diff is empty. See `test/task-ready-work-root.test.js`.
+
+The review event keeps the full list in `submitted_files` when the displayed list is shorter. For an older receipt, repeat the complete list on the next check. A local shell check can be replaced by a direct check on the same clean commit. A dirty handoff or a check against another revision stays on hold.
+
+`reviewSummaryWithVerificationChat` in `commands/task/review-evidence/review-evidence.js` records the current hold in the task projection. The task card, board and review queue read the same reason. A fresh read checks the branch again after a merge.
+
+In a verification command, leading Node test selectors after a script name or npm's `--` request a matching run. Use `node check.js --test-name-pattern=parser` to forward a filter. The wrapper must run Node tests with that selection and a matching test must pass. The same rule covers `--test-skip-pattern`, `--test-only` and `--test-shard` with or without a leading `--test`. To pass those flags as ordinary data, use `node tool.js -- --test-name-pattern=example` or `npm run tool -- -- --test-name-pattern=example`. Internal scripts started by an ordinary Node program have no forwarding requirement of their own.
+
 ## Search shortcuts: Modular commands
 
 ```bash

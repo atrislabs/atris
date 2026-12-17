@@ -1,20 +1,25 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
+For release checks on a busy computer, see [release test load](map/release-and-tests.md#release-test-load).
+
+For interviews in temporary projects, see [interview context](map/boot-and-first-minute.md#interview-context).
+
 The short routing table is `atris/MAP.md`. This page points to one note per area, each with refs that name the file and the function, plus `rg` search shortcuts. Open only the note your work touches. `atris doc-health` checks every ref in these notes and `atris doc-health --fix-refs` pins old line refs to their function names.
 
 - How `bin/atris.js` routes commands, the plain-English entry, flag parsing, chat and the ax app. Open [cli-entry.md](map/cli-entry.md) when you change how a command is dispatched, parsed or named.
 - What runs when a session starts: activate, brain, setup, the first-minute view and the context gatherer. Open [boot-and-first-minute.md](map/boot-and-first-minute.md) when you touch session start, activation or the first screen a person sees.
 - Login and logout, tokens and refresh, the API client, config files, the auto update check and portable local roots. Open [auth-and-config.md](map/auth-and-config.md) when you touch sign-in, credentials, API calls or where local state lives.
 - The task database, claims, the task plane, task production readiness and returned jobs. Open [tasks.md](map/tasks.md) when you change how tasks are created, claimed, released or closed.
-- Verification, code review, receipts, scorecards and the auto-accept gate. Open [review-and-receipts.md](map/review-and-receipts.md) when you change how work is checked, certified or proven.
+- Open [review-and-receipts.md](map/review-and-receipts.md) for verification, code review, receipts, scorecards and automatic approval. Check `runWithTestSelection` for named tests, `submittedFailure` for retry guidance, `submittedCheckout` for work before the first commit, `openPullRequestRefusal` for a submission and `mergedCandidateLines` for review after merge.
 - Autoland and its hourly pass, the landing contract, member worktrees and merge queues. Open [landing.md](map/landing.md) when you change how finished work lands on main or how cleanup protects local edits and their branches.
-- Releases, version checks, publish and the balanced CI test groups. Open [release-and-tests.md](map/release-and-tests.md) when you cut a release or change how tests are grouped and run.
+- Releases, version checks, browser checks and the balanced CI test groups. Open [release-and-tests.md](map/release-and-tests.md) when you cut a release, investigate a browser that closed early or change how tests run.
 - Open [missions.md](map/missions.md) for the mission runtime, rooms, runners, ledgers, protected lanes and late pings. In `commands/mission.js`, `findActiveTwinMission` matches campaign and proposal IDs. Manual ticks check `campaignGate` before running the verifier. Check with `node --test test/campaign-manual-missions.test.js test/mission-dedup.test.js`.
 - Human-facing missions, goals, the overnight runner and the Codex goal bridge. Open [human-missions-and-goals.md](map/human-missions-and-goals.md) when you work on goals a person sets or the overnight runner.
 - Open [campaigns.md](map/campaigns.md) for judges, traces, loops, cadence and learning reports. For `campaign show`, `commands/campaign.js` uses `parseCampaignSelector` in `lib/dashboard-links.js` to read a local campaign by ID or dashboard link. Only plain output with seats reads other histories for ratings. `reportReader` shares the selected history with `summarizeStoreRsi` for one report. Test with `node --test test/campaign-dashboard-links.test.js test/campaign-show-reads.test.js test/campaign-rsi-reads.test.js`.
 - Autopilot and its legacy loop, the run front door, the pulse heartbeat, auto-advance and the wiki upkeep loop. Open [autopilot-and-loops.md](map/autopilot-and-loops.md) when you change an unattended loop or a tick.
 - Improve, RSI, experiments, bench, compile, lessons and project learnings. Open [improvement-and-learning.md](map/improvement-and-learning.md) when you change how the system scores itself, runs experiments or keeps lessons.
 - Member runs, wake announcements, goal loops, assigned jobs and member maintenance. Open [members.md](map/members.md) when you change how a team member is woken, run or handed work.
+- For repeat failures and missing actions in recent logs, see `collectAutoImproverLogSignals` in [members.md](map/members.md).
 - The fleet that runs many members at once, the orb and zen. Open [fleet.md](map/fleet.md) when you change how parallel members are dispatched or summarized.
 - The engine registry, engine resource readings and cleanup, runner commands, model aliases, dispatch settings and independent mission reviews. Open [engines.md](map/engines.md) when you add an engine, change which model runs a job or debug a dispatch.
 - Computer account help and read-only model status use `runComputer` in `commands/computer.js` and `printStatus` in `commands/computer-login.js`. The existing subscription read supplies the provider and model. `modelSettingsUrl` in `lib/dashboard-links.js` links to the matching project. Check `node --test test/computer-login.test.js test/dashboard-links.test.js`.

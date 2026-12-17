@@ -66,13 +66,25 @@ function restrictedScratch(t) {
 }
 
 test('checkedCodeSha falls back to checkout when no distinct work commit exists', (t) => {
-  const { repo, sha } = fixture(t);
+  const { repo, sha, git } = fixture(t);
   assert.strictEqual(checkedCodeSha(null, repo), sha);
   assert.strictEqual(checkedCodeSha({ workspace_root: repo }, repo), sha);
-  assert.strictEqual(checkedCodeSha({ workspace_root: repo,
-    metadata: { start_commit: sha, work_commit: sha } }, repo), sha);
+  const legacy = { workspace_root: repo, metadata: { start_commit: sha, work_commit: sha } };
+  assert.strictEqual(checkedCodeSha(legacy, repo), sha);
   assert.strictEqual(checkedCodeSha({ workspace_root: repo,
     metadata: { work_commit: 'invalid' } }, repo), sha);
+  // Old reviews recorded only the starting SHA. Their next check still follows the checkout.
+  git('commit', '--allow-empty', '-qm', 'advance');
+  assert.strictEqual(checkedCodeSha(legacy, repo), git('rev-parse', 'HEAD'));
+});
+
+test('a checked submission at its starting commit cannot borrow a later file', (t) => {
+  const { repo, sha } = fixture(t);
+  const task = { workspace_root: repo, metadata: { start_commit: sha, work_commit: sha, work_dirty: false } };
+  fs.writeFileSync(path.join(repo, 'later.js'), 'module.exports = true;\n');
+  const run = runVerifyAtJobCode('node --check later.js', task, { root: repo });
+  assert.strictEqual(run.reason, 'verify_failed');
+  assert.strictEqual(run.code_source, 'work_commit');
 });
 
 test('missing work commit is reported without executing the verification command', (t) => {

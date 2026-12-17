@@ -64,7 +64,7 @@ function runCli(args, cwd, extraEnv = null) {
     ...process.env,
     ATRIS_SKIP_UPDATE_CHECK: '1',
     CI: 'true',
-    ATRIS_TASKS_DB: path.join(cwd, '.atris', 'fixture-tasks.db'),
+    ATRIS_TASKS_DB: path.join(cwd, '.atris', 'state', 'fixture-tasks.db'),
   };
   delete env.CLAUDECODE;
   delete env.CLAUDE_CODE_ENTRYPOINT;
@@ -151,7 +151,7 @@ function landedWorkTask(repo, title) {
   return certifiedVerifiedTask(repo, title, { verify: '', work: true });
 }
 
-function replaceLatestProof(repo, ref, proof) {
+function replaceLatestProof(repo, ref, proof, legacyVerify = '') {
   const task = projectionByRef(repo)[ref];
   assert.ok(task, 'task must exist before replacing its proof');
   const script = [
@@ -161,6 +161,7 @@ function replaceLatestProof(repo, ref, proof) {
     "  const row = sqlite.prepare('SELECT metadata FROM tasks WHERE id = ?').get(process.argv[2]);",
     "  const metadata = JSON.parse(row.metadata || '{}');",
     '  metadata.latest_agent_proof = process.argv[3];',
+    '  if (process.argv[4]) metadata.verify = process.argv[4];',
     "  sqlite.prepare('UPDATE tasks SET metadata = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(metadata), Date.now(), process.argv[2]);",
     '} finally {',
     '  sqlite.close();',
@@ -169,9 +170,10 @@ function replaceLatestProof(repo, ref, proof) {
   const seeded = spawnSync(process.execPath, [
     '-e',
     script,
-    path.join(repo, '.atris', 'fixture-tasks.db'),
+    path.join(repo, '.atris', 'state', 'fixture-tasks.db'),
     task.id,
     proof,
+    legacyVerify,
   ], {
     encoding: 'utf8',
     env: { ...process.env, NODE_NO_WARNINGS: '1' },
@@ -309,7 +311,7 @@ test('digest and alarm compose in plain language', () => {
 test('digest acceptance history is not capped by the compact done-task projection', () => {
   const { base, repo } = makeTempRepo();
   const taskDb = require('../lib/task-db');
-  const dbPath = path.join(repo, '.atris', 'fixture-tasks.db');
+  const dbPath = path.join(repo, '.atris', 'state', 'fixture-tasks.db');
   const db = taskDb.open(dbPath);
   try {
     const workspaceRoot = fs.realpathSync(repo);
@@ -721,7 +723,7 @@ test('live update receipt keeps the exact sent text when the daily digest is sen
   const sentTexts = [];
   try {
     for (const key of agentEnvKeys) delete process.env[key];
-    process.env.ATRIS_TASKS_DB = path.join(repo, '.atris', 'fixture-tasks.db');
+    process.env.ATRIS_TASKS_DB = path.join(repo, '.atris', 'state', 'fixture-tasks.db');
     const taskRef = landedWorkTask(repo, 'Make live landing messages auditable for operators');
     const policy = {
       enabled: true,
@@ -1156,6 +1158,8 @@ test('tick revises certified stale allowlisted verify instead of awarding reward
   const { base, repo } = makeTempRepo();
   try {
     fs.writeFileSync(path.join(repo, 'stale-proof.js'), 'const ok = 1;\n');
+    runGit(['add', 'stale-proof.js'], repo);
+    runGit(['commit', '-qm', 'Commit the initial passing check'], repo);
     const codeTask = certifiedVerifiedTask(repo, 'Stale proof must not land', {
       verify: 'node --check stale-proof.js',
     });
@@ -1173,6 +1177,9 @@ test('tick revises certified stale allowlisted verify instead of awarding reward
     assert.equal(byRef[codeTask].metadata.auto_accepted_at, undefined);
     assert.equal(byRef[codeTask].metadata.accepted_at, undefined);
     assert.match(byRef[codeTask].metadata.human_revision_note, /node --check stale-proof\.js \(exit 1\)/);
+    assert.match(byRef[codeTask].metadata.human_revision_note, /submitted commit passed.*later edits/i);
+    assert.equal(byRef[codeTask].metadata.verify_cache.code_source, 'checkout');
+    assert.equal(byRef[codeTask].metadata.verify_cache.code_sha, null);
   } finally {
     cleanupTempDir(base);
   }
@@ -1204,9 +1211,10 @@ test('tick lands certified allowlisted verify when the landing re-run passes', (
   }
 });
 
-test('one heartbeat runs an identical verifier once for every matching task', () => {
+for (const edited of [false, true]) test('one heartbeat shares identical checks across tasks, project edited = ' + edited, () => {
   const { base, repo } = makeTempRepo();
-  const marker = path.join(repo, 'shared-verify-runs.txt');
+  // Counting the checks must not itself add a change to the project.
+  const marker = path.join(base, 'shared-verify-runs.txt');
   try {
     const first = certifiedVerifiedTask(repo, 'First task shares a verifier', {
       verify: VERIFIED_DIFF_CHECK,
@@ -1217,6 +1225,7 @@ test('one heartbeat runs an identical verifier once for every matching task', ()
     const before = projectionByRef(repo);
     assert.equal(before[first].metadata.verify, VERIFIED_DIFF_CHECK);
     assert.equal(before[second].metadata.verify, VERIFIED_DIFF_CHECK);
+    if (edited) fs.writeFileSync(path.join(repo, 'new.txt'), 'local change\n');
     const fakeBin = path.join(base, 'fake-bin');
     const fakeGit = path.join(fakeBin, 'git');
     fs.mkdirSync(fakeBin, { recursive: true });
@@ -1244,7 +1253,7 @@ test('one heartbeat runs an identical verifier once for every matching task', ()
     const receipt = JSON.parse(sweep.stdout);
     assert.deepEqual(receipt.results.filter((row) => row.action === 'accepted').map((row) => row.ref).sort(), [first, second].sort());
     const runs = fs.readFileSync(marker, 'utf8').trim().split('\n').filter(Boolean).length;
-    assert.equal(runs, 1, JSON.stringify(receipt));
+    assert.equal(runs, edited ? 2 : 1, JSON.stringify(receipt));
   } finally {
     cleanupTempDir(base);
   }
@@ -1296,12 +1305,18 @@ test('tick never executes a non-allowlisted verify at landing — it bounces the
   const { base, repo } = makeTempRepo();
   try {
     const script = path.join(repo, 'unsafe-verify.sh');
-    fs.writeFileSync(script, '#!/usr/bin/env bash\nexit 0\n');
+    fs.writeFileSync(script, '#!/usr/bin/env bash\ntest -s README.md\n');
     fs.chmodSync(script, 0o755);
-    const codeTask = certifiedVerifiedTask(repo, 'Unsafe proof bounces instead of landing blind', {
-      verify: 'bash unsafe-verify.sh',
-    });
-    fs.writeFileSync(script, '#!/usr/bin/env bash\nexit 9\n');
+    runGit(['add', 'unsafe-verify.sh'], repo);
+    runGit(['commit', '-qm', 'Add a check the machine must never launch'], repo);
+    // Old certified jobs predate receipt binding. New jobs stop before a
+    // second pass can certify a command outside the allowlist.
+    const codeTask = certifiedTask(repo, 'Unsafe proof bounces instead of landing blind');
+    const old = runCli(['task', 'receipt', codeTask, '--verify', 'bash unsafe-verify.sh', '--json'], repo);
+    assert.equal(old.status, 0, old.stderr || old.stdout);
+    const record = JSON.parse(old.stdout);
+    replaceLatestProof(repo, codeTask, `[verified] \`${record.command}\` passed (exit 0)\nReceipt: ${record.receipt_path}`, record.command);
+    fs.writeFileSync(script, '#!/usr/bin/env bash\ntouch should-never-run\nexit 9\n');
 
     autoland.writePolicy(repo, { enabled: true, enabled_by: 'keshav', strict_verify: false });
     const tick = runCli(['autoland', 'tick', '--json'], repo);
@@ -1315,7 +1330,8 @@ test('tick never executes a non-allowlisted verify at landing — it bounces the
     const byRef = projectionByRef(repo);
     assert.notEqual(byRef[codeTask].status, 'done');
     assert.ok(!byRef[codeTask].metadata.auto_accepted_at);
-    assert.match(String(byRef[codeTask].metadata.human_revision_note || ''), /runnable verify/);
+    assert.match(String(byRef[codeTask].metadata.human_revision_note || ''), /runnable verify/, JSON.stringify(receipt));
+    assert.equal(fs.existsSync(path.join(repo, 'should-never-run')), false);
   } finally {
     cleanupTempDir(base);
   }
@@ -1349,9 +1365,11 @@ test('auto-accept-certified json includes unsafe verify blockers with a reason',
     const item = payload.queue.items.find(row => row.display_id === ref);
     assert.ok(item, JSON.stringify(payload.queue));
     assert.equal(item.queue_role, 'blocked');
-    assert.equal(item.reason, 'verify_command_not_allowed');
-    assert.equal(item.verify_command, 'true');
-    assert.equal(item.next_command, `atris task review-chat ${ref} --as codex-review`);
+    assert.equal(item.reason, 'verification_command_unsupported');
+    assert.equal(projectionByRef(repo)[ref].metadata.verify, 'true');
+    assert.equal(item.next_command, `atris task show ${ref}`);
+    assert.equal(item.accept_command, null);
+    assert.match(item.next_action_detail, /direct check/);
   } finally {
     cleanupTempDir(base);
   }
@@ -1864,6 +1882,8 @@ test('daily tick verifies planning missions after all linked repair tasks close'
   try {
     const missionId = 'mission-closed-task-planning';
     fs.writeFileSync(path.join(repo, 'proof.txt'), 'verifier can pass\n', 'utf8');
+    runGit(['add', 'proof.txt'], repo);
+    runGit(['commit', '-qm', 'Include the mission verifier input'], repo);
     const add = runCli([
       'task',
       'add',

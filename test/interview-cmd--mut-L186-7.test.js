@@ -33,7 +33,8 @@ test('interview without a subject opens an operator warm start', async (t) => {
 
   try {
     process.env.HOME = home;
-    process.chdir(home);
+    const nested = fs.mkdtempSync(path.join(home, 'nested-'));
+    process.chdir(nested);
     const { interviewCommand } = require('../commands/interview');
     const result = await interviewCommand(['--yes']);
 

@@ -19,6 +19,7 @@ const {
   missionVerifierHighLevelTestText,
 } = require('../commands/mission');
 const { withMissionFullJson, jsonErrorDetail } = require('./helpers/mission-json');
+const { scrubAgentEnv } = require('./helpers/agent-env');
 
 const repoRoot = path.resolve(__dirname, '..');
 const cliPath = path.join(repoRoot, 'bin', 'atris.js');
@@ -104,11 +105,8 @@ test('mission landing summary strips broken markdown before status renders it', 
 });
 
 function isolatedCliEnv(overrides = {}) {
-  const inherited = { ...process.env };
-  delete inherited.ATRIS_MISSION_DRIVER_DETACHED;
-  delete inherited.ATRIS_MISSION_DRIVER_PARENT_PID;
   return {
-    ...inherited,
+    ...scrubAgentEnv(),
     ATRIS_SKIP_UPDATE_CHECK: '1',
     ...overrides,
   };

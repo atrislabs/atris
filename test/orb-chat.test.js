@@ -57,10 +57,10 @@ test('stream lines are parsed whole and a partial line waits for the rest', () =
 
 test('say streams the words, prints numbered choices and saves the thread', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-chat-'));
-  const prevHome = process.env.ATRIS_TEST_STATE_DIR;
+  const prevHome = process.env.HOME;
   const prevToken = process.env.ATRIS_TOKEN;
   const prevFetch = globalThis.fetch;
-  process.env.ATRIS_TEST_STATE_DIR = home;
+  process.env.HOME = home;
   process.env.ATRIS_TOKEN = 'test-token';
   const sse = [
     'data: {"type":"text_delta","content":"Send Brandon first."}',
@@ -87,7 +87,7 @@ test('say streams the words, prints numbered choices and saves the thread', asyn
     assert.strictEqual(saved.messages.length, 2);
   } finally {
     globalThis.fetch = prevFetch;
-    if (prevHome === undefined) delete process.env.ATRIS_TEST_STATE_DIR; else process.env.ATRIS_TEST_STATE_DIR = prevHome;
+    if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
     if (prevToken === undefined) delete process.env.ATRIS_TOKEN; else process.env.ATRIS_TOKEN = prevToken;
     fs.rmSync(home, { recursive: true, force: true });
   }

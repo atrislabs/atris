@@ -137,7 +137,8 @@ rg "Agent Contract|Universal Agent|OpenClaw" AGENTS.md .cursorrules commands/ini
 - `atris/skills/copy-editor/SKILL.md`: Repo-owned anti-slop copy editor skill, including memo-specific slop gate
 - `atris/skills/clean-copy/SKILL.md`: Repo-owned skill for cutting interface copy that should not exist, before any rewording
 - `atris/skills/feature-folders/SKILL.md`: Repo-owned skill for splitting a giant source file into owned feature folders with a byte-for-byte rebuild proof
-- `commands/skill.js` and `test/skill-audit-codeblocks.test.js` - Skill audit checks and code-block XML regression coverage
+- `atris/skills/notebook-shorthand/SKILL.md`: Repo-owned skill for turning a video, article or script into a one-page cheat sheet made to be copied by hand
+- `commands/skill.js` and `test/generated-line-regressions.test.js` - Skill audit checks and code-block XML regression coverage
 - `atris skill eval <skill-path>` routes through `commands/skill-eval.js`, runs an independent bench engine in a neutral temporary directory, and appends an `atris.skill_eval.v1` row to `.atris/state/scorecards.jsonl`
 - `lib/skill-eval-gate.js` finds changed `SKILL.md` files and requires a newer passing receipt whose judge differs from the worker model; `lib/auto-accept-certified.js` runs it through the shared landing hygiene gate
 - `test/skill-eval-gate.test.js` covers missing, stale, valid, unrelated-diff, and same-worker receipt behavior

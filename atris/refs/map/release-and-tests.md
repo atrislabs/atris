@@ -2,11 +2,24 @@
 
 Releases, version checks, publish and the balanced CI test groups. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+## Browser checks
+
+In `scripts/gm-phone-trace.js`, `launch` owns the Chrome process group and its connection.
+When the browser exits or the connection breaks, `devtoolsCommands` rejects pending and future requests so `onPhone` can close its local server.
+Run `node --test test/headless-chrome-flags.test.js` to check startup, disconnects and cleanup.
+
 ## Search shortcuts: Modular commands
 
 ```bash
 rg "releaseAtris|releasePreflight|release preflight" commands/release.js bin/atris.js test/release-preflight.test.js  # Release command plus pre-tag preflight
 ```
+
+## Release test load
+
+Use `atris release preflight --test-concurrency 1` to run one Node test file at a time. This is useful when several files start Chrome at once.
+`runFullTestSuite` in `commands/release.js` runs the full `npm test` command with CI enabled. Omitting the option keeps the default parallelism.
+The check rejects an attempt to run the same package’s tests from inside its own test script.
+Run `node --test test/release-preflight.test.js` to check both passing and failing releases.
 
 ## Choosing CI tests
 
@@ -87,6 +100,7 @@ The task list limit cases in `test/commands-6.test.js` create the first row thro
 
 ## Balanced GitHub test groups and review resilience
 
+- `scripts/ci-ordered-tests.js:10` reports one timing per test file in Actions. Node 22 and early Node 24 report the file under `file`, newer versions also supply `entryFile`. Check the runner with `node --test test/ci-test-shard.test.js`.
 - `scripts/ci-test-shard.js:15` discovers the Node 24 default test patterns, excluding node_modules. `scripts/ci-test-shard.js:22` assigns every discovered file once, largest measured cost first, to the lightest of eight groups using `test/ci-file-durations.json`. `scripts/ci-ordered-tests.js` runs the assigned files through the Node test API in that order instead of the CLI's alphabetical order. The same file isolation, command-test splitting, and failure status remain. `test/ci-test-shard.test.js` compares eight real child runs with native discovery.
 - `scripts/gm-phone-layout.js` waits for the phone layout to settle before measuring it. `test/gm-phone-session.test.js:10` keeps all 100 cards in one browser session in a separate file so it can run alongside the other phone health checks.
 - **Unavailable second review:** `commands/mission.js` records a passed build check followed by an unavailable reviewer as `review unavailable`; `lib/roster-runs.js`, `lib/roster-suggest.js`, `lib/roster-swap.js`, and `lib/router-brain.js` display or exclude it from builder scoring. Regression: `test/mission-review-unavailable.test.js`.

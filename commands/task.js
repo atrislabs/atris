@@ -29,6 +29,7 @@ const {
   parseVerifyChain,
   parseVerifyCommand,
   runVerifyCommand,
+  runVerifyCommandCached,
   DENIED_TAGS,
   protectedLaneOf,
 } = require('../lib/auto-accept-certified');
@@ -638,6 +639,7 @@ require('./task/core/core.js').bindMain({
   reviewIntegrity, scopedWorkspaceRoot, failTask, readProjectionFile,
 });
 require('./task/review-evidence/review-evidence.js').bindMain({
+  openPullRequestRefusal, plainLandingReason,
   hasFlag, evaluateAutoAccept, isAutoCertifyVerifyCommandAllowed, extractReceiptEvidence,
   reviewIntegrity, isRetiredFillerReason, landingWhyClause, DEFAULT_OWNER,
   AGENT_CERTIFICATION_REVIEW_PASSES, PROOF_BOUNDARY_BLOCKED_ACTION, MISSION_XP_END_TO_END_REASON,
@@ -763,7 +765,7 @@ require('./task/closing/closing.js').bindMain({
 require('./task/landing/landing.js').bindMain({
   fs, execSync, path, hasFlag, compactSuccessPayload, printCliJson, candidatePolicyGate,
   declaredCandidatePathValues, evaluateAutoAccept, isAgentCertified,
-  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand,
+  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand, runVerifyCommandCached,
   DENIED_TAGS, protectedLaneOf, evaluateAcceptVerify, nonFalsifyingIssue, checkedCodeSha,
   mainLineSha, runVerifyAtJobCode, proveTaskLanding, extractReceiptEvidence, reviewIntegrity,
   DEFAULT_OWNER, MISSION_XP_END_TO_END_REASON, getTaskDb, flag, scopedWorkspaceRoot,

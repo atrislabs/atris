@@ -17,7 +17,7 @@ test('task chat updates do not become the mission prompt', async () => {
   let taskDb;
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = fs.mkdtempSync(path.join(root, 'home-'));
     process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
     process.chdir(root);
     fs.mkdirSync(path.join(root, 'atris'));

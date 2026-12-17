@@ -8,7 +8,7 @@
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let fs, execSync, path, hasFlag, compactSuccessPayload, printCliJson, candidatePolicyGate,
   declaredCandidatePathValues, evaluateAutoAccept, isAgentCertified,
-  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand,
+  isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand, runVerifyCommandCached,
   DENIED_TAGS, protectedLaneOf, evaluateAcceptVerify, nonFalsifyingIssue, checkedCodeSha,
   mainLineSha, runVerifyAtJobCode, proveTaskLanding, extractReceiptEvidence, reviewIntegrity,
   DEFAULT_OWNER, MISSION_XP_END_TO_END_REASON, getTaskDb, flag, scopedWorkspaceRoot,
@@ -29,7 +29,7 @@ function bindMain(deps) {
   ({
     fs, execSync, path, hasFlag, compactSuccessPayload, printCliJson, candidatePolicyGate,
     declaredCandidatePathValues, evaluateAutoAccept, isAgentCertified,
-    isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand,
+    isAutoCertifyVerifyCommandAllowed, openPullRequestRefusal, parseVerifyChain, runVerifyCommand, runVerifyCommandCached,
     DENIED_TAGS, protectedLaneOf, evaluateAcceptVerify, nonFalsifyingIssue, checkedCodeSha,
     mainLineSha, runVerifyAtJobCode, proveTaskLanding, extractReceiptEvidence, reviewIntegrity,
     DEFAULT_OWNER, MISSION_XP_END_TO_END_REASON, getTaskDb, flag, scopedWorkspaceRoot,
@@ -200,7 +200,7 @@ function cmdAcceptGroup(args) {
 }
 
 // --work-root <path>, or ATRIS_WORK_ROOT only when the flag is absent. Nothing named gives
-// undefined. The job then records the main folder's commit as before. A flag that is present
+// undefined. The job then records the builder's checkout when it belongs to the project. A flag that is present
 // but empty is an error, never a quiet fall back to the env var. A relative path resolves
 // from the current folder. The folder must be a real checkout with a commit, because that
 // commit is what the job records.
@@ -256,7 +256,7 @@ function cmdReady(args) {
     failTask('atris task ready', !id ? 'missing_id' : 'proof_required', usage);
   }
   // The copy the builder actually built in. Its commit is the one the job records.
-  // Without it the job records the main folder's commit, as before.
+  // Without an explicit copy, readyTask checks the builder's working directory.
   const workRoot = readyWorkRoot(args);
   // Two ways to prove: --proof "<note>" (claimed, pattern-checked) or
   // --verify "<command>" which actually RUNS the command and gates ready on exit 0.
@@ -315,10 +315,29 @@ function cmdReady(args) {
     readyTarget = { taskDb, db, taskId, beforeTask };
     return readyTarget;
   };
+  function rejectCheck(reason, detail, receipt, ...lines) {
+    if (wantsJson(args)) {
+      // The command may have exited zero without testing the work. Report
+      // the decision separately and leave raw output in the saved receipt.
+      printJson({
+        ok: false, command: 'atris task ready', reason, detail,
+        selected_ref: id, task_id: readyTarget?.taskId ?? null,
+        receipt_path: receipt?.receiptPath ?? null,
+        exit: receipt?.exit ?? null, signal: receipt?.signal ?? null,
+        ...(receipt?.error_code ? { error_code: receipt.error_code } : {}),
+        ...(receipt?.error_code === 'ETIMEDOUT' ? { timeout_ms: receipt.timeout_ms } : {}),
+      });
+    } else {
+      for (const line of lines) if (line) console.error(line);
+      if (receipt?.receiptPath && reason !== 'non_falsifying_verify') console.error('receipt: ' + receipt.receiptPath);
+    }
+    process.exit(1);
+  }
   // The start of the proof written once the verifier passes. It is built from the flags alone. A
   // proof that names a command the verifier did not run is refused before the verifier runs. The
   // command's output and the receipt path follow it. Then the same check runs again on the whole
   // proof.
+  let checked;
   const verifiedLead = usedVerify
     ? `[verified] \`${verifyFlag}\` passed (exit 0)${proof.trim() ? `, ${proof.trim()}` : ''}`
     : '';
@@ -327,11 +346,10 @@ function cmdReady(args) {
       const { classifyVerifier } = require('../../../lib/verifier-quality');
       const quality = classifyVerifier(verifyFlag);
       if (!quality.ok) {
-        console.error(`atris task ready: weak verifier, ${quality.reason}`);
-        console.error(`  command: ${verifyFlag}`);
-        console.error('  allowlisted examples: node --test, npm test, git diff --check, node --check, rg <symbol>');
-        console.error('  or pass --no-falsify-check to accept anyway.');
-        process.exit(1);
+        rejectCheck('weak_verifier', quality.reason, null,
+          `atris task ready: weak verifier, ${quality.reason}`, `  command: ${verifyFlag}`,
+          '  allowlisted examples: node --test, npm test, git diff --check, node --check, rg <symbol>',
+          '  or pass --no-falsify-check to accept anyway.');
       }
     }
     requireRanNamedProofCommand('atris task ready', verifiedLead, usedVerify);
@@ -344,29 +362,26 @@ function cmdReady(args) {
     const { writeTaskReceipt } = require('../../../lib/task-receipt');
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
-    const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
+    const receipt = writeTaskReceipt({
+      taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
+      checkCanFail: !hasFlag(args, '--no-falsify-check'),
+    });
+    checked = { ...receipt.checked, command: receipt.cmd };
+    if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
+      rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
+        receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
+    }
+    if (receipt.reason === 'non_falsifying_verify') {
+      rejectCheck(receipt.reason, receipt.error, receipt,
+        `atris task ready: this check cannot fail, ${receipt.error}`, `  command: ${verifyFlag}`,
+        '  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
+    }
     if (!receipt.passed) {
       const detail = receipt.exit != null ? ` (exit ${receipt.exit})` : (receipt.signal ? ` (signal ${receipt.signal})` : '');
-      console.error(`atris task ready: verifier failed${detail}: ${verifyFlag}`);
-      if (receipt.output) console.error(receipt.output);
-      else if (receipt.error) console.error(receipt.error);
-      if (receipt.receiptPath) console.error(`receipt: ${receipt.receiptPath}`);
-      process.exit(1);
+      rejectCheck(receipt.reason || 'verifier_failed', receipt.error || 'verifier failed' + detail, receipt,
+        `atris task ready: verifier failed${detail}: ${verifyFlag}`, receipt.output || receipt.error);
     }
-    // Exit 0 says the check passed. It does not say the check could have
-    // failed. Run it again with none of the work present: a check anchored to
-    // this codebase fails there, and one that passes anywhere passes there too.
-    if (!hasFlag(args, '--no-falsify-check')) {
-      const { probeVerifierCanFail } = require('../../../lib/falsifier-probe');
-      const probe = probeVerifierCanFail({ command: verifyFlag });
-      if (probe.probed && probe.canFail === false) {
-        console.error(`atris task ready: this check cannot fail, ${probe.reason}`);
-        console.error(`  command: ${verifyFlag}`);
-        console.error('  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
-        process.exit(1);
-      }
-      if (!probe.probed && !wantsJson(args)) console.log(`  ${probe.reason}`);
-    }
+    if (receipt.probeSkipped && !wantsJson(args)) console.log(`  ${receipt.probeSkipped}`);
     proof = `${verifiedLead}${receipt.output ? `\n${receipt.output}` : ''}\nReceipt: ${receipt.receiptPath}`;
     if (!wantsJson(args)) console.log(`✓ verified: \`${verifyFlag}\` exited 0 (receipt ${receipt.receiptPath})`);
   }
@@ -410,9 +425,10 @@ function cmdReady(args) {
   const readyPolicyTask = {
     ...beforeTask,
     workspace_root: workRoot || process.cwd(),
+    submitted_files: resultFields.files,
     metadata: {
       ...(beforeTask && beforeTask.metadata || {}),
-      ...(resultFields.files ? { changed_files: resultFields.files } : {}),
+      ...(merge?.merge_commit ? { merge_commit: merge.merge_commit } : {}),
     },
   };
   const readyPolicyGate = candidatePolicyGate(readyPolicyTask, { executeDetectors: true });
@@ -432,11 +448,14 @@ function cmdReady(args) {
       lesson: typeof lesson === 'string' ? lesson : '',
       nextTask: nextTaskInput.nextTask,
       resultTrace: resultTrace && resultTrace.trace,
+      submittedFiles: resultFields.files,
       landing,
       merge,
       result: resultSentence,
       builtWith,
       workRoot,
+      submittedFrom: process.cwd(),
+      checked,
     });
   } catch (err) {
     if (err.code !== 'claim_lost') throw err;
@@ -457,22 +476,23 @@ function cmdReady(args) {
   if (usedVerify) stampReadyVerifyMetadata(taskDb, db, taskId, usedVerify);
   const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title);
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
-  const agentCertified = result.event.payload.agent_certified === true;
   const projectionTask = taskFromProjection(projection, taskId)
-    || compactTaskFromProjection(projection, taskId)
+    || taskDetail(taskDb, db, taskId)
     || result.row;
+  const hold = projectionTask.review?.handoff;
+  const agentCertified = !hold && result.event.payload.agent_certified === true;
   const verifierTask = taskWithReviewEvidence(taskWithAgentCertification(projectionTask, agentCertified), {
     proof: String(proof),
     lesson: typeof lesson === 'string' ? lesson : '',
     nextTask: nextTaskInput.nextTask,
   });
-  const reviewChat = taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
+  const reviewChat = !hold && taskReviewChatHandoff(verifierTask, { reviewer: 'codex-review' });
   const autolandLib = require('../../../lib/autoland');
   const workspaceRoot = taskDb.workspaceRoot();
   const autolandOn = autolandLib.liveAcceptAuthorization(workspaceRoot).ok;
   const whenLands = autolandLib.whenAutolandLands(workspaceRoot);
   const needsExternalVerifier = Boolean(usedVerify && !verifyAutoCertifyAllowed);
-  const handoff = {
+  const handoff = hold ? { ...hold } : {
     native_goal_status: agentCertified ? 'agent_certified' : 'needs_second_agent_review',
     career_xp_status: 'pending_human_accept',
     next_action: agentCertified ? certifiedReviewNextAction(nextTaskInput.nextTask) : 'agent_review_again',
@@ -501,7 +521,9 @@ function cmdReady(args) {
   if (readyPolicyGate.gate.advisories.length) handoff.policy_gate = readyPolicyGate.gate;
   if (wantsJson(args)) {
     const taskCard = compactTaskFromProjection(projection, taskId);
-    const nextCommand = handoff.review_chat_command
+    const nextCommand = hold
+      ? `atris task show ${taskRef(taskCard || result.row || taskId)}`
+      : handoff.review_chat_command
       || (agentCertified
         ? `atris task accept ${taskRef(taskCard || result.row || taskId)}`
         : `atris task reviews`);
@@ -531,6 +553,7 @@ function cmdReady(args) {
           selected_ref: taskRef(taskCard || result.row || taskId),
           version: result.event.version,
           agent_certified: agentCertified,
+          ...(hold ? { handoff } : {}),
         },
         next_command: nextCommand,
       }),
@@ -538,13 +561,13 @@ function cmdReady(args) {
     );
     return;
   }
-  console.log(`ready for approval ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
+  console.log(`${hold ? 'proof saved for review' : 'ready for approval'} ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
   if (resultTrace) console.log('Result trace recorded.');
   warnStaleMemberExport(actor, wantsJson(args));
   console.log(handoff.rule);
-  if (!verifyAutoCertifyAllowed) {
+  if (!hold && !verifyAutoCertifyAllowed) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId) || result.row || taskId);
-    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or git diff --check, or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
+    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
   }
   for (const hint of policyHints) {
     console.log(`policy (${hint.id}): ${hint.hint}`);
@@ -572,7 +595,9 @@ function cmdTaskReceipt(args) {
   const db = taskDb.open();
   const taskId = requireTaskId(taskDb, db, id, 'atris task receipt');
   const { writeTaskReceipt } = require('../../../lib/task-receipt');
-  const receipt = writeTaskReceipt({ taskId, command: verifyFlag, root: process.cwd() });
+  const receipt = writeTaskReceipt({
+    taskId, command: verifyFlag, root: readyWorkRoot(args) || process.cwd(), receiptRoot: process.cwd(),
+  });
   if (wantsJson(args)) {
     printJson({
       ok: receipt.passed,
@@ -581,6 +606,7 @@ function cmdTaskReceipt(args) {
       receipt_path: receipt.receiptPath,
       exit: receipt.exit,
       passed: receipt.passed,
+      ...(receipt.reason ? { reason: receipt.reason, error: receipt.error } : {}),
     });
     if (!receipt.passed) process.exit(1);
     return;
@@ -589,7 +615,8 @@ function cmdTaskReceipt(args) {
     console.log(`receipt written: ${receipt.receiptPath} (exit 0)`);
     console.log(`use: atris task ready ${taskId} --proof "Receipt: ${receipt.receiptPath}" --result "<what someone can do now and why it matters>"`);
   } else {
-    console.error(`verifier failed (exit ${receipt.exit}); receipt written: ${receipt.receiptPath}`);
+    const error = receipt.error || `verifier failed (exit ${receipt.exit})`;
+    console.error(`${error} receipt written: ${receipt.receiptPath}`);
     if (receipt.output) console.error(receipt.output);
     process.exit(1);
   }
@@ -889,7 +916,8 @@ function stampVerifyCacheMetadata(taskDb, db, taskId, { verify, result, actor, w
     ran_by: actor,
     // The commit the check ran on: the job's own code when it has some,
     // else the folder the job lives in. Read before the write lock is taken.
-    code_sha: (result && result.code_sha) || currentHeadSha(workspaceRoot),
+    // A failed check of local edits says nothing about the clean commit.
+    code_sha: result?.code_sha === undefined ? currentHeadSha(workspaceRoot) : result.code_sha,
     code_source: (result && result.code_source) || 'checkout',
     // The main line's tip when the check ran. A failure is only trusted again
     // while both this and the job's code are unchanged.
@@ -917,6 +945,17 @@ function failedOnSameCode(task, verify, codeSha, mainSha, now = Date.now()) {
   return Number.isFinite(ranAt) && now - ranAt < FAILED_CHECK_TRUSTED_MS;
 }
 
+// A change to the main branch makes a failed check eligible to run again.
+// It does not replace the commit the builder submitted for review.
+function submittedFailure(result, mainSha) {
+  if (result?.reason !== 'verify_failed' || result.code_source !== 'work_commit' || !result.code_sha) return {};
+  const detail = { checked_commit: result.code_sha };
+  if (mainSha && result.code_sha !== mainSha) {
+    detail.next_step = `The check failed on the submitted commit ${result.code_sha.slice(0, 10)}. If you fixed it later, submit the corrected version for review.`;
+  }
+  return detail;
+}
+
 // `atris task ready --verify "<cmd>"` already runs the command live and
 // gates on exit 0, but that alone leaves no machine re-runnable trace once
 // the proof text scrolls out of easy reach: storing the exact command on
@@ -937,6 +976,12 @@ function stampReadyVerifyMetadata(taskDb, db, taskId, verify) {
 
 function landingVerifyFailureNote(verify, result) {
   const exit = result && result.status != null ? result.status : 'unknown';
+  if (result?.submitted_passed) {
+    if (result.reason === 'verify_unrunnable') {
+      return 'The submitted commit passed. ' + (result.detail || 'The check could not run in the current project folder.');
+    }
+    return `The submitted commit passed. The check failed on later edits in the project folder. ${verify} (exit ${exit}).`;
+  }
   return `Autoland re-ran allowlisted verify at landing and it failed: ${verify} (exit ${exit}).`;
 }
 
@@ -958,7 +1003,24 @@ function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', 
     };
   }
   const mainSha = mainLineSha(task, process.cwd());
-  const result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
+  let result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
+  // A job submitted on its starting commit had no branch change of its
+  // own. Preserve the last check of the project before accepting it. A
+  // later edit can stop approval but cannot rescue a failing commit.
+  const meta = task.metadata;
+  if (result.ok && result.code_source === 'work_commit' && result.code_sha === meta?.start_commit && !meta.work_root) {
+    const live = require('../../../lib/task-receipt').submittedCheckout(task.workspace_root, true, { duringLanding: true });
+    if (!live?.head) {
+      result = {
+        ok: false, submitted_passed: true, reason: 'verify_unrunnable', code_source: 'checkout', code_sha: null,
+        unrunnable_cause: live?.timedOut ? 'checkout_timed_out' : 'checkout_unreadable',
+        detail: live?.timedOut ? 'Git timed out reading the current project folder.' : 'Git could not read the current project folder.',
+      };
+    } else if (live.branch === meta.work_branch && (live.dirty || live.head !== result.code_sha)) {
+      const check = runVerifyCommandCached(verify, task.workspace_root, verifyCache);
+      if (!check.ok) result = { ...check, submitted_passed: true, code_source: 'checkout', code_sha: live.dirty ? null : live.head };
+    }
+  }
   stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result, actor, workspaceRoot: task.workspace_root, mainSha });
   if (result.ok) return { ok: true, verify, result };
   const note = landingVerifyFailureNote(verify, result);
@@ -1128,7 +1190,10 @@ function cmdCertifyVerified(args, options = {}) {
     }
     const mainSha = mainLineSha(task, process.cwd());
     if (failedOnSameCode(task, verify, checkedCodeSha(task, process.cwd()), mainSha)) {
-      results.push({ ref, action: 'skipped', reason: 'failed_on_this_code', verify });
+      results.push({
+        ref, action: 'skipped', reason: 'failed_on_this_code', verify,
+        ...submittedFailure(task.metadata.verify_cache, mainSha),
+      });
       continue;
     }
     if (!dryRun && budget && !budget.allows(options.deadlineMs)) {
@@ -1144,7 +1209,10 @@ function cmdCertifyVerified(args, options = {}) {
     const run = budget ? budget.time(runCheck) : runCheck();
     stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result: run, actor, workspaceRoot: task.workspace_root, mainSha });
     if (!run.ok) {
-      results.push({ ref, action: 'verify_failed', reason: run.reason, verify });
+      results.push({
+        ref, action: 'verify_failed', reason: run.reason, verify,
+        ...submittedFailure(run, mainSha),
+      });
       continue;
     }
     const policyGate = candidatePolicyGate(task, { verifyCache, executeDetectors: true });
@@ -1197,6 +1265,7 @@ function cmdCertifyVerified(args, options = {}) {
           ? `  [lessons: ${r.lesson_ids.join(', ')}]`
           : '');
       console.log(`${r.action.padEnd(14)} ${r.ref}${r.verify ? `  \`${r.verify}\`` : ''}${r.reason ? `  (${r.reason})` : ''}${gateDetail}`);
+      if (r.next_step) console.log(`  ${r.next_step}`);
     }
     console.log(`certified ${certified}; humans keep denied lanes and rows without a runnable check.`);
   }

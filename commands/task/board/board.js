@@ -2,6 +2,12 @@
 
 const { isPlanAwaitingApproval } = require('../../../lib/member-task-pick');
 const { workerEnvMarker } = require('../../../lib/task-core');
+const {
+  DIFFICULTY_LEVELS,
+  normalizeDifficultyLabel,
+  inferStartingDifficulty,
+  buildEffortGuidance,
+} = require('../../../lib/effort-compression');
 
 // commands/task/board/board.js: The everyday board commands: add, list, status, day, home, keep,
 // delegate, claim, release, and moving a task between plan, doing and backlog.
@@ -56,6 +62,8 @@ function compactTaskForStatus(task) {
     approval: task.approval || taskApprovalFor(task),
   };
   if (task.tag) out.tag = task.tag;
+  if (metadata.difficulty) out.difficulty = metadata.difficulty;
+  if (metadata.effort_guidance) out.effort_guidance = metadata.effort_guidance;
   if (task.claimed_by) out.claimed_by = task.claimed_by;
   const assignedTo = taskAssignee(task);
   if (assignedTo) out.assigned_to = assignedTo;
@@ -74,7 +82,7 @@ function compactTaskForStatus(task) {
     if (Object.prototype.hasOwnProperty.call(task.review, 'receipt_path')) review.receipt_path = task.review.receipt_path || null;
     if (task.review.approval_status) review.approval_status = task.review.approval_status;
     if (task.review.agent_review_pass_count) review.agent_review_pass_count = task.review.agent_review_pass_count;
-    if (task.review.agent_certified) review.agent_certified = task.review.agent_certified;
+    if (task.review.agent_certified || task.review.handoff) review.agent_certified = task.review.agent_certified;
     if (task.review.agent_certification_policy) review.agent_certification_policy = task.review.agent_certification_policy;
     if (task.review.human_revision_count) review.human_revision_count = task.review.human_revision_count;
     if (task.review.verification_chat) review.verification_chat = task.review.verification_chat;
@@ -94,6 +102,7 @@ function compactTaskForStatus(task) {
   for (const key of ['todo_id', 'stage', 'verify', 'delegate_via', 'owner_resolution', 'requested_owner', 'executed_by', 'proposed_member', 'proposed_member_command', 'goal_id', 'task_goal', 'goal_objective', 'approval_status', 'agent_review_pass_count', 'agent_certified', 'agent_certification_policy', 'human_revision_count', 'human_revision_note']) {
     if (metadata[key]) compactMetadata[key] = key === 'verify' ? clipStatusText(metadata[key], 180) : metadata[key];
   }
+  if (task.review?.handoff && compactMetadata.agent_certified) compactMetadata.agent_certified = false;
   if (Object.keys(compactMetadata).length) out.metadata = compactMetadata;
   return out;
 }
@@ -190,7 +199,7 @@ function taskStatusSummary(projection, { history = false, hasExistingReviewFollo
     const handoff = reviewHandoffForTask(task, { suppressExistingFollowUp: true, hasExistingReviewFollowUp });
     return handoffIsProofBoundaryBlocked(handoff);
   });
-  const reviewAgentCertified = reviewContinueWork.length + reviewHumanAcceptWaiting.length + reviewProofBoundaryBlocked.length;
+  const reviewAgentCertified = columns.review.filter(task => task.review?.agent_certified).length;
   const blocked = columns.blocked.length;
   const lastUpdated = tasks.reduce((max, task) => Math.max(max, Number(task.updated_at || 0)), 0);
   const swarloFeed = history ? tasks
@@ -421,7 +430,19 @@ function cmdAdd(args) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
-  const metadata = {};
+  const hasDifficulty = hasFlag(args, '--difficulty');
+  const rawDifficulty = flag(args, '--difficulty');
+  if (hasDifficulty && (!rawDifficulty || rawDifficulty === true || !normalizeDifficultyLabel(rawDifficulty))) {
+    failTask('atris task add', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty && rawDifficulty !== true ? rawDifficulty : ''}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  }
+  const startingDifficulty = inferStartingDifficulty({
+    title,
+    explicitLabel: rawDifficulty && rawDifficulty !== true ? rawDifficulty : null,
+  });
+  const metadata = {
+    difficulty: startingDifficulty.difficulty,
+    effort_guidance: buildEffortGuidance(startingDifficulty.difficulty, { source: startingDifficulty.source }),
+  };
   if (goalId && goalId !== true) metadata.goal_id = String(goalId);
   if (goalObjective && goalObjective !== true) {
     metadata.task_goal = String(goalObjective);
@@ -518,6 +539,16 @@ function delegateTask(args, options = {}) {
   const goalId = flag(args, '--goal-id');
   const goalObjective = flag(args, '--goal-objective') || flag(args, '--goal');
   const verify = flag(args, '--verify');
+  const hasDifficulty = hasFlag(args, '--difficulty');
+  const rawDifficulty = flag(args, '--difficulty');
+  if (hasDifficulty && (!rawDifficulty || rawDifficulty === true || !normalizeDifficultyLabel(rawDifficulty))) {
+    failTask('atris task delegate', 'invalid_difficulty', `invalid --difficulty "${rawDifficulty && rawDifficulty !== true ? rawDifficulty : ''}". Expected one of: ${DIFFICULTY_LEVELS.join(', ')}`);
+  }
+  const startingDifficulty = inferStartingDifficulty({
+    title,
+    description: note && note !== true ? String(note) : '',
+    explicitLabel: rawDifficulty && rawDifficulty !== true ? rawDifficulty : null,
+  });
   const claimNow = hasFlag(args, '--claim');
   const requestedOwner = flag(args, '--to') || flag(args, '--as');
   const explicitExecutedBy = flag(args, '--executed-by');
@@ -543,6 +574,8 @@ function delegateTask(args, options = {}) {
     swarlo_channel: via === 'swarlo' ? String(tag || 'tasks') : null,
     created_for_day: localDay(),
     owner_resolution: ownerResolution.reason,
+    difficulty: startingDifficulty.difficulty,
+    effort_guidance: buildEffortGuidance(startingDifficulty.difficulty, { source: startingDifficulty.source }),
   };
   if (ownerResolution.requested_owner) metadata.requested_owner = ownerResolution.requested_owner;
   if (executedBy) metadata.executed_by = executedBy;

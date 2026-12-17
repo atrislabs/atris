@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { spawnSync } = require('node:child_process');
 const { writeTaskReceipt } = require('../lib/task-receipt');
+const { buildVerifiedProof } = require('../lib/task-proof');
 const { extractReceiptEvidence } = require('../lib/receipt-evidence');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 const { withTaskReadyResult } = require('./helpers/task-result');
@@ -72,6 +73,7 @@ test('a real configured timeout writes nonpassing evidence with its reason', () 
     }));
     assert.equal(receipt.passed, false);
     assert.notEqual(receipt.exit, 0);
+    assert.equal(receipt.reason, 'verifier_timed_out');
     assert.ok(receipt.receiptPath);
     const saved = JSON.parse(fs.readFileSync(path.join(dir, receipt.receiptPath), 'utf8'));
     assert.equal(saved.result.passed, false);
@@ -120,6 +122,12 @@ test('real task readiness keeps a timed-out check out of review and names its fa
     const saved = JSON.parse(fs.readFileSync(path.join(dir, match[1]), 'utf8'));
     assert.equal(saved.result.passed, false);
     assert.equal(saved.result.error_code, 'ETIMEDOUT');
+    const retry = runCli(['task', 'ready', ref, '--verify', 'node --test slow.test.js', '--json'], { cwd: dir, env });
+    assert.equal(retry.status, 1);
+    const result = JSON.parse(retry.stdout);
+    assert.deepEqual([result.ok, result.error_code, result.timeout_ms], [false, 'ETIMEDOUT', 100]);
+    assert.equal(result.reason, 'verifier_timed_out');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, result.receipt_path), 'utf8')).result.passed, false);
     const shown = runCli(['task', 'show', ref, '--json'], { cwd: dir, env });
     assert.equal(shown.status, 0, shown.stderr);
     const value = JSON.parse(shown.stdout);
@@ -169,7 +177,7 @@ test('writeTaskReceipt still writes a receipt when the verifier fails', () => {
   }
 });
 
-test('writeTaskReceipt runs the check on the node running atris, not an older node first on PATH', () => {
+test('checks use the running Node and preserve mission guards without loading a new profile', () => {
   const dir = makeTempDir();
   const fakeBin = path.join(dir, 'fake-bin');
   fs.mkdirSync(fakeBin);
@@ -181,6 +189,13 @@ test('writeTaskReceipt runs the check on the node running atris, not an older no
     const receipt = writeTaskReceipt({ taskId: 'CLI-902', command: 'node -p process.execPath', root: dir });
     assert.equal(receipt.passed, true);
     assert.equal(receipt.output, process.execPath);
+    const guard = path.join(dir, 'atris-mission-git-test');
+    fs.mkdirSync(guard);
+    fs.writeFileSync(path.join(guard, 'git'), '#!/bin/sh\nexit 42\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, '.bash_profile'), 'git() { return 71; }\n');
+    process.env.PATH += path.delimiter + guard;
+    assert.equal(writeTaskReceipt({ taskId: 'CLI-902', command: 'git --version', root: dir }).exit, 42);
+    assert.equal(buildVerifiedProof('git --version', '', null, { cwd: dir }).exit, 42);
   } finally {
     process.env.PATH = saved.PATH;
     process.env.HOME = saved.HOME;

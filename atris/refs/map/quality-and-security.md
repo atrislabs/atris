@@ -27,7 +27,7 @@ Design/MCP test isolation: `test/mcp.test.js:66` starts the CLI from its disposa
 
 - **Whitespace refusal text:** `lib/voice-gate.js:253` explains `non_falsifying_verify` with an action to add a real check; `test/landing-reasons.test.js:51` inventories the gate's reason codes and requires plain sentences.
 
-- **Shared human voice gate:** `lib/voice-gate.js` reuses the autoland clarity helpers to scan and deterministically clean operator prose without silently dropping unresolved details; task review landing fields and group summaries, mission human status, and the autoland tick summary use the shared gate. Regression: `test/voice-gate.test.js`
+- **Shared human voice gate:** `lib/voice-gate.js` reuses the autoland clarity helpers to scan and deterministically clean operator prose without silently dropping unresolved details; task review landing fields and group summaries, mission human status, and the autoland tick summary use the shared gate. Regression: `test/generated-line-regressions.test.js`
 
 - **Reply voice command and pinned card:** `commands/voice.js` routes `atris voice scan` to `scripts/det/voice.js`, asks one optional small model to judge shape and plainness, and prints the deterministic `atris voice card [--hook]` payload. `lib/voice-card.js` composes the card from `atris.md ## voice`, merges the Claude UserPromptSubmit hook without clobbering settings, and upserts marked Cursor/AGENTS copies. Init, sync, and brain compile wire or refresh the three doors; regressions live in `test/voice-command.test.js` and `test/voice-card.test.js`.
 

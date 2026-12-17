@@ -4,6 +4,12 @@ What runs when a session starts: activate, brain, setup, the first-minute view a
 
 - Guide updates use `syncGuide` for init and sync. `refreshInstalledGuide` also runs after npm upgrades and at packaged startup. Both live in `lib/project-guide.js`. When changing the root guide, run `node --test test/project-guide.test.js` and add the printed fingerprint to `lib/guide-history.json`. Keep past entries so older guides can update directly.
 
+## Interview context
+
+`findWorkspaceRoot` in `commands/interview.js` looks for the nearest `atris/` directory before launching the interview.
+`isGenericScratchRoot` in `lib/scratch-root.js` stops the search before it reaches a shared temporary folder.
+Check with `node --test test/interview-cmd--mut-L160-0.test.js test/interview-cmd--mut-L186-7.test.js test/gm-cmd--mut-L428-0.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

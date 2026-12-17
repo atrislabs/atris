@@ -1,7 +1,7 @@
 ---
 name: youtube
-description: "YouTube discovery and learning. Get watch permalinks with atris youtube search QUERY (free, local ytsearch/yt-dlp). On 429 use printed rows if any; else the CLI retries once, then cached rows if printed, else STOP. Never run --paid after a 429. --paid only when the user explicitly asked to buy permalinks (5 credits). After a URL is picked, atris youtube notes URL (free, ephemeral unless --save). atris youtube process only to store knowledge (5 credits). Never paste tokens. Never /auth/cli. Mint with atris login --agent from a stored login. Never summarize a video from model memory. Triggers on: youtube search, find videos, paid youtube search, any youtube.com or youtu.be link, youtube, video, watch this, notes on this."
-version: 2.18.24
+description: "YouTube discovery and learning. Get watch permalinks with atris youtube search QUERY (free, local ytsearch/yt-dlp). On 429 use printed rows if any; else the CLI retries once, then cached rows if printed, else STOP. Never run --paid after a 429. --paid only when the user explicitly asked to buy permalinks (5 credits). After a URL is picked, atris youtube notes URL (free, ephemeral unless --save). atris youtube process only to store knowledge (5 credits). Never paste tokens. Never /auth/cli. Mint with atris login --agent from a stored login. Never summarize a video from model memory. Triggers on: youtube search, find videos, paid youtube search, any youtube.com or youtu.be link, youtube, youtube video, watch this video, notes on this video, notebook notes on this video."
+version: 2.18.25
 tags:
   - youtube
   - research
@@ -219,10 +219,19 @@ atris youtube process "https://www.youtube.com/watch?v=..." \
 2. Notes first: `atris youtube notes <url>`
 3. Display the analysis as flowing prose: ideas and who said them, never timecodes. Timestamps stay in the stored notes file for verification, not in the reply.
 
+### "Notebook notes on this video" or "cheat sheet for this video"
+1. Run bootstrap
+2. Notes first: `atris youtube notes <url>`
+3. Open the `notebook-shorthand` skill and write the one-page sheet from those notes.
+4. This is the one reply that keeps timestamps. The person asked for a page to copy by hand. The timestamps let them jump back to a section.
+5. If the `notebook-shorthand` skill is not installed, write the sheet yourself: 3 to 7 numbered sections, short lines in place of sentences, `→` for leads to, `=` for means, `≠` for is not, one timestamp per section from the notes, near 30 lines in all.
+6. If notes fails, say so and stop. Do not write the sheet from memory.
+
 ### "What does this video say about X?"
 1. Run bootstrap
-2. Notes or process with focused query: `atris youtube process <url> --query "What does this say about X?"`
-3. Show the focused analysis as prose; cite the speaker, not the clock
+2. Notes first (free): `atris youtube notes <url>`. Answer the question from those notes.
+3. Run `atris youtube process <url> --query "What does this say about X?"` (5 credits) only when the person asked to process or store the video.
+4. Show the focused analysis as prose; cite the speaker, not the clock
 
 ### "Process multiple videos on a topic"
 1. Search to discover links (free), or use URLs the user already has
@@ -263,7 +272,7 @@ Atris/product implications
 next actions
 ```
 
-Two layers, never mixed. The reply the person reads is flowing prose: ideas, speakers, quotes, no timecodes, nothing that reads like a stopwatch. The stored notes file keeps timestamps beside each claim so verification stays possible; that receipt layer never leaks into the reply. Treat native-video/cloud fallback output as less auditable unless the stored file includes equivalent time anchors.
+Two layers, never mixed. The reply the person reads is flowing prose: ideas, speakers, quotes, no timecodes, nothing that reads like a stopwatch. The stored notes file keeps timestamps beside each claim so verification stays possible; that receipt layer never leaks into the reply. The one exception is a notebook sheet the person asked for (see "Notebook notes on this video"), which carries one timestamp per section. Treat native-video/cloud fallback output as less auditable unless the stored file includes equivalent time anchors.
 
 ## How It Works
 

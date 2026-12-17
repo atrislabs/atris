@@ -86,8 +86,16 @@ test('task ready refuses a verifier that cannot fail, and takes the same work wi
     assert.equal(fake.status, 1, fake.stdout);
     assert.match(fake.stderr, /this check cannot fail/);
 
-    const real = run(['task', 'ready', ref, '--verify', 'node --check ok.js', '--landing', landing, '--result', result, '--as', 'tester']);
+    const handIn = ['task', 'ready', ref, '--verify', 'node --check ok.js', '--landing', landing, '--result', result, '--as', 'tester'];
+    const withPr = run([...handIn, '--pr-number', '33']);
+    assert.equal(withPr.status, 1);
+    assert.match(withPr.stderr, /cannot confirm the checkout/);
+    const real = run(handIn);
     assert.equal(real.status, 0, real.stderr || real.stdout);
+    const task = JSON.parse(run(['task', 'show', ref, '--json']).stdout);
+    assert.equal(task.status, 'review');
+    assert.equal(task.metadata.work_commit, undefined);
+    assert.equal(require('../lib/auto-accept-certified').openPullRequestRefusal(task, ref)?.reason, 'uncommitted_handoff');
 
     const weak = run(['task', 'add', 'refuse a bare file-exists verifier', '--json']);
     assert.equal(weak.status, 0, weak.stderr || weak.stdout);
@@ -96,6 +104,15 @@ test('task ready refuses a verifier that cannot fail, and takes the same work wi
     const fileOnly = run(['task', 'ready', weakRef, '--verify', 'test -f package.json', '--landing', landing, '--result', result, '--as', 'tester']);
     assert.equal(fileOnly.status, 1, fileOnly.stdout);
     assert.match(fileOnly.stderr, /weak verifier|file-exists/i);
+
+    // Same files and no HEAD, but this repository already has history.
+    const git = (...args) => assert.equal(spawnSync('git', args, { cwd: dir }).status, 0);
+    git('-c', 'user.name=Tester', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false',
+      'commit', '-qm', 'first', '--allow-empty');
+    git('switch', '--orphan', 'other');
+    const orphan = run(handIn.map(value => value === ref ? weakRef : value));
+    assert.equal(orphan.status, 1);
+    assert.match(orphan.stderr, /cannot confirm the checkout/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

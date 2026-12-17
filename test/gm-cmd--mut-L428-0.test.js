@@ -19,7 +19,8 @@ test('an explicit player gets the starter mission when several players are avail
   const output = [];
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
-    process.env.HOME = root;
+    process.env.HOME = path.join(root, 'home');
+    fs.mkdirSync(process.env.HOME);
     process.env.USER = 'owner';
     process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
     process.chdir(root);
@@ -28,6 +29,7 @@ test('an explicit player gets the starter mission when several players are avail
     process.exit = code => { throw new Error(`unexpected exit ${code}`); };
     const player = path.join(root, 'atris', 'team', 'ada');
     fs.mkdirSync(player, { recursive: true });
+    fs.writeFileSync(path.join(root, 'atris', 'atris.md'), '# Test project\n');
     fs.writeFileSync(path.join(player, 'START_HERE.md'), '# Ada\n');
 
     const other = path.join(root, 'atris', 'team', 'ben');
@@ -36,6 +38,7 @@ test('an explicit player gets the starter mission when several players are avail
 
     await gmCommand('--player', 'ada', '--json');
     const result = JSON.parse(output.join('\n'));
+    assert.strictEqual(result.workspace_root, fs.realpathSync(root));
     assert.strictEqual(result.missions.length, 1);
     assert.strictEqual(result.missions[0].assigned_to, 'ada');
   } finally {

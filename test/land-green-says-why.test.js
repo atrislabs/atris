@@ -185,6 +185,33 @@ test('the local check is told where the main checkout is', () => {
   }
 });
 
+test('a timed-out local check stops a child process and keeps the branch open', {
+  skip: process.platform === 'win32',
+}, async () => {
+  const { pidAlive } = require('../lib/file-lock');
+  const root = makeRepo();
+  try {
+    const script = path.join(root, '.git', 'wait.cjs');
+    // Simulate a busy check cleaning up nested jobs before it gets stuck.
+    fs.writeFileSync(script, `
+      const cleanup = () => require('fs').writeFileSync(__filename + '.term', String(process.pid));
+      process.on('SIGTERM', () => setTimeout(cleanup, 480));
+      setTimeout(() => process.exit(0), 6000);
+    `);
+    const cmd = `"${process.execPath}" "$ATRIS_LAND_ROOT/.git/wait.cjs" && echo done`;
+    const { verdict, result } = run(root, { verifyCommand: cmd, verifyTimeoutMs: 1500 });
+    assert.equal(verdict.reason, 'verify_timed_out');
+    assert.deepEqual(result.red, []);
+    const pid = Number(fs.readFileSync(script + '.term', 'utf8'));
+    assert.ok(pid > 1);
+    // Give the OS time to reap the worker, well before its own timer.
+    for (let i = 0; i < 50 && pidAlive(pid); i++) await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(pidAlive(pid), false, 'a worker survived its timed-out check');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 // A repo whose test script is check.sh. The base copy runs `base`, the
 // branch copy runs `branch`; the branch also adds feature.txt.
 function scriptRepo(base, branch, { extra = {} } = {}) {
