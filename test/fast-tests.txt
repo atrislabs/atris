@@ -124,7 +124,6 @@ test/review-integrity.test.js
 test/run-glass-logs.test.js
 test/run-roadmap.test.js
 test/runner-command.test.js
-test/runtime-bootstrap.test.js
 test/self-heal-prompt.test.js
 test/self-heal.test.js
 test/serve.test.js
@@ -179,9 +178,6 @@ test/roster-runs-held.test.js
 test/task-sweep-held.test.js
 test/brief-owner.test.js
 test/youtube-core.test.js
-test/integrations-core.test.js
-test/xp-core.test.js
-test/worktree-core.test.js
 test/first-minute--load-local-tasks.test.js
 test/first-minute--speak-keep-working-minute.test.js
 test/next-work-context.test.js

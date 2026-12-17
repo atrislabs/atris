@@ -14598,3 +14598,372 @@ test('missionHumanStatusText names paused reason instead of remaining budget', (
   );
 });
 }
+
+// ---- test/business-orb-interview.test.js ----
+{
+const { orbInterview, readOrbReply } = require('../commands/business');
+
+const goal = {
+  id: 'goal',
+  line: 'What do you want to get done?',
+  choices: [{ id: 'customers', label: 'Win my first customers' }, { id: 'software', label: 'Build and ship software' }],
+};
+const team = {
+  id: 'team',
+  line: 'You tutor kids in maths. I would start you with a business team.',
+  choices: [{ id: 'business', label: 'Business team' }, { id: 'fund', label: 'Fund team' }],
+};
+
+function run(steps, typed, goalArg = '') {
+  const calls = [];
+  const lines = [];
+  const prompts = [];
+  const api = async (path, options) => {
+    calls.push({ path, token: options.token, body: JSON.parse(JSON.stringify(options.body)) });
+    const step = steps.shift();
+    if (step instanceof Error) throw step;
+    return step;
+  };
+  const ask = async (prompt) => { prompts.push(prompt); return typed.shift(); };
+  return orbInterview(ask, 'tok', goalArg, { api, log: line => lines.push(line) })
+    .then(plan => ({ plan, calls, lines, prompts }));
+}
+
+test('a typed line reads as a pick, a label, or the person\'s own words', () => {
+  assert.deepEqual(readOrbReply(goal, ' 2 '), { picked: ['software'], text: '' });
+  assert.equal(readOrbReply(goal, '3'), null);
+  assert.equal(readOrbReply(goal, '0'), null);
+  assert.deepEqual(readOrbReply(goal, 'win my first customers'), { picked: ['customers'], text: '' });
+  assert.deepEqual(readOrbReply(goal, 'I tutor kids'), { picked: [], text: 'I tutor kids' });
+  assert.equal(readOrbReply({ ...goal, custom: false }, 'I tutor kids'), null);
+  assert.equal(readOrbReply(goal, '   '), null);
+  assert.deepEqual(readOrbReply({ id: 'what', line: 'What are you selling?' }, '7'), { picked: [], text: '7' });
+});
+
+test('the orb asks, hears the answer, and ends with what to make', async () => {
+  const { plan, calls, lines, prompts } = await run([
+    { ok: true, data: { done: false, question: goal } },
+    { ok: true, data: { done: false, question: team } },
+    { ok: true, data: { done: true, question: null, result: { description: 'I tutor kids in maths', template: 'business' } } },
+  ], ['', '9', 'I tutor kids in maths', '1']);
+
+  assert.deepEqual(plan, { description: 'I tutor kids in maths', template: 'business' });
+  assert.deepEqual(calls.map(call => call.path), ['/orb/interview/next', '/orb/interview/next', '/orb/interview/next']);
+  assert.equal(calls[0].token, 'tok');
+  assert.deepEqual(calls[0].body, { interview: 'business', turns: [] });
+  assert.deepEqual(calls[1].body.turns, [{ id: 'goal', picked: [], text: 'I tutor kids in maths' }]);
+  assert.deepEqual(calls[2].body.turns[1], { id: 'team', picked: ['business'], text: '' });
+  // An empty line and a number that is not on the list are asked again.
+  assert.equal(prompts.length, 4);
+  assert.deepEqual(lines.slice(0, 6), ['', '● What do you want to get done?', '', '  1  Win my first customers', '  2  Build and ship software', '']);
+  assert.ok(lines.includes('● You tutor kids in maths. I would start you with a business team.'));
+});
+
+test('a goal given on the command line is the first answer', async () => {
+  const { plan, calls } = await run([
+    { ok: true, data: { done: false, question: team } },
+    { ok: true, data: { done: true, result: { description: 'Make coffee', template: 'fund' } } },
+  ], ['fund team'], 'Make coffee');
+  assert.deepEqual(calls[0].body.turns, [{ id: 'goal', picked: [], text: 'Make coffee' }]);
+  assert.deepEqual(plan, { description: 'Make coffee', template: 'fund' });
+});
+
+test('anything the service cannot do hands back to the plain questions', async () => {
+  assert.equal((await run([{ ok: false, status: 404 }], [])).plan, null);
+  assert.equal((await run([new Error('offline')], [])).plan, null);
+  assert.equal((await run([{ ok: true, data: { done: true, result: { description: '' } } }], [])).plan, null);
+  assert.equal((await run([{ ok: true, data: { done: false, question: { id: 'x' } } }], [])).plan, null);
+  // A conversation that never ends is cut off.
+  const forever = Array.from({ length: 20 }, () => ({ ok: true, data: { done: false, question: { id: 'what', line: 'More?' } } }));
+  const stuck = await run(forever, Array.from({ length: 20 }, () => 'more'));
+  assert.equal(stuck.plan, null);
+  assert.equal(stuck.calls.length, 12);
+});
+}
+
+// ---- test/integrations-core.test.js ----
+{
+const integrationsCore = require('../lib/integrations-core');
+const integrationsCommand = require('../commands/integrations');
+
+test('integrations-core exports shared Gmail, Google, Calendar, Slack, and iMessage helpers', () => {
+  assert.equal(typeof integrationsCore.gmailTriageVerdict, 'function');
+  assert.equal(typeof integrationsCore.parseGmailArgs, 'function');
+  assert.equal(typeof integrationsCore.parseCalendarSearchArgs, 'function');
+  assert.equal(typeof integrationsCore.filterCalendarEventsForSearch, 'function');
+  assert.equal(typeof integrationsCore.normalizeImessageHandle, 'function');
+  assert.equal(typeof integrationsCore.scoreImessageContact, 'function');
+  assert.equal(integrationsCommand.gmailTriageVerdict, integrationsCore.gmailTriageVerdict);
+  assert.equal(integrationsCommand.parseCalendarSearchArgs, integrationsCore.parseCalendarSearchArgs);
+  assert.equal(integrationsCommand.filterCalendarEventsForSearch, integrationsCore.filterCalendarEventsForSearch);
+});
+
+test('integrations-core normalizes iMessage handles and scores contact matches', () => {
+  assert.equal(integrationsCore.normalizeImessageHandle('(415) 555-2671'), '+14155552671');
+  assert.equal(integrationsCore.normalizeImessageHandle('14155552671'), '+14155552671');
+  assert.equal(integrationsCore.normalizeImessageHandle('alex@example.com'), 'alex@example.com');
+  assert.equal(integrationsCore.scoreImessageContact('Alex Rivera', { name: 'Alex Rivera' }), 95);
+  assert.equal(integrationsCore.scoreImessageContact('Alex', { name: 'Alex Rivera' }), 80);
+  assert.equal(integrationsCore.scoreImessageContact('me', { name: 'Anyone' }, true), 100);
+});
+
+test('integrations-core parses Slack limits and strips --limit flags', () => {
+  assert.equal(integrationsCore.parseLimit(['--limit', '35']), 35);
+  assert.equal(integrationsCore.parseLimit(['-n', '500']), 100);
+  assert.equal(integrationsCore.parseLimit([]), 20);
+  assert.deepEqual(integrationsCore.argsWithoutLimit(['hello', '--limit', '10', 'world']), ['hello', 'world']);
+});
+}
+
+// ---- test/mission-budget-resume-anchor.test.js ----
+{
+const { missionFullBudgetRemainingSeconds } = require('../commands/mission');
+
+// Footgun (d): the spend-full-budget commitment clock anchored to started_at,
+// so a mission resumed after its original window elapsed landed on the first
+// tick. The clock now anchors to the most recent run start (resumed_at).
+
+const THREE_HOURS = 3 * 60 * 60;
+
+function fullBudgetMission(overrides = {}) {
+  return {
+    budget_contract: { policy: 'spend_full_budget', requested_seconds: THREE_HOURS },
+    ...overrides,
+  };
+}
+
+test('never-paused mission still measures from started_at (unchanged)', () => {
+  const now = Date.parse('2026-07-16T12:00:00Z');
+  const mission = fullBudgetMission({ started_at: '2026-07-16T11:00:00Z' });
+  const remaining = missionFullBudgetRemainingSeconds(mission, now);
+  assert.equal(remaining, 2 * 60 * 60); // 3h budget, 1h elapsed -> 2h left
+});
+
+test('mission whose original window elapsed reads zero without a resume', () => {
+  const now = Date.parse('2026-07-16T20:00:00Z');
+  const mission = fullBudgetMission({ started_at: '2026-07-16T11:00:00Z' }); // 9h ago
+  assert.equal(missionFullBudgetRemainingSeconds(mission, now), 0);
+});
+
+test('resume re-opens the full window from resumed_at', () => {
+  const now = Date.parse('2026-07-16T20:00:00Z');
+  const mission = fullBudgetMission({
+    started_at: '2026-07-16T11:00:00Z', // original window long gone
+    resumed_at: '2026-07-16T19:30:00Z', // resumed 30m ago
+  });
+  const remaining = missionFullBudgetRemainingSeconds(mission, now);
+  assert.equal(remaining, THREE_HOURS - 30 * 60); // 2h30m left, not 0
+});
+
+test('anchors to the later of started_at and resumed_at (stale resumed_at ignored)', () => {
+  const now = Date.parse('2026-07-16T12:00:00Z');
+  const mission = fullBudgetMission({
+    started_at: '2026-07-16T11:30:00Z', // more recent
+    resumed_at: '2026-07-16T09:00:00Z', // stale
+  });
+  const remaining = missionFullBudgetRemainingSeconds(mission, now);
+  assert.equal(remaining, THREE_HOURS - 30 * 60); // measured from 11:30, not 09:00
+});
+
+test('budget falls back to max_wall_seconds when the contract omits requested_seconds', () => {
+  // Some spend-full-budget missions carry the window only on max_wall_seconds
+  // (no budget_contract.requested_seconds). The clock must still measure — and
+  // still honor the resume anchor — off that fallback, not read zero.
+  const now = Date.parse('2026-07-16T20:00:00Z');
+  const mission = {
+    budget_contract: { policy: 'spend_full_budget' }, // no requested_seconds
+    max_wall_seconds: THREE_HOURS,
+    started_at: '2026-07-16T11:00:00Z', // original window long gone
+    resumed_at: '2026-07-16T19:30:00Z', // resumed 30m ago
+  };
+  const remaining = missionFullBudgetRemainingSeconds(mission, now);
+  assert.equal(remaining, THREE_HOURS - 30 * 60); // 2h30m left off max_wall_seconds
+});
+
+test('non-full-budget mission is unaffected', () => {
+  const mission = { started_at: '2026-07-16T11:00:00Z', resumed_at: '2026-07-16T19:30:00Z' };
+  assert.equal(missionFullBudgetRemainingSeconds(mission, Date.parse('2026-07-16T20:00:00Z')), 0);
+});
+}
+
+// ---- test/runtime-bootstrap.test.js ----
+{
+const { buildRemoteAtrisBootstrapCommand } = require('../lib/runtime-bootstrap');
+
+test('remote runtime bootstrap falls back to a workspace npm prefix', () => {
+  const command = buildRemoteAtrisBootstrapCommand({
+    boundary: 'computer-wake',
+    businessSlug: 'example-co',
+    businessId: 'biz-1',
+    workspaceId: 'ws-1',
+  });
+
+  assert.match(command, /LOCAL_NPM_PREFIX="\$WORKSPACE\/\.atris-npm"/);
+  assert.match(command, /LOCAL_ATRIS_BIN="\$LOCAL_NPM_PREFIX\/node_modules\/\.bin\/atris"/);
+  assert.match(command, /export PATH="\$LOCAL_NPM_PREFIX\/node_modules\/\.bin:\/home\/atris\/bin:\$PATH"/);
+  assert.match(command, /npm install --prefix "\$LOCAL_NPM_PREFIX" atris@latest/);
+  assert.match(command, /RECOVERY_COMMAND="npm install --prefix \/workspace\/\.atris-npm atris@latest && \/workspace\/\.atris-npm\/node_modules\/\.bin\/atris update"/);
+});
+}
+
+// ---- test/task-board-html.test.js ----
+{
+// The task board page splits into two functions: taskBoardViewModel shapes
+// projection state (rows, counts, column groupings) with no markup, and
+// taskBoardTemplate turns a view model into the HTML page. This pins the
+// shape of the view model and the key markers of the rendered page.
+
+const { taskBoardViewModel, taskBoardTemplate } = require('../commands/task');
+
+const COLUMN_KEYS = ['backlog', 'open', 'doing', 'review', 'blocked', 'done'];
+
+function fixtureProjection() {
+  return {
+    tasks: [
+      { id: 'task-backlog', status: 'open', tag: 'tasks' },
+      { id: 'task-open', status: 'open', tag: 'plan' },
+      { id: 'task-doing', status: 'claimed', tag: 'tasks' },
+      { id: 'task-review', status: 'review', tag: 'tasks' },
+      { id: 'task-done-unreviewed', status: 'done', tag: 'tasks' },
+      { id: 'task-done', status: 'done', tag: 'tasks', review: { proof: 'npm test' } },
+      { id: 'task-blocked', status: 'failed', tag: 'tasks' },
+      { id: 'task-failed-reviewed', status: 'failed', tag: 'tasks', latest_event_type: 'reviewed' },
+    ],
+  };
+}
+
+test('view model groups fixture tasks into the six board columns', () => {
+  const model = taskBoardViewModel(fixtureProjection());
+
+  assert.deepEqual(model.columns.map((column) => column.key), COLUMN_KEYS);
+  assert.equal(model.total, 8);
+  assert.deepEqual(model.counts, {
+    backlog: 1,
+    open: 1,
+    doing: 1,
+    review: 2, // unreviewed done tasks come back to review
+    blocked: 1,
+    done: 2, // reviewed done + reviewed failed
+  });
+
+  const columnFor = (id) => model.rows.find((row) => row.id === id).column;
+  assert.equal(columnFor('task-backlog'), 'backlog');
+  assert.equal(columnFor('task-open'), 'open');
+  assert.equal(columnFor('task-doing'), 'doing');
+  assert.equal(columnFor('task-done-unreviewed'), 'review');
+  assert.equal(columnFor('task-failed-reviewed'), 'done');
+
+  assert.ok(Array.isArray(model.planTags) && model.planTags.includes('plan'));
+});
+
+test('view model marks decision rows: reviewed tasks carry decision=true', () => {
+  const model = taskBoardViewModel(fixtureProjection());
+  const decided = model.rows.filter((row) => row.decision).map((row) => row.id).sort();
+  assert.deepEqual(decided, ['task-done', 'task-failed-reviewed']);
+  assert.equal(model.rows.find((row) => row.id === 'task-doing').decision, false);
+});
+
+test('template renders the view model into the board page', () => {
+  const model = taskBoardViewModel(fixtureProjection());
+  const html = taskBoardTemplate(model);
+
+  assert.ok(html.startsWith('<!doctype html>'));
+  assert.ok(html.includes('<title>Atris Task Factory</title>'));
+  assert.ok(html.includes('<div class="grid" id="board">'));
+  assert.ok(html.includes(`const planTags = new Set(${JSON.stringify(model.planTags)});`));
+  // The page hydrates from the API in the browser; every board column key
+  // must appear in the client script so grouped rows have a home.
+  for (const key of COLUMN_KEYS) assert.ok(html.includes(`'${key}'`), `column key ${key} missing`);
+});
+
+test('empty board renders: no tasks yields empty columns and a full page', () => {
+  const model = taskBoardViewModel({});
+  assert.equal(model.total, 0);
+  assert.deepEqual(model.rows, []);
+  assert.deepEqual(model.counts, { backlog: 0, open: 0, doing: 0, review: 0, blocked: 0, done: 0 });
+
+  const html = taskBoardTemplate(model);
+  assert.ok(html.includes('</html>'));
+  assert.ok(html.includes('id="heartbeat"'));
+});
+}
+
+// ---- test/worktree-core.test.js ----
+{
+const worktreeCore = require('../lib/worktree-core');
+const worktreeCommandModule = require('../commands/worktree');
+
+test('worktree-core exports shared git, flight, cleanup, and sweep helpers', () => {
+  assert.equal(typeof worktreeCore.createAgentWorktree, 'function');
+  assert.equal(typeof worktreeCore.cleanupWorktrees, 'function');
+  assert.equal(typeof worktreeCore.sweepWorkspace, 'function');
+  assert.equal(typeof worktreeCore.parseWorktrees, 'function');
+  assert.equal(typeof worktreeCore.collidingFlights, 'function');
+  assert.equal(worktreeCommandModule.createAgentWorktree, worktreeCore.createAgentWorktree);
+  assert.equal(worktreeCommandModule.cleanupWorktrees, worktreeCore.cleanupWorktrees);
+});
+
+test('worktree-core parses porcelain worktree output and agent flight branch names', () => {
+  const parsed = worktreeCore.parseWorktrees([
+    'worktree /tmp/repo',
+    'HEAD 0123456789abcdef0123456789abcdef01234567',
+    'branch refs/heads/master',
+    '',
+    'worktree /tmp/wt-1',
+    'HEAD 89abcdef0123456789abcdef0123456789abcdef',
+    'branch refs/heads/codex/executor-fix-auth-20261108-030000',
+    'locked',
+    '',
+  ].join('\n'));
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0].branch, 'master');
+  assert.equal(parsed[1].branch, 'codex/executor-fix-auth-20261108-030000');
+  assert.equal(parsed[1].locked, true);
+
+  const flight = worktreeCore.parseAgentFlightName('codex/executor-fix-auth-20261108-030000');
+  assert.equal(flight.owner, 'executor');
+  assert.equal(flight.taskSlug, 'fix-auth');
+  assert.equal(worktreeCore.collidingFlights([flight], 'fix-auth').length, 1);
+  assert.equal(worktreeCore.collidingFlights([flight], 'fix-auth-login').length, 0);
+});
+}
+
+// ---- test/xp-core.test.js ----
+{
+const xpCore = require('../lib/xp-core');
+const xpCommandModule = require('../commands/xp');
+
+test('xp-core exports shared AgentXP ledger, graph, capsule, and sync packet helpers', () => {
+  assert.equal(typeof xpCore.buildCareerXpProjection, 'function');
+  assert.equal(typeof xpCore.collectLocalXpProjection, 'function');
+  assert.equal(typeof xpCore.buildCareerXpSessionCapsule, 'function');
+  assert.equal(typeof xpCore.buildAgentXpSyncPacket, 'function');
+  assert.equal(typeof xpCore.normalizeReceiptChain, 'function');
+  assert.equal(xpCommandModule.buildCareerXpProjection, xpCore.buildCareerXpProjection);
+  assert.equal(xpCommandModule.collectLocalXpProjection, xpCore.collectLocalXpProjection);
+});
+
+test('xp-core calculates level progression and contribution graph intensity', () => {
+  assert.equal(xpCore.levelFromXp(0), 1);
+  assert.equal(xpCore.levelFromXp(999), 1);
+  assert.equal(xpCore.levelFromXp(1000), 2);
+  assert.equal(xpCore.graphIntensity(0, 100), 0);
+  assert.equal(xpCore.graphIntensity(10, 100), 1);
+  assert.equal(xpCore.graphIntensity(30, 100), 2);
+  assert.equal(xpCore.graphIntensity(60, 100), 3);
+  assert.equal(xpCore.graphIntensity(80, 100), 4);
+});
+
+test('xp-core verifies receipt hash chains and detects duplicate identical receipts', () => {
+  const first = xpCore.withReceiptIntegrity({
+    receipt_id: 'task_review:ep1',
+    outcome: 'accepted',
+    xp: 50,
+    title: 'First receipt',
+  }, null);
+  const chain = xpCore.normalizeReceiptChain([first, { ...first }]);
+  assert.equal(chain.integrity.status, 'verified');
+  assert.equal(chain.receipts.length, 1);
+  assert.equal(chain.deduped, true);
+});
+}
