@@ -64,6 +64,32 @@ test('task receipts use the bounded verification budget already used by landing 
   }
 });
 
+test('a short task report keeps the failed test and its error among hundreds of passes', () => {
+  const dir = makeTempDir();
+  try {
+    const passes = '✔ ordinary check (1ms)\n'.repeat(480);
+    for (const failure of [
+      '✖ worker exits (2ms)\n✖ failing tests:\n\ntest at worker.js:1:1\n' +
+        '\x1b[31m✖ worker exits (2ms)\x1b[0m\n  AssertionError [ERR_ASSERTION]: still running',
+      'not ok 481 - worker exits\n  ---\n  error: |-\n    still running\n  ...',
+    ]) {
+      const stdout = 'suite starts\n' + passes + failure + '\n' + passes + 'suite ends';
+      const runner = () => ({ status: 1, stdout });
+      const proof = buildVerifiedProof('false', '', runner);
+      const receipt = writeTaskReceipt({ taskId: 'check', command: 'false', root: dir, runner });
+      const saved = JSON.parse(fs.readFileSync(path.join(dir, receipt.receiptPath), 'utf8'));
+      assert.equal(saved.result.passed, false);
+      assert.equal(saved.result.output, receipt.output);
+      assert.equal(proof.output, receipt.output);
+      assert.match(receipt.output, /^suite starts[^]*worker exits[^]*still running[^]*suite ends$/);
+      assert.ok(receipt.output.length <= 405 && !receipt.output.includes('\x1b'));
+      assert.doesNotMatch(buildVerifiedProof('true', '', () => ({ status: 0, stdout })).output, /worker exits/);
+    }
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
 test('a real configured timeout writes nonpassing evidence with its reason', () => {
   const dir = makeTempDir();
   try {
