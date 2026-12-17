@@ -186,7 +186,31 @@ test('a task with no check or a prose check never starts a member', () => {
   const up = createMemberUp(team.deps, {});
   assert.deepEqual(up.check(), []);
   assert.deepEqual(team.spawned, []);
-  assert.deepEqual(team.lines, ['a is idle, no task with a check', 'b is idle, no task with a check']);
+  assert.deepEqual(team.lines, [
+    'a is waiting on "Polish the docs" (t1): its check is not a command that can run, so it cannot start. Add a check command to the job to let it run.',
+    'b is waiting on "Tidy the readme" (t2): it has no check, so it cannot start. Add a check command to the job to let it run.',
+  ]);
+});
+
+test('a waiting job is named once, then again only when a different job waits', () => {
+  const team = fakeTeam([{ name: 'a' }], {
+    a: [{ id: 't1', title: 'Polish the docs', metadata: {} }],
+  });
+  const up = createMemberUp(team.deps, {});
+  up.check();
+  team.advance(IDLE_CHECK_MS * 10);
+  up.check();
+  const said = () => team.lines.filter((l) => !l.startsWith('working '));
+  assert.equal(said().length, 1, 'the same waiting job is said once');
+  team.tasks.a = [{ id: 't2', title: 'Fix the footer', metadata: {} }];
+  team.advance(IDLE_CHECK_MS * 10);
+  up.check();
+  assert.equal(said().length, 2);
+  assert.match(said()[1], /^a is waiting on "Fix the footer" \(t2\)/);
+  team.tasks.a = [];
+  team.advance(IDLE_CHECK_MS * 10);
+  up.check();
+  assert.equal(said().length, 2, 'already idle, so no extra idle line');
 });
 
 test('a run that finds no task with a check to claim ends idle, not done', () => {
