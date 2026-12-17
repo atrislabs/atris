@@ -25,7 +25,7 @@ function proposal(t) {
   };
 }
 
-for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base']) {
+for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base']) {
   test('work returned for a decision reflects this run and its actual files: ' + mode, async (t) => {
     const p = proposal(t);
     const git = (...args) => execFileSync('git', ['-c', 'user.name=Scout', '-c', 'user.email=test@example.invalid', ...args], { cwd: p.root });
@@ -47,20 +47,25 @@ for (const mode of ['change', 'timeout', 'reverted', 'empty', 'no step', 'unchan
       else if (mode !== 'unchanged') commit('new');
       if (mode === 'reverted') git('revert', '--no-edit', 'HEAD');
       const result = mode === 'quoted' ? { work_step, text: JSON.stringify({ worktree }) } : { mission: { worktree }, work_step };
+      if (mode === 'failed check') {
+        result.work_step.reason = 'tick-ok';
+        result.task = { outcome: 'released', reason: 'the check did not pass' };
+      }
       fs.mkdirSync(path.dirname(path.join(p.root, entry.log)), { recursive: true });
       fs.writeFileSync(path.join(p.root, entry.log), mode === 'timeout' ? '' : JSON.stringify(result));
       return mode === 'timeout' ? { status: null, error: { code: 'ETIMEDOUT' } } : { status: 0 };
     };
     await feed.runEntry(p.root, entry.id, { ...p.deps, memberStillWorking: () => false, spawnSync });
     const back = p.read();
-    const saved = mode === 'change';
+    const saved = mode === 'change' || mode === 'failed check';
     if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
-    if (mode === 'missing base') assert.match(back.last_failure.reason, /could not verify/);
+    if (['missing base', 'timeout', 'no step', 'quoted'].includes(mode)) assert.match(back.last_failure.reason, /could not verify/);
     assert.ok(back.needs_decision);
     assert.equal(back.last_failure.saved, saved);
-    assert.equal(back.trail.some((s) => /^Saved, not checked/.test(s.text)), saved);
+    assert.equal(back.trail.some((s) => /saved a change in its own copy/.test(s.text)), saved);
     if (saved) {
-      assert.match(back.last_failure.reason, /not checked yet.*Let people choose/);
+      assert.match(back.last_failure.reason, /Let people choose/);
+      assert.match(back.last_failure.reason, mode === 'change' ? /needs review/ : /the check did not pass/);
       assert.equal(p.linked().status, 'needs_you');
       assert.equal(p.linked().message, back.last_failure.reason);
     } else assert.doesNotMatch(back.last_failure.reason, /I saved/);
@@ -73,6 +78,8 @@ test('missing teammate, declined retry, new assignee and repeated clicks preserv
   assert.ok(p.working());
   fs.unlinkSync(feed._internal.runsFile(p.root));
   assert.ok(!p.read().needs_decision, 'a click cannot repeat while its launch is in progress');
+  const earlier = { task_id: p.card.source.id, status: 'failed', queued_at: new Date(Date.now() - 600_000).toISOString() };
+  fs.writeFileSync(feed._internal.runsFile(p.root), JSON.stringify({ entries: [earlier] }));
   p.update((m) => {
     m.feed.decisions[p.card.id].at = new Date(Date.now() - 120_000).toISOString();
     return m;
@@ -108,5 +115,5 @@ test('legacy records with no proof flag never mark the card or any step as saved
     return m;
   });
   assert.equal(p.read().last_failure.saved, false);
-  assert.ok(!p.read().trail.some((step) => /^Saved, not checked/.test(step.text)));
+  assert.match(p.read().trail.at(-1).text, /^Stopped without finishing/);
 });
