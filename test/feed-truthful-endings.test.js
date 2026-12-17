@@ -216,3 +216,18 @@ test('truthful: an older ending whose words say saved but carry no flag is never
   assert.equal(back.last_failure.saved, false);
   assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), false);
 });
+
+test('truthful: after the yes, a departed author is not named; the assignee doing the work is', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => { m.feed = { ...m.feed, author: 'left-the-team' }; m.assigned_to = 'writer'; return m; });
+  assert.equal(cardOf(ctx, card.id).author.name, 'writer', 'before the yes too');
+  const done = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(done.outcome.started, true);
+  const after = feed.listCards(ctx.root, { filter: 'working', limit: 100, env: ctx.env }).cards.find((c) => c.id === card.id);
+  assert.ok(after, 'it is on Working');
+  assert.equal(feed.readRuns(ctx.root).find((e) => e.card_id === card.id).member, 'writer');
+  assert.doesNotMatch(JSON.stringify(after.author), /left-the-team/, 'the departed author is never shown as the one working');
+  assert.match(JSON.stringify(after.author), /writer/);
+});
+
