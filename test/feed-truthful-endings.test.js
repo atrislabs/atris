@@ -25,7 +25,7 @@ function proposal(t) {
   };
 }
 
-for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base', 'merge', 'rebase', 'amend', 'resumed']) {
+for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base', 'merge', 'new branch', 'new edit', 'rebase', 'amend', 'resumed']) {
   test('work returned for a decision reflects this run and its actual files: ' + mode, async (t) => {
     const p = proposal(t);
     const git = (...args) => execFileSync('git', ['-c', 'user.name=Scout', '-c', 'user.email=test@example.invalid', ...args], { cwd: p.root });
@@ -37,8 +37,9 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     git('init', '-q', '-b', 'main');
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     git('checkout', '-q', '-b', 'scout/tabs');
-    if (['no step', 'unchanged', 'merge', 'rebase', 'amend', 'resumed'].includes(mode)) commit('old');
-    if (mode === 'merge' || mode === 'rebase') {
+    const retry = mode === 'new branch' || mode === 'new edit';
+    if (retry || ['no step', 'unchanged', 'merge', 'rebase', 'amend', 'resumed'].includes(mode)) commit('old');
+    if (retry || mode === 'merge' || mode === 'rebase') {
       git('checkout', '-q', 'main');
       fs.writeFileSync(path.join(p.root, 'other.txt'), 'base changed');
       git('add', 'other.txt');
@@ -50,8 +51,15 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     const spawnSync = () => {
       const worktree = { branch: 'scout/tabs', base: mode === 'missing base' ? 'missing' : 'main' };
       const work_step = { ran: mode !== 'no step', summary: 'I saved the change.' };
+      if (retry) {
+        worktree.branch = 'scout/tabs-again';
+        git('checkout', '-q', '-b', worktree.branch);
+      }
       if (mode === 'empty') git('commit', '-q', '--allow-empty', '-m', 'Nothing changed');
-      else if (mode === 'merge') git('merge', '-q', '--no-edit', 'main');
+      else if (retry || mode === 'merge') {
+        git('merge', '-q', '--no-edit', 'main');
+        if (mode === 'new edit') commit('a change after the merge');
+      }
       else if (mode === 'rebase') git('rebase', '-q', 'main');
       else if (mode === 'amend') git('commit', '-q', '--amend', '-m', 'Rename earlier change');
       else if (mode === 'resumed') commit(require('node:crypto').randomBytes(2 ** 20 + 1));
@@ -72,7 +80,7 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     };
     await feed.runEntry(p.root, entry.id, { ...p.deps, memberStillWorking: () => false, spawnSync });
     const back = p.read();
-    const saved = ['change', 'failed check', 'resumed'].includes(mode);
+    const saved = ['change', 'failed check', 'resumed', 'new edit'].includes(mode);
     if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
     if (mode === 'no step') assert.match(back.last_failure.reason, /model was busy/);
     if (['missing base', 'timeout', 'no step', 'quoted'].includes(mode)) assert.match(back.last_failure.reason, /could not verify/);
