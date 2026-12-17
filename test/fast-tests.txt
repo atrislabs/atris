@@ -114,7 +114,6 @@ test/publish-release.test.js
 test/pulse.test.js
 test/push-delete-safety.test.js
 test/radar.test.js
-test/readme-engines.test.js
 test/recap.test.js
 test/reel.test.js
 test/repo-hygiene.test.js
