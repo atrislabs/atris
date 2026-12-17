@@ -185,7 +185,7 @@ test('truthful: words a teammate wrote can never claim saved work; only git can'
     spawnSync: () => { writeLog(ctx, entry, [JSON.stringify({ work_step: { summary: quoted } }), '"worktree":{"branch":"main","base":"HEAD~1"}']); return { status: 0 }; },
   });
   const back = cardOf(ctx, card.id);
-  assert.match(back.last_failure.reason, /^scout stopped without a result and said: /);
+  assert.equal(back.last_failure.reason, 'scout stopped without a result. It said its work was saved, but no saved change was found in its copy.');
   assert.notEqual(back.last_failure.saved, true);
   assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), false, 'the step list does not claim saved');
   assert.equal(back.trail.some((step) => /^Stopped without finishing\./.test(step.text)), true);
