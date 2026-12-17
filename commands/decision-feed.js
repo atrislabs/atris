@@ -175,6 +175,8 @@ function textCard(card) {
   // A campaign's card carries what happened last, newest at the bottom.
   if (campaign && Array.isArray(card.steps)) for (const step of card.steps.slice(-5)) lines.push(`          ${step.who}${step.engine ? ` (${step.engine})` : ''}: ${step.text}`);
   if (card.why) lines.push(`        why: ${card.why}`);
+  const noteForDecision = feed.decisionNote(card);
+  if (noteForDecision) lines.push(`        ${noteForDecision}`);
   if (card.kind === 'result' || card.proof.status !== 'none') lines.push(`        proof: ${card.proof.status}`);
   if (card.run && card.run.status === 'queued') lines.push(`        waiting to start, number ${card.run.position} in line`);
   lines.push(`        ${card.author.name}${poweredText(card)} · ${card.id}`);

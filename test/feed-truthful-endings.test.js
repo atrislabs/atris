@@ -16,7 +16,7 @@ function proposal(t) {
   const { card } = feed.proposeCard(root, { as: 'scout', title: 'Choose whether tabs reopen', why: 'Tabs come back on restart', env });
   const link = { member: 'scout', task_id: card.source.id, card_id: card.id, state: 'started' };
   return {
-    root, db, deps, card,
+    root, db, deps, card, env,
     approve: () => feed.decide(root, card.id, 'approve', { env, deps }),
     read: () => feed.readCard(root, card.id, { env }),
     linked: () => work.viewOf(root, [link])[0],
@@ -25,7 +25,7 @@ function proposal(t) {
   };
 }
 
-for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base']) {
+for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'no step', 'unchanged', 'quoted', 'missing base', 'merge', 'rebase', 'amend', 'resumed']) {
   test('work returned for a decision reflects this run and its actual files: ' + mode, async (t) => {
     const p = proposal(t);
     const git = (...args) => execFileSync('git', ['-c', 'user.name=Scout', '-c', 'user.email=test@example.invalid', ...args], { cwd: p.root });
@@ -37,13 +37,23 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     git('init', '-q', '-b', 'main');
     git('commit', '-q', '--allow-empty', '-m', 'Start');
     git('checkout', '-q', '-b', 'scout/tabs');
-    if (mode === 'no step' || mode === 'unchanged') commit('old');
+    if (['no step', 'unchanged', 'merge', 'rebase', 'amend', 'resumed'].includes(mode)) commit('old');
+    if (mode === 'merge' || mode === 'rebase') {
+      git('checkout', '-q', 'main');
+      fs.writeFileSync(path.join(p.root, 'other.txt'), 'base changed');
+      git('add', 'other.txt');
+      git('commit', '-q', '-m', 'Another project change');
+      git('checkout', '-q', 'scout/tabs');
+    }
     p.approve();
     const entry = feed.readRuns(p.root).find((e) => e.card_id === p.card.id);
     const spawnSync = () => {
       const worktree = { branch: 'scout/tabs', base: mode === 'missing base' ? 'missing' : 'main' };
       const work_step = { ran: mode !== 'no step', summary: 'I saved the change.' };
       if (mode === 'empty') git('commit', '-q', '--allow-empty', '-m', 'Nothing changed');
+      else if (mode === 'merge') git('merge', '-q', '--no-edit', 'main');
+      else if (mode === 'rebase') git('rebase', '-q', 'main');
+      else if (mode === 'amend') git('commit', '-q', '--amend', '-m', 'Rename earlier change');
       else if (mode !== 'unchanged') commit('new');
       if (mode === 'reverted') git('revert', '--no-edit', 'HEAD');
       const result = mode === 'quoted' ? { work_step, text: JSON.stringify({ worktree }) } : { mission: { worktree }, work_step };
@@ -57,17 +67,24 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     };
     await feed.runEntry(p.root, entry.id, { ...p.deps, memberStillWorking: () => false, spawnSync });
     const back = p.read();
-    const saved = mode === 'change' || mode === 'failed check';
+    const saved = ['change', 'failed check', 'resumed'].includes(mode);
     if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
     if (['missing base', 'timeout', 'no step', 'quoted'].includes(mode)) assert.match(back.last_failure.reason, /could not verify/);
+    else if (!saved) assert.match(back.last_failure.reason, /found no new change/);
     assert.ok(back.needs_decision);
     assert.equal(back.last_failure.saved, saved);
     assert.equal(back.trail.some((s) => /saved a change in its own copy/.test(s.text)), saved);
     if (saved) {
       assert.match(back.last_failure.reason, /Let people choose/);
-      assert.match(back.last_failure.reason, mode === 'change' ? /needs review/ : /the check did not pass/);
+      assert.match(back.last_failure.reason, mode === 'failed check' ? /the check did not pass/i : /stopped before finishing/);
       assert.equal(p.linked().status, 'needs_you');
       assert.equal(p.linked().message, back.last_failure.reason);
+      if (mode === 'failed check') {
+        const { walk } = require('../lib/element-walk');
+        const first = await walk(p.root, 'start', [], { 'no-bg': true }, p);
+        assert.match(first.card.spoken, /check did not pass.*try again/);
+        assert.ok(require('../commands/decision-feed').textCard(back).includes(back.last_failure.reason));
+      }
     } else assert.doesNotMatch(back.last_failure.reason, /I saved/);
   });
 }
@@ -91,6 +108,8 @@ test('missing teammate, declined retry, new assignee and repeated clicks preserv
   const missing = p.read();
   assert.ok(missing.needs_decision && !missing.can_decide);
   assert.match(missing.cannot_decide_reason, /No teammate/);
+  assert.equal(feed.decisionNote(missing), missing.cannot_decide_reason);
+  assert.doesNotMatch(require('../lib/element-walk').formatSpokenCard(missing), /a decision is needed|try again/);
   assert.equal(p.working(), undefined);
   assert.equal(p.linked().status, 'needs_you');
   assert.throws(p.approve, /No teammate/);
@@ -103,6 +122,24 @@ test('missing teammate, declined retry, new assignee and repeated clicks preserv
   assert.equal(p.working().author.name, 'writer');
   assert.deepEqual(feed.readRuns(p.root).filter((r) => r.card_id === p.card.id).map((r) => r.member), ['writer']);
   assert.equal(events().length, 1);
+});
+
+test('a new assignee invalidates the decision still open in the inspector', async (t) => {
+  const p = proposal(t);
+  const inspector = await require('../lib/element-inspect').startInspector(p.root, { port: 0, env: p.env, deps: p.deps });
+  t.after(inspector.close);
+  const { cards } = await (await fetch(inspector.url + '/api/state')).json();
+  const card = cards.find(c => c.id === p.card.id);
+  fs.renameSync(path.join(p.root, 'atris/team/scout'), path.join(p.root, 'away'));
+  p.update(m => ({ ...m, assigned_to: 'writer' }));
+  assert.equal(p.read().author.name, 'writer');
+  const result = await fetch(inspector.url + '/api/decide', {
+    method: 'POST', headers: { Origin: inspector.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ card_id: p.card.id, kind: 'yes', review_key: card.review_key }),
+  });
+  assert.equal(result.status, 409);
+  assert.match((await result.json()).error.message, /card changed/);
+  assert.ok(p.read().needs_decision);
 });
 
 test('legacy records with no proof flag never mark the card or any step as saved', (t) => {
