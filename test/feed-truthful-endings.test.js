@@ -54,12 +54,17 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
       else if (mode === 'merge') git('merge', '-q', '--no-edit', 'main');
       else if (mode === 'rebase') git('rebase', '-q', 'main');
       else if (mode === 'amend') git('commit', '-q', '--amend', '-m', 'Rename earlier change');
+      else if (mode === 'resumed') commit(require('node:crypto').randomBytes(2 ** 20 + 1));
       else if (mode !== 'unchanged') commit('new');
       if (mode === 'reverted') git('revert', '--no-edit', 'HEAD');
       const result = mode === 'quoted' ? { work_step, text: JSON.stringify({ worktree }) } : { mission: { worktree }, work_step };
       if (mode === 'failed check') {
         result.work_step.reason = 'tick-ok';
-        result.task = { outcome: 'released', reason: 'the check did not pass' };
+        result.check_failed = true;
+      }
+      if (mode === 'no step') {
+        result.mission.verifier_result = { passed: false };
+        result.work_step.reason = 'rate-limited';
       }
       fs.mkdirSync(path.dirname(path.join(p.root, entry.log)), { recursive: true });
       fs.writeFileSync(path.join(p.root, entry.log), mode === 'timeout' ? '' : JSON.stringify(result));
@@ -69,6 +74,7 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     const back = p.read();
     const saved = ['change', 'failed check', 'resumed'].includes(mode);
     if (mode === 'timeout') assert.match(back.last_failure.reason, /stopped after/);
+    if (mode === 'no step') assert.match(back.last_failure.reason, /model was busy/);
     if (['missing base', 'timeout', 'no step', 'quoted'].includes(mode)) assert.match(back.last_failure.reason, /could not verify/);
     else if (!saved) assert.match(back.last_failure.reason, /found no new change/);
     assert.ok(back.needs_decision);
@@ -76,7 +82,7 @@ for (const mode of ['change', 'failed check', 'timeout', 'reverted', 'empty', 'n
     assert.equal(back.trail.some((s) => /saved a change in its own copy/.test(s.text)), saved);
     if (saved) {
       assert.match(back.last_failure.reason, /Let people choose/);
-      assert.match(back.last_failure.reason, mode === 'failed check' ? /the check did not pass/i : /stopped before finishing/);
+      assert.match(back.last_failure.reason, mode === 'failed check' ? /check did not pass/ : /stopped before finishing/);
       assert.equal(p.linked().status, 'needs_you');
       assert.equal(p.linked().message, back.last_failure.reason);
       if (mode === 'failed check') {

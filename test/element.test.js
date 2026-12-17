@@ -624,6 +624,11 @@ test('element: an outside helper card, once the owner said yes, is not asked aga
   const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep payment receipts accurate', env: ctx.agentEnv });
   const yes = feed.decide(ctx.root, idea.card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(yes.outcome.reason, 'waits_for_outside_helper');
+  // Let the normal launch window expire. The helper still owns the handoff without a local queue entry.
+  require('../lib/task-db').updateTaskMetadata(ctx.db, idea.card.source.id, m => {
+    m.feed.decisions[idea.card.id].at = new Date(Date.now() - 120_000).toISOString();
+    return m;
+  });
   // Handed over, it sits with work under way (the helper takes it next), never back in Needs you.
   const listed = (filter) => feed.listCards(ctx.root, { filter, limit: 100, env: ctx.env }).cards.find((c) => c.id === idea.card.id);
   assert.equal(listed('needs_decision'), undefined, 'not in Needs you');
