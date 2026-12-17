@@ -249,31 +249,32 @@ test('try server serves the form, maps a repo, and limits each visitor', async (
   }
 });
 
-test('node lib/try-repo.js starts the page on PORT so a box can host it', async () => {
-  const { spawn } = require('child_process');
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'lib', 'try-repo.js')], {
-    env: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  try {
-    const base = await new Promise((resolve, reject) => {
-      let out = '';
-      const timer = setTimeout(() => reject(new Error(`no listen line: ${out}`)), 10_000);
-      child.stdout.on('data', (chunk) => {
-        out += chunk;
-        const hit = out.match(/listening on (http:\/\/\S+)/);
-        if (hit) { clearTimeout(timer); resolve(hit[1]); }
-      });
-      child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`exited ${code}: ${out}`)); });
+test('node lib/try-repo.js lets two previews choose different ports with PORT=0', async (t) => {
+  const { spawn } = require('node:child_process');
+  const { createInterface } = require('node:readline');
+  async function start() {
+    const child = spawn(process.execPath, [require.resolve('../lib/try-repo')], {
+      env: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
+      stdio: ['ignore', 'pipe', 'inherit'], timeout: 10_000,
     });
-    const form = await fetch(`${base}/`);
-    assert.equal(form.status, 200);
-    assert.match(await form.text(), /paste a public github link/);
-    const bad = await fetch(`${base}/try?repo=${encodeURIComponent('gitlab.com/a/b')}`);
-    assert.equal(bad.status, 400);
-  } finally {
-    child.kill();
+    const closed = new Promise(resolve => child.once('close', resolve));
+    t.after(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+      return closed;
+    });
+    for await (const line of createInterface({ input: child.stdout })) {
+      const hit = line.match(/listening on (http:\/\/\S+)/);
+      if (hit) return hit[1];
+    }
+    assert.fail('preview exited before listening');
   }
+  const [base, second] = await Promise.all([start(), start()]);
+  assert.notEqual(new URL(base).port, new URL(second).port);
+  const form = await fetch(base);
+  assert.equal(form.status, 200);
+  assert.match(await form.text(), /paste a public github link/);
+  const bad = await fetch(second + '/try?repo=' + encodeURIComponent('gitlab.com/a/b'));
+  assert.equal(bad.status, 400);
 });
 
 // The real thing: a small public repo from github, mapped inside the 60s cap.
