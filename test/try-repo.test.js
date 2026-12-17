@@ -249,30 +249,44 @@ test('try server serves the form, maps a repo, and limits each visitor', async (
   }
 });
 
-test('node lib/try-repo.js starts the page on PORT so a box can host it', async () => {
+test('node lib/try-repo.js lets two previews choose different ports with PORT=0', async () => {
   const { spawn } = require('child_process');
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'lib', 'try-repo.js')], {
-    env: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  try {
-    const base = await new Promise((resolve, reject) => {
+  const children = [];
+  function start() {
+    const child = spawn(process.execPath, [path.join(__dirname, '..', 'lib', 'try-repo.js')], {
+      env: { ...process.env, PORT: '0', HOST: '127.0.0.1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    children.push({ child, closed: new Promise(resolve => child.once('close', resolve)) });
+    return new Promise((resolve, reject) => {
       let out = '';
+      let err = '';
       const timer = setTimeout(() => reject(new Error(`no listen line: ${out}`)), 10_000);
+      child.once('error', (error) => { clearTimeout(timer); reject(error); });
+      child.stderr.on('data', (chunk) => { err += chunk; });
       child.stdout.on('data', (chunk) => {
         out += chunk;
         const hit = out.match(/listening on (http:\/\/\S+)/);
         if (hit) { clearTimeout(timer); resolve(hit[1]); }
       });
-      child.on('exit', (code) => { clearTimeout(timer); reject(new Error(`exited ${code}: ${out}`)); });
+      child.once('close', (code) => { clearTimeout(timer); reject(new Error(`exited ${code}: ${out}${err}`)); });
     });
+  }
+  try {
+    const base = await start();
+    const second = await start();
+    assert.notEqual(new URL(base).port, new URL(second).port);
+    assert.equal((await fetch(`${second}/`)).status, 200);
     const form = await fetch(`${base}/`);
     assert.equal(form.status, 200);
     assert.match(await form.text(), /paste a public github link/);
     const bad = await fetch(`${base}/try?repo=${encodeURIComponent('gitlab.com/a/b')}`);
     assert.equal(bad.status, 400);
   } finally {
-    child.kill();
+    for (const { child } of children) {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    }
+    await Promise.all(children.map(({ closed }) => closed));
   }
 });
 
