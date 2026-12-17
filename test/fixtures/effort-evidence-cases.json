@@ -888,6 +888,388 @@
      "x"
     ]
    }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts with 5000 digits",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": "99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts with 17 digits",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": "10000000000000000",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "attempts zero-padded one",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "attempts": "0000000000000000000001",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts huge number",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": 1e+300,
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward_signals is a number",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": 5,
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward_signals is an object",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": {
+     "status": "completed",
+     "type": "mission_outcome"
+    },
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward_signals is a string",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": "mission_outcome",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "reward_signals holds junk items",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": [
+     1,
+     "x",
+     null
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "outcome is a string",
+   "reason": "malformed outcome",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": "completed",
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts value is text",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": "lots"
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts value negative",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": -1
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts value fraction",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": 1.5
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts value null",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": null
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "tool_counts blank name",
+   "reason": "malformed tool_counts",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       " ": 1
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "tool_counts valid",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": 3
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "row is a list",
+   "reason": "missing completed status",
+   "row": [
+    1,
+    2
+   ]
   }
  ],
  "note": "Shared by atrisos-backend backend/tests/fixtures and atris-cli test/fixtures. Keep both copies byte-identical.",
