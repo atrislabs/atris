@@ -183,7 +183,12 @@ test('a teammate gets the failed check and its receipt as JSON without moving to
     assert.deepEqual([row.ok, row.reason, row.exit], [false, reason, exit]);
     assert.equal(row.selected_ref, ref);
     if (exit === null) assert.equal(row.receipt_path, null);
-    else assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir, row.receipt_path), 'utf8')).command, check);
+    else {
+      const saved = JSON.parse(fs.readFileSync(path.join(f.dir, row.receipt_path), 'utf8'));
+      assert.deepEqual([saved.command, saved.result.passed], [check, false]);
+      const { extractReceiptEvidence } = require('../lib/receipt-evidence');
+      assert.equal(extractReceiptEvidence('Receipt: ' + row.receipt_path, f.dir).all_passing, false);
+    }
   }
   assert.equal(f.markerLines(), 1);
   assert.equal(f.status(ref), 'claimed');

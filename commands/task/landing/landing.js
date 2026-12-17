@@ -329,7 +329,7 @@ function cmdReady(args) {
       });
     } else {
       for (const line of lines) if (line) console.error(line);
-      if (receipt?.receiptPath && !receipt.passed) console.error('receipt: ' + receipt.receiptPath);
+      if (receipt?.receiptPath && reason !== 'non_falsifying_verify') console.error('receipt: ' + receipt.receiptPath);
     }
     process.exit(1);
   }
@@ -362,30 +362,26 @@ function cmdReady(args) {
     const { writeTaskReceipt } = require('../../../lib/task-receipt');
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
-    const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
+    const receipt = writeTaskReceipt({
+      taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
+      checkCanFail: !hasFlag(args, '--no-falsify-check'),
+    });
     checked = { ...receipt.checked, command: receipt.cmd };
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
         receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
+    }
+    if (receipt.reason === 'non_falsifying_verify') {
+      rejectCheck(receipt.reason, receipt.error, receipt,
+        `atris task ready: this check cannot fail, ${receipt.error}`, `  command: ${verifyFlag}`,
+        '  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
     }
     if (!receipt.passed) {
       const detail = receipt.exit != null ? ` (exit ${receipt.exit})` : (receipt.signal ? ` (signal ${receipt.signal})` : '');
       rejectCheck(receipt.reason || 'verifier_failed', receipt.error || 'verifier failed' + detail, receipt,
         `atris task ready: verifier failed${detail}: ${verifyFlag}`, receipt.output || receipt.error);
     }
-    // Exit 0 says the check passed. It does not say the check could have
-    // failed. Run it again with none of the work present: a check anchored to
-    // this codebase fails there, and one that passes anywhere passes there too.
-    if (!hasFlag(args, '--no-falsify-check')) {
-      const { probeVerifierCanFail } = require('../../../lib/falsifier-probe');
-      const probe = probeVerifierCanFail({ command: verifyFlag });
-      if (probe.probed && probe.canFail === false) {
-        rejectCheck('non_falsifying_verify', probe.reason, receipt,
-          `atris task ready: this check cannot fail, ${probe.reason}`, `  command: ${verifyFlag}`,
-          '  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
-      }
-      if (!probe.probed && !wantsJson(args)) console.log(`  ${probe.reason}`);
-    }
+    if (receipt.probeSkipped && !wantsJson(args)) console.log(`  ${receipt.probeSkipped}`);
     proof = `${verifiedLead}${receipt.output ? `\n${receipt.output}` : ''}\nReceipt: ${receipt.receiptPath}`;
     if (!wantsJson(args)) console.log(`✓ verified: \`${verifyFlag}\` exited 0 (receipt ${receipt.receiptPath})`);
   }
