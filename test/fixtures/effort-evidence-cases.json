@@ -1964,6 +1964,120 @@
      "x"
     ]
    }
+  },
+  {
+   "kind": "unverified",
+   "name": "top-level version one",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "checks_passed": 1,
+    "checks_total": 1,
+    "evidence_version": 1,
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ],
+    "type": "mission_outcome"
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "top-level recorder shape without version",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "checks_passed": 1,
+    "checks_total": 1,
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ],
+    "type": "mission_outcome"
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "top-level malformed version",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "checks_passed": 1,
+    "checks_total": 1,
+    "evidence_version": "1.5",
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ],
+    "type": "mission_outcome"
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "top-level current version",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "checks_passed": 1,
+    "checks_total": 1,
+    "evidence_version": 2,
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ],
+    "type": "mission_outcome"
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "top-level version one without recorder type",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "checks_passed": 1,
+    "checks_total": 1,
+    "evidence_version": 1,
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ],
+    "type": null
+   }
   }
  ],
  "note": "Shared by atrisos-backend backend/tests/fixtures and atris-cli test/fixtures. Keep both copies byte-identical.",
@@ -2839,6 +2953,140 @@
     }
    ],
    "name": "replay: version one outcome never compresses",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "0",
+     "evidence_version": 1,
+     "id": "t0",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "1",
+     "evidence_version": 1,
+     "id": "t1",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "2",
+     "evidence_version": 1,
+     "id": "t2",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    }
+   ],
+   "name": "replay: three top-level version-one episodes never compress",
+   "starting": "medium"
+  },
+  {
+   "effort": "easy",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "0",
+     "evidence_version": 2,
+     "id": "c0",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "1",
+     "evidence_version": 2,
+     "id": "c1",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "completed_at": "2",
+     "evidence_version": 2,
+     "id": "c2",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ],
+     "type": "mission_outcome"
+    }
+   ],
+   "name": "control: three top-level current-version episodes compress",
    "starting": "medium"
   }
  ]
