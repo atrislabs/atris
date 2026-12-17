@@ -243,6 +243,8 @@ test('element claim keeps what is the owner\'s: ideas, protected work, another h
   const yes = feed.decide(ctx.root, idea.card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(yes.outcome.started, false);
   assert.equal(yes.outcome.reason, 'waits_for_outside_helper');
+  assert.equal(yes.card.needs_decision, false, 'handed-over outside helper card is not asked again');
+  assert.equal(yes.card.can_decide, false);
   assert.equal(ctx.spawned.length, 0);
   assert.equal((await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o)).code, 0);
 
@@ -615,4 +617,23 @@ test('Element stops when another person acts on the displayed card', async t => 
   });
   assert.equal(result.code, 1);
   assert.match(result.stdout, /card changed/);
+});
+
+test('element: an outside helper card, once the owner said yes, is not asked again and stays claimable', async (t) => {
+  const ctx = project(t);
+  const o = { cwd: ctx.root, env: ctx.agentEnv, deps: ctx.deps };
+  await captureRun(['connect', '--as', 'codex', '--json'], o);
+  const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep payment receipts accurate', env: ctx.agentEnv });
+  const yes = feed.decide(ctx.root, idea.card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(yes.outcome.reason, 'waits_for_outside_helper');
+  // Handed over, it sits with work under way (the helper takes it next), never back in Needs you.
+  const listed = (filter) => feed.listCards(ctx.root, { filter, limit: 100, env: ctx.env }).cards.find((c) => c.id === idea.card.id);
+  assert.equal(listed('needs_decision'), undefined, 'not in Needs you');
+  const card = listed('working') || listed('all');
+  assert.ok(card, 'the card is still listed');
+  assert.equal(card.needs_decision, false, 'the yes stands and is not asked again');
+  assert.equal(card.can_decide, false);
+  assert.notEqual(card.decision, null);
+  assert.equal(/earlier yes never started/.test(card.last_failure?.reason || ''), false);
+  assert.equal((await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o)).code, 0, 'and the helper can still take it');
 });
