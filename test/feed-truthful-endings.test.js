@@ -77,13 +77,18 @@ test('truthful: saved work is only claimed when the copy really holds commits pa
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   git('init', '-q', '-b', 'main');
   git('commit', '-q', '--allow-empty', '-m', 'base');
-  git('branch', 'codex/empty-copy');
-  git('checkout', '-q', '-b', 'codex/scout-tabs');
-  git('commit', '-q', '--allow-empty', '-m', 'Let people choose whether browser tabs reopen');
+  git('checkout', '-q', '-b', 'codex/empty-copy');
+  git('commit', '-q', '--allow-empty', '-m', 'Nothing changed');
+  git('checkout', '-q', '-b', 'codex/scout-tabs', 'main');
+  fs.writeFileSync(path.join(repo, 'tabs.json'), '{"reopen":false}\n');
+  git('add', 'tabs.json');
+  git('commit', '-q', '-m', 'Let people choose whether browser tabs reopen');
   const log = path.join(repo, 'run.log');
   fs.writeFileSync(log, SAVED_TAIL[0].replace('origin/main', 'main').replace('codex/scout-tabs-20261214', 'codex/scout-tabs'));
   const saved = feed._internal.savedWork(repo, log);
   assert.deepEqual(saved, { branch: 'codex/scout-tabs', commits: 1, subject: 'Let people choose whether browser tabs reopen' });
+  git('revert', '--no-edit', 'HEAD');
+  assert.equal(feed._internal.savedWork(repo, log), null, 'a change that was undone is not still in the copy');
   fs.writeFileSync(log, SAVED_TAIL[0].replace('origin/main', 'main').replace('codex/scout-tabs-20261214', 'codex/empty-copy'));
   assert.equal(feed._internal.savedWork(repo, log), null, 'a copy with nothing new is not saved work');
   fs.writeFileSync(log, SAVED_TAIL[0].replace('origin/main', 'main').replace('codex/scout-tabs-20261214', 'codex/gone'));
@@ -141,6 +146,26 @@ test('truthful: approved work that is queued or claimed stays on Working', (t) =
   assert.equal(working.includes(card.id), true);
 });
 
+test('an approval that never started survives a refused retry and can start only once', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  const decide = () => feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.ok(decide().outcome.started);
+  // Keep the real decision event and the card. Simulate losing the queue before a teammate picked it up.
+  fs.unlinkSync(feed._internal.runsFile(ctx.root));
+  const read = () => ctx.db.prepare("SELECT * FROM task_events WHERE task_id = ? AND event_type = 'feed_decision'").all(card.source.id);
+  const original = read();
+  assert.equal(original.length, 1);
+  fs.renameSync(path.join(ctx.root, 'atris/team/scout'), path.join(ctx.root, 'away'));
+  assert.throws(decide, /No teammate/);
+  assert.deepEqual(read(), original, 'refusing a click never erases a real decision');
+  fs.renameSync(path.join(ctx.root, 'away'), path.join(ctx.root, 'atris/team/scout'));
+  assert.ok(decide().outcome.started);
+  assert.ok(decide().replayed);
+  assert.equal(feed.readRuns(ctx.root).filter((run) => run.card_id === card.id).length, 1);
+  assert.equal(read().length, 1);
+});
+
 test('truthful: a removed author with a valid assignee still goes to the assignee', (t) => {
   const ctx = project(t);
   const card = propose(ctx);
@@ -186,7 +211,8 @@ test('truthful: words a teammate wrote can never claim saved work; only git can'
     spawnSync: () => { writeLog(ctx, entry, [JSON.stringify({ work_step: { summary: quoted } }), '"worktree":{"branch":"main","base":"HEAD~1"}']); return { status: 0 }; },
   });
   const back = cardOf(ctx, card.id);
-  assert.equal(back.last_failure.reason, 'scout stopped without a result. It said its work was saved, but no saved change was found in its copy.');
+  assert.match(back.last_failure.reason, /scout left a summary but no saved change was found/);
+  assert.ok(!back.last_failure.reason.includes(quoted));
   assert.notEqual(back.last_failure.saved, true);
   assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), false, 'the step list does not claim saved');
   assert.equal(back.trail.some((step) => /^Stopped without finishing\./.test(step.text)), true);
