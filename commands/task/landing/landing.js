@@ -315,6 +315,24 @@ function cmdReady(args) {
     readyTarget = { taskDb, db, taskId, beforeTask };
     return readyTarget;
   };
+  function rejectCheck(reason, detail, receipt, ...lines) {
+    if (wantsJson(args)) {
+      // The command may have exited zero without testing the work. Report
+      // the decision separately and leave raw output in the saved receipt.
+      printJson({
+        ok: false, command: 'atris task ready', reason, detail,
+        selected_ref: id, task_id: readyTarget?.taskId ?? null,
+        receipt_path: receipt?.receiptPath ?? null,
+        exit: receipt?.exit ?? null, signal: receipt?.signal ?? null,
+        ...(receipt?.error_code ? { error_code: receipt.error_code } : {}),
+        ...(receipt?.error_code === 'ETIMEDOUT' ? { timeout_ms: receipt.timeout_ms } : {}),
+      });
+    } else {
+      for (const line of lines) if (line) console.error(line);
+      if (receipt?.receiptPath && !receipt.passed) console.error('receipt: ' + receipt.receiptPath);
+    }
+    process.exit(1);
+  }
   // The start of the proof written once the verifier passes. It is built from the flags alone. A
   // proof that names a command the verifier did not run is refused before the verifier runs. The
   // command's output and the receipt path follow it. Then the same check runs again on the whole
@@ -328,11 +346,10 @@ function cmdReady(args) {
       const { classifyVerifier } = require('../../../lib/verifier-quality');
       const quality = classifyVerifier(verifyFlag);
       if (!quality.ok) {
-        console.error(`atris task ready: weak verifier, ${quality.reason}`);
-        console.error(`  command: ${verifyFlag}`);
-        console.error('  allowlisted examples: node --test, npm test, git diff --check, node --check, rg <symbol>');
-        console.error('  or pass --no-falsify-check to accept anyway.');
-        process.exit(1);
+        rejectCheck('weak_verifier', quality.reason, null,
+          `atris task ready: weak verifier, ${quality.reason}`, `  command: ${verifyFlag}`,
+          '  allowlisted examples: node --test, npm test, git diff --check, node --check, rg <symbol>',
+          '  or pass --no-falsify-check to accept anyway.');
       }
     }
     requireRanNamedProofCommand('atris task ready', verifiedLead, usedVerify);
@@ -348,18 +365,13 @@ function cmdReady(args) {
     const receipt = writeTaskReceipt({ taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd() });
     checked = { ...receipt.checked, command: receipt.cmd };
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
-      console.error(receipt.error);
-      if (receipt.reason === 'verifier_no_tests') console.error('use --work-root to check the copy where you added the test.');
-      console.error('receipt: ' + receipt.receiptPath);
-      process.exit(1);
+      rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
+        receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
     }
     if (!receipt.passed) {
       const detail = receipt.exit != null ? ` (exit ${receipt.exit})` : (receipt.signal ? ` (signal ${receipt.signal})` : '');
-      console.error(`atris task ready: verifier failed${detail}: ${verifyFlag}`);
-      if (receipt.output) console.error(receipt.output);
-      else if (receipt.error) console.error(receipt.error);
-      if (receipt.receiptPath) console.error(`receipt: ${receipt.receiptPath}`);
-      process.exit(1);
+      rejectCheck(receipt.reason || 'verifier_failed', receipt.error || 'verifier failed' + detail, receipt,
+        `atris task ready: verifier failed${detail}: ${verifyFlag}`, receipt.output || receipt.error);
     }
     // Exit 0 says the check passed. It does not say the check could have
     // failed. Run it again with none of the work present: a check anchored to
@@ -368,10 +380,9 @@ function cmdReady(args) {
       const { probeVerifierCanFail } = require('../../../lib/falsifier-probe');
       const probe = probeVerifierCanFail({ command: verifyFlag });
       if (probe.probed && probe.canFail === false) {
-        console.error(`atris task ready: this check cannot fail, ${probe.reason}`);
-        console.error(`  command: ${verifyFlag}`);
-        console.error('  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
-        process.exit(1);
+        rejectCheck('non_falsifying_verify', probe.reason, receipt,
+          `atris task ready: this check cannot fail, ${probe.reason}`, `  command: ${verifyFlag}`,
+          '  give a check that fails when the work is missing, or pass --no-falsify-check to accept anyway.');
       }
       if (!probe.probed && !wantsJson(args)) console.log(`  ${probe.reason}`);
     }
