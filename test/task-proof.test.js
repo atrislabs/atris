@@ -30,6 +30,13 @@ function cleanupTempDir(dir) {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
+test('verification distinguishes a deadline and an output limit from a failed launch', () => {
+  const reason = code => buildVerifiedProof('node --check file.js', '', () => ({ error: { code } })).reason;
+  assert.equal(reason('ETIMEDOUT'), 'verifier_timed_out');
+  assert.equal(reason('ENOBUFS'), 'verifier_output_limit');
+  assert.equal(reason('ENOENT'), 'verifier_spawn_failed');
+});
+
 test('filtered Node proof counts actual cases even with a filename as the title or a custom reporter', t => {
   const dir = makeTempDir();
   t.after(() => cleanupTempDir(dir));

@@ -166,6 +166,34 @@ test('a landing sentence that only matches the title after the verifier renamed 
   assert.equal(f.receipts().length, 1, 'the verifier ran once before the landing was checked against the new title');
 });
 
+test('a teammate gets the failed check and its receipt as JSON without moving to review', (t) => {
+  const f = fixture(t);
+  const ref = f.claimed('let a teammate retry a failed check');
+  fs.writeFileSync(path.join(f.dir, 'one.test.cjs'), "require('node:test')('one', () => {});");
+  for (const [check, reason, exit] of [
+    ['test -f package.json', 'weak_verifier', null],
+    ['node --test --test-name-pattern=missing one.test.cjs', 'verifier_no_tests', 0],
+    ['npm --offline run --if-present missing -- --version', 'verifier_selection_unconfirmed', 0],
+    ['node write-marker.js && node -e "process.exit(3)"', 'verifier_failed', 3],
+    ['true', 'non_falsifying_verify', 0],
+  ]) {
+    const res = f.run(['task', 'ready', ref, '--as', 'tester', '--verify', check, '--result', RESULT, '--json']);
+    assert.equal(res.status, 1, res.stdout || res.stderr);
+    const row = JSON.parse(res.stdout);
+    assert.deepEqual([row.ok, row.reason, row.exit], [false, reason, exit]);
+    assert.equal(row.selected_ref, ref);
+    if (exit === null) assert.equal(row.receipt_path, null);
+    else {
+      const saved = JSON.parse(fs.readFileSync(path.join(f.dir, row.receipt_path), 'utf8'));
+      assert.deepEqual([saved.command, saved.result.passed], [check, false]);
+      const { extractReceiptEvidence } = require('../lib/receipt-evidence');
+      assert.equal(extractReceiptEvidence('Receipt: ' + row.receipt_path, f.dir).all_passing, false);
+    }
+  }
+  assert.equal(f.markerLines(), 1);
+  assert.equal(f.status(ref), 'claimed');
+});
+
 test('a verifier that fails still writes its receipt and leaves the task claimed', (t) => {
   const f = fixture(t);
   const ref = f.claimed('keep the failing check path as it was');
