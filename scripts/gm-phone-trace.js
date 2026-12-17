@@ -234,16 +234,17 @@ async function launch(chromePath) {
     proc.once('error', quit);
     proc.once('exit', code => quit(new Error(`chrome exited ${code}: ${err.slice(-300)}`)));
     const port = await new Promise((resolve, reject) => {
-      signal.onabort = () => reject(signal.reason);
+      const stopped = () => reject(signal.reason);
+      signal.addEventListener('abort', stopped, { once: true });
       proc.stderr.on('data', function readPort(d) {
         err += d;
         const m = err.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//);
         if (!m) return;
+        signal.removeEventListener('abort', stopped);
         proc.stderr.off('data', readPort);
         resolve(Number(m[1]));
       });
     });
-    signal.onabort = null;
     const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json();
     signal.throwIfAborted();
     const page = list.find(t => t.type === 'page');
@@ -266,11 +267,14 @@ function devtoolsCommands(ws, signal) {
   let id = 0;
   const waiting = new Map();
   const heard = new Set();
-  signal.onabort = () => {
+  // Discovery and the socket share a signal. Replacing its onabort property
+  // can lose another listener or throw once Node clears the last listener.
+  const rejectPending = () => {
     for (const { reject } of waiting.values()) reject(signal.reason);
     waiting.clear();
     heard.clear();
   };
+  signal.addEventListener('abort', rejectPending, { once: true });
   ws.onmessage = m => {
     const msg = JSON.parse(m.data);
     if (msg.method) { for (const fn of heard) fn(msg); return; }

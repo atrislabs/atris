@@ -194,6 +194,12 @@ test('a missing browser fails the check at launch', async () => {
 const REAL_CHROME = gmTrace.findChrome();
 const realBrowser = { skip: (!REAL_CHROME && 'no chrome on this machine') || posix.skip, timeout: 120000 };
 test('a browser that closes during a check rejects pending and later requests', realBrowser, async (t) => {
+  const request = globalThis.fetch;
+  let discoveryStopped = false;
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    options.signal.onabort = () => { discoveryStopped = true; };
+    return request(url, options);
+  });
   const chrome = await gmTrace.launch(REAL_CHROME);
   t.after(() => chrome.close());
   const pending = chrome.send('Runtime.evaluate', { expression: 'window.pending = new Promise(() => {})', awaitPromise: true });
@@ -203,6 +209,7 @@ test('a browser that closes during a check rejects pending and later requests', 
     chrome.send('Browser.close').catch(err => assert.match(err.message, disconnected)),
   ]);
   await assert.rejects(chrome.send('Page.enable'), disconnected);
+  assert.ok(discoveryStopped, 'the socket preserved the discovery listener');
   assert.deepEqual(await untilGone(chrome.pid), []);
 });
 

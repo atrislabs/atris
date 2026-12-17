@@ -158,6 +158,10 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   assert.deepEqual(packageManager('corepack', ['pnpm@10.0.0','test']), {bin:'pnpm',args:['test']});
   assert.equal(run('npm --offline config get registry').ok, true);
   assert.equal(run('npm --offline --version').ok, true);
+  const nested = cmd => buildVerifiedProof(cmd, '', (file, argv, opts) =>
+    spawnSync(file, argv, { ...opts, env: { ...opts.env, npm_command: 'run-script' } }), { cwd: dir });
+  assert.equal(nested('npm --offline -v').ok, true);
+  assert.equal(nested('npm --offline run --if-present missing -- --version').reason, 'verifier_selection_unconfirmed');
   const count = fs.readFileSync(path.join(dir, 'ran'), 'utf8').length;
   assert.equal(run('npm --offline run dotted').ok, true);
   assert.equal(fs.readFileSync(path.join(dir, 'ran'), 'utf8').length, count + 1, 'the nested test runs once');
