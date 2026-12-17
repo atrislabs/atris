@@ -1033,9 +1033,9 @@
    }
   },
   {
-   "kind": "verified_pass",
+   "kind": "unverified",
    "name": "reward_signals holds junk items",
-   "reason": "accepted first-pass completion with passing checks",
+   "reason": "malformed reward_signals",
    "row": {
     "checks": [
      {
@@ -1270,6 +1270,326 @@
     1,
     2
    ]
+  },
+  {
+   "kind": "unverified",
+   "name": "status is a one-item list",
+   "reason": "malformed status",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": [
+     "completed"
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "owner_verdict is a one-item list",
+   "reason": "malformed owner_verdict",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": [
+     "good"
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "rating is a number",
+   "reason": "malformed rating",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": null,
+    "rating": 1,
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "outcome status is a list",
+   "reason": "malformed status",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": [
+       "completed"
+      ],
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "owner feedback rating is a list",
+   "reason": "malformed rating",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     },
+     {
+      "rating": [
+       "good"
+      ],
+      "type": "owner_feedback"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward entry missing type",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": [
+     {
+      "status": "completed"
+     }
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward entry type not text",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": [
+     {
+      "type": 5
+     }
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward entry is null",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": [
+     null
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "zero-count tools without summary",
+   "reason": "missing reusable recipe evidence",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": 0
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "zero tool calls without summary",
+   "reason": "missing reusable recipe evidence",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tool_calls": 0,
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "zero tool calls with summary",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "result_summary": "ran the export",
+    "status": "completed",
+    "task_type": "f",
+    "tool_calls": 0,
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "mixed tool counts keep the real one",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "tool_counts": {
+       "x": 0,
+       "y": 2
+      },
+      "type": "mission_outcome"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "summary that is a list is not a recipe",
+   "reason": "missing reusable recipe evidence",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "result_summary": [
+     "did it"
+    ],
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": []
+   }
   }
  ],
  "note": "Shared by atrisos-backend backend/tests/fixtures and atris-cli test/fixtures. Keep both copies byte-identical.",
@@ -1816,6 +2136,189 @@
     }
    ],
    "name": "replay: legacy recorder outcomes never compress",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "l0",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": [
+      "f"
+     ],
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "l1",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": [
+      "f"
+     ],
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "l2",
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": [
+      "f"
+     ],
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "list task_type never joins the family",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "s0",
+     "owner_verdict": "good",
+     "status": [
+      "completed"
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "s1",
+     "owner_verdict": "good",
+     "status": [
+      "completed"
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "s2",
+     "owner_verdict": "good",
+     "status": [
+      "completed"
+     ],
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: list status never compresses",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "o0",
+     "owner_verdict": [
+      "good"
+     ],
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "o1",
+     "owner_verdict": [
+      "good"
+     ],
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "o2",
+     "owner_verdict": [
+      "good"
+     ],
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: list owner verdict never compresses",
    "starting": "medium"
   }
  ]
