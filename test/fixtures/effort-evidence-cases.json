@@ -1590,6 +1590,380 @@
     "task_type": "f",
     "tools_used": []
    }
+  },
+  {
+   "kind": "unverified",
+   "name": "status with byte-order mark",
+   "reason": "missing completed status",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "\ufeffcompleted",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "status with no-break space",
+   "reason": "missing completed status",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed\u00a0",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "status with ascii spaces",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "  completed\n",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "verdict with byte-order mark",
+   "reason": "missing owner acceptance",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "\ufeffgood",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "attempts with byte-order mark",
+   "reason": "malformed attempts",
+   "row": {
+    "attempts": "\ufeff1",
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_fail",
+   "name": "check passed with byte-order mark",
+   "reason": "verification checks failed",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": "\ufefftrue"
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "tool name only a byte-order mark",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "\ufeff"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "version one inside outcome",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "evidence_version": 1,
+     "status": "completed"
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "recorder outcome copied into outcome without version",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "status": "completed",
+     "type": "mission_outcome"
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "malformed version inside outcome",
+   "reason": "legacy evidence unverified",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "evidence_version": "two",
+     "status": "completed"
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "cli outcome without version",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "checks_passed": 1,
+     "checks_total": 1,
+     "status": "completed"
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "current version inside outcome",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "outcome": {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "evidence_version": 2,
+     "status": "completed"
+    },
+    "owner_verdict": "good",
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "reward entry type is an empty list",
+   "reason": "malformed reward_signals",
+   "row": {
+    "reward_signals": [
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     },
+     {
+      "type": []
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "verified_pass",
+   "name": "identity metadata is a number",
+   "reason": "accepted first-pass completion with passing checks",
+   "row": {
+    "reward_signals": [
+     {
+      "metadata": 5,
+      "type": "mission_completed"
+     },
+     {
+      "attempts": 1,
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 2,
+      "owner_verdict": "good",
+      "status": "completed",
+      "type": "mission_outcome"
+     },
+     {
+      "rating": "good",
+      "type": "owner_feedback"
+     }
+    ],
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
+  },
+  {
+   "kind": "unverified",
+   "name": "bare feedback object as history",
+   "reason": "malformed reward_signals",
+   "row": {
+    "checks": [
+     {
+      "name": "t",
+      "passed": true
+     }
+    ],
+    "owner_verdict": "good",
+    "reward_signals": {
+     "rating": "bad",
+     "type": "owner_feedback"
+    },
+    "status": "completed",
+    "task_type": "f",
+    "tools_used": [
+     "x"
+    ]
+   }
   }
  ],
  "note": "Shared by atrisos-backend backend/tests/fixtures and atris-cli test/fixtures. Keep both copies byte-identical.",
@@ -2319,6 +2693,152 @@
     }
    ],
    "name": "replay: list owner verdict never compresses",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "b0",
+     "owner_verdict": "good",
+     "status": "\ufeffcompleted",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "b1",
+     "owner_verdict": "good",
+     "status": "\ufeffcompleted",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "b2",
+     "owner_verdict": "good",
+     "status": "\ufeffcompleted",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: byte-order-mark status never compresses",
+   "starting": "medium"
+  },
+  {
+   "effort": "medium",
+   "episodes": [
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "0",
+     "id": "v0",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 1,
+      "status": "completed"
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "1",
+     "id": "v1",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 1,
+      "status": "completed"
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    },
+    {
+     "checks": [
+      {
+       "name": "t",
+       "passed": true
+      }
+     ],
+     "completed_at": "2",
+     "id": "v2",
+     "outcome": {
+      "checks": [
+       {
+        "name": "t",
+        "passed": true
+       }
+      ],
+      "checks_passed": 1,
+      "checks_total": 1,
+      "evidence_version": 1,
+      "status": "completed"
+     },
+     "owner_verdict": "good",
+     "status": "completed",
+     "task_type": "f",
+     "tools_used": [
+      "x"
+     ]
+    }
+   ],
+   "name": "replay: version one outcome never compresses",
    "starting": "medium"
   }
  ]
