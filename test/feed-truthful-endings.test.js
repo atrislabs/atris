@@ -49,6 +49,7 @@ test('truthful: work saved in the teammate\'s own copy is said as saved and not 
   const back = cardOf(ctx, card.id);
   assert.equal(back.needs_decision, true, 'unchecked work still waits for the person');
   assert.match(back.last_failure.reason, /^scout saved its work in its own copy, but it is not checked yet: Tabs already came back/);
+  assert.equal(back.last_failure.saved, true, 'the card carries the git-proved flag');
   assert.doesNotMatch(back.last_failure.reason, /without a result|did not finish|took a step/);
   assert.equal(back.trail.some((step) => /Stopped without finishing/.test(step.text)), false, 'the step list does not say it stopped either');
   assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), true);
@@ -201,4 +202,17 @@ test('truthful: the copy is read from the mission record member go prints, not f
   assert.deepEqual(feed._internal.loggedCopy(log), { branch: 'codex/real', base: 'origin/main' });
   fs.writeFileSync(log, 'note: "worktree":{"branch":"fake","base":"main"}\n"worktree_branch":"fake"');
   assert.equal(feed._internal.loggedCopy(log), null);
+});
+
+test('truthful: an older ending whose words say saved but carry no flag is never shown as saved', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => {
+    const reason = 'scout stopped without a result and said: scout saved its work in its own copy, but it is not checked yet.';
+    m.feed = { ...m.feed, last_failure: { reason, at: '2026-12-14T10:00:00.000Z' }, history: [{ choice: 'approve', at: '2026-12-14T09:00:00.000Z', ended: reason, ended_at: '2026-12-14T10:00:00.000Z' }] };
+    return m;
+  });
+  const back = cardOf(ctx, card.id);
+  assert.equal(back.last_failure.saved, false);
+  assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), false);
 });
