@@ -14178,3 +14178,264 @@ test('joinLines always ends the text with the chosen newline', () => {
   assert.equal(joinLines(['a', 'b'], '\r\n'), 'a\r\nb\r\n');
 });
 }
+
+// ---- test/growth.test.js ----
+{
+const { growthCommand, growthText } = require('../commands/growth');
+
+const overview = {
+  totals: { people: 653, signups_today: 2, signups_7d: 15, signups_prev_7d: 10, signups_30d: 56, paying: 7, mrr_usd: 320 },
+  cli_installs: { last_7d: 1847, prev_7d: 5393 },
+  countries: [{ country: 'US', people: 40 }, { country: 'IN', people: 12 }],
+  marks: [{ label: 'Lagos', people: 3 }, { label: 'Austin' }],
+  notes: [{ id: 'n1', day: '2026-11-04', text: 'Sent 4 warm notes' }],
+};
+
+async function run(args, { result, token = 'tok' } = {}) {
+  const out = [];
+  const err = [];
+  const calls = [];
+  const opened = [];
+  const code = await growthCommand(args, {
+    log: (line) => out.push(line),
+    err: (line) => err.push(line),
+    loadCredentials: () => (token ? { token } : null),
+    apiRequestJson: async (path, options) => {
+      calls.push({ path, options });
+      return result || { ok: true, status: 200, data: overview };
+    },
+    openPage: (url) => opened.push(url),
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), calls, opened };
+}
+
+test('prints the growth numbers in a few short lines', () => {
+  const text = growthText(overview);
+  assert.match(text, /signups {3}2 today, 15 last 7 days, up 50%, 56 last 30/);
+  assert.match(text, /people {4}653 total, 7 paying/);
+  assert.match(text, /revenue {3}\$320 a month/);
+  assert.match(text, /installs {2}1,847 last 7 days, down 66%/);
+  assert.match(text, /places {4}US 40, IN 12/);
+  assert.match(text, /marked {4}Lagos 3, Austin/);
+  assert.match(text, /Nov 4 {2}Sent 4 warm notes/);
+  assert.match(text, /atris\.ai\/dashboard\/growth/);
+});
+
+test('says so when nothing is recorded, and skips what is missing', () => {
+  const text = growthText({ totals: { signups_7d: 3, signups_prev_7d: 0 } });
+  assert.match(text, /3 last 7 days, 0 last 30/);
+  assert.match(text, /places {4}none recorded yet/);
+  assert.doesNotMatch(text, /installs|marked|notes/);
+});
+
+test('reads the same numbers the page reads', async () => {
+  const { code, out, calls } = await run([]);
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/admin/growth/overview?days=28');
+  assert.strictEqual(calls[0].options.token, 'tok');
+  assert.match(out, /653 total/);
+});
+
+test('--json prints one object', async () => {
+  const { out } = await run(['--json']);
+  const parsed = JSON.parse(out);
+  assert.strictEqual(parsed.ok, true);
+  assert.strictEqual(parsed.totals.paying, 7);
+});
+
+test('signed out asks for a login and calls nothing', async () => {
+  const { code, err, calls } = await run([], { token: '' });
+  assert.strictEqual(code, 1);
+  assert.match(err, /atris login/);
+  assert.strictEqual(calls.length, 0);
+});
+
+test('a non-team account gets a plain refusal', async () => {
+  const { code, err } = await run([], { result: { ok: false, status: 403, error: 'Forbidden' } });
+  assert.strictEqual(code, 1);
+  assert.match(err, /only for the Atris team/);
+});
+
+test('--open opens the page without needing a login', async () => {
+  const { code, out, opened, calls } = await run(['--open'], { token: '' });
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual(opened, ['https://atris.ai/dashboard/growth']);
+  assert.match(out, /dashboard\/growth/);
+  assert.strictEqual(calls.length, 0);
+});
+
+test('note saves the words and the day, once', async () => {
+  const result = { ok: true, status: 200, data: { id: 'n9', day: '2026-11-08', text: 'posted the video' } };
+  const { code, out, calls } = await run(['note', 'posted', 'the', 'video', '--day', '2026-11-08'], { result });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/admin/growth/notes');
+  assert.strictEqual(calls[0].options.method, 'POST');
+  assert.strictEqual(calls[0].options.retries, 0);
+  assert.deepStrictEqual(calls[0].options.body, { text: 'posted the video', day: '2026-11-08' });
+  assert.match(out, /noted for Nov 8: posted the video/);
+});
+
+test('note refuses empty words, long words and a bad day before calling', async () => {
+  for (const args of [['note'], ['note', 'x'.repeat(281)], ['note', 'hi', '--day', 'tuesday']]) {
+    const { code, calls } = await run(args);
+    assert.strictEqual(code, 1);
+    assert.strictEqual(calls.length, 0);
+  }
+});
+}
+
+// ---- test/readme-engines.test.js ----
+{
+// Regression: the README must document engines and the fleet flight so
+// operators can discover `atris engine`, `--engine <name>`, and the
+// parallel-build / serial-land fleet run without reading the source.
+
+const README = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+
+test('README has an Engines section', () => {
+  assert.match(README, /^## Engines$/m, 'expected a "## Engines" heading');
+});
+
+test('README documents the engine roster commands', () => {
+  assert.match(README, /atris engine\b/, 'expected `atris engine` (roster + default)');
+  assert.match(README, /atris engine cursor/, 'expected `atris engine <name>` example');
+  assert.match(README, /--engine <name>/, 'expected the per-run `--engine <name>` flag');
+});
+
+test('README documents mission run --fleet with an example', () => {
+  // Mirrors the task check: grep -q 'mission run --fleet' README.md
+  assert.match(README, /mission run --fleet/, 'expected `mission run --fleet`');
+  assert.match(README, /atris mission run --fleet --dry-run/, 'expected a --fleet example');
+});
+}
+
+// ---- test/readme-members-landing.test.js ----
+{
+// Regression: the README must explain how member work gets checked and lands,
+// and every claim it makes must match the code that enforces it.
+
+const ROOT = path.join(__dirname, '..');
+const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const AUTOLAND = fs.readFileSync(path.join(ROOT, 'lib', 'member-autoland.js'), 'utf8');
+
+function landingSection() {
+  const start = README.indexOf('### How member work gets checked and lands');
+  assert.ok(start >= 0, 'expected a "How member work gets checked and lands" heading');
+  const rest = README.slice(README.indexOf('\n', start) + 1);
+  const next = rest.search(/^#{2,3} /m);
+  return next >= 0 ? rest.slice(0, next) : rest;
+}
+
+test('landing section sits inside the members section', () => {
+  const members = README.indexOf('### Put members to work');
+  const landing = README.indexOf('### How member work gets checked and lands');
+  const chat = README.indexOf('## Chat With Atris 2');
+  assert.ok(members >= 0 && landing > members && landing < chat, 'landing section must follow Put members to work');
+});
+
+test('README says a check must pass and a different engine reviews', () => {
+  const section = landingSection();
+  assert.match(section, /check/i);
+  assert.match(section, /second engine reviews/);
+  assert.match(section, /never the engine that did the work/);
+  assert.match(AUTOLAND, /the check did not pass/);
+  assert.match(AUTOLAND, /reviewed by the same engine that did the work/);
+});
+
+test('README says self-landing is switched on once and GitHub auto-merge does the merge', () => {
+  const section = landingSection();
+  assert.match(section, /atris autoland on/);
+  assert.match(section, /GitHub auto-merge/);
+  assert.match(section, /CI passes/);
+  assert.match(AUTOLAND, /self-landing is not switched on/);
+  assert.match(AUTOLAND, /this never merges, rebases, or polls itself/);
+  const autoland = fs.readFileSync(path.join(ROOT, 'commands', 'autoland.js'), 'utf8');
+  assert.match(autoland, /sub === 'on'/, 'atris autoland on must be a real subcommand');
+});
+
+test('README names the holds the code enforces', () => {
+  const section = landingSection();
+  assert.match(section, /unsaved changes/);
+  assert.match(section, /clash with the main branch/);
+  assert.match(section, /protected area/);
+  assert.match(AUTOLAND, /held\('unsaved'/);
+  assert.match(AUTOLAND, /clashes with the main branch/);
+  assert.match(AUTOLAND, /sits in a protected area/);
+});
+
+test('README says three failures in a row wait for a person', () => {
+  assert.match(landingSection(), /fails three times in a row stops and waits for a person/);
+  const member = fs.readFileSync(path.join(ROOT, 'commands', 'member.js'), 'utf8');
+  assert.match(member, /failed three times in a row and now waits for a person/);
+});
+
+test('landing section has no long dashes', () => {
+  assert.ok(!landingSection().includes('—'), 'no em dashes in the landing section');
+});
+}
+
+// ---- test/worktree-guard-conductor-artifacts.test.js ----
+{
+// Regression: the fleet writes .atris/fleet-prompt-<TASK>.md into an agent worktree
+// before the engine runs. The worktree guard used to count that file as dirt and
+// block the engine with the harness's own plumbing ("blocked: checkout is dirty
+// untracked=1"). The engine then did nothing while the flight still reported
+// "landed" — green receipts over zero code. Guard must ignore conductor artifacts
+// and still block genuine dirt.
+
+const {
+  isConductorArtifact,
+  isConductorStatusLine,
+} = require('../lib/conductor-artifacts');
+
+test('conductor plumbing does not count as dirt', () => {
+  assert.equal(isConductorArtifact('.atris/fleet-prompt-BCK-1326.md'), true);
+  assert.equal(isConductorArtifact('.atris/codex-watchdog-CLI-1269-a1b2c3d4.json'), true);
+  // 2026-08-12 moved the watchdog script itself into the worktree; the guard
+  // blocked every codex dispatch for 9 days on exactly this file (untracked=1).
+  assert.equal(isConductorArtifact('.atris/codex-watchdog.js'), true);
+  assert.equal(isConductorArtifact('.atris/agent-worktree.json'), true);
+  assert.equal(isConductorArtifact('.atris/runtime-tmp/scratch/out.txt'), true);
+  assert.equal(isConductorArtifact('.atris/state/briefs.jsonl'), true);
+});
+
+test('real work still counts as dirt', () => {
+  assert.equal(isConductorArtifact('backend/routers/atris2_router.py'), false);
+  assert.equal(isConductorArtifact('.atris/salvage/reap.bundle'), false);
+  // the prompt glob must not reach across a directory boundary
+  assert.equal(isConductorArtifact('.atris/fleet-prompt-a/b.md'), false);
+});
+
+test('porcelain status lines are classified by untracked marker', () => {
+  assert.equal(isConductorStatusLine('?? .atris/fleet-prompt-BCK-1338.md'), true);
+  assert.equal(isConductorStatusLine('?? backend/new_file.py'), false);
+  // a tracked-and-modified conductor path is a real change, not plumbing
+  assert.equal(isConductorStatusLine(' M .atris/agent-worktree.json'), false);
+});
+
+test('a prompt-only worktree reads as no change, so the flight cannot land it', () => {
+  // The fabrication path: the fleet writes its prompt into the worktree, the change
+  // inspector counts it as dirt, has_change goes true, the no_change pause never
+  // fires, and the flight commits the prompt file and reports "landed" for an engine
+  // that said "nothing to commit".
+  const promptOnly = ['?? .atris/fleet-prompt-BCK-9999.md'];
+  assert.equal(promptOnly.filter((l) => !isConductorStatusLine(l)).length, 0);
+
+  const realWork = ['?? .atris/fleet-prompt-BCK-9999.md', '?? backend/new_module.py'];
+  assert.equal(realWork.filter((l) => !isConductorStatusLine(l)).length, 1);
+});
+
+test('the guard and the sealed-review import read one shared list', () => {
+  // Drift between these two call sites is what caused the original incident:
+  // lib/fleet.js knew fleet-prompt files were plumbing, commands/worktree.js did not.
+  const worktreeSrc = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'commands', 'worktree.js'), 'utf8');
+  const fleetSrc = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'lib', 'fleet.js'), 'utf8');
+  assert.match(worktreeSrc, /require\('\.\.\/lib\/conductor-artifacts'\)/);
+  assert.match(fleetSrc, /require\('\.\/conductor-artifacts'\)/);
+  // neither file may carry its own private copy of the pattern
+  assert.doesNotMatch(worktreeSrc, /fleet-prompt-\[\^/);
+  assert.doesNotMatch(fleetSrc, /fleet-prompt-\[\^/);
+});
+}

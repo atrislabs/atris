@@ -14967,3 +14967,198 @@ test('xp-core verifies receipt hash chains and detects duplicate identical recei
   assert.equal(chain.deduped, true);
 });
 }
+
+// ---- test/headless-chrome--remove-profile-dir.test.js ----
+{
+// removeProfileDir is the cleanup half of the headless Chrome profile
+// lifecycle: launch spots call it when Chrome exits, so it must delete a
+// throwaway profile tree and stay quiet when the path is already gone or
+// was never a real dir.
+
+const { removeProfileDir } = require('../lib/headless-chrome');
+
+function tmpdir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test('removeProfileDir deletes a profile dir with nested files', (t) => {
+  const dir = path.join(tmpdir(t), 'profile');
+  fs.mkdirSync(path.join(dir, 'Default', 'Cache'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'Default', 'Cookies'), 'x');
+  fs.writeFileSync(path.join(dir, 'lockfile'), 'x');
+
+  removeProfileDir(dir);
+
+  assert.equal(fs.existsSync(dir), false);
+  assert.ok(fs.existsSync(path.dirname(dir)));
+});
+
+test('removeProfileDir on a missing path does not throw', (t) => {
+  const gone = path.join(tmpdir(t), 'never-existed');
+  assert.doesNotThrow(() => removeProfileDir(gone));
+  assert.equal(fs.existsSync(gone), false);
+});
+
+test('removeProfileDir on a plain file removes it without throwing', (t) => {
+  const file = path.join(tmpdir(t), 'not-a-dir');
+  fs.writeFileSync(file, 'x');
+  assert.doesNotThrow(() => removeProfileDir(file));
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('removeProfileDir swallows bad input instead of throwing', () => {
+  assert.doesNotThrow(() => removeProfileDir(undefined));
+  assert.doesNotThrow(() => removeProfileDir(null));
+});
+}
+
+// ---- test/loop-doctor--mut-L177-0.test.js ----
+{
+const { scanLoopReceipts } = require('../lib/loop-doctor');
+
+test('the most frequent pause reason wins over an alphabetically earlier reason', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-pause-frequency-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runs = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  for (const [index, reason] of [
+    'worker-unavailable', 'worker-unavailable', 'worker-unavailable',
+    'engine-busy', 'engine-busy',
+  ].entries()) {
+    fs.writeFileSync(path.join(runs, `mission-${index}.json`), JSON.stringify({
+      ts: '2026-07-10T11:00:00.000Z', pause_reason: reason,
+    }));
+  }
+  const finding = scanLoopReceipts({ root, now: '2026-07-10T12:00:00.000Z' })
+    .find((entry) => entry.kind === 'repeated_pause_reason');
+  assert.equal(finding.evidence.value, 'worker-unavailable');
+});
+}
+
+// ---- test/orb-context--mut-L179-0.test.js ----
+{
+const { collectOrbContext } = require('../lib/orb-context');
+
+test('multiple failed tasks use a plural noun in the unblock suggestion', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-plural-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({
+    schema: 'atris.task_projection.v1',
+    tasks: [
+      { id: 'draft', title: 'Write the draft', status: 'failed', certified: true },
+      { id: 'guide', title: 'Write the guide', status: 'failed', certified: true },
+    ],
+  }));
+  const result = await collectOrbContext(root, { now: Date.parse('2025-02-12T12:00:00Z') });
+  const suggestion = result.suggestions.find((item) => item.id === 'unblock:failed-tasks');
+  assert.match(suggestion.label, /\bfailed tasks\b/);
+});
+}
+
+// ---- test/orb-context--mut-L226-7.test.js ----
+{
+const { collectOrbContext } = require('../lib/orb-context');
+
+test('backlog tasks with different titles that shorten to the same label offer one start choice', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-duplicate-backlog-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris', 'state', 'tasks.projection.json'), JSON.stringify({
+    schema: 'atris.task_projection.v1',
+    tasks: [
+      { id: 'guide-one', title: 'Write the deployment guide for the entire engineering team alpha', status: 'open' },
+      { id: 'guide-two', title: 'Write the deployment guide for the entire engineering team beta', status: 'open' },
+    ],
+  }));
+  const result = await collectOrbContext(root, { now: Date.parse('2025-02-12T12:00:00Z') });
+  assert.equal(result.suggestions.filter((suggestion) => suggestion.id.startsWith('start:')).length, 1);
+});
+}
+
+// ---- test/orb-context--mut-L266-7.test.js ----
+{
+const { collectOrbContext } = require('../lib/orb-context');
+
+test('a single failed task keeps its task id in the repair suggestion side', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-failed-task-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({
+    schema: 'atris.task_projection.v1',
+    tasks: [{ id: 'repair-release', title: 'Repair the release', status: 'failed' }],
+  }));
+
+  const result = await collectOrbContext(root, { now: Date.parse('2025-02-12T12:00:00Z') });
+  const repair = result.suggestions.find((suggestion) => suggestion.side === 'repair-release');
+  assert.equal(repair?.side, 'repair-release');
+});
+}
+
+// ---- test/rsi-record--current-policy-id.test.js ----
+{
+const { currentPolicyId } = require('../lib/rsi-record');
+
+function tmpdir(t, prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writePolicy(root, contents) {
+  const dir = path.join(root, 'atris', 'rsi');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'policy.current'), contents);
+}
+
+test('currentPolicyId returns the id stored in policy.current', (t) => {
+  const root = tmpdir(t, 'atris-rsi-policy-');
+  writePolicy(root, 'p-0042\n');
+  assert.equal(currentPolicyId(root), 'p-0042');
+});
+
+test('currentPolicyId trims surrounding whitespace from the file', (t) => {
+  const root = tmpdir(t, 'atris-rsi-policy-');
+  writePolicy(root, '   p-0007  \n\n');
+  assert.equal(currentPolicyId(root), 'p-0007');
+});
+
+test('currentPolicyId returns the fallback when policy.current is missing', (t) => {
+  const root = tmpdir(t, 'atris-rsi-policy-');
+  assert.equal(currentPolicyId(root), 'p-0001');
+  assert.equal(currentPolicyId(root, 'p-custom'), 'p-custom');
+});
+
+test('currentPolicyId returns the fallback when policy.current is empty', (t) => {
+  const root = tmpdir(t, 'atris-rsi-policy-');
+  writePolicy(root, '   \n');
+  assert.equal(currentPolicyId(root), 'p-0001');
+});
+
+test('currentPolicyId returns the fallback when policy.current is unreadable', (t) => {
+  const root = tmpdir(t, 'atris-rsi-policy-');
+  const dir = path.join(root, 'atris', 'rsi');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'policy.current'));
+  assert.equal(currentPolicyId(root), 'p-0001');
+});
+}
+
+// ---- test/site--mut-L59-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('index page preserves the document paragraph in its preview', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = path.join(dir, 'guide.md');
+  fs.writeFileSync(doc, '# Guide\n\nCopper lanterns illuminate the workshop.\n');
+  const result = buildSite(doc, { out: path.join(dir, 'public') });
+  const index = fs.readFileSync(result.indexPath, 'utf8');
+  assert.match(index, /Copper lanterns/);
+});
+}
