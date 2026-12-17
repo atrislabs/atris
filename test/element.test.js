@@ -243,6 +243,8 @@ test('element claim keeps what is the owner\'s: ideas, protected work, another h
   const yes = feed.decide(ctx.root, idea.card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(yes.outcome.started, false);
   assert.equal(yes.outcome.reason, 'waits_for_outside_helper');
+  assert.equal(yes.card.needs_decision, false, 'handed-over outside helper card is not asked again');
+  assert.equal(yes.card.can_decide, false);
   assert.equal(ctx.spawned.length, 0);
   assert.equal((await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o)).code, 0);
 

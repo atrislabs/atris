@@ -171,6 +171,8 @@ test('truthful: an old approve with a valid assignee and no run comes off Workin
   assert.equal(working.includes(card.id), false);
   const done = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(done.outcome.started, true, 'the fresh yes really starts it');
+  assert.equal(done.card.author?.name, 'scout', 'card names the assignee, not the departed author');
+  assert.equal(done.card.trail.find((s) => s.kind === 'start')?.by, 'scout', 'start step names the assignee');
 });
 
 test('truthful: words a teammate wrote can never claim saved work; only git can', async (t) => {
