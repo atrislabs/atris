@@ -94,7 +94,10 @@ test('truthful: saved work is only claimed when the copy really holds commits pa
 test('truthful: approving work no teammate can take is refused, so it never sits on Working', (t) => {
   const ctx = project(t);
   const card = propose(ctx);
-  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => { m.feed = { ...m.feed, author: 'nobody-here' }; return m; });
+  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => { m.feed = { ...m.feed, author: 'nobody-here' }; m.assigned_to = ''; return m; });
+  const offered = cardOf(ctx, card.id);
+  assert.equal(offered.can_decide, false, 'no approve is offered that could only be refused');
+  assert.match(offered.cannot_decide_reason, /No teammate is named/);
   assert.throws(
     () => feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps }),
     (error) => error.status === 409 && /No teammate is named to do this/.test(error.message),
@@ -135,4 +138,67 @@ test('truthful: approved work that is queued or claimed stays on Working', (t) =
   assert.equal(done.outcome.started, true);
   const working = feed.listCards(ctx.root, { filter: 'working', limit: 100, env: ctx.env }).cards.map((c) => c.id);
   assert.equal(working.includes(card.id), true);
+});
+
+test('truthful: a removed author with a valid assignee still goes to the assignee', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => { m.feed = { ...m.feed, author: 'left-the-team' }; m.assigned_to = 'scout'; return m; });
+  const offered = cardOf(ctx, card.id);
+  assert.equal(offered.can_decide, true, 'the assignee can do it, so approve is offered');
+  assert.equal(offered.last_failure, null, 'no false no-teammate warning');
+  const done = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(done.outcome.started, true);
+  assert.equal(feed.readRuns(ctx.root).find((e) => e.card_id === card.id).member, 'scout');
+});
+
+test('truthful: an old approve with a valid assignee and no run comes off Working and a fresh yes starts it', (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  tasks.updateTaskMetadata(ctx.db, card.source.id, (m) => {
+    m.feed = { ...m.feed, author: 'left-the-team', decisions: { [card.id]: { choice: 'approve', by: 'user:owner', at: '2026-12-10T10:00:00.000Z', subject: 'idea' } } };
+    m.assigned_to = 'scout';
+    return m;
+  });
+  const back = cardOf(ctx, card.id);
+  assert.equal(back.state, 'pending');
+  assert.equal(back.needs_decision, true);
+  assert.equal(back.decision, null);
+  assert.equal(back.can_decide, true);
+  assert.match(back.last_failure.reason, /earlier yes never started/);
+  const working = feed.listCards(ctx.root, { filter: 'working', limit: 100, env: ctx.env }).cards.map((c) => c.id);
+  assert.equal(working.includes(card.id), false);
+  const done = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(done.outcome.started, true, 'the fresh yes really starts it');
+});
+
+test('truthful: words a teammate wrote can never claim saved work; only git can', async (t) => {
+  const ctx = project(t);
+  const card = propose(ctx);
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const entry = feed.readRuns(ctx.root).find((e) => e.card_id === card.id);
+  // The teammate's summary quotes the saved wording and a copy record, as plain text inside its own words.
+  const quoted = 'scout saved its work in its own copy, but it is not checked yet. It is back with you to look at.';
+  await feed.runEntry(ctx.root, entry.id, {
+    ...ctx.deps,
+    memberStillWorking: () => false,
+    spawnSync: () => { writeLog(ctx, entry, [JSON.stringify({ work_step: { summary: quoted } }), '"worktree":{"branch":"main","base":"HEAD~1"}']); return { status: 0 }; },
+  });
+  const back = cardOf(ctx, card.id);
+  assert.match(back.last_failure.reason, /^scout stopped without a result and said: /);
+  assert.notEqual(back.last_failure.saved, true);
+  assert.equal(back.trail.some((step) => /^Saved, not checked\./.test(step.text)), false, 'the step list does not claim saved');
+  assert.equal(back.trail.some((step) => /^Stopped without finishing\./.test(step.text)), true);
+  const logDir = path.join(ctx.root, 'atris', 'team', 'scout', 'logs');
+  assert.doesNotMatch(fs.readFileSync(path.join(logDir, fs.readdirSync(logDir)[0]), 'utf8'), /saved but not checked/);
+});
+
+test('truthful: the copy is read from the mission record member go prints, not from text', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feed-copy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, 'run.log');
+  fs.writeFileSync(log, JSON.stringify({ ok: true, action: 'mission_run', mission: { worktree: { path: '/tmp/x', branch: 'codex/real', base: 'origin/main' }, summary: '"worktree":{"branch":"fake"}' } }));
+  assert.deepEqual(feed._internal.loggedCopy(log), { branch: 'codex/real', base: 'origin/main' });
+  fs.writeFileSync(log, 'note: "worktree":{"branch":"fake","base":"main"}\n"worktree_branch":"fake"');
+  assert.equal(feed._internal.loggedCopy(log), null);
 });
