@@ -165,7 +165,6 @@ test/roster-team-tables.test.js
 test/engine-launch-shapes.test.js
 test/link-command.test.js
 test/member-result.test.js
-test/pay.test.js
 test/idea-inbox.test.js
 test/idea-tick.test.js
 test/idea-timer.test.js
