@@ -15162,3 +15162,243 @@ test('index page preserves the document paragraph in its preview', (t) => {
   assert.match(index, /Copper lanterns/);
 });
 }
+
+// ---- test/apps-cmd--mut-L99-6.test.js ----
+{
+const { listAppManifests } = require('../commands/apps');
+
+function makeTempDir(t, prefix) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('listAppManifests parses a plain key that follows a front matter list', (t) => {
+  const root = makeTempDir(t, 'atris-apps-list-end-');
+  const pack = path.join(root, 'pack');
+  const app = path.join(pack, 'apps', 'demo-app');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'APP.md'), `---
+schema_version: 1
+name: Demo App
+slug: demo-app
+description: Demo metadata.
+runtime: local
+secrets:
+  - api-key
+surfaces:
+  - cli
+note: kept-as-key
+---
+
+# Demo App
+`);
+
+  const [manifest] = listAppManifests(pack);
+  assert.deepEqual(manifest.secrets, ['api-key']);
+  assert.deepEqual(manifest.surfaces, ['cli']);
+  assert.equal(manifest.note, 'kept-as-key');
+});
+}
+
+// ---- test/lesson-cmd--mut-L277-7.test.js ----
+{
+const { addLesson } = require('../commands/lesson');
+
+test('updating a lesson scope preserves its existing detector metadata', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-metadata-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'atris'));
+  const metadataPath = path.join(dir, 'atris', 'lessons.json');
+  fs.writeFileSync(metadataPath, JSON.stringify({
+    'preserve-detector': {
+      detector: 'exit 1',
+      scope: 'old-scope',
+      status: 'open',
+    },
+  }));
+
+  const result = addLesson(dir, 'preserve-detector', 'fail',
+    'Keep the existing detector when updating scope.', { scope: 'new-scope' });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(metadataPath, 'utf8')), {
+    'preserve-detector': {
+      detector: 'exit 1',
+      scope: 'new-scope',
+      status: 'open',
+    },
+  });
+});
+}
+
+// ---- test/live-cmd--mut-L164-8.test.js ----
+{
+const { collectSnapshot, snapshotsDiffer } = require('../commands/live');
+
+test('same-size edits to an existing watched note trigger freshness work', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'live-note-edit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const note = path.join(root, 'atris', 'notes.md');
+  fs.mkdirSync(path.dirname(note));
+  fs.writeFileSync(note, 'status: draft\n');
+  fs.utimesSync(note, 1700000000, 1700000000);
+  const before = collectSnapshot(root);
+
+  fs.writeFileSync(note, 'status: ready\n');
+  fs.utimesSync(note, 1700003600, 1700003600);
+  const after = collectSnapshot(root);
+
+  assert.equal(before.size, 1);
+  assert.equal(after.size, before.size);
+  assert.equal(snapshotsDiffer(before, new Map(before)), false);
+  assert.equal(snapshotsDiffer(before, after), true,
+    'editing an existing note without changing its size must request a refresh');
+});
+}
+
+// ---- test/skill-cmd--mut-L178-7.test.js ----
+{
+const { runAuditChecks } = require('../commands/skill');
+
+test('audit preserves the supplied frontmatter name', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-audit-frontmatter-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const checks = runAuditChecks({
+    frontmatter: { name: 'daily-notes' },
+    leafFolder: 'daily-notes',
+    path: path.join(dir, 'SKILL.md'),
+    content: '1. Write a note.\n',
+  });
+
+  assert.deepStrictEqual(checks.find((check) => check.id === 'name-exists'), {
+    id: 'name-exists',
+    severity: 'ERROR',
+    pass: true,
+    message: 'name: daily-notes',
+  });
+});
+}
+
+// ---- test/memory-view--mut-L97-7.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('field note headings prefer the learning key over its type', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-heading-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'learnings.jsonl'), JSON.stringify({
+    key: 'verify-before-shipping',
+    type: 'pitfall',
+    insight: 'Run the check before shipping.',
+  }) + '\n');
+
+  const spec = buildMemorySpec(root);
+  const notes = spec.slides.find((slide) => slide.heading === 'Notes from the field');
+  assert.deepEqual(notes, {
+    type: 'columns',
+    heading: 'Notes from the field',
+    columns: [{ h: 'verify before shipping', b: 'Run the check before shipping.' }],
+  });
+});
+}
+
+// ---- test/memory-view--mut-L55-7.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('saved field notes retain their insight in the displayed column', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-insight-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  const insight = 'Check the saved receipt before repeating a repair.';
+  fs.writeFileSync(path.join(root, 'atris', 'learnings.jsonl'), JSON.stringify({
+    ts: '2026-06-18T10:00:00.000Z',
+    type: 'note',
+    key: 'repair-receipt',
+    insight,
+  }) + '\n');
+
+  const column = buildMemorySpec(root).slides.find((slide) => slide.type === 'columns');
+  assert.strictEqual(column.columns[0].b, insight);
+});
+}
+
+// ---- test/memory-view--mut-L88-0.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('an unresolved failed lesson has urgent severity in recent updates', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-severity-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
+    '- **[2026-04-01] parser-failure** - fail - Validate input before parsing.\n');
+
+  const spec = buildMemorySpec(root);
+  const updates = spec.slides.find((slide) => slide.type === 'panel');
+  assert.strictEqual(updates.panel.rows[0].sev, 0);
+});
+}
+
+// ---- test/serve-cmd--mut-L110-4.test.js ----
+{
+const { applyOp } = require('../commands/serve');
+
+test('edit accepts a replacement of exactly one mebibyte', async (t) => {
+  const workingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-edit-limit-'));
+  t.after(() => fs.rmSync(workingDir, { recursive: true, force: true }));
+  const target = path.join(workingDir, 'document.txt');
+  fs.writeFileSync(target, 'before:needle:after', 'utf8');
+  const replacement = 'x'.repeat(1024 * 1024);
+
+  const result = await applyOp(workingDir, {
+    type: 'edit',
+    path: 'document.txt',
+    find: 'needle',
+    replace: replacement,
+  });
+
+  assert.deepEqual(result, { status: 'ok', result: { replacements: 1 } });
+  assert.equal(fs.readFileSync(target, 'utf8'), `before:${replacement}:after`);
+});
+}
+
+// ---- test/deck-history--mut-L27-6.test.js ----
+{
+const { recordBuild, readHistory } = require('../lib/deck-history');
+
+test('recordBuild records zero slides when slides is false', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-history-mut-L27-6-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ledger = path.join(dir, 'history.jsonl');
+
+  const entry = recordBuild({
+    spec: { slides: false },
+    presentationId: 'presentation-test',
+    at: '2026-01-01T00:00:00.000Z',
+  }, ledger);
+
+  assert.equal(entry.slideCount, 0);
+  assert.equal(readHistory(ledger)[0].slideCount, 0);
+});
+}
+
+// ---- test/deck-history--mut-L21-7.test.js ----
+{
+const { recordBuild, readHistory } = require('../lib/deck-history');
+
+test('recordBuild preserves the exact supplied timestamp in its return value and ledger', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deck-history-explicit-at-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ledger = path.join(dir, 'history.jsonl');
+  const at = '2001-02-03T04:05:06+07:00';
+
+  const entry = recordBuild({ spec: {}, presentationId: 'example', at }, ledger);
+
+  assert.equal(entry.at, at);
+  assert.equal(readHistory(ledger)[0].at, at);
+});
+}
