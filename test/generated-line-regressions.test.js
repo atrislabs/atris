@@ -15402,3 +15402,153 @@ test('recordBuild preserves the exact supplied timestamp in its return value and
   assert.equal(readHistory(ledger)[0].at, at);
 });
 }
+
+// ---- test/site--mut-L33-6.test.js ----
+{
+const { collectMd } = require('../lib/site');
+
+test('collectMd excludes ordinary text files in nested documentation folders', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'collect-markdown-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const nested = path.join(dir, 'guides');
+  fs.mkdirSync(nested);
+  const notes = path.join(nested, 'notes.txt');
+  fs.writeFileSync(notes, 'Internal notes that are not a markdown page.');
+  fs.writeFileSync(path.join(nested, 'intro.md'), '# Introduction\n');
+
+  assert.equal(collectMd(dir).includes(notes), false);
+});
+}
+
+// ---- test/site--mut-L59-11.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('long page summaries keep the ellipsis inside the preview limit', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-preview-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = path.join(dir, 'guide.md');
+  fs.writeFileSync(doc, '# Guide\n\n' + 'Readable documentation explains the workflow. '.repeat(20));
+  const result = buildSite(doc, { out: path.join(dir, 'public') });
+  const html = fs.readFileSync(result.indexPath, 'utf8');
+  const preview = html.match(/Readable documentation[^<]+/);
+  assert.equal(preview && preview[0].length, 120);
+});
+}
+
+// ---- test/site--mut-L65-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('buildSite preserves the supplied site title in the index title', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-title-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, 'intro.md');
+  fs.writeFileSync(input, '# Introduction\n\nWelcome to the guide.\n');
+
+  const result = buildSite(input, {
+    root: dir,
+    out: path.join(dir, 'output'),
+    title: 'Field Guide',
+  });
+  const html = fs.readFileSync(result.indexPath, 'utf8');
+  assert.equal(html.match(/<title>(.*?)<\/title>/s)?.[1], 'Field Guide');
+});
+}
+
+// ---- test/site--mut-L66-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('a custom brand accent appears in the generated site mark', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-brand-accent-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = path.join(dir, 'guide.md');
+  fs.writeFileSync(doc, '# Guide\n\nGetting started.\n');
+  const result = buildSite(doc, { out: path.join(dir, 'out'), accent: '!' });
+  const html = fs.readFileSync(result.indexPath, 'utf8');
+  const mark = html.match(/class="mark"[^>]*>[\s\S]*?<b>([^<]*)<\/b>/);
+  assert.strictEqual(mark && mark[1], '!');
+});
+}
+
+// ---- test/site--mut-L81-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('buildSite uses the markdown heading as the page title', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-heading-title-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, 'different-filename.md');
+  fs.writeFileSync(input, '# A specific document title\n\nDocument content.\n');
+
+  const result = buildSite(input, { root: dir, out: path.join(dir, 'output') });
+
+  assert.deepEqual(result.pages.map((page) => page.title), ['A specific document title']);
+});
+}
+
+// ---- test/site--mut-L91-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('a custom index headline appears in the rendered heading', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-headline-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const doc = path.join(dir, 'intro.md');
+  fs.writeFileSync(doc, '# Introduction\n\nStart here.\n');
+  const result = buildSite(doc, {
+    out: path.join(dir, 'output'),
+    title: 'Handbook',
+    headline: 'Explore the fieldnotes',
+  });
+  const html = fs.readFileSync(result.indexPath, 'utf8');
+  assert.match(html, /<h1\b[^>]*>[^<]*Explore the fieldnotes/);
+});
+}
+
+// ---- test/site--mut-L93-7.test.js ----
+{
+const { buildSite } = require('../lib/site');
+
+test('buildSite preserves a custom closing tagline in the index', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'site-closing-tagline-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, 'intro.md');
+  fs.writeFileSync(input, '# Introduction\n\nWelcome.\n');
+
+  const result = buildSite(input, {
+    root: dir,
+    out: path.join(dir, 'output'),
+    tagline: 'A home for every useful idea.',
+  });
+  const html = fs.readFileSync(result.indexPath, 'utf8');
+  assert.equal(
+    html.match(/<p class="tagline">[\s\S]*?<\/p>/)?.[0],
+    '<p class="tagline">A home for every useful idea.</p>',
+  );
+});
+}
+
+// ---- test/state-detection--mut-L22-9.test.js ----
+{
+const { detectWorkspaceState } = require('../lib/state-detection');
+
+test('workspace state ignores underscore-prefixed in-progress features', (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'state-detection-underscore-'));
+  t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
+
+  const features = path.join(workspace, 'atris', 'features');
+  for (const name of ['_template', 'visible-feature']) {
+    const directory = path.join(features, name);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'idea.md'), '**Status:** in-progress\n');
+  }
+
+  assert.deepStrictEqual(detectWorkspaceState(workspace), {
+    state: 'in-progress',
+    feature: 'visible-feature',
+    file: path.join(features, 'visible-feature', 'idea.md'),
+  });
+});
+}
