@@ -392,12 +392,8 @@ function collectMissionReceiptsToday(root = process.cwd(), date = new Date()) {
   return receipts;
 }
 
-function countMissionReceiptsToday(root = process.cwd(), date = new Date()) {
-  return collectMissionReceiptsToday(root, date).length;
-}
-
-function todayMissionReceiptLines(root = process.cwd(), date = new Date(), limit = 6) {
-  return collectMissionReceiptsToday(root, date)
+function formatMissionReceiptLines(receipts, limit = 6) {
+  return receipts
     .slice(-limit)
     .reverse()
     .map((receipt) => renderMorningCardRow(receipt));
@@ -419,7 +415,8 @@ function renderDefaultNow(root = process.cwd()) {
   const inboxCount = countMatches(journalPath, /^-\s+\*\*I\d+:/gm);
   const taskReceipts = collectTaskReceiptsToday(root);
   const taskReceiptCount = taskReceipts.length;
-  const missionReceiptCount = countMissionReceiptsToday(root);
+  const missionReceipts = collectMissionReceiptsToday(root);
+  const missionReceiptCount = missionReceipts.length;
   const completedCount = taskReceiptCount + missionReceiptCount || countJournalCompletedReceipts(journalPath);
   const generated = formatLocalTimestamp();
   const moveLine = currentMissionMoveLine(root);
@@ -427,7 +424,7 @@ function renderDefaultNow(root = process.cwd()) {
     ? `${moveLine}\n\n- Run the named next action and leave proof before choosing another.`
     : '- Decide the next useful move before opening more context.';
   const receiptLines = formatTaskReceiptLines(taskReceipts);
-  const missionReceiptLines = todayMissionReceiptLines(root);
+  const missionReceiptLines = formatMissionReceiptLines(missionReceipts);
   const commitLines = landedCommitLines(root);
   const hiddenReceiptCount = Math.max(0, completedCount - missionReceiptLines.length - receiptLines.length);
   const hiddenReceiptLine = hiddenReceiptCount > 0
