@@ -133,7 +133,7 @@ function countJournalCompletedReceipts(filePath) {
   const content = fs.readFileSync(filePath, 'utf8');
   const proofReceipts = content.match(/^\s*Proof:\s+\S/gm) || [];
   if (proofReceipts.length > 0) return proofReceipts.length;
-  return countMatches(filePath, /^-\s+\*\*C\d+:/gm);
+  return (content.match(/^-\s+\*\*C\d+:/gm) || []).length;
 }
 
 function readJsonlRows(filePath) {
