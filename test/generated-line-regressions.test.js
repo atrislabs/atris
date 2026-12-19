@@ -15552,3 +15552,281 @@ test('workspace state ignores underscore-prefixed in-progress features', (t) => 
   });
 });
 }
+
+// ---- test/live-cmd--mut-L81-7.test.js ----
+{
+const { parseLiveOptions } = require('../commands/live');
+
+test('an explicit business overrides the current workspace business', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'business-override-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, '.atris'));
+  fs.writeFileSync(path.join(dir, '.atris', 'business.json'), JSON.stringify({ slug: 'current-business' }));
+
+  const options = parseLiveOptions(['requested-business', '--once'], dir);
+
+  assert.equal(options.slug, 'requested-business');
+});
+}
+
+// ---- test/memory-view--mut-L56-7.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('recent lesson headings preserve the words in the saved identifier', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-heading-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
+    '- **[2026-06-18] verify-saved_input** - pass - Check the saved input.\n');
+
+  const spec = buildMemorySpec(root);
+  const recentLessons = spec.slides.find((slide) => slide.type === 'columns');
+  assert.match(recentLessons.columns[0].h, /\bverify\b/);
+});
+}
+
+// ---- test/memory-view--mut-L61-7.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('a custom workspace brand is preserved in the memory page', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-brand-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const spec = buildMemorySpec(root, { brand: 'Cedar' });
+
+  assert.strictEqual(spec.brand.name, 'Cedar');
+});
+}
+
+// ---- test/memory-view--mut-L87-7.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('recent updates preserve the verdict of an unresolved failed lesson', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-verdict-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
+    '- **[2026-04-02] parser-check** - fail - Check the parser.\n');
+
+  const spec = buildMemorySpec(root);
+  const updates = spec.slides.find((slide) => slide.type === 'panel');
+  assert.strictEqual(updates.panel.rows[0].value, 'fail');
+});
+}
+
+// ---- test/memory-view--mut-L89-0.test.js ----
+{
+const { buildMemorySpec } = require('../lib/memory-view');
+
+test('only the newest lesson is active in recent updates', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-active-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'), [
+    '- **[2026-06-18] small-changes** - pass - Keep changes small.',
+    '- **[2026-06-19] check-output** - pass - Check the output.',
+    '',
+  ].join('\n'));
+
+  const spec = buildMemorySpec(root);
+  const rows = spec.slides.find((slide) => slide.type === 'panel').panel.rows;
+
+  assert.strictEqual(rows[0].active, true);
+  assert.strictEqual(rows[1].active, false);
+});
+}
+
+// ---- test/mission-room--mut-L173-7.test.js ----
+{
+const { buildMissionRoom } = require('../lib/mission-room');
+
+test('omits the approval verb when naming an approved budget mission', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'approval-name-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const room = buildMissionRoom('get the budget approved', { root });
+
+  assert.doesNotMatch(room.name, /\bapproved\b/i);
+});
+}
+
+// ---- test/mission-room--mut-L186-7.test.js ----
+{
+const { buildMissionRoom } = require('../lib/mission-room');
+
+test('revenue takes precedence over an ordinary topic in the proposed mission', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-topic-priority-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const room = buildMissionRoom('orchard revenue', { root });
+
+  assert.equal(room.name.split(' ')[0], 'Revenue');
+});
+}
+
+// ---- test/mission-room--mut-L220-6.test.js ----
+{
+const { buildMissionRoom } = require('../lib/mission-room');
+
+test('a runway request without proof keeps its own mission topic', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-runway-topic-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const room = buildMissionRoom('reduce runway', {
+    root,
+    at: new Date('2026-10-23T12:00:00.000Z'),
+  });
+
+  assert.equal(/cash/i.test(room.name), false);
+});
+}
+
+// ---- test/mission-room--mut-L271-1.test.js ----
+{
+const { buildMissionRoom } = require('../lib/mission-room');
+
+test('routing alternatives include real members and exclude the member template', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-room-roster-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const name of ['onboarding-lead', '_template']) {
+    const directory = path.join(root, 'atris', 'team', name);
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'MEMBER.md'), `# ${name}\n\nRole: customer onboarding\n`);
+  }
+
+  const room = buildMissionRoom('prepare customer onboarding', { root });
+
+  assert.equal(room.member_route.alternatives.includes('onboarding-lead'), true);
+  assert.equal(room.member_route.alternatives.includes('_template'), false);
+});
+}
+
+// ---- test/mission-room--mut-L448-7.test.js ----
+{
+const { buildMissionRoom, writeMissionRoomReceipt } = require('../lib/mission-room');
+
+test('receipt memory preserves clarified truth over the original request', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-clarified-truth-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = new Date('2026-01-15T12:00:00.000Z');
+  const room = buildMissionRoom('Improve customer onboarding.', { root, at });
+  room.truth_snapshot = 'Customers abandon signup at the billing step.';
+
+  writeMissionRoomReceipt(room, { root, at });
+
+  const memory = fs.readFileSync(path.join(root, 'atris', 'thinking.md'), 'utf8');
+  assert.ok(memory.includes(room.truth_snapshot));
+});
+}
+
+// ---- test/mission-room--mut-L751-7.test.js ----
+{
+const { buildMissionRoom } = require('../lib/mission-room');
+
+test('trusted run preserves the explicitly selected task', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-selected-target-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const selectedTarget = { task_id: 'task-1', ref: 'CLI-758' };
+
+  const room = buildMissionRoom('improve customer onboarding', { root, selectedTarget, trustedRun: true });
+
+  assert.equal(room.trusted_execution.selected_target, selectedTarget);
+});
+}
+
+// ---- test/scorecard--mut-L57-6.test.js ----
+{
+const { buildScorecardData } = require('../lib/scorecard');
+
+test('morning journal work before an afternoon start is not shipped work', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-morning-start-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'logs', '2001'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'TODO.md'), '# TODO\n\n## Completed\n');
+  fs.writeFileSync(path.join(root, 'logs', '2001', '2001-02-03.md'),
+    '# Journal\n\n## Notes\n- 9:30 AM\n  Reward: 7\n');
+
+  const result = buildScorecardData(root, {
+    slug: 'afternoon-start',
+    pickedAt: '2001-02-03 14:00',
+  });
+
+  assert.strictEqual(result.tasksShipped, 0);
+});
+}
+
+// ---- test/scorecard--mut-L131-10.test.js ----
+{
+const { buildScorecardData } = require('../lib/scorecard');
+
+test('journal reward after the first note timestamp contributes to the total', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-reward-note-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'logs', '2001'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'TODO.md'), '# TODO\n\n## Completed\n');
+  fs.writeFileSync(path.join(root, 'logs', '2001', '2001-02-03.md'),
+    '# Journal\n\n## Notes\n- 10:30\n  Reward: 7\n');
+
+  const result = buildScorecardData(root, {
+    slug: 'journal-rewards',
+    pickedAt: '2001-02-03 10:00',
+  });
+
+  assert.strictEqual(result.totalReward, 7);
+});
+}
+
+// ---- test/functional-owner--mut-L118-6.test.js ----
+{
+const { resolveFunctionalOwner } = require('../lib/functional-owner');
+
+test('an untagged task proposes an owner named from its title', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'untagged-owner-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = resolveFunctionalOwner({ root, title: 'translate poetry' });
+
+  assert.strictEqual(result.proposed_member, 'translate-poetry-owner');
+});
+}
+
+// ---- test/policy-lessons--mut-L285-7.test.js ----
+{
+const { policyLessonsForFiles } = require('../lib/policy-lessons');
+
+test('an empty normalized lesson scope does not match an absolute candidate', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-empty-scope-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const matches = policyLessonsForFiles([path.join(root, 'src', 'app.js')], {
+    lessons: [{ id: 'empty-scope', applies_to: ['./'], lesson: 'Check application code.' }],
+  }, root);
+
+  assert.strictEqual(matches.length, 0);
+});
+}
+
+// ---- test/orb-context--mut-L121-6.test.js ----
+{
+const { collectOrbContext } = require('../lib/orb-context');
+
+test('archived conversations are excluded from the thread count', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-archived-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = await collectOrbContext(root, {
+    now: Date.parse('2025-02-12T12:00:00Z'),
+    threads: [{
+      id: 'archived-conversation',
+      title: 'Completed discussion',
+      updatedAt: '2025-02-12T10:00:00Z',
+      archivedAt: '2025-02-12T11:00:00Z',
+    }],
+  });
+
+  assert.strictEqual(result.greeting_facts.threadCount, 0);
+});
+}
