@@ -15830,3 +15830,666 @@ test('archived conversations are excluded from the thread count', async (t) => {
   assert.strictEqual(result.greeting_facts.threadCount, 0);
 });
 }
+
+// ---- test/deck-review--mut-L200-7.test.js ----
+{
+test('an oversized bullet list is reported as a truncation error', () => {
+  const { lintSpec } = require('../lib/deck-review');
+  const findings = lintSpec({
+    slides: [{
+      type: 'bullets',
+      heading: 'Next steps',
+      items: Array.from({ length: 8 }, (_, i) => `Step ${i + 1}`),
+    }],
+  });
+  assert.strictEqual(
+    findings.find((finding) => finding.rule === 'content-truncated')?.severity,
+    'error',
+  );
+});
+}
+
+// ---- test/deck-review--mut-L211-7.test.js ----
+{
+const { lintSpec } = require('../lib/deck-review');
+
+test('timeline reports an error when its steps would be dropped', () => {
+  const findings = lintSpec({
+    slides: [{
+      type: 'timeline',
+      heading: 'Release plan',
+      steps: ['Research', 'Design', 'Build', 'Test', 'Launch', 'Support'].map(
+        (label) => ({ label }),
+      ),
+    }],
+  });
+
+  assert.equal(findings.some((finding) =>
+    finding.rule === 'content-truncated' && finding.severity === 'error'
+    && /timeline steps/.test(finding.message)), true);
+});
+}
+
+// ---- test/deck-review--mut-L225-6.test.js ----
+{
+test('a short stack can carry a subtitle without a clipping warning', () => {
+  const { lintSpec } = require('../lib/deck-review');
+  const findings = lintSpec({ slides: [{
+    type: 'stack',
+    heading: 'Delivery flow',
+    layers: [
+      { title: 'Plan', sub: 'Choose the next step.' },
+      { title: 'Build', sub: 'Deliver the change.' },
+    ],
+    sub: 'Each step has an owner.',
+  }] });
+  assert.equal(findings.some((finding) => finding.rule === 'stack-sub-clip'), false);
+});
+}
+
+// ---- test/deck-review--mut-L90-0.test.js ----
+{
+test('a title data panel contributes to the boxed slide fatigue warning', () => {
+  const { lintSpec } = require('../lib/deck-review');
+  const findings = lintSpec({
+    slides: [
+      { type: 'title', headline: 'Quarterly results', panel: { rows: [{ title: 'Revenue', value: '$2m' }] } },
+      { type: 'receipt', heading: 'Evidence', fields: [{ k: 'Customers', v: '120' }] },
+      { type: 'metricgrid', heading: 'Growth', metrics: [{ value: '20%', label: 'Revenue growth' }] },
+      { type: 'chips', heading: 'Markets', chips: ['Retail', 'Healthcare'] },
+    ],
+  });
+  assert.strictEqual(findings.some((finding) => finding.rule === 'template-fatigue'), true);
+});
+}
+
+// ---- test/taste-lessons--mut-L118-2.test.js ----
+{
+const { addTaste, matchTaste } = require('../lib/taste-lessons');
+
+test('three-letter subject keywords explain a relevant taste match', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-keyword-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  addTaste({
+    verdict: 'keep',
+    subject: 'Red accents',
+    why: 'Clear visual hierarchy.',
+    scope: 'design',
+    added: '2026-08-03',
+    root,
+  });
+  const matches = matchTaste({ briefText: 'red', scope: 'design', root });
+  assert.match(matches[0]?.why_matched || '', /\bred\b/i);
+});
+}
+
+// ---- test/taste-lessons--mut-L39-6.test.js ----
+{
+const { addTaste, listTaste } = require('../lib/taste-lessons');
+
+test('a null saved entry does not hide a valid lesson', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-null-entry-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  const lesson = addTaste({
+    verdict: 'keep',
+    subject: 'Readable dashboard typography',
+    why: 'Clear hierarchy helps scanning.',
+    scope: 'design',
+    added: '2026-08-03',
+    root,
+  });
+  const savedPath = path.join(root, 'atris', 'taste.json');
+  const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
+  saved.damaged = null;
+  fs.writeFileSync(savedPath, JSON.stringify(saved));
+
+  const lessons = listTaste({ root });
+  assert.equal(lessons.length, 1);
+  assert.equal(lessons[0].slug, lesson.slug);
+});
+}
+
+// ---- test/taste-lessons--mut-L46-6.test.js ----
+{
+const { addTaste, listTaste } = require('../lib/taste-lessons');
+
+test('a saved lesson missing its added date is excluded from the list', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'taste-incomplete-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  addTaste({
+    verdict: 'keep',
+    subject: 'Readable dashboard typography',
+    why: 'Clear hierarchy helps scanning.',
+    scope: 'design',
+    added: '2026-08-03',
+    root,
+  });
+  const savedPath = path.join(root, 'atris', 'taste.json');
+  const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
+  delete Object.values(saved)[0].added;
+  fs.writeFileSync(savedPath, JSON.stringify(saved));
+
+  assert.equal(listTaste({ root }).length, 0);
+});
+}
+
+// ---- test/stream-cmd--mut-L446-7.test.js ----
+{
+test('a receipt keeps its owner when its mission is no longer saved', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-receipt-owner-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { collectStreamEvents } = require('../commands/stream');
+  const runs = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, 'finished-mission.json'), JSON.stringify({
+    schema: 'atris.mission_receipt.v1',
+    mission_id: 'finished-mission',
+    owner: 'mina',
+    objective: 'check the release',
+    at: '2026-07-06T08:06:00.000Z',
+    result: {
+      kind: 'mission_run_tick',
+      tick: {
+        status: 'ran',
+        summary: 'checked the release',
+        verifier_passed: true,
+        started_at: '2026-07-06T08:05:00.000Z',
+        finished_at: '2026-07-06T08:06:00.000Z',
+      },
+    },
+  }));
+
+  const events = collectStreamEvents({
+    root,
+    sinceMs: Date.parse('2026-07-06T08:00:00.000Z'),
+    nowMs: Date.parse('2026-07-06T09:00:00.000Z'),
+    skipLanding: true,
+    deps: {
+      listWorktrees: () => [],
+      runGit: () => ({ status: 1, stdout: '', stderr: '' }),
+    },
+  });
+  const receipt = events.find((event) => event.source === 'mission_receipt');
+  assert.strictEqual(receipt?.agent, 'mina');
+});
+}
+
+// ---- test/stream-cmd--mut-L505-7.test.js ----
+{
+test('the feed excludes work from checkouts beyond its discovery depth', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-discovery-depth-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const root = path.join(home, 'main');
+  const { collectStreamEvents } = require('../commands/stream');
+  const runs = path.join(root, 'atris', 'runs');
+  const copy = path.join(home, '.agent-worktrees', 'main', 'group', 'nested', 'copy');
+  const archive = path.join(copy, 'atris', 'runs');
+  fs.mkdirSync(path.join(copy, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(copy, '.atris', 'agent-worktree.json'), '{}');
+  fs.mkdirSync(runs, { recursive: true });
+  fs.mkdirSync(archive, { recursive: true });
+  for (const [dir, name] of [[runs, 'visible'], [archive, 'archived']]) {
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({
+      schema: 'atris.mission_receipt.v1',
+      mission_id: name,
+      owner: 'mina',
+      objective: name,
+      at: '2026-07-06T08:06:00.000Z',
+      result: {
+        kind: 'mission_run_tick',
+        tick: {
+          status: 'ran',
+          summary: `${name} release check`,
+          verifier_passed: true,
+          started_at: '2026-07-06T08:05:00.000Z',
+          finished_at: '2026-07-06T08:06:00.000Z',
+        },
+      },
+    }));
+  }
+  // The nested directory is real, but is beyond the discovery depth.
+  // Searching it would add unrelated work to the feed.
+  const events = collectStreamEvents({
+    root,
+    sinceMs: Date.parse('2026-07-06T08:00:00.000Z'),
+    nowMs: Date.parse('2026-07-06T09:00:00.000Z'),
+    skipLanding: true,
+    deps: {
+      listWorktrees: () => [],
+      runGit: () => ({ status: 1, stdout: '', stderr: '' }),
+    },
+  });
+  assert.equal(events.some((event) => event.summary.includes('visible release check')), true);
+  assert.equal(events.some((event) => event.summary.includes('archived release check')), false);
+});
+}
+
+// ---- test/sync-cmd--mut-L64-7.test.js ----
+{
+const { syncWorkspaceTemplate } = require('../commands/sync');
+
+test('research workspace documentation retains its selected template', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-template-value-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  syncWorkspaceTemplate(root, {
+    name: 'Research Lab',
+    slug: 'research-lab',
+    business_id: 'biz-research-lab',
+    workspace_id: 'ws-research-lab',
+    workspace_template: 'research',
+  }, { templateName: 'research' });
+  const content = fs.readFileSync(path.join(root, 'atris', 'context', 'live-workspace.md'), 'utf8');
+  assert.match(content, /Template:\s*`research`/);
+});
+}
+
+// ---- test/sync-cmd--mut-L960-6.test.js ----
+{
+const { buildSyncAllPlan } = require('../commands/sync');
+
+test('a boot protocol document without business metadata stays a regular project', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-regular-boot-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const projectRoot = path.join(root, 'project');
+  fs.mkdirSync(path.join(projectRoot, 'atris'), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, 'atris', 'atris.md'),
+    '# Atris Boot Protocol\n\nProject instructions.\n');
+  const { plan } = buildSyncAllPlan({ root, pkgRoot: path.resolve(__dirname, '..') });
+  const entry = plan.find((item) => item.projectRoot === projectRoot);
+  assert.strictEqual(entry.isBusiness, false);
+});
+}
+
+// ---- test/feedback-triage--mut-L179-7.test.js ----
+{
+const { planFeedbackTriage, dispatchFeedbackTriage } = require('../lib/feedback-triage');
+
+test('dispatch preserves the engine selected by the supplied resolver', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-engine-choice-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const brief = planFeedbackTriage({
+    id: 'feedback-engine-choice',
+    message: 'Resolved reports still appear in the open feedback queue.',
+    context: { verify_command: 'node --test' },
+  }, root);
+  const result = await dispatchFeedbackTriage(brief, root, {
+    resolveEngine: () => ({ engine: { id: 'claude' } }),
+    dispatch: async (jobs) => jobs.map(job => ({
+      ...job,
+      ok: true,
+      stdout: 'The report remains in the queue.\nverdict: reproduced',
+      stderr: '',
+    })),
+  });
+  assert.strictEqual(result.engine, 'claude');
+});
+}
+
+// ---- test/feedback-triage--mut-L198-7.test.js ----
+{
+const { planFeedbackTriage, dispatchFeedbackTriage } = require('../lib/feedback-triage');
+
+test('a failed dispatch cannot turn a partial verdict into a successful triage', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'triage-failed-dispatch-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const brief = planFeedbackTriage({
+    id: 'feedback-failed-dispatch',
+    message: 'Resolved feedback remains visible after refreshing the open queue.',
+    context: { verify_command: 'node --test test/example.test.js' },
+  }, root);
+  await assert.rejects(dispatchFeedbackTriage(brief, root, {
+    resolveEngine: () => ({ engine: { id: 'codex' } }),
+    dispatch: async (jobs) => [{
+      ...jobs[0],
+      ok: false,
+      stdout: 'The queue still shows the resolved item.\nverdict: reproduced',
+      stderr: 'connection interrupted',
+    }],
+  }), /connection interrupted/);
+});
+}
+
+// ---- test/member-engine--mut-L154-7.test.js ----
+{
+const { resolveEngineForMember } = require('../lib/member-engine');
+
+test('member resolution preserves the role title from its card', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-title-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'atris', 'team', 'avery');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'MEMBER.md'), '---\nname: Avery\nrole: Release coordinator\ntype: agent\n---\n');
+  const result = resolveEngineForMember('avery', root, {
+    now: new Date('2026-09-24T12:00:00Z'),
+    rosterState: {
+      session: { picks: {}, team: [] },
+      project: { picks: {}, team: [] },
+      machine: { picks: {}, team: [] },
+    },
+  });
+  assert.strictEqual(result.title, 'Release coordinator');
+});
+}
+
+// ---- test/trust-tiers--mut-L171-0.test.js ----
+{
+const { computeTrustTier } = require('../lib/trust-tiers');
+
+test('newly accepted work refreshes a previously calculated trust tier', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-trust-refresh-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const receipts = path.join(state, 'career_xp_receipts.jsonl');
+  fs.writeFileSync(receipts, '');
+  fs.writeFileSync(path.join(state, 'scorecards.jsonl'), '');
+  assert.strictEqual(computeTrustTier('builder', root), 'probation');
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    builder: 'builder',
+    outcome: 'accepted',
+    source_episode_id: `review-${i}`,
+    accepted_at: '2026-10-01T12:00:00.000Z',
+  }));
+  fs.appendFileSync(receipts, rows.map(JSON.stringify).join('\n') + '\n');
+  assert.strictEqual(computeTrustTier('builder', root), 'trusted');
+});
+}
+
+// ---- test/orb-scorecard--mut-L57-2.test.js ----
+{
+const { readOrbScorecard } = require('../lib/orb-scorecard');
+
+test('zero-duration completed jobs contribute to the median duration', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'orb-zero-duration-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const index = path.join(root, '.atris', 'state', 'orb-runs', 'index.jsonl');
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  const rows = [0, 1000].map((durationMs, i) => ({
+    ts: '2026-07-18T10:00:00.000Z',
+    label: `completed job ${i}`,
+    kind: 'review',
+    engine: 'codex',
+    exitCode: 0,
+    durationMs,
+    logPath: `job-${i}.log`,
+  }));
+  fs.writeFileSync(index, rows.map((row) => JSON.stringify(row)).join('\n') + '\n');
+  const scorecard = readOrbScorecard(root, {
+    days: 7,
+    now: Date.parse('2026-07-18T12:00:00.000Z'),
+  });
+  assert.strictEqual(scorecard.median_duration_ms, 500);
+});
+}
+
+// ---- test/scorecard--mut-L58-6.test.js ----
+{
+const { buildScorecardData } = require('../lib/scorecard');
+
+test('morning reward after the endgame was picked is included', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-morning-reward-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const atrisDir = path.join(root, 'atris');
+  const logs = path.join(atrisDir, 'logs', '2025');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(atrisDir, 'TODO.md'), '# TODO\n\n## Completed\n');
+  fs.writeFileSync(path.join(logs, '2025-01-15.md'), '# Log\n\n## Notes\n\n- 9:30 am\n  I planned, built, and reviewed "morning task".\n  Reward: 6\n');
+  const data = buildScorecardData(atrisDir, { slug: 'morning', pickedAt: '2025-01-15 09:00' });
+  assert.strictEqual(data.totalReward, 6);
+});
+}
+
+// ---- test/idle-review-sweep--mut-L79-7.test.js ----
+{
+const { idleDecision } = require('../lib/idle-review-sweep');
+
+test('tasks with approval status in review block are skipped as decided', (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-t-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const now = 1760000000000;
+  const task = {
+    id: 'task-1',
+    display_id: 'TSK-1',
+    title: 'Review status in review block',
+    status: 'review',
+    tag: 'ui',
+    created_at: now - 864000000,
+    updated_at: now - 864000000,
+    metadata: {
+      built_by: 'builder',
+      verify: 'curl https://example.com',
+    },
+    review: {
+      approval_status: 'accepted',
+    },
+  };
+  const decision = idleDecision(task, { root, policy: { accept_all: true, strict_verify: true }, now });
+  assert.strictEqual(decision.action, 'skip');
+});
+}
+
+// ---- test/policy-lessons--mut-L199-7.test.js ----
+{
+const { mineProofPolicy } = require('../lib/policy-lessons');
+
+test('orb failure lesson points to the failed job log', () => {
+  const row = {
+    schema: 'atris.improve_tick.v1',
+    ts: '2026-06-10T12:00:00.000Z',
+    source: 'orb', member: 'pulse', mode: 'orb_failure',
+    reward: -1, verify_passed: false, credits_deducted: 0,
+    what_shipped: 'orb job failed: review docs', files_written: [],
+    model_used: 'codex', task_id: null, elapsed_ms: 1200,
+    next_task_suggestion: 'investigate failed orb job "review docs" from codex exit 1; open .atris/state/orb-runs/review-docs.log',
+    orb_run_key: '2026-06-10T12:00:00.000Z|.atris/state/orb-runs/review-docs.log|codex|review docs', orb_kind: 'review', orb_engine: 'codex',
+    orb_exit_code: 1, orb_log_path: '.atris/state/orb-runs/review-docs.log',
+    orb_error: 'review failed',
+  };
+  const mined = mineProofPolicy({ receipts: [], episodes: [], scorecards: [row] }, {
+    now: new Date('2026-06-11T12:00:00.000Z'),
+  });
+  assert.match(mined.lessons.find((lesson) => lesson.id === 'orb-job-failures').lesson, /review-docs\.log/);
+});
+}
+
+// ---- test/self-drive--mut-L193-7.test.js ----
+{
+test('an older blocker updated last is reopened before a later-created blocker', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-blocker-order-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { handleMissionBlocker } = require('../lib/self-drive');
+  const metadata = {
+    mission_id: 'mission-order',
+    mission_blocker_class: 'repeated-error:runner-failed',
+  };
+  const rows = [
+    { id: 'updated-last', status: 'done', created_at: 1767225600000, updated_at: 1767484800000, metadata },
+    { id: 'created-later', status: 'failed', created_at: 1767312000000, updated_at: 1767398400000, metadata },
+  ];
+  const result = handleMissionBlocker({
+    mission: { id: 'mission-order', objective: 'restore reliable runs', status: 'paused' },
+    stopReason: 'repeated-error:runner-failed',
+    workspaceRoot: root,
+  }, {
+    taskDb: {
+      open: () => ({}),
+      workspaceRoot: () => root,
+      listTasks: () => rows,
+      withTaskDisplayRefs: (tasks) => tasks.map((row) => ({ ...row, display_id: row.id })),
+      reopenTask: (_db, { id, metadata: extra }) => {
+        const row = rows.find((item) => item.id === id);
+        row.status = 'open';
+        row.claimed_by = null;
+        row.done_at = null;
+        row.metadata = { ...row.metadata, ...extra };
+        return { reopened: true, row };
+      },
+      getTask: (_db, id) => rows.find((row) => row.id === id),
+      noteTask: () => ({ noted: true }),
+    },
+    resolveEngineForRole: () => null,
+    loadSwarloApiKey: () => null,
+    httpPost: () => { throw new Error('unexpected network request'); },
+  });
+  assert.strictEqual(result.taskId, 'updated-last');
+});
+}
+
+// ---- test/cloud-cmd--mut-L67-7.test.js ----
+{
+const { collectCloudOrphans } = require('../commands/cloud');
+
+test('cached business display name survives an unavailable business listing', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cloud-cached-name-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const workspace = fs.mkdtempSync(path.join(home, 'workspace-'));
+  const result = await collectCloudOrphans(workspace, 'example-co', {
+    loadCredentials: () => ({ token: 'test-token' }),
+    loadBusinesses: () => ({
+      'example-co': {
+        business_id: 'biz-1',
+        workspace_id: 'ws-1',
+        name: 'Example Company',
+        slug: 'example-co',
+      },
+    }),
+    apiRequestJson: async (pathname) => {
+      if (pathname === '/business/') return { ok: false, status: 503 };
+      if (pathname === '/business/biz-1/workspaces/ws-1/snapshot?include_content=false') {
+        return { ok: true, status: 200, data: { files: [] } };
+      }
+      throw new Error('Unexpected request');
+    },
+    computeLocalHashes: () => ({}),
+  });
+  assert.strictEqual(result.businessName, 'Example Company');
+});
+}
+
+// ---- test/now-cmd--mut-L534-6.test.js ----
+{
+test('preserving a custom note does not mistake a receipt count for generated content', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-custom-now-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { refreshNowFile } = require('../commands/now');
+  const atrisDir = path.join(root, 'atris');
+  fs.mkdirSync(atrisDir);
+  fs.writeFileSync(path.join(atrisDir, 'MAP.md'), '# Team map\n');
+  const notePath = path.join(atrisDir, 'now.md');
+  fs.writeFileSync(notePath, [
+    '# Team priorities',
+    '',
+    'Call the launch partner before publishing.',
+    '',
+    'Completed receipts today: 3',
+    '',
+  ].join('\n'));
+
+  const result = refreshNowFile(root, { preserveCustom: true });
+
+  assert.equal(result.preserved, true, 'a receipt count alone does not identify a generated note');
+  assert.match(
+    fs.readFileSync(notePath, 'utf8'),
+    /Call the launch partner before publishing\./,
+    'the author’s priority must survive the refresh',
+  );
+});
+}
+
+// ---- test/improve-cmd--mut-L413-6.test.js ----
+{
+test('scout vitals report no finding when a mission has a null landing', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-null-landing-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const { collectImproveVitals } = require('../commands/improve');
+  const state = path.join(home, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+    schema: 'atris.mission.v1',
+    owner: 'scout',
+    updated_at: '2026-07-08T11:00:00.000Z',
+    landing: null,
+  }) + '\n');
+
+  const vitals = collectImproveVitals(
+    { workspace: home, now: '2026-07-08T12:00:00.000Z' },
+    { cronInstalled: () => true }
+  );
+  assert.strictEqual(vitals.explore.finding_landed, false);
+});
+}
+
+// ---- test/console-cmd--mut-L90-9.test.js ----
+{
+test('workspace skills override a same-named personal skill without duplicates', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-skill-dedup-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const folder of ['atris/skills/writer', '.claude/skills/writer', '.codex/skills/writer']) {
+    const dir = path.join(root, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: writer\ndescription: draft prose\n---\nWrite clearly.\n');
+  }
+  const { gatherAtrisContext } = require('../commands/console');
+  const context = gatherAtrisContext(root);
+  assert.equal(context.skills.filter(skill => skill.name === 'writer').length, 1);
+});
+}
+
+// ---- test/live-cmd--mut-L60-7.test.js ----
+{
+const { parseLiveOptions } = require('../commands/live');
+
+test('saved workspace slug takes priority over its canonical alias', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'slug-priority-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, '.atris'));
+  fs.writeFileSync(path.join(home, '.atris', 'business.json'), JSON.stringify({
+    business_id: 'biz-acme',
+    slug: 'old-acme',
+    canonical_slug: 'acme',
+    name: 'Acme Co',
+  }));
+  assert.strictEqual(parseLiveOptions(['--once'], home).slug, 'old-acme');
+});
+}
+
+// ---- test/visualize-cmd--mut-L193-4.test.js ----
+{
+test('workspace context excludes documents with no prompt matches', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-context-boundary-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { collectWorkspaceContext } = require('../commands/visualize');
+  fs.mkdirSync(path.join(root, 'atris', 'context'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris', 'context', 'payroll.md'),
+    'Payroll records contain salary details.\n');
+
+  const context = collectWorkspaceContext('draw onboarding workflow', root);
+  assert.doesNotMatch(context, /payroll/i);
+});
+}
+
+// ---- test/search-cmd--mut-L71-6.test.js ----
+{
+const { collectSearchResults } = require('../commands/search');
+
+test('singular planet query does not match a wiki entry about a plane', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-singular-search-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const wiki = path.join(root, 'atris', 'wiki');
+  fs.mkdirSync(wiki, { recursive: true });
+  fs.writeFileSync(path.join(wiki, 'flight.md'), 'A plane carries passengers.\n');
+  const result = collectSearchResults(root, 'planet', { memoryOnly: true });
+  assert.equal(result.layers.wiki.lineHits.length, 0);
+});
+}
+
+// ---- test/avail-cmd--mut-L60-4.test.js ----
+{
+test('noon is a valid twelve-hour time', () => {
+  const { parseTimeToDecimal } = require('../commands/avail');
+  assert.strictEqual(parseTimeToDecimal('12pm'), 12);
+});
+}
