@@ -16493,3 +16493,320 @@ test('noon is a valid twelve-hour time', () => {
   assert.strictEqual(parseTimeToDecimal('12pm'), 12);
 });
 }
+
+// ---- test/engine-watch-cmd--mut-L46-7.test.js ----
+{
+const { runEngineWatchCommand } = require('../commands/engine-watch');
+
+test('latest skips a newer receipt that has no live log', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-watch-missing-log-'));
+  try {
+    const runs = path.join(root, 'atris', 'runs');
+    fs.mkdirSync(runs, { recursive: true });
+    fs.writeFileSync(path.join(runs, 'watchable.json'), JSON.stringify({
+      status: 'completed',
+      started_at: '2020-01-01T00:00:00.000Z',
+      live_log: path.join('atris', 'runs', 'output.log'),
+    }));
+    fs.writeFileSync(path.join(runs, 'output.log'), 'selected-log-marker\n');
+    fs.writeFileSync(path.join(runs, 'without-log.json'), JSON.stringify({
+      status: 'completed',
+      started_at: '2020-01-02T00:00:00.000Z',
+    }));
+    const messages = [];
+    await runEngineWatchCommand(['latest', '--no-follow'], root, {
+      log: (message) => messages.push(String(message)),
+    });
+    assert.equal(messages.includes('selected-log-marker'), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/functional-owner--mut-L137-6.test.js ----
+{
+const { resolveFunctionalOwner } = require('../lib/functional-owner');
+
+test('a requested owner without a member folder is classified as functional', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'requested-owner-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const result = resolveFunctionalOwner({
+    root,
+    title: 'translate poetry',
+    requestedOwner: 'translation-owner',
+  });
+
+  assert.ok(result.reason.split('_').includes('functional'));
+});
+}
+
+// ---- test/functional-owner--mut-L197-7.test.js ----
+{
+const { resolveFunctionalOwner } = require('../lib/functional-owner');
+
+test('unclassified work falls back to the available custom team member', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-fallback-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const member = path.join(root, 'atris', 'team', 'caretaker');
+  fs.mkdirSync(member, { recursive: true });
+  fs.writeFileSync(path.join(member, 'MEMBER.md'), '---\nname: caretaker\nrole: caretaker\n---\n');
+  const result = resolveFunctionalOwner({ title: 'sort the supplies', root });
+  assert.equal(result.owner, 'caretaker');
+});
+}
+
+// ---- test/idea-tick--mut-L97-7.test.js ----
+{
+const { acquireTickLock, lockFile } = require('../lib/idea-tick');
+
+test('lock creation reports denied write access instead of treating it as contention', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-lock-access-'));
+  const state = path.dirname(lockFile(root));
+  fs.mkdirSync(state, { recursive: true });
+  fs.chmodSync(state, 0o500);
+  try {
+    assert.throws(() => acquireTickLock(root), (error) => error.code === 'EACCES');
+  } finally {
+    fs.chmodSync(state, 0o700);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/improve-vitals-html--mut-L161-0.test.js ----
+{
+const { renderVitalsHtml } = require('../lib/improve-vitals-html');
+
+test('a dissolved loop is labeled let go', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vitals-dissolved-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const events = [
+    {
+      kind: 'opened', id: 'retired-loop', what: 'retire the unused experiment',
+      owner: 'operator', lane: 'code', opened_at: '2026-01-15T10:00:00.000Z',
+      at: '2026-01-15T10:00:00.000Z', ttl_days: 7,
+      close_condition: 'the experiment is finished',
+    },
+    { kind: 'dissolved', id: 'retired-loop', at: '2026-01-15T11:00:00.000Z', why: 'no longer needed' },
+  ];
+  fs.writeFileSync(path.join(state, 'closure.jsonl'), events.map(JSON.stringify).join('\n') + '\n');
+  const html = renderVitalsHtml(root, {
+    now: '2026-01-15T12:00:00.000Z',
+    collectImproveVitals: () => ({}),
+  });
+  const row = html.match(/<li class="done">([\s\S]*?)retire the unused experiment<\/li>/);
+  assert.equal(row?.[1].match(/<span class="lane">([^<]*)<\/span>/)?.[1], 'let go');
+});
+}
+
+// ---- test/improve-vitals-html--mut-L42-7.test.js ----
+{
+const { renderVitalsHtml } = require('../lib/improve-vitals-html');
+
+test('a loop closed on the supplied day appears among completed items', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vitals-date-string-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const events = [
+    {
+      kind: 'opened', id: 'sample-loop', what: 'finish sample',
+      owner: 'operator', lane: 'code', ttl_days: 7,
+      opened_at: '2026-01-14T10:00:00.000Z',
+      at: '2026-01-14T10:00:00.000Z',
+    },
+    { kind: 'closed', id: 'sample-loop', at: '2026-01-15T11:00:00.000Z', proof: 'done' },
+  ];
+  fs.writeFileSync(path.join(state, 'closure.jsonl'), events.map(JSON.stringify).join('\n') + '\n');
+
+  const html = renderVitalsHtml(root, {
+    now: '2026-01-15T12:00:00.000Z',
+    collectImproveVitals: () => ({}),
+  });
+  assert.match(html, /<li class="done">[^\n]*finish sample/);
+});
+}
+
+// ---- test/loop-doctor--mut-L184-0.test.js ----
+{
+const { scanLoopReceipts } = require('../lib/loop-doctor');
+
+test('repeated pauses name the pause reason in the proposed repair', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-pause-label-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runs = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  for (const name of ['mission-first.json', 'mission-second.json']) {
+    fs.writeFileSync(path.join(runs, name), JSON.stringify({
+      ts: '2026-07-10T11:00:00.000Z',
+      pause_reason: 'claude-session-busy',
+    }));
+  }
+
+  const finding = scanLoopReceipts({
+    root,
+    now: '2026-07-10T12:00:00.000Z',
+  }).find((entry) => entry.kind === 'repeated_pause_reason');
+
+  assert.match(finding.suggested_mission.objective, /\bpause reason\b/);
+});
+}
+
+// ---- test/loop-doctor--mut-L289-7.test.js ----
+{
+const { scanLoopReceipts } = require('../lib/loop-doctor');
+
+test('due-capability evidence preserves the configured caller runner', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-runner-evidence-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+    id: 'caller-1',
+    status: 'running',
+    cadence: '15m',
+    runner: 'codex_goal',
+    always_on: true,
+    created_at: '2026-07-10T12:00:00.000Z',
+  }) + '\n');
+
+  const finding = scanLoopReceipts({
+    root,
+    now: '2026-07-10T12:00:00.000Z',
+  }).find((entry) => entry.kind === 'zero_due_capable_missions');
+
+  assert.equal(finding.evidence.runners[0], 'codex_goal');
+});
+}
+
+// ---- test/member-report--mut-L303-7.test.js ----
+{
+const { memberReport } = require('../lib/member-report');
+
+test('members with more completed work rank ahead of alphabetically earlier names', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-ranking-'));
+  try {
+    for (const [member, titles] of [['ada', ['Update guide']], ['zoe', ['Fix import', 'Ship export']]]) {
+      const logs = path.join(root, 'atris', 'team', member, 'logs');
+      fs.mkdirSync(logs, { recursive: true });
+      fs.writeFileSync(path.join(root, 'atris', 'team', member, 'MEMBER.md'), `# ${member}\n`);
+      fs.writeFileSync(path.join(logs, '2020-06-15.md'), titles.map((title, i) =>
+        `## ${String(8 + i).padStart(2, '0')}:00 · Task completed\n- title: ${title}\n`
+      ).join('\n'));
+    }
+    const report = memberReport(root, { since: 'today', now: new Date(2020, 5, 15, 12), tasks: [], merges: [] });
+    assert.strictEqual(report.members[0].member, 'zoe');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/self-drive--mut-L120-7.test.js ----
+{
+const { handleMissionBlocker } = require('../lib/self-drive');
+
+test('blocker task title preserves a concrete failure description', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-blocker-title-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const rows = [];
+  handleMissionBlocker({
+    mission: { id: 'mission-title', objective: 'repair exports', status: 'paused' },
+    stopReason: 'runner-failed',
+    workspaceRoot: root,
+  }, {
+    taskDb: {
+      open: () => ({}),
+      listTasks: () => rows,
+      withTaskDisplayRefs: (tasks) => tasks,
+      addTask: (_db, input) => {
+        rows.push({ id: 'task-title', status: 'open', ...input });
+        return { id: 'task-title', inserted: true };
+      },
+      getTask: () => rows[0],
+      noteTask: () => ({ noted: true }),
+    },
+    resolveEngineForRole: () => null,
+    loadSwarloApiKey: () => null,
+  });
+  assert.match(rows[0].title, /runner failed/);
+});
+}
+
+// ---- test/self-drive--mut-L173-6.test.js ----
+{
+const { handleMissionBlocker } = require('../lib/self-drive');
+
+test('a different blocker on the same mission does not suppress a new repair task', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-blocker-class-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const rows = [{
+    id: 'prior-repair', status: 'open', created_at: 1, updated_at: 1,
+    metadata: { mission_id: 'mission-widget', mission_blocker_class: 'verifier-failed' },
+  }];
+  const result = handleMissionBlocker({
+    mission: { id: 'mission-widget', objective: 'repair the widget', status: 'paused' },
+    stopReason: 'repeated-error:runner-failed',
+    workspaceRoot: root,
+  }, {
+    taskDb: {
+      open: () => ({}),
+      workspaceRoot: () => root,
+      listTasks: () => rows,
+      withTaskDisplayRefs: tasks => tasks.map(row => ({ ...row, display_id: row.id })),
+      addTask: (_db, input) => {
+        rows.push({ id: 'new-repair', status: 'open', created_at: 2, updated_at: 2, ...input });
+        return { id: 'new-repair', inserted: true };
+      },
+      getTask: (_db, id) => rows.find(row => row.id === id),
+      noteTask: () => ({ noted: true }),
+    },
+    resolveEngineForRole: () => null,
+    loadSwarloApiKey: () => null,
+  });
+  assert.equal(result.taskId, 'new-repair');
+});
+}
+
+// ---- test/stream-cmd--mut-L691-0.test.js ----
+{
+const { collectSnapshot } = require('../commands/stream');
+
+test('blocked work counts as waiting for the operator', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-blocked-count-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const state = path.join(home, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({
+    schema: 'atris.tasks_projection.v1',
+    generated_at: '2026-07-06T12:00:00.000Z',
+    tasks: [{
+      id: 'task-needs-access',
+      title: 'restore deployment access',
+      status: 'blocked',
+      claimed_by: 'builder',
+      updated_at: '2026-07-06T09:00:00.000Z',
+      events: [],
+    }],
+  }));
+  const snapshot = collectSnapshot({
+    root: home,
+    nowMs: Date.parse('2026-07-06T12:00:00.000Z'),
+    skipLanding: true,
+    deps: {
+      listWorktrees: () => [],
+      runGit: () => ({ status: 1, stdout: '', stderr: '' }),
+    },
+  });
+  assert.equal(snapshot.waiting_operator, 1);
+});
+}
