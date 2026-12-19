@@ -14556,3 +14556,369 @@ test('counts certified review task when pass count is in task metadata', async (
   assert.strictEqual(result.greeting_facts.certifiedReviewCount, 1);
 });
 }
+
+// ---- test/mission--close-member-handoffs-for-receiver.test.js ----
+{
+const { closeMemberHandoffsForReceiver } = require('../commands/mission');
+
+function makeRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-close-handoffs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function stateDir(root) {
+  return path.join(root, '.atris', 'state');
+}
+
+function handoffsPath(root) {
+  return path.join(stateDir(root), 'member-handoffs.jsonl');
+}
+
+function writeHandoffs(root, lines) {
+  fs.mkdirSync(stateDir(root), { recursive: true });
+  fs.writeFileSync(handoffsPath(root), `${lines.join('\n')}\n`, 'utf8');
+}
+
+function readLines(root) {
+  return fs.readFileSync(handoffsPath(root), 'utf8').split('\n').filter((l) => l.trim());
+}
+
+function handoff(id, from, to, status, extra = {}) {
+  const row = {
+    id,
+    from,
+    to,
+    summary: `${from} passes work to ${to}`,
+    next_command: `atris member go ${to}`,
+    created_at: '2026-01-02T03:04:05.000Z',
+    ...extra,
+  };
+  if (status !== undefined) row.status = status;
+  return JSON.stringify(row);
+}
+
+
+test('closes every open handoff for the receiver and leaves other rows alone', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [
+    handoff('h1', 'navigator', 'executor', 'open'),
+    handoff('h2', 'architect', 'executor', 'open'),
+    handoff('h3', 'executor', 'validator', 'open'),
+    handoff('h4', 'navigator', 'executor', 'closed', { closed_at: '2026-01-01T00:00:00.000Z' }),
+  ]);
+
+  const closed = closeMemberHandoffsForReceiver('executor', root);
+  assert.strictEqual(closed, 2);
+
+  const rows = readLines(root).map((l) => JSON.parse(l));
+  assert.strictEqual(rows.length, 4);
+  assert.deepStrictEqual(rows.map((r) => r.id), ['h1', 'h2', 'h3', 'h4']);
+
+  assert.strictEqual(rows[0].status, 'closed');
+  assert.strictEqual(rows[1].status, 'closed');
+  assert.strictEqual(typeof rows[0].closed_at, 'string');
+  assert.ok(!Number.isNaN(Date.parse(rows[0].closed_at)), 'closed_at should be an ISO timestamp');
+
+  // Original fields survive the rewrite.
+  assert.strictEqual(rows[0].from, 'navigator');
+  assert.strictEqual(rows[0].to, 'executor');
+  assert.strictEqual(rows[0].summary, 'navigator passes work to executor');
+  assert.strictEqual(rows[0].created_at, '2026-01-02T03:04:05.000Z');
+
+  // A different receiver stays open and untouched.
+  assert.strictEqual(rows[2].status, 'open');
+  assert.strictEqual(rows[2].closed_at, undefined);
+
+  // An already closed row keeps its original close time.
+  assert.strictEqual(rows[3].status, 'closed');
+  assert.strictEqual(rows[3].closed_at, '2026-01-01T00:00:00.000Z');
+});
+
+test('matches the receiver ignoring case and surrounding spaces', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [
+    handoff('h1', 'navigator', 'Executor', 'open'),
+    handoff('h2', 'navigator', 'executor', 'open'),
+  ]);
+
+  const closed = closeMemberHandoffsForReceiver('  EXECUTOR  ', root);
+  assert.strictEqual(closed, 2);
+  const rows = readLines(root).map((l) => JSON.parse(l));
+  assert.deepStrictEqual(rows.map((r) => r.status), ['closed', 'closed']);
+});
+
+test('a row with no status counts as open and gets closed', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [handoff('h1', 'navigator', 'executor', undefined)]);
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 1);
+  const [row] = readLines(root).map((l) => JSON.parse(l));
+  assert.strictEqual(row.status, 'closed');
+  assert.strictEqual(typeof row.closed_at, 'string');
+});
+
+test('rows with any status other than open are not touched', (t) => {
+  const root = makeRoot(t);
+  const lines = [
+    handoff('h1', 'navigator', 'executor', 'closed', { closed_at: '2026-01-01T00:00:00.000Z' }),
+    handoff('h2', 'navigator', 'executor', 'done'),
+    handoff('h3', 'navigator', 'executor', 'cancelled'),
+  ];
+  writeHandoffs(root, lines);
+  const before = fs.readFileSync(handoffsPath(root), 'utf8');
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 0);
+  assert.strictEqual(fs.readFileSync(handoffsPath(root), 'utf8'), before);
+});
+
+test('malformed lines are kept as they were while valid rows still close', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [
+    'this is not json',
+    handoff('h1', 'navigator', 'executor', 'open'),
+    '{"broken": ',
+    'null',
+  ]);
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 1);
+
+  const lines = readLines(root);
+  assert.strictEqual(lines.length, 4);
+  assert.strictEqual(lines[0], 'this is not json');
+  assert.strictEqual(JSON.parse(lines[1]).status, 'closed');
+  assert.strictEqual(lines[2], '{"broken": ');
+  assert.strictEqual(lines[3], 'null');
+});
+
+test('returns 0 and writes nothing when the receiver is empty or missing', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [handoff('h1', 'navigator', 'executor', 'open')]);
+  const before = fs.readFileSync(handoffsPath(root), 'utf8');
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('', root), 0);
+  assert.strictEqual(closeMemberHandoffsForReceiver('   ', root), 0);
+  assert.strictEqual(closeMemberHandoffsForReceiver(undefined, root), 0);
+  assert.strictEqual(closeMemberHandoffsForReceiver(null, root), 0);
+  assert.strictEqual(fs.readFileSync(handoffsPath(root), 'utf8'), before);
+});
+
+test('returns 0 and creates nothing when there is no handoffs file', (t) => {
+  const root = makeRoot(t);
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 0);
+  assert.strictEqual(fs.existsSync(path.join(root, '.atris')), false);
+});
+
+test('returns 0 and leaves the file byte for byte the same when nothing matches', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [
+    handoff('h1', 'navigator', 'executor', 'open'),
+    'not json either',
+  ]);
+  const before = fs.readFileSync(handoffsPath(root), 'utf8');
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('validator', root), 0);
+  assert.strictEqual(fs.readFileSync(handoffsPath(root), 'utf8'), before);
+});
+
+test('a second call finds nothing left to close', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [
+    handoff('h1', 'navigator', 'executor', 'open'),
+    handoff('h2', 'architect', 'executor', 'open'),
+  ]);
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 2);
+  const afterFirst = fs.readFileSync(handoffsPath(root), 'utf8');
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 0);
+  assert.strictEqual(fs.readFileSync(handoffsPath(root), 'utf8'), afterFirst);
+});
+
+test('leaves no lock or temp file behind after closing rows', (t) => {
+  const root = makeRoot(t);
+  writeHandoffs(root, [handoff('h1', 'navigator', 'executor', 'open')]);
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 1);
+  assert.deepStrictEqual(fs.readdirSync(stateDir(root)), ['member-handoffs.jsonl']);
+});
+
+test('an unreadable handoffs file returns 0 instead of throwing', (t) => {
+  const root = makeRoot(t);
+  // A directory where the file should be makes the read fail.
+  fs.mkdirSync(handoffsPath(root), { recursive: true });
+
+  assert.strictEqual(closeMemberHandoffsForReceiver('executor', root), 0);
+});
+}
+
+// ---- test/wiki--write-wiki-status.test.js ----
+{
+const { writeWikiStatus } = require('../lib/wiki');
+
+function makeRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-wiki-status-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+
+const REPORT = { health: '3 pages compiled', nextMove: 'run atris lint' };
+
+test('writes the status file with every field and returns its path', (t) => {
+  const root = makeRoot(t);
+  const statusPath = writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '2026-01-02 08:15',
+    lastLint: '2026-01-03 09:00',
+    lastLoop: '2026-01-04 10:30',
+  });
+
+  assert.strictEqual(statusPath, path.join(root, 'atris', 'wiki', 'STATUS.md'));
+  assert.strictEqual(
+    fs.readFileSync(statusPath, 'utf8'),
+    [
+      '# Atris Wiki Status',
+      '',
+      '- Last ingest: 2026-01-02 08:15',
+      '- Last lint: 2026-01-03 09:00',
+      '- Last loop: 2026-01-04 10:30',
+      '- Health: 3 pages compiled',
+      '- Next move: run atris lint',
+      '',
+    ].join('\n')
+  );
+});
+
+test('creates the wiki scaffold around the status file on a fresh project', (t) => {
+  const root = makeRoot(t);
+  writeWikiStatus(root, REPORT, 'public', { lastLoop: '2026-01-04 10:30' });
+
+  const wikiDir = path.join(root, 'atris', 'wiki');
+  for (const file of ['wiki.md', 'index.md', 'log.md', 'STATUS.md']) {
+    assert.ok(fs.existsSync(path.join(wikiDir, file)), `${file} should exist`);
+  }
+  for (const dir of ['people', 'systems', 'concepts', 'briefs']) {
+    assert.ok(fs.statSync(path.join(wikiDir, dir)).isDirectory(), `${dir}/ should exist`);
+  }
+});
+
+test('with no prior file and no overrides, ingest and lint read "never"', (t) => {
+  const root = makeRoot(t);
+  const statusPath = writeWikiStatus(root, REPORT, 'public', { lastLoop: '2026-01-04 10:30' });
+  const content = fs.readFileSync(statusPath, 'utf8');
+
+  assert.match(content, /^- Last ingest: never$/m);
+  assert.match(content, /^- Last lint: never$/m);
+  assert.match(content, /^- Last loop: 2026-01-04 10:30$/m);
+});
+
+test('keeps the earlier ingest and lint times when a later write does not override them', (t) => {
+  const root = makeRoot(t);
+  writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '2026-01-02 08:15',
+    lastLint: '2026-01-03 09:00',
+    lastLoop: '2026-01-04 10:30',
+  });
+
+  const statusPath = writeWikiStatus(
+    root,
+    { health: 'all clear', nextMove: 'ingest more notes' },
+    'public',
+    { lastLoop: '2026-01-05 11:45' }
+  );
+  const content = fs.readFileSync(statusPath, 'utf8');
+
+  assert.match(content, /^- Last ingest: 2026-01-02 08:15$/m);
+  assert.match(content, /^- Last lint: 2026-01-03 09:00$/m);
+  assert.match(content, /^- Last loop: 2026-01-05 11:45$/m);
+  assert.match(content, /^- Health: all clear$/m);
+  assert.match(content, /^- Next move: ingest more notes$/m);
+  assert.ok(!content.includes('3 pages compiled'), 'old health text should be replaced');
+});
+
+test('an override wins over the value already on disk', (t) => {
+  const root = makeRoot(t);
+  writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '2026-01-02 08:15',
+    lastLoop: '2026-01-04 10:30',
+  });
+
+  const statusPath = writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '2026-02-01 07:00',
+    lastLoop: '2026-02-01 07:05',
+  });
+  const content = fs.readFileSync(statusPath, 'utf8');
+
+  assert.match(content, /^- Last ingest: 2026-02-01 07:00$/m);
+  assert.ok(!content.includes('2026-01-02 08:15'));
+});
+
+test('an empty-string override falls back to the value on disk', (t) => {
+  const root = makeRoot(t);
+  writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '2026-01-02 08:15',
+    lastLoop: '2026-01-04 10:30',
+  });
+
+  const statusPath = writeWikiStatus(root, REPORT, 'public', {
+    lastIngest: '',
+    lastLoop: '2026-01-05 11:45',
+  });
+
+  assert.match(fs.readFileSync(statusPath, 'utf8'), /^- Last ingest: 2026-01-02 08:15$/m);
+});
+
+test('reads a hand-edited status file loosely and rewrites it in the standard shape', (t) => {
+  const root = makeRoot(t);
+  const wikiDir = path.join(root, 'atris', 'wiki');
+  fs.mkdirSync(wikiDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(wikiDir, 'STATUS.md'),
+    [
+      '# Custom heading',
+      '',
+      'A stray paragraph someone typed.',
+      '- Last ingest:    2026-03-01 12:00',
+      '- Last lint: 2026-03-02 13:00',
+      '- Something else: ignored',
+      '',
+    ].join('\n'),
+    'utf8'
+  );
+
+  const statusPath = writeWikiStatus(root, REPORT, 'public', { lastLoop: '2026-03-03 14:00' });
+
+  assert.strictEqual(
+    fs.readFileSync(statusPath, 'utf8'),
+    [
+      '# Atris Wiki Status',
+      '',
+      '- Last ingest: 2026-03-01 12:00',
+      '- Last lint: 2026-03-02 13:00',
+      '- Last loop: 2026-03-03 14:00',
+      '- Health: 3 pages compiled',
+      '- Next move: run atris lint',
+      '',
+    ].join('\n')
+  );
+});
+
+test('private mode writes under .atris/presidio and leaves the public wiki alone', (t) => {
+  const root = makeRoot(t);
+  const statusPath = writeWikiStatus(root, REPORT, 'private', { lastLoop: '2026-01-04 10:30' });
+
+  assert.strictEqual(statusPath, path.join(root, '.atris', 'presidio', 'STATUS.md'));
+  assert.match(fs.readFileSync(statusPath, 'utf8'), /^- Health: 3 pages compiled$/m);
+  assert.ok(!fs.existsSync(path.join(root, 'atris', 'wiki')), 'public wiki should not be created');
+});
+
+test('throws when the report is missing and leaves the starter status file untouched', (t) => {
+  const root = makeRoot(t);
+
+  assert.throws(() => writeWikiStatus(root, undefined, 'public', { lastLoop: '2026-01-04 10:30' }), TypeError);
+
+  const content = fs.readFileSync(path.join(root, 'atris', 'wiki', 'STATUS.md'), 'utf8');
+  assert.match(content, /^- Health: wiki scaffold created, no pages yet$/m);
+  assert.ok(!content.includes('2026-01-04 10:30'));
+});
+}
