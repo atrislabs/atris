@@ -15923,3 +15923,1007 @@ test('findLocalWikiDir: returns null when no candidate directory exists', () => 
   }
 });
 }
+
+// ---- test/campaign-loop--activity-line.test.js ----
+{
+const { ACTIVITY_LINE } = require('../lib/campaign-loop');
+
+// A live step is "<member> <h:mm>  <work>". The two spaces before the work
+// are part of the shape. Every sample below is a fixed string.
+function matched(line) {
+  const found = ACTIVITY_LINE.exec(line);
+  return found ? found[0] : null;
+}
+
+test('a normal live step matches the member, the time, and the first character of the work', () => {
+  const line = 'researcher 06:47  editing stable.mjs';
+  assert.strictEqual(ACTIVITY_LINE.test(line), true);
+  assert.strictEqual(matched(line), 'researcher 06:47  e');
+  assert.strictEqual(ACTIVITY_LINE.test(line), true);
+  assert.strictEqual(matched('  mission 12:30  reading lib/campaign-loop.js'), '  mission 12:30  r');
+});
+
+test('boundary lines match only when the member, the hour, and the gap still fit', () => {
+  assert.strictEqual(matched('a 9:05  x'), 'a 9:05  x');
+  assert.strictEqual(matched('mission-lead 23:59  running: node --test'), 'mission-lead 23:59  r');
+  assert.strictEqual(matched('Researcher 00:00  Editing'), 'Researcher 00:00  E');
+  assert.strictEqual(matched('9 0:00  z'), '9 0:00  z');
+  assert.strictEqual(matched('researcher  06:47   editing'), 'researcher  06:47   e');
+  assert.strictEqual(matched('mission 12:00\t\tdoing'), 'mission 12:00\t\td');
+  assert.strictEqual(matched('researcher 06:47 editing'), null);
+  assert.strictEqual(ACTIVITY_LINE.test('researcher 06:47\tediting'), false);
+  assert.strictEqual(matched('researcher 06:47:30  editing'), null);
+  assert.strictEqual(matched('my_member 06:47  editing'), 'my_member 06:47  e');
+  assert.strictEqual(matched('a.b 06:47  editing'), 'a.b 06:47  e');
+  assert.strictEqual(matched('-lead 06:47  editing'), null);
+});
+
+test('an empty line, a blank line, or a value that is not text does not count as a live step', () => {
+  assert.strictEqual(ACTIVITY_LINE.test(''), false);
+  assert.strictEqual(matched(''), null);
+  assert.strictEqual(matched('   \t'), null);
+  assert.strictEqual(matched('researcher 06:47  '), null);
+  assert.strictEqual(ACTIVITY_LINE.test(null), false);
+  assert.strictEqual(ACTIVITY_LINE.test(undefined), false);
+  assert.throws(() => ACTIVITY_LINE.test(Symbol('step')), TypeError);
+});
+}
+
+// ---- test/campaign-protect--read-protect.test.js ----
+{
+const { readProtect } = require('../lib/campaign-protect');
+
+const protectHomes = [];
+function tmpHome() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-read-protect-'));
+  protectHomes.push(home);
+  return home;
+}
+
+test.after(() => {
+  for (const home of protectHomes) {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+function writeProtect(home, campaignId, contents) {
+  const file = path.join(home, 'campaigns', campaignId, 'protect.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, contents);
+  return file;
+}
+
+test('returns the parsed protect record saved for the campaign', () => {
+  const home = tmpHome();
+  writeProtect(home, 'cmp_1', JSON.stringify({ paths: ['judge/questions.md', 'spec/idea.md'], base_commit: 'abc123' }, null, 2));
+
+  const saved = readProtect(home, 'cmp_1');
+  assert.deepEqual(saved, { paths: ['judge/questions.md', 'spec/idea.md'], base_commit: 'abc123' });
+});
+
+test('returns null when the campaign has no protect file', () => {
+  const home = tmpHome();
+  assert.equal(readProtect(home, 'cmp_missing'), null);
+});
+
+test('returns null when the protect file is not valid JSON', () => {
+  const home = tmpHome();
+  writeProtect(home, 'cmp_bad', '{ this is not json');
+
+  assert.equal(readProtect(home, 'cmp_bad'), null);
+});
+
+test('returns null when the home directory itself does not exist', () => {
+  const home = path.join(tmpHome(), 'missing-home');
+  assert.equal(fs.existsSync(home), false);
+  assert.equal(readProtect(home, 'cmp_1'), null);
+});
+
+test('does not read a different campaign id in the same home', () => {
+  const home = tmpHome();
+  writeProtect(home, 'cmp_a', JSON.stringify({ paths: ['a.md'], base_commit: 'aaa' }));
+
+  assert.equal(readProtect(home, 'cmp_b'), null);
+  assert.deepEqual(readProtect(home, 'cmp_a'), { paths: ['a.md'], base_commit: 'aaa' });
+});
+}
+
+// ---- test/task-db--normalize-title.test.js ----
+{
+const { normalizeTitle } = require('../lib/task-db');
+
+test('a normal title folds to the same dedupe key', () => {
+  assert.strictEqual(normalizeTitle('Fix the Login Bug'), 'fix the login bug');
+  assert.strictEqual(normalizeTitle('  Ship the CLI  '), 'ship the cli');
+  assert.strictEqual(normalizeTitle('Fix the bug!'), normalizeTitle('  FIX   THE BUG  '));
+});
+
+test('messy titles keep digits and collapse spacing', () => {
+  assert.strictEqual(normalizeTitle('Ping #42:\n\nnow'), 'ping 42 now');
+  // Saved task keys are built from this exact form, so a double space left by
+  // dropped punctuation stays: changing it would re-import existing tasks as new.
+  assert.strictEqual(normalizeTitle('a - b'), 'a  b');
+  assert.strictEqual(normalizeTitle('Reopen\tthe  DB!!'), 'reopen the db');
+});
+
+test('blank and falsy titles become an empty key', () => {
+  assert.strictEqual(normalizeTitle(''), '');
+  assert.strictEqual(normalizeTitle('   \n\t  '), '');
+  assert.strictEqual(normalizeTitle('!!!'), '');
+  assert.strictEqual(normalizeTitle(null), '');
+  assert.strictEqual(normalizeTitle(undefined), '');
+  assert.strictEqual(normalizeTitle(0), '');
+  assert.strictEqual(normalizeTitle(false), '');
+});
+}
+
+// ---- test/wish-audit--shares-meaningful-words.test.js ----
+{
+const { sharesMeaningfulWords } = require('../lib/wish-audit');
+
+test('shares a leftover noun and ignores a shared verb', () => {
+  assert.strictEqual(
+    sharesMeaningfulWords('fix the invoice button', 'update the invoice header'),
+    true,
+  );
+  assert.strictEqual(
+    sharesMeaningfulWords('fix the layout', 'fix the spacing'),
+    false,
+  );
+});
+
+test('treats a trailing s and end punctuation as the same word', () => {
+  assert.strictEqual(
+    sharesMeaningfulWords('polish the Buttons!', 'move the button'),
+    true,
+  );
+  assert.strictEqual(
+    sharesMeaningfulWords('invoice-button spacing', 'update the invoice'),
+    false,
+  );
+});
+
+test('returns false when a side has no meaningful words', () => {
+  assert.strictEqual(sharesMeaningfulWords('', 'fix the invoice button'), false);
+  assert.strictEqual(sharesMeaningfulWords(null, undefined), false);
+  assert.strictEqual(sharesMeaningfulWords('please fix the', 'please update it'), false);
+});
+}
+
+// ---- test/business-target--relative-time.test.js ----
+{
+const { relativeTime } = require('../lib/business-target');
+
+const SEC = 1000;
+const MIN = 60 * SEC;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+const NOW = Date.parse('2026-10-02T00:00:00Z');
+
+// ISO string for an instant `deltaMs` away from the fixed NOW.
+const at = (deltaMs) => new Date(NOW + deltaMs).toISOString();
+
+test('relativeTime words a future time as "in ..." and a past time as "... ago"', () => {
+  assert.strictEqual(relativeTime(at(9 * HOUR), NOW), 'in 9 h');
+  assert.strictEqual(relativeTime(at(-6 * HOUR), NOW), '6 h ago');
+  assert.strictEqual(relativeTime(at(45 * MIN), NOW), 'in 45 min');
+  assert.strictEqual(relativeTime(at(-45 * MIN), NOW), '45 min ago');
+  assert.strictEqual(relativeTime(at(10 * DAY), NOW), 'in 10 days');
+  assert.strictEqual(relativeTime(at(-10 * DAY), NOW), '10 days ago');
+});
+
+test('relativeTime reads the offset in the timestamp, not the machine time zone', () => {
+  assert.strictEqual(relativeTime('2026-10-02T09:00:00+00:00', NOW), 'in 9 h');
+  assert.strictEqual(relativeTime('2026-10-02T14:30:00+05:30', NOW), 'in 9 h');
+  assert.strictEqual(relativeTime('2026-10-01T18:00:00Z', NOW), '6 h ago');
+  // A date with no time is read as midnight UTC.
+  assert.strictEqual(relativeTime('2026-10-03', NOW), 'in 24 h');
+});
+
+test('relativeTime says "just now" inside half a minute and switches to minutes after', () => {
+  assert.strictEqual(relativeTime(at(0), NOW), 'just now');
+  assert.strictEqual(relativeTime(at(29 * SEC), NOW), 'just now');
+  assert.strictEqual(relativeTime(at(-29 * SEC), NOW), 'just now');
+  assert.strictEqual(relativeTime(at(30 * SEC), NOW), 'in 1 min');
+  assert.strictEqual(relativeTime(at(-31 * SEC), NOW), '1 min ago');
+});
+
+test('relativeTime moves from minutes to hours at 90 minutes', () => {
+  assert.strictEqual(relativeTime(at(89 * MIN), NOW), 'in 89 min');
+  assert.strictEqual(relativeTime(at(90 * MIN), NOW), 'in 2 h');
+  assert.strictEqual(relativeTime(at(-89 * MIN), NOW), '89 min ago');
+  assert.strictEqual(relativeTime(at(-90 * MIN), NOW), '2 h ago');
+});
+
+test('relativeTime moves from hours to days at 48 hours', () => {
+  assert.strictEqual(relativeTime(at(48 * HOUR - MIN), NOW), 'in 48 h');
+  assert.strictEqual(relativeTime(at(48 * HOUR), NOW), 'in 2 days');
+  assert.strictEqual(relativeTime(at(-(48 * HOUR - MIN)), NOW), '48 h ago');
+  assert.strictEqual(relativeTime(at(-48 * HOUR), NOW), '2 days ago');
+});
+
+test('relativeTime returns an empty string for missing or unreadable input', () => {
+  assert.strictEqual(relativeTime(undefined, NOW), '');
+  assert.strictEqual(relativeTime(null, NOW), '');
+  assert.strictEqual(relativeTime('', NOW), '');
+  assert.strictEqual(relativeTime('not a date', NOW), '');
+  assert.strictEqual(relativeTime('2026-13-45T99:99:99Z', NOW), '');
+  // Unreadable input is rejected before the clock is looked at.
+  assert.strictEqual(relativeTime('not a date'), '');
+  assert.strictEqual(relativeTime(), '');
+});
+}
+
+// ---- test/daily-log--compact-log-text.test.js ----
+{
+const { compactLogText } = require('../lib/daily-log');
+
+test('compactLogText collapses whitespace and preserves strings within length limits', () => {
+  const normalText = 'alpha beta gamma';
+  assert.strictEqual(compactLogText(normalText), 'alpha beta gamma');
+
+  const messyWhitespace = "  line one \n\n  line  two\t\tline  three  \r\n";
+  assert.strictEqual(compactLogText(messyWhitespace), 'line one line two line three');
+
+  const exactlyTen = '1234567890';
+  assert.strictEqual(compactLogText(exactlyTen, 10), '1234567890');
+});
+
+test('compactLogText truncates exceeding strings and trims before ellipsis', () => {
+  const input = 'hello world from atris daily log';
+  const truncated = compactLogText(input, 15);
+  assert.strictEqual(truncated, 'hello world...');
+  assert.strictEqual(truncated.length <= 15, true);
+
+  const defaultTruncated = compactLogText('a'.repeat(250));
+  assert.strictEqual(defaultTruncated, `${'a'.repeat(237)}...`);
+  assert.strictEqual(defaultTruncated.length, 240);
+
+  const tinyMax = compactLogText('abcdef', 3);
+  assert.strictEqual(tinyMax, '...');
+
+  const zeroMax = compactLogText('abcdef', 0);
+  assert.strictEqual(zeroMax, '...');
+});
+
+test('compactLogText handles empty, falsy, and non-string inputs cleanly', () => {
+  assert.strictEqual(compactLogText(''), '');
+  assert.strictEqual(compactLogText('   \t\n  '), '');
+  assert.strictEqual(compactLogText(null), '');
+  assert.strictEqual(compactLogText(undefined), '');
+  assert.strictEqual(compactLogText(12345), '12345');
+  assert.strictEqual(compactLogText(true), 'true');
+});
+}
+
+// ---- test/campaign-schedule--save-schedule.test.js ----
+{
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-schedule-save-'));
+
+const { saveSchedule } = require('../lib/campaign-schedule');
+
+// Fixed instants. 1705320019250 is 2024-01-15T12:00:19.250Z.
+const NOW = 1705320019250;
+const MINUTE = 60 * 1000;
+
+test.after(() => {
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+function scheduleFile(campaignId) {
+  return path.join(home, 'campaigns', campaignId, 'schedule.json');
+}
+
+function readSaved(campaignId) {
+  return fs.readFileSync(scheduleFile(campaignId), 'utf8');
+}
+
+test('saveSchedule stores an interval schedule and the file matches it', () => {
+  const saved = saveSchedule(home, 'cmp-morning', {
+    every: '30m',
+    rule: { kind: 'interval', ms: 30 * MINUTE },
+    steps: 2,
+    by: 'human:ada',
+    now: NOW,
+  });
+
+  const expected = {
+    campaign_id: 'cmp-morning',
+    every: '30m',
+    rule: { kind: 'interval', ms: 30 * MINUTE },
+    steps: 2,
+    approved_by: 'human:ada',
+    approved_at: '2024-01-15T12:00:19.250Z',
+    last_fired_at: null,
+    next_at: 1705321800000,
+  };
+
+  assert.deepStrictEqual(saved, expected);
+  assert.strictEqual(saved.next_at % MINUTE, 0);
+  assert.ok(saved.next_at > NOW);
+  assert.strictEqual(readSaved('cmp-morning'), `${JSON.stringify(expected, null, 2)}\n`);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(scheduleFile('cmp-morning'))), ['schedule.json']);
+});
+
+test('saveSchedule uses four steps when none are given and lands a late interval on the minute', () => {
+  const late = 1705320019000;
+  const saved = saveSchedule(home, 'cmp-soon', {
+    every: '1m',
+    rule: { kind: 'interval', ms: MINUTE },
+    by: 'human:ada',
+    now: late,
+  });
+
+  assert.strictEqual(saved.steps, 4);
+  assert.strictEqual(saved.approved_at, '2024-01-15T12:00:19.000Z');
+  assert.strictEqual(saved.last_fired_at, null);
+  assert.strictEqual(saved.next_at, 1705320060000);
+  assert.ok(saved.next_at > late);
+  assert.ok(saved.next_at < late + MINUTE);
+  assert.strictEqual(saved.next_at % MINUTE, 0);
+  assert.deepStrictEqual(JSON.parse(readSaved('cmp-soon')), saved);
+});
+
+test('saveSchedule writes nothing when the time is empty or the rule is missing', () => {
+  assert.throws(() => saveSchedule(home, 'cmp-missing', {
+    every: '',
+    rule: { kind: 'interval', ms: MINUTE },
+    steps: 1,
+    by: 'human:ada',
+    now: '',
+  }), { name: 'RangeError', message: 'Invalid time value' });
+
+  assert.throws(() => saveSchedule(home, 'cmp-missing', {
+    every: '30m',
+    rule: null,
+    by: 'human:ada',
+    now: NOW,
+  }), { name: 'TypeError', message: "Cannot read properties of null (reading 'kind')" });
+
+  assert.strictEqual(fs.existsSync(scheduleFile('cmp-missing')), false);
+});
+}
+
+// ---- test/campaign-schedule--mark-fired.test.js ----
+{
+const { markFired, readSchedule, scheduleFile } = require('../lib/campaign-schedule');
+
+function makeTempHome(t) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-mark-fired-test-'));
+
+  t.after(() => {
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch {
+      // ignore cleanup errors
+    }
+  });
+  return tmp;
+}
+
+test('markFired updates last_fired_at, advances next_at, and writes to disk', (t) => {
+  const home = makeTempHome(t);
+  const campaignId = 'cmp-normal-01';
+  const now = 1700000040000; // Whole minute: 28333334 * 60000
+  const initialSchedule = {
+    campaign_id: campaignId,
+    every: '30m',
+    rule: { kind: 'interval', ms: 30 * 60 * 1000 },
+    steps: 4,
+    approved_by: 'human:tester',
+    approved_at: '2023-11-14T20:00:00.000Z',
+    last_fired_at: null,
+    next_at: now,
+  };
+
+  const updated = markFired(home, campaignId, initialSchedule, now);
+
+  const expectedNextAt = now + 30 * 60 * 1000;
+  const expectedLastFiredAt = new Date(now).toISOString();
+
+  assert.strictEqual(updated.campaign_id, campaignId);
+  assert.strictEqual(updated.every, '30m');
+  assert.strictEqual(updated.steps, 4);
+  assert.strictEqual(updated.approved_by, 'human:tester');
+  assert.strictEqual(updated.last_fired_at, expectedLastFiredAt);
+  assert.strictEqual(updated.next_at, expectedNextAt);
+
+  const filePath = scheduleFile(home, campaignId);
+  assert.strictEqual(fs.existsSync(filePath), true);
+
+  const savedOnDisk = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  assert.deepStrictEqual(savedOnDisk, updated);
+
+  const reloaded = readSchedule(home, campaignId);
+  assert.deepStrictEqual(reloaded, updated);
+});
+
+test('markFired handles edge cases: sub-minute alignment, consecutive firing, and null next_at', (t) => {
+  const home = makeTempHome(t);
+  const campaignId = 'cmp-edge-01';
+
+  // Sub-minute epoch timestamp: interval next_at rounds down to whole minute boundary
+  const baseMinute = 1700000045123;
+  const intervalMs = 15 * 60 * 1000;
+  const schedule1 = {
+    campaign_id: campaignId,
+    rule: { kind: 'interval', ms: intervalMs },
+    steps: 2,
+    last_fired_at: null,
+    next_at: baseMinute,
+  };
+
+  const fired1 = markFired(home, campaignId, schedule1, baseMinute);
+  const expectedMinuteAligned = Math.floor((baseMinute + intervalMs) / 60000) * 60000;
+  assert.strictEqual(fired1.next_at, expectedMinuteAligned);
+  assert.strictEqual(fired1.last_fired_at, new Date(baseMinute).toISOString());
+
+  // Consecutive firing overwrites last_fired_at and advances next_at again
+  const laterTime = baseMinute + 900000;
+  const fired2 = markFired(home, campaignId, fired1, laterTime);
+  assert.strictEqual(fired2.last_fired_at, new Date(laterTime).toISOString());
+  assert.strictEqual(fired2.next_at, Math.floor((laterTime + intervalMs) / 60000) * 60000);
+
+  // Clock rule with no matching days produces null next_at
+  const scheduleNoDays = {
+    campaign_id: 'cmp-edge-nodays',
+    rule: { kind: 'clock', days: [], hour: 9, minute: 0 },
+    steps: 1,
+    last_fired_at: null,
+    next_at: 1700000000000,
+  };
+  const firedNoDays = markFired(home, 'cmp-edge-nodays', scheduleNoDays, baseMinute);
+  assert.strictEqual(firedNoDays.next_at, null);
+  assert.strictEqual(firedNoDays.last_fired_at, new Date(baseMinute).toISOString());
+
+  const savedNoDays = JSON.parse(fs.readFileSync(scheduleFile(home, 'cmp-edge-nodays'), 'utf8'));
+  assert.strictEqual(savedNoDays.next_at, null);
+});
+
+test('markFired throws on invalid inputs and unwritable filesystem targets', (t) => {
+  const home = makeTempHome(t);
+  const now = 1700000000000;
+
+  // Invalid schedules
+  assert.throws(() => {
+    markFired(home, 'cmp-err', null, now);
+  }, TypeError);
+
+  assert.throws(() => {
+    markFired(home, 'cmp-err', {}, now);
+  }, TypeError);
+
+  assert.throws(() => {
+    markFired(home, 'cmp-err', { rule: null }, now);
+  }, TypeError);
+
+  // Unwritable directory structure
+  const blockedHome = path.join(home, 'blocked');
+  fs.mkdirSync(blockedHome, { recursive: true });
+  fs.writeFileSync(path.join(blockedHome, 'campaigns'), 'blocking-file');
+
+  assert.throws(() => {
+    markFired(blockedHome, 'cmp-err', { rule: { kind: 'interval', ms: 60000 } }, now);
+  });
+});
+}
+
+// ---- test/design-api--credit-line.test.js ----
+{
+const { creditLine } = require('../lib/design-api');
+
+test('creditLine reports plural credits and the remaining balance', () => {
+  const line = creditLine({
+    atris: { credits_charged: 5, balance_remaining_usd: 12.5 },
+  });
+  assert.strictEqual(line, '5 credits charged. $12.50 left.');
+});
+
+test('creditLine uses the singular for exactly one credit', () => {
+  assert.strictEqual(creditLine({ credits_charged: 1 }), '1 credit charged.');
+});
+
+test('creditLine keeps zero as a real number, plural', () => {
+  assert.strictEqual(creditLine({ credits_charged: 0 }), '0 credits charged.');
+  assert.strictEqual(
+    creditLine({ atris: { credits_charged: 0, balance_remaining_usd: 3 } }),
+    '0 credits charged. $3.00 left.'
+  );
+});
+
+test('creditLine falls back to the top-level job price when atris has none', () => {
+  assert.strictEqual(creditLine({ credits_charged: 4 }), '4 credits charged.');
+  assert.strictEqual(
+    creditLine({ credits_charged: 4, atris: { balance_remaining_usd: 0.5 } }),
+    '4 credits charged. $0.50 left.'
+  );
+});
+
+test('creditLine prefers the per-call atris charge over the job price', () => {
+  const line = creditLine({
+    credits_charged: 10,
+    atris: { credits_charged: 2, balance_remaining_usd: 7 },
+  });
+  assert.strictEqual(line, '2 credits charged. $7.00 left.');
+});
+
+test('creditLine accepts numeric strings and rounds the balance to cents', () => {
+  const line = creditLine({
+    atris: { credits_charged: '3', balance_remaining_usd: '1.234' },
+  });
+  assert.strictEqual(line, '3 credits charged. $1.23 left.');
+});
+
+test('creditLine shows a question mark when the charge is missing', () => {
+  assert.strictEqual(creditLine({}), '? charged.');
+  assert.strictEqual(creditLine({ atris: {} }), '? charged.');
+  assert.strictEqual(
+    creditLine({ atris: { balance_remaining_usd: 9 } }),
+    '? charged. $9.00 left.'
+  );
+});
+
+test('creditLine treats unusable charge values as unknown', () => {
+  assert.strictEqual(creditLine({ credits_charged: 'abc' }), '? charged.');
+  assert.strictEqual(creditLine({ credits_charged: NaN }), '? charged.');
+  assert.strictEqual(creditLine({ credits_charged: Infinity }), '? charged.');
+  assert.strictEqual(creditLine({ credits_charged: {} }), '? charged.');
+});
+
+test('creditLine does not throw on empty or non-object input', () => {
+  assert.strictEqual(creditLine(), '? charged.');
+  assert.strictEqual(creditLine(undefined), '? charged.');
+  assert.strictEqual(creditLine(null), '? charged.');
+  assert.strictEqual(creditLine('5 credits'), '? charged.');
+  assert.strictEqual(creditLine(42), '? charged.');
+});
+
+test('creditLine ignores an atris block that is not an object', () => {
+  assert.strictEqual(
+    creditLine({ credits_charged: 6, atris: 'oops' }),
+    '6 credits charged.'
+  );
+  assert.strictEqual(
+    creditLine({ credits_charged: 6, atris: null }),
+    '6 credits charged.'
+  );
+});
+}
+
+// ---- test/engine-registry--roster-job-name-error.test.js ----
+{
+const { rosterJobNameError, rosterJobKey } = require('../lib/engine-registry');
+
+const NAME_THE_JOB = 'name the job, for example: build, review, search, or "small build"';
+
+test('a name that slugs onto a built-in job points at that job', () => {
+  assert.strictEqual(
+    rosterJobNameError('builder!'),
+    '"builder!" is too close to the built-in build job. type build to change that job, or pick another name'
+  );
+  assert.strictEqual(
+    rosterJobNameError('Reviewer'),
+    '"Reviewer" is too close to the built-in review job. type review to change that job, or pick another name'
+  );
+  assert.match(rosterJobNameError('navigator?'), /built-in search job\. type search to change/);
+  assert.match(rosterJobNameError('Validator.'), /built-in review job\. type review to change/);
+});
+
+test('the quoted name is trimmed but keeps its original casing and punctuation', () => {
+  assert.strictEqual(
+    rosterJobNameError('   Executor!!   '),
+    '"Executor!!" is too close to the built-in build job. type build to change that job, or pick another name'
+  );
+});
+
+test('empty, blank, and missing names get the plain "name the job" refusal', () => {
+  assert.strictEqual(rosterJobNameError(''), NAME_THE_JOB);
+  assert.strictEqual(rosterJobNameError('   '), NAME_THE_JOB);
+  assert.strictEqual(rosterJobNameError(), NAME_THE_JOB);
+  assert.strictEqual(rosterJobNameError(null), NAME_THE_JOB);
+  assert.strictEqual(rosterJobNameError(undefined), NAME_THE_JOB);
+});
+
+test('names with no letters or digits slug to nothing and get the plain refusal', () => {
+  assert.strictEqual(rosterJobNameError('!!!'), NAME_THE_JOB);
+  assert.strictEqual(rosterJobNameError(' - _ / '), NAME_THE_JOB);
+});
+
+test('a name that is not close to a built-in job gets the plain refusal, not a near-match', () => {
+  const message = rosterJobNameError('small build');
+  assert.strictEqual(message, NAME_THE_JOB);
+  assert.doesNotMatch(message, /too close/);
+});
+
+test('every name the key lookup rejects comes with a non-empty explanation', () => {
+  for (const name of ['', '   ', '!!!', 'builder!', 'Reviewer?', 'navigator...', 'validator!']) {
+    assert.strictEqual(rosterJobKey(name), '', `expected no key for ${JSON.stringify(name)}`);
+    const message = rosterJobNameError(name);
+    assert.strictEqual(typeof message, 'string');
+    assert.ok(message.length > 0, `expected an error message for ${JSON.stringify(name)}`);
+  }
+});
+}
+
+// ---- test/engine-registry--roster-tool-label.test.js ----
+{
+// rosterToolLabel turns an engine id into the name a roster line shows a person.
+// Two engines have a friendlier spelling ("claude" reads as "claude code",
+// "atris-fast" reads as "atris fast"). Every other id is shown as it is, and
+// nothing empty is turned into something else. These tests pin that mapping.
+
+// Keep the module off this machine: any state or env reads go to a throwaway HOME.
+
+const { rosterToolLabel } = require('../lib/engine-registry');
+
+test('gives the two engines with friendlier roster names their spaced labels', () => {
+  assert.strictEqual(rosterToolLabel('claude'), 'claude code');
+  assert.strictEqual(rosterToolLabel('atris-fast'), 'atris fast');
+});
+
+test('shows every other engine id unchanged, and passes empty input straight back', () => {
+  for (const id of ['codex', 'agy', 'devin', 'grok', 'cursor']) {
+    assert.strictEqual(rosterToolLabel(id), id);
+  }
+  assert.strictEqual(rosterToolLabel(''), '');
+  assert.strictEqual(rosterToolLabel(undefined), undefined);
+});
+}
+
+// ---- test/file-ops--add-inbox-idea.test.js ----
+{
+const { addInboxIdea } = require('../lib/file-ops');
+
+function makeTempDir() {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-add-inbox-idea-'));
+
+  return tmpDir;
+}
+
+test('addInboxIdea adds ideas sequentially to an existing inbox', (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const logFile = path.join(tmpDir, '2026-01-01.md');
+  const initial = '# Log, 2026-01-01\n\n## Inbox\n\n(Empty - inbox zero achieved)\n\n---\n\n## Notes\n';
+  fs.writeFileSync(logFile, initial, 'utf8');
+
+  const id1 = addInboxIdea(logFile, 'first task');
+  assert.strictEqual(id1, 1);
+  const afterFirst = fs.readFileSync(logFile, 'utf8');
+  assert.ok(afterFirst.includes('- **I1:** first task'));
+  assert.ok(!afterFirst.includes('(Empty - inbox zero achieved)'));
+
+  const id2 = addInboxIdea(logFile, 'second task');
+  assert.strictEqual(id2, 2);
+  const afterSecond = fs.readFileSync(logFile, 'utf8');
+  assert.ok(afterSecond.includes('- **I2:** second task'));
+  assert.ok(afterSecond.includes('- **I1:** first task'));
+  assert.ok(afterSecond.indexOf('- **I2:**') < afterSecond.indexOf('- **I1:**'));
+});
+
+test('addInboxIdea handles edge cases: missing inbox section, gapped IDs, and CRLF endings', (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  // 1. Missing inbox section in file
+  const noInboxFile = path.join(tmpDir, 'no-inbox.md');
+  fs.writeFileSync(noInboxFile, '# Log\n\n## Notes\nJust notes.\n', 'utf8');
+  const idMissing = addInboxIdea(noInboxFile, 'created section idea');
+  assert.strictEqual(idMissing, 1);
+  const noInboxContent = fs.readFileSync(noInboxFile, 'utf8');
+  assert.ok(noInboxContent.includes('## Inbox'));
+  assert.ok(noInboxContent.includes('- **I1:** created section idea'));
+
+  // 2. Gapped existing IDs (picks max + 1)
+  const gappedFile = path.join(tmpDir, 'gapped.md');
+  fs.writeFileSync(
+    gappedFile,
+    '# Log\n\n## Inbox\n\n- **I8:** item eight\n- **I3:** item three\n\n---\n',
+    'utf8'
+  );
+  const idGapped = addInboxIdea(gappedFile, 'item nine');
+  assert.strictEqual(idGapped, 9);
+  const gappedContent = fs.readFileSync(gappedFile, 'utf8');
+  assert.ok(gappedContent.includes('- **I9:** item nine'));
+  assert.ok(gappedContent.indexOf('- **I9:**') < gappedContent.indexOf('- **I8:**'));
+
+  // 3. CRLF line endings without duplicating sections
+  const crlfFile = path.join(tmpDir, 'crlf.md');
+  fs.writeFileSync(
+    crlfFile,
+    '# Log\r\n\r\n## Inbox\r\n\r\n- **I1:** existing item\r\n\r\n---\r\n',
+    'utf8'
+  );
+  const idCrlf = addInboxIdea(crlfFile, 'second item');
+  assert.strictEqual(idCrlf, 2);
+  const crlfContent = fs.readFileSync(crlfFile, 'utf8');
+  const inboxOccurrences = crlfContent.match(/## Inbox/g) || [];
+  assert.strictEqual(inboxOccurrences.length, 1);
+  assert.ok(crlfContent.includes('- **I2:** second item'));
+});
+
+test('addInboxIdea throws ENOENT when file does not exist', (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const missingFile = path.join(tmpDir, 'nonexistent.md');
+  assert.throws(
+    () => {
+      addInboxIdea(missingFile, 'doomed idea');
+    },
+    { code: 'ENOENT' }
+  );
+});
+}
+
+// ---- test/gm-season--member-ratings.test.js ----
+{
+const { memberRatings } = require('../lib/gm-season');
+
+test('memberRatings scores active members and counts finished jobs across multiple plays', () => {
+  const outcomes = [
+    { member: 'alice', kind: 'landed', at: 1000 },
+    { member: 'alice', kind: 'landed', at: 2000 },
+    { member: 'alice', kind: 'landed', at: 3000 },
+    { member: 'bob', kind: 'landed', at: 1000 },
+    { member: 'bob', kind: 'dropped', at: 2000 },
+    { member: 'bob', kind: 'sent_back', at: 3000 },
+    { member: 'bob', kind: 'abandoned', at: 4000 },
+    { member: 'carol', kind: 'landed', at: 1000 },
+    { member: 'carol', kind: 'landed', at: 2000 },
+  ];
+
+  const ratings = memberRatings(outcomes);
+
+  assert.ok(ratings instanceof Map);
+  assert.strictEqual(ratings.size, 3);
+
+  // alice: 3 landed of 3 finished -> the Atris Rating 76, finished 3 (3 in a row is not a 99)
+  assert.deepStrictEqual(ratings.get('alice'), { ovr: 76, finished: 3 });
+
+  // bob: 1 landed, 1 dropped, 1 sent_back, 1 abandoned -> 1 of 4 landed rates 52, finished 4
+  assert.deepStrictEqual(ratings.get('bob'), { ovr: 52, finished: 4 });
+
+  // carol: 2 landed (< 3 finished threshold) -> rookie ovr null, finished 2
+  assert.deepStrictEqual(ratings.get('carol'), { ovr: null, finished: 2 });
+});
+
+test('memberRatings handles edge cases: rookie threshold, non-finished plays, and malformed entries', () => {
+  const outcomes = [
+    // dave: only 'took' plays -> 0 finished, ovr null
+    { member: 'dave', kind: 'took', at: 500 },
+    { member: 'dave', kind: 'took', at: 600 },
+
+    // eve: exactly 3 finished, all dropped -> 0 of 3 landed rates 42, finished 3
+    { member: 'eve', kind: 'dropped', at: 1000 },
+    { member: 'eve', kind: 'dropped', at: 2000 },
+    { member: 'eve', kind: 'dropped', at: 3000 },
+
+    // frank: exactly 3 finished (1 landed, 2 abandoned) -> 1 of 3 rates 55, finished 3
+    { member: 'frank', kind: 'landed', at: 1000 },
+    { member: 'frank', kind: 'abandoned', at: 2000 },
+    { member: 'frank', kind: 'abandoned', at: 3000 },
+
+    // Malformed and incomplete entries should be skipped cleanly
+    null,
+    undefined,
+    {},
+    { kind: 'landed' },
+    { member: '', kind: 'landed' },
+  ];
+
+  const ratings = memberRatings(outcomes);
+
+  assert.strictEqual(ratings.size, 3);
+  assert.deepStrictEqual(ratings.get('dave'), { ovr: null, finished: 0 });
+  assert.deepStrictEqual(ratings.get('eve'), { ovr: 42, finished: 3 });
+  assert.deepStrictEqual(ratings.get('frank'), { ovr: 55, finished: 3 });
+});
+
+test('memberRatings handles empty inputs and missing arguments', () => {
+  assert.strictEqual(memberRatings([]).size, 0);
+  assert.strictEqual(memberRatings().size, 0);
+  assert.strictEqual(memberRatings(null).size, 0);
+  assert.strictEqual(memberRatings(undefined).size, 0);
+});
+}
+
+// ---- test/engine-processes--live-run-engine-text.test.js ----
+{
+const { liveRunEngineText } = require('../lib/engine-processes');
+
+test('liveRunEngineText formats normal engine and model combinations', () => {
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'codex', model: 'gpt-5-codex' }),
+    'codex · gpt-5-codex'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'claude', model: 'claude-sonnet-4-5-20250929' }),
+    'claude · sonnet 4.5'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'claude', model: 'claude-opus-4' }),
+    'claude · opus 4'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'grok', model: 'grok-3-build-fast' }),
+    'grok · grok 3 fast'
+  );
+});
+
+test('liveRunEngineText handles edge cases such as missing models and whitespace', () => {
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'cursor' }),
+    'cursor · own default'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'devin', model: '' }),
+    'devin · own default'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'opencode', model: null }),
+    'opencode · own default'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: '  claude  ', model: 'claude-opus-5' }),
+    'claude · opus 5'
+  );
+  assert.strictEqual(
+    liveRunEngineText({ engine: 'codex', model: '  o3-mini  ' }),
+    'codex · o3-mini'
+  );
+});
+
+test('liveRunEngineText falls back to dash for empty or invalid inputs', () => {
+  assert.strictEqual(liveRunEngineText(null), '-');
+  assert.strictEqual(liveRunEngineText(undefined), '-');
+  assert.strictEqual(liveRunEngineText({}), '-');
+  assert.strictEqual(liveRunEngineText({ engine: '' }), '-');
+  assert.strictEqual(liveRunEngineText({ engine: '   ' }), '-');
+  assert.strictEqual(liveRunEngineText({ model: 'claude-opus-5' }), '-');
+  assert.strictEqual(liveRunEngineText(''), '-');
+  assert.strictEqual(liveRunEngineText(false), '-');
+});
+}
+
+// ---- test/workforce-presence--is-finished-receipt.test.js ----
+{
+const { isFinishedReceipt } = require('../lib/workforce-presence');
+
+test('a completed receipt with a fixed finish time is finished, and a live run is not', () => {
+  assert.strictEqual(isFinishedReceipt({
+    status: 'completed',
+    engine: 'codex',
+    started_at: '2026-08-15T23:30:00.000Z',
+    finished_at: '2026-08-16T00:10:00.000Z',
+    result: { kind: 'dispatch_landed', passed: true },
+  }), true);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'done',
+    finished_at: '2026-08-16T00:10:00.000Z',
+  }), true);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'running',
+    pid: 101,
+    engine: 'codex',
+    started_at: '2026-08-16T00:37:28.000Z',
+  }), false);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'working',
+    started_at: '2026-08-16T00:37:28.000Z',
+  }), false);
+});
+
+test('a terminal status finishes a receipt even without a time, and a finish time beats a live status', () => {
+  assert.strictEqual(isFinishedReceipt({ status: 'failed' }), true);
+  assert.strictEqual(isFinishedReceipt({ status: 'presumed_dead' }), true);
+  assert.strictEqual(isFinishedReceipt({ status: 'timed_out' }), true);
+  assert.strictEqual(isFinishedReceipt({ status: '  COMPLETED  ' }), true);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'running',
+    finished_at: '2026-08-16T00:10:00.000Z',
+  }), true);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'in_progress',
+    finished_at: '',
+  }), false);
+
+  assert.strictEqual(isFinishedReceipt({
+    status: 'active',
+    finished_at: 0,
+  }), false);
+
+  assert.strictEqual(isFinishedReceipt({ status: 'still-going' }), false);
+});
+
+test('an empty, missing, or unusable receipt is not finished and does not throw', () => {
+  assert.strictEqual(isFinishedReceipt(null), false);
+  assert.strictEqual(isFinishedReceipt(undefined), false);
+  assert.strictEqual(isFinishedReceipt(), false);
+  assert.strictEqual(isFinishedReceipt({}), false);
+  assert.strictEqual(isFinishedReceipt({ status: '' }), false);
+  assert.strictEqual(isFinishedReceipt({ status: '   ', finished_at: '' }), false);
+  assert.strictEqual(isFinishedReceipt('completed'), false);
+  assert.strictEqual(isFinishedReceipt(0), false);
+  assert.doesNotThrow(() => {
+    isFinishedReceipt(null);
+    isFinishedReceipt(undefined);
+    isFinishedReceipt({});
+  });
+});
+}
+
+// ---- test/workforce-presence--receipt-engine.test.js ----
+{
+const { receiptEngine } = require('../lib/workforce-presence');
+
+test('extracts and normalizes engine from normal receipt fields', () => {
+  // Direct engine field
+  assert.strictEqual(receiptEngine({ engine: 'codex' }), 'codex');
+  assert.strictEqual(receiptEngine({ engine: '  Devin  ' }), 'devin');
+
+  // Fallback to engines array
+  assert.strictEqual(receiptEngine({ engines: ['grok'] }), 'grok');
+
+  // Fallback to first engine in results array
+  assert.strictEqual(
+    receiptEngine({
+      results: [
+        { task: 'task-1' },
+        { task: 'task-2', engine: 'agy' },
+      ],
+    }),
+    'agy'
+  );
+
+  // Precedence order: engine > engines[0] > results[].engine
+  assert.strictEqual(
+    receiptEngine({
+      engine: 'codex',
+      engines: ['grok'],
+      results: [{ engine: 'agy' }],
+    }),
+    'codex'
+  );
+  assert.strictEqual(
+    receiptEngine({
+      engines: ['grok'],
+      results: [{ engine: 'agy' }],
+    }),
+    'grok'
+  );
+});
+
+test('handles aliases and punctuation edge cases', () => {
+  // Alias mappings
+  assert.strictEqual(receiptEngine({ engine: 'cursor-agent' }), 'cursor');
+  assert.strictEqual(receiptEngine({ engine: 'cursor agent' }), 'cursor');
+  assert.strictEqual(receiptEngine({ engine: 'claude-code' }), 'claude');
+
+  // Special character replacement and trimming
+  assert.strictEqual(receiptEngine({ engine: 'custom/runner:v1' }), 'custom-runner-v1');
+  assert.strictEqual(receiptEngine({ engine: '---gemini---' }), 'gemini');
+  assert.strictEqual(receiptEngine({ engine: 'claude_opus-4.5' }), 'claude_opus-4.5');
+});
+
+test('returns empty string for missing, empty, or invalid input', () => {
+  assert.strictEqual(receiptEngine(), '');
+  assert.strictEqual(receiptEngine(null), '');
+  assert.strictEqual(receiptEngine(undefined), '');
+  assert.strictEqual(receiptEngine({}), '');
+  assert.strictEqual(receiptEngine('not an object'), '');
+  assert.strictEqual(receiptEngine(123), '');
+  assert.strictEqual(receiptEngine({ engine: '' }), '');
+  assert.strictEqual(receiptEngine({ engine: '   ' }), '');
+  assert.strictEqual(receiptEngine({ engines: [] }), '');
+  assert.strictEqual(receiptEngine({ engines: [''] }), '');
+  assert.strictEqual(receiptEngine({ results: [] }), '');
+  assert.strictEqual(receiptEngine({ results: [{ task: 'test' }] }), '');
+});
+}
