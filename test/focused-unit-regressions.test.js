@@ -14922,3 +14922,1004 @@ test('throws when the report is missing and leaves the starter status file untou
   assert.ok(!content.includes('2026-01-04 10:30'));
 });
 }
+
+// ---- test/agent-today--ran-agent.test.js ----
+{
+const { ranAgent } = require('../lib/agent-today');
+
+test('ranAgent returns true when Claude, Codex, or autonomous runs are present', () => {
+  assert.strictEqual(ranAgent({ sessions: { claude: 1, codex: 0 }, autoRuns: 0 }), true);
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 2 }, autoRuns: 0 }), true);
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 0 }, autoRuns: 3 }), true);
+  assert.strictEqual(ranAgent({ sessions: { claude: 2, codex: 1 }, autoRuns: 4 }), true);
+});
+
+test('ranAgent returns false when all sessions and autoRuns are zero', () => {
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 0 }, autoRuns: 0 }), false);
+  assert.strictEqual(
+    ranAgent({
+      sessions: { claude: 0, codex: 0 },
+      autoRuns: 0,
+      prompts: 0,
+      files: ['lib/agent-today.js'],
+      commits: ['fix: prompt formatting'],
+    }),
+    false
+  );
+});
+
+test('ranAgent handles edge cases with missing or falsy autoRuns', () => {
+  assert.strictEqual(ranAgent({ sessions: { claude: 1, codex: 0 } }), true);
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 0 } }), false);
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 0 }, autoRuns: undefined }), false);
+  assert.strictEqual(ranAgent({ sessions: { claude: 0, codex: 0 }, autoRuns: null }), false);
+});
+
+test('ranAgent throws TypeError on invalid or missing summary payload', () => {
+  assert.throws(() => ranAgent(null), TypeError);
+  assert.throws(() => ranAgent(undefined), TypeError);
+  assert.throws(() => ranAgent({}), TypeError);
+  assert.throws(() => ranAgent({ sessions: null }), TypeError);
+});
+}
+
+// ---- test/campaign-rsi--format-overnight-rsi.test.js ----
+{
+// formatOvernightRsi reads no env, disk, or clock.
+
+const { formatOvernightRsi } = require('../lib/campaign-rsi');
+
+function rsi(overrides = {}) {
+  return {
+    total_reward: 0.5,
+    completed_count: 1,
+    campaigns_count: 3,
+    ...overrides,
+  };
+}
+
+test('formats a two-cycle night with a preview, a real step, and one open campaign', () => {
+  const text = formatOvernightRsi({
+    ok: true,
+    rounds: 2,
+    rsi: rsi(),
+    cycles: [
+      { cycle: 1, dry_run: true, top_campaign: 'cmp-a', step: null },
+      { cycle: 2, dry_run: false, top_campaign: 'cmp-b', step: { ok: true, did: 'shipped mission m-7' } },
+    ],
+    next_campaigns: [
+      { id: 'cmp-b', state: 'running', reading: 0.25, recommendation: 'run next round with executor (80 ovr)' },
+    ],
+  });
+
+  assert.strictEqual(text, [
+    'overnight rsi: 2 cycles · +0.5 reading · 1/3 done',
+    '  cycle 1: cmp-a · preview',
+    '  cycle 2: cmp-b · did: shipped mission m-7',
+    'next campaigns: 1 open',
+    '  cmp-b (running · reading 0.25) -> run next round with executor (80 ovr)',
+  ].join('\n'));
+});
+
+test('uses singular wording, shows a stopped step, and reports an empty queue', () => {
+  const text = formatOvernightRsi({
+    ok: false,
+    rounds: 1,
+    rsi: rsi({ total_reward: 0, completed_count: 0, campaigns_count: 0 }),
+    cycles: [
+      { cycle: 1, dry_run: false, top_campaign: null, step: { ok: true, stop: true, reason: 'budget spent' } },
+    ],
+    next_campaigns: [],
+  });
+
+  assert.strictEqual(text, [
+    'overnight rsi: 1 cycle · +0 reading · 0/0 done',
+    '  cycle 1: no open campaign · stopped: budget spent',
+    'next campaigns: none open (all campaigns done or paused)',
+  ].join('\n'));
+});
+
+test('reports each failed step as its error, its reason, or no result', () => {
+  const text = formatOvernightRsi({
+    ok: false,
+    rounds: 3,
+    rsi: rsi(),
+    cycles: [
+      { cycle: 1, dry_run: false, top_campaign: 'cmp-a', step: { ok: false, error: 'runner crashed' } },
+      { cycle: 2, dry_run: false, top_campaign: 'cmp-a', step: { ok: false, reason: 'lock held' } },
+      { cycle: 3, dry_run: false, top_campaign: 'cmp-a', step: null },
+    ],
+    next_campaigns: [],
+  });
+
+  assert.strictEqual(text, [
+    'overnight rsi: 3 cycles · +0.5 reading · 1/3 done',
+    '  cycle 1: cmp-a · failed: runner crashed',
+    '  cycle 2: cmp-a · failed: lock held',
+    '  cycle 3: cmp-a · failed: no result',
+    'next campaigns: none open (all campaigns done or paused)',
+  ].join('\n'));
+});
+}
+
+// ---- test/campaign-schedule--remove-schedule.test.js ----
+{
+// removeSchedule deletes one campaign's schedule.json and nothing else. It takes
+// the home folder as an argument and reads no environment, so every test points
+// it at a fresh temp folder and passes a fixed `now` into saveSchedule.
+
+const {
+  parseEvery, readSchedule, removeSchedule, saveSchedule, scheduleFile,
+} = require('../lib/campaign-schedule');
+
+const NOW = Date.UTC(2026, 9, 23, 12, 0, 0);
+const made = [];
+
+function makeHome() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-schedule-remove-'));
+  made.push(dir);
+  return dir;
+}
+
+function saveDaily(home, campaignId) {
+  const { rule, error } = parseEvery('daily 09:00');
+  assert.equal(error, undefined);
+  return saveSchedule(home, campaignId, { every: 'daily 09:00', rule, by: 'keshav', now: NOW });
+}
+
+test.after(() => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('removes the saved schedule file and reports true', () => {
+  const home = makeHome();
+  saveDaily(home, 'camp-a');
+  const file = scheduleFile(home, 'camp-a');
+  assert.equal(file, path.join(home, 'campaigns', 'camp-a', 'schedule.json'));
+  assert.equal(fs.existsSync(file), true);
+  assert.notEqual(readSchedule(home, 'camp-a'), null);
+
+  assert.equal(removeSchedule(home, 'camp-a'), true);
+
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(readSchedule(home, 'camp-a'), null);
+});
+
+test('a second remove on the same campaign reports false and does not throw', () => {
+  const home = makeHome();
+  saveDaily(home, 'camp-b');
+  assert.equal(removeSchedule(home, 'camp-b'), true);
+
+  assert.equal(removeSchedule(home, 'camp-b'), false);
+  assert.equal(readSchedule(home, 'camp-b'), null);
+});
+
+test('a campaign that never had a schedule reports false and creates nothing', () => {
+  const home = makeHome();
+
+  assert.equal(removeSchedule(home, 'never-scheduled'), false);
+
+  assert.equal(fs.existsSync(path.join(home, 'campaigns')), false);
+});
+
+test('removing one campaign leaves another campaign schedule in place', () => {
+  const home = makeHome();
+  saveDaily(home, 'camp-c');
+  saveDaily(home, 'camp-d');
+
+  assert.equal(removeSchedule(home, 'camp-c'), true);
+
+  assert.equal(readSchedule(home, 'camp-c'), null);
+  const kept = readSchedule(home, 'camp-d');
+  assert.notEqual(kept, null);
+  assert.equal(kept.campaign_id, 'camp-d');
+  assert.equal(kept.every, 'daily 09:00');
+});
+}
+
+// ---- test/dream--dreams-path.test.js ----
+{
+const { dreamsPath } = require('../commands/dream');
+
+function makeTempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-dreams-path-'));
+}
+
+function cleanupTempRoot(root) {
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+test('dreamsPath: returns correct path for normal root directory', () => {
+  const root = makeTempRoot();
+  try {
+    const expected = path.join(root, '.atris', 'state', 'dreams.jsonl');
+    const actual = dreamsPath(root);
+
+    assert.strictEqual(actual, expected);
+
+    fs.mkdirSync(path.dirname(actual), { recursive: true });
+    fs.writeFileSync(actual, '{"ts":"2026-01-01T00:00:00.000Z"}\n', 'utf8');
+
+    assert.strictEqual(fs.existsSync(expected), true);
+    assert.strictEqual(fs.readFileSync(actual, 'utf8').trim(), '{"ts":"2026-01-01T00:00:00.000Z"}');
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('dreamsPath: handles edge cases like trailing separators and relative paths', () => {
+  const root = makeTempRoot();
+  try {
+    const rootWithSlash = root + path.sep;
+    const expectedNormalized = path.join(root, '.atris', 'state', 'dreams.jsonl');
+    assert.strictEqual(dreamsPath(rootWithSlash), expectedNormalized);
+
+    const relativeResult = dreamsPath('.');
+    const expectedRelative = path.join('.', '.atris', 'state', 'dreams.jsonl');
+    assert.strictEqual(relativeResult, expectedRelative);
+
+    const nestedRelative = dreamsPath(path.join('nested', 'workspace'));
+    const expectedNested = path.join('nested', 'workspace', '.atris', 'state', 'dreams.jsonl');
+    assert.strictEqual(nestedRelative, expectedNested);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('dreamsPath: handles empty string and throws TypeError on missing or invalid root', () => {
+  const emptyResult = dreamsPath('');
+  const expectedEmpty = path.join('', '.atris', 'state', 'dreams.jsonl');
+  assert.strictEqual(emptyResult, expectedEmpty);
+
+  assert.throws(() => dreamsPath(), {
+    name: 'TypeError',
+  });
+
+  assert.throws(() => dreamsPath(undefined), {
+    name: 'TypeError',
+  });
+
+  assert.throws(() => dreamsPath(null), {
+    name: 'TypeError',
+  });
+});
+}
+
+// ---- test/next-moves--roadmap-items-by-state.test.js ----
+{
+const { roadmapItemsByState } = require('../lib/next-moves');
+
+function makeTempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-roadmap-state-'));
+}
+
+function cleanupTempRoot(root) {
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+test('roadmapItemsByState: classifies open, claimed, and done items within Open loop items section', () => {
+  const root = makeTempRoot();
+  try {
+    const roadmapContent = [
+      '# Roadmap',
+      '',
+      'Context before section.',
+      '',
+      '## Open loop items',
+      '- [ ] Ship first feature',
+      '- [~] Verify second feature in flight',
+      '- [x] Research third feature completed',
+      '- [ ] Queue fourth feature',
+      '',
+      '## Future Work',
+      '- [ ] This item is in another section and must not be included',
+      '- [x] Also in another section',
+    ].join('\n');
+
+    fs.writeFileSync(path.join(root, 'ROADMAP.md'), roadmapContent, 'utf8');
+
+    const result = roadmapItemsByState(root);
+
+    assert.deepStrictEqual(result, {
+      open: ['Ship first feature', 'Queue fourth feature'],
+      claimed: ['Verify second feature in flight'],
+      done: ['Research third feature completed'],
+    });
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('roadmapItemsByState: returns empty arrays when ROADMAP.md is missing or has no target section', () => {
+  const root = makeTempRoot();
+  try {
+    // 1. Missing ROADMAP.md
+    assert.deepStrictEqual(roadmapItemsByState(root), {
+      open: [],
+      claimed: [],
+      done: [],
+    });
+
+    // 2. Existing ROADMAP.md without "Open loop items" section
+    fs.writeFileSync(
+      path.join(root, 'ROADMAP.md'),
+      '# Roadmap\n\n## Overview\nSome notes.\n\n## Other Section\n- [ ] Task\n',
+      'utf8'
+    );
+    assert.deepStrictEqual(roadmapItemsByState(root), {
+      open: [],
+      claimed: [],
+      done: [],
+    });
+
+    // 3. Empty file
+    fs.writeFileSync(path.join(root, 'ROADMAP.md'), '', 'utf8');
+    assert.deepStrictEqual(roadmapItemsByState(root), {
+      open: [],
+      claimed: [],
+      done: [],
+    });
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('roadmapItemsByState: handles edge cases (whitespace trimming, CRLF, section suffix, non-checkbox lines)', () => {
+  const root = makeTempRoot();
+  try {
+    const roadmapContent = [
+      '# Roadmap',
+      '',
+      '## Open loop items (priority queue)',
+      '   - [ ]    trimmed item with extra whitespace   ',
+      '   - [~]    claimed item with indent   ',
+      '   - [x]    done item with extra spaces   ',
+      '- Not a checkbox bullet',
+      'Some regular prose line',
+      '### Subheading inside section',
+      '- [?] Question mark checkbox ignored',
+      '- [-] Minus checkbox ignored',
+      '',
+      '# Next Top-Level Heading',
+      '- [ ] Outside section',
+    ].join('\r\n');
+
+    fs.writeFileSync(path.join(root, 'ROADMAP.md'), roadmapContent, 'utf8');
+
+    const result = roadmapItemsByState(root);
+
+    assert.deepStrictEqual(result, {
+      open: ['trimmed item with extra whitespace'],
+      claimed: ['claimed item with indent'],
+      done: ['done item with extra spaces'],
+    });
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+}
+
+// ---- test/now--truncate-line.test.js ----
+{
+const { truncateLine } = require('../commands/now');
+
+test('truncateLine: handles normal inputs within and beyond maximum length', () => {
+  assert.strictEqual(truncateLine('short text', 20), 'short text');
+  assert.strictEqual(truncateLine('exact length', 12), 'exact length');
+  assert.strictEqual(truncateLine('hello world from atris', 12), 'hello world…');
+  assert.strictEqual(
+    truncateLine('   alpha   beta   gamma   ', 30),
+    'alpha beta gamma'
+  );
+});
+
+test('truncateLine: handles boundary edge cases and trailing whitespace before ellipsis', () => {
+  assert.strictEqual(truncateLine('alpha beta gamma', 12), 'alpha beta…');
+  assert.strictEqual(truncateLine('hello', 1), '…');
+  assert.strictEqual(
+    truncateLine('first line\n\tsecond line\nthird line', 25),
+    'first line second line t…'
+  );
+  assert.strictEqual(truncateLine(123456, 4), '123…');
+});
+
+test('truncateLine: handles empty, falsy, and whitespace-only inputs', () => {
+  assert.strictEqual(truncateLine('', 10), '');
+  assert.strictEqual(truncateLine('   \t\n  ', 10), '');
+  assert.strictEqual(truncateLine(null, 10), '');
+  assert.strictEqual(truncateLine(undefined, 10), '');
+  assert.strictEqual(truncateLine(false, 10), '');
+});
+}
+
+// ---- test/policy-lessons--policy-lessons-for-files.test.js ----
+{
+const { policyLessonsForFiles } = require('../lib/policy-lessons');
+
+function withTempDir(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-policy-files-test-'));
+  try {
+    return fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('policyLessonsForFiles matches candidate files against mined and typed lessons', () => {
+  withTempDir((dir) => {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'atris', 'lessons.json'),
+      JSON.stringify({
+        _schema: 'atris.typed_lessons.v1',
+        'typed-lesson-1': {
+          applies_to: ['lib/policy-lessons.js'],
+          detector: 'node --test test/policy-lessons.test.js',
+          text: 'Preserve policy lessons format',
+          status: 'resolved',
+        },
+      }),
+      'utf8',
+    );
+
+    const mined = {
+      lessons: [
+        {
+          id: 'mined-lesson-1',
+          applies_to: ['commands/autopilot.js'],
+          detector: 'node bin/atris.js test',
+          lesson: 'Ensure autopilot handles errors',
+          status: 'open',
+        },
+        {
+          id: 'mined-unrelated',
+          applies_to: ['docs/readme.md'],
+          lesson: 'Unrelated documentation rule',
+        },
+      ],
+    };
+
+    const matches = policyLessonsForFiles(
+      ['lib/policy-lessons.js', 'commands/autopilot.js'],
+      mined,
+      dir,
+    );
+
+    assert.strictEqual(matches.length, 2);
+
+    assert.deepStrictEqual(matches[0], {
+      id: 'typed-lesson-1',
+      detector: 'node --test test/policy-lessons.test.js',
+      lesson: 'Preserve policy lessons format',
+      status: 'resolved',
+      source: 'typed_lessons',
+      matched_path: 'lib/policy-lessons.js',
+    });
+
+    assert.deepStrictEqual(matches[1], {
+      id: 'mined-lesson-1',
+      detector: 'node bin/atris.js test',
+      lesson: 'Ensure autopilot handles errors',
+      status: 'open',
+      source: 'mined_policy',
+      matched_path: 'commands/autopilot.js',
+    });
+  });
+});
+
+test('policyLessonsForFiles handles path normalization, prefix overlap, and deduplication precedence', () => {
+  withTempDir((dir) => {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'atris', 'lessons.json'),
+      JSON.stringify({
+        'duplicate-id': {
+          applies_to: ['./src/server.js'],
+          detector: 'npm test',
+          lesson: 'Typed version should win over mined version',
+          status: 'verified',
+        },
+        'dir-scope-lesson': {
+          paths: ['lib/helpers'],
+          text: 'Helpers folder lesson using paths fallback',
+        },
+      }),
+      'utf8',
+    );
+
+    const mined = {
+      lessons: [
+        {
+          id: 'duplicate-id',
+          applies_to: ['src/server.js'],
+          detector: 'cargo test',
+          lesson: 'Mined version should be ignored',
+          status: 'ignored',
+        },
+        {
+          id: 'overlap-dir-candidate',
+          applies_to: ['lib/nested/deep/module.js'],
+          lesson: 'Candidate is directory containing lesson file',
+        },
+      ],
+    };
+
+    // 1. Single string input with Windows-style slashes, leading ./, and case-insensitivity
+    const singleMatch = policyLessonsForFiles('.\\SRC\\server.js', mined, dir);
+    assert.strictEqual(singleMatch.length, 1);
+    assert.strictEqual(singleMatch[0].id, 'duplicate-id');
+    assert.strictEqual(singleMatch[0].source, 'typed_lessons');
+    assert.strictEqual(singleMatch[0].lesson, 'Typed version should win over mined version');
+    assert.strictEqual(singleMatch[0].matched_path, 'src/server.js');
+
+    // 2. Candidate path inside directory scope declared with 'paths' fallback
+    const dirScopeMatches = policyLessonsForFiles('lib/helpers/parser.js', mined, dir);
+    assert.strictEqual(dirScopeMatches.length, 1);
+    assert.strictEqual(dirScopeMatches[0].id, 'dir-scope-lesson');
+    assert.strictEqual(dirScopeMatches[0].matched_path, 'lib/helpers');
+    assert.strictEqual(dirScopeMatches[0].detector, '');
+
+    // 3. Candidate path is directory prefix of declared lesson path
+    const candidateDirMatches = policyLessonsForFiles(['lib/nested/deep'], mined, dir);
+    assert.strictEqual(candidateDirMatches.length, 1);
+    assert.strictEqual(candidateDirMatches[0].id, 'overlap-dir-candidate');
+    assert.strictEqual(candidateDirMatches[0].matched_path, 'lib/nested/deep/module.js');
+  });
+});
+
+test('policyLessonsForFiles returns empty list on empty inputs, malformed files, or non-matching paths', () => {
+  withTempDir((dir) => {
+    // 1. Empty or whitespace-only files input
+    assert.deepStrictEqual(policyLessonsForFiles([], null, dir), []);
+    assert.deepStrictEqual(policyLessonsForFiles('', null, dir), []);
+    assert.deepStrictEqual(policyLessonsForFiles(['', '   '], null, dir), []);
+    assert.deepStrictEqual(policyLessonsForFiles(null, null, dir), []);
+
+    // 2. No matching paths between candidate and lessons
+    const mined = {
+      lessons: [
+        {
+          id: 'lesson-a',
+          applies_to: ['src/unrelated.js'],
+          lesson: 'No match here',
+        },
+        {
+          id: 'repo-wide-lesson',
+          lesson: 'Global lesson without applies_to or paths is skipped',
+        },
+      ],
+    };
+    assert.deepStrictEqual(policyLessonsForFiles(['test/sample.test.js'], mined, dir), []);
+
+    // 3. Malformed JSON in typed lessons file does not crash
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'atris', 'lessons.json'), '{invalid json', 'utf8');
+
+    const emptyOnMalformed = policyLessonsForFiles(['test/sample.test.js'], null, dir);
+    assert.deepStrictEqual(emptyOnMalformed, []);
+
+    const minedMatchesSafely = policyLessonsForFiles(['src/unrelated.js'], mined, dir);
+    assert.strictEqual(minedMatchesSafely.length, 1);
+    assert.strictEqual(minedMatchesSafely[0].id, 'lesson-a');
+    assert.strictEqual(minedMatchesSafely[0].source, 'mined_policy');
+  });
+});
+}
+
+// ---- test/revisions--plain-subject.test.js ----
+{
+const { plainSubject } = require('../commands/revisions');
+
+test('plainSubject normalizes normal subjects to lowercase trimmed strings', () => {
+  assert.strictEqual(
+    plainSubject('Add User Authentication'),
+    'add user authentication'
+  );
+  assert.strictEqual(
+    plainSubject('fix landing flow'),
+    'fix landing flow'
+  );
+});
+
+test('plainSubject handles edge cases with em dashes and irregular whitespace', () => {
+  assert.strictEqual(
+    plainSubject('feat: auth \u2014 add session check'),
+    'feat: auth , add session check'
+  );
+  assert.strictEqual(
+    plainSubject('title—with—em-dash'),
+    'title,with,em-dash'
+  );
+  assert.strictEqual(
+    plainSubject('  refactor   parser \n\t pipeline  '),
+    'refactor parser pipeline'
+  );
+});
+
+test('plainSubject defaults to untitled landing on empty or missing inputs', () => {
+  assert.strictEqual(plainSubject(''), 'untitled landing');
+  assert.strictEqual(plainSubject(null), 'untitled landing');
+  assert.strictEqual(plainSubject(undefined), 'untitled landing');
+  assert.strictEqual(plainSubject(), 'untitled landing');
+});
+}
+
+// ---- test/roster-suggest--suggestion-count.test.js ----
+{
+const NOW = new Date('2026-06-15T12:00:00.000Z');
+
+function withRecord(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-suggestion-count-'));
+  try {
+    const { suggestionCount } = require('../lib/roster-suggest');
+    const file = path.join(root, '.atris', 'state', 'roster_runs.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const write = (runs) => fs.writeFileSync(file, runs.map(JSON.stringify).join('\n') + '\n');
+    fn({ root, write, suggestionCount });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function job(name) {
+  return {
+    job: name,
+    pick: true,
+    workers: [{ engine: 'codex' }, { engine: 'claude' }, { engine: 'cursor' }],
+  };
+}
+
+function runs(job, at = '2026-06-14T12:00:00.000Z') {
+  return [
+    ...['failed', 'stalled', 'failed'].map((outcome) => ({ job, at, engine: 'codex', outcome })),
+    ...['claude', 'cursor'].flatMap((engine) => [
+      { job, at, engine, outcome: 'landed' },
+      { job, at, engine, outcome: 'landed' },
+    ]),
+  ];
+}
+
+test('counts qualifying jobs once even when multiple challengers qualify', () => {
+  withRecord(({ root, write, suggestionCount }) => {
+    write([...runs('build'), ...runs('review')]);
+    const jobs = [job('build'), job('review'), job('search')];
+    const before = JSON.stringify(jobs);
+    assert.strictEqual(suggestionCount(jobs, root, { now: NOW }), 2);
+    assert.strictEqual(JSON.stringify(jobs), before);
+  });
+});
+
+test('includes the seven-day boundary and excludes records just before it', () => {
+  withRecord(({ root, write, suggestionCount }) => {
+    write(runs('build', '2026-06-08T12:00:00.000Z'));
+    assert.strictEqual(suggestionCount([job('build')], root, { now: NOW }), 1);
+    write(runs('build', '2026-06-08T11:59:59.999Z'));
+    assert.strictEqual(suggestionCount([job('build')], root, { now: NOW }), 0);
+  });
+});
+
+test('does not suggest skipped challengers or a lead with too few judged runs', () => {
+  withRecord(({ root, write, suggestionCount }) => {
+    write(runs('build'));
+    const row = job('build');
+    row.workers.slice(1).forEach((worker) => { worker.status = 'skipped'; });
+    assert.strictEqual(suggestionCount([row], root, { now: NOW }), 0);
+    const record = runs('build');
+    record[0].outcome = 'credit out';
+    write(record);
+    assert.strictEqual(suggestionCount([job('build')], root, { now: NOW }), 0);
+  });
+});
+
+test('returns zero for missing history, empty jobs, and invalid jobs input', () => {
+  withRecord(({ root, write, suggestionCount }) => {
+    assert.strictEqual(suggestionCount([job('build')], root, { now: NOW }), 0);
+    write(runs('build'));
+    assert.strictEqual(suggestionCount([], root, { now: NOW }), 0);
+    assert.strictEqual(suggestionCount(null, root, { now: NOW }), 0);
+    assert.strictEqual(suggestionCount({}, root, { now: NOW }), 0);
+  });
+});
+}
+
+// ---- test/skill--find-all-skills.test.js ----
+{
+const { findAllSkills } = require('../commands/skill');
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-find-all-skills-'));
+}
+
+function writeSkill(dir, body) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'SKILL.md'), body);
+}
+
+test('findAllSkills reads a top-level skill and a nested skill', () => {
+  const root = tempRoot();
+  const skillsDir = path.join(root, 'skills');
+  const topBody = [
+    '---',
+    'name: demo-skill',
+    'description: Use when the fixture is present',
+    '---',
+    'Top body.',
+    ''
+  ].join('\n');
+  const nestedBody = [
+    '---',
+    'name: inner-skill',
+    'description: Use when nested',
+    '---',
+    'Nested body.',
+    ''
+  ].join('\n');
+
+  try {
+    writeSkill(path.join(skillsDir, 'demo-skill'), topBody);
+    writeSkill(path.join(skillsDir, 'group', 'inner-skill'), nestedBody);
+    fs.writeFileSync(path.join(skillsDir, 'notes.txt'), 'ignore me\n');
+
+    const found = findAllSkills(skillsDir);
+    const byFolder = new Map(found.map((skill) => [skill.folder, skill]));
+
+    assert.equal(found.length, 2);
+    assert.equal(byFolder.size, 2);
+
+    const top = byFolder.get('demo-skill');
+    assert.equal(top.leafFolder, 'demo-skill');
+    assert.equal(top.path, path.join(skillsDir, 'demo-skill', 'SKILL.md'));
+    assert.equal(top.content, topBody);
+    assert.deepStrictEqual(top.frontmatter, {
+      name: 'demo-skill',
+      description: 'Use when the fixture is present'
+    });
+
+    const nested = byFolder.get('group/inner-skill');
+    assert.equal(nested.leafFolder, 'inner-skill');
+    assert.equal(nested.path, path.join(skillsDir, 'group', 'inner-skill', 'SKILL.md'));
+    assert.equal(nested.content, nestedBody);
+    assert.deepStrictEqual(nested.frontmatter, {
+      name: 'inner-skill',
+      description: 'Use when nested'
+    });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('findAllSkills ignores loose files and does not walk inside a skill folder', () => {
+  const root = tempRoot();
+  const skillsDir = path.join(root, 'skills');
+  const parentBody = '# no frontmatter\n';
+
+  try {
+    fs.mkdirSync(skillsDir);
+    fs.writeFileSync(path.join(skillsDir, 'SKILL.md'), '---\nname: root-skill\n---\n');
+    fs.writeFileSync(path.join(skillsDir, 'readme.txt'), 'not a skill\n');
+    writeSkill(path.join(skillsDir, 'parent'), parentBody);
+    writeSkill(path.join(skillsDir, 'parent', 'child'), '---\nname: child\n---\n');
+    fs.mkdirSync(path.join(skillsDir, 'empty-group', 'still-empty'), { recursive: true });
+
+    const found = findAllSkills(skillsDir);
+
+    assert.equal(found.length, 1);
+    assert.equal(found[0].folder, 'parent');
+    assert.equal(found[0].leafFolder, 'parent');
+    assert.equal(found[0].path, path.join(skillsDir, 'parent', 'SKILL.md'));
+    assert.equal(found[0].content, parentBody);
+    assert.equal(found[0].frontmatter, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('findAllSkills returns nothing for a missing or empty directory and throws on a file', () => {
+  const root = tempRoot();
+
+  try {
+    assert.deepStrictEqual(findAllSkills(path.join(root, 'does-not-exist')), []);
+
+    const empty = path.join(root, 'empty');
+    fs.mkdirSync(empty);
+    assert.deepStrictEqual(findAllSkills(empty), []);
+
+    const filePath = path.join(root, 'not-a-dir.txt');
+    fs.writeFileSync(filePath, 'hello\n');
+    assert.throws(
+      () => findAllSkills(filePath),
+      (err) => {
+        assert.equal(err.code, 'ENOTDIR');
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/wiki--ensure-context-scaffold.test.js ----
+{
+// ensureContextScaffold creates the raw-source folder that `atris ingest` stages into.
+// Every path here is inside a fresh os.tmpdir() root, so the test never touches the repo or HOME.
+
+const { ensureContextScaffold } = require('../lib/wiki');
+
+const roots = [];
+
+function freshRoot() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wiki-context-scaffold-'));
+  roots.push(root);
+  return root;
+}
+
+test.after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+test('public mode creates atris/context with an _ingest folder and a README', () => {
+  const root = freshRoot();
+  const contextDir = ensureContextScaffold(root, 'public');
+
+  assert.equal(contextDir, path.join(root, 'atris', 'context'));
+  assert.ok(fs.statSync(path.join(contextDir, '_ingest')).isDirectory());
+
+  const readme = fs.readFileSync(path.join(contextDir, 'README.md'), 'utf8');
+  assert.match(readme, /^# Context$/m);
+  assert.ok(readme.includes('`atris/context/`'), 'README names the public context folder');
+  assert.ok(readme.includes('`atris/wiki/`'), 'README names the public wiki folder');
+  assert.ok(readme.includes('`atris/context/_ingest/`'), 'README names the ingest folder');
+});
+
+test('default mode is public when no mode is passed', () => {
+  const root = freshRoot();
+  const contextDir = ensureContextScaffold(root);
+
+  assert.equal(contextDir, path.join(root, 'atris', 'context'));
+  assert.ok(fs.existsSync(path.join(contextDir, 'README.md')));
+});
+
+test('private mode writes under .atris/presidio and leaves the public folder alone', () => {
+  const root = freshRoot();
+  const contextDir = ensureContextScaffold(root, 'private');
+
+  assert.equal(contextDir, path.join(root, '.atris', 'presidio', 'context'));
+  assert.ok(fs.statSync(path.join(contextDir, '_ingest')).isDirectory());
+
+  const readme = fs.readFileSync(path.join(contextDir, 'README.md'), 'utf8');
+  assert.ok(readme.includes('`.atris/presidio/context/`'), 'README names the private context folder');
+  assert.ok(readme.includes('`.atris/presidio/`'), 'README names the private wiki root');
+
+  assert.equal(fs.existsSync(path.join(root, 'atris')), false, 'public folder is not created');
+});
+
+test('a second call keeps an existing README and does not overwrite it', () => {
+  const root = freshRoot();
+  const contextDir = ensureContextScaffold(root, 'public');
+  const readmePath = path.join(contextDir, 'README.md');
+
+  fs.writeFileSync(readmePath, 'my own notes\n', 'utf8');
+  const again = ensureContextScaffold(root, 'public');
+
+  assert.equal(again, contextDir);
+  assert.equal(fs.readFileSync(readmePath, 'utf8'), 'my own notes\n');
+});
+
+test('a file where the context folder should go makes the call throw', () => {
+  const root = freshRoot();
+  fs.writeFileSync(path.join(root, 'atris'), 'not a folder', 'utf8');
+
+  assert.throws(
+    () => ensureContextScaffold(root, 'public'),
+    (err) => ['ENOTDIR', 'EEXIST'].includes(err.code),
+  );
+  assert.equal(fs.readFileSync(path.join(root, 'atris'), 'utf8'), 'not a folder');
+});
+}
+
+// ---- test/wiki--find-local-wiki-dir.test.js ----
+{
+const { findLocalWikiDir } = require('../lib/wiki');
+
+function makeTempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-wiki-dir-'));
+}
+
+function cleanupTempRoot(root) {
+  try {
+    fs.rmSync(root, { recursive: true, force: true });
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+test('findLocalWikiDir: returns standard atris/wiki path when it exists', () => {
+  const root = makeTempRoot();
+  try {
+    const standardWikiDir = path.join(root, 'atris', 'wiki');
+    fs.mkdirSync(standardWikiDir, { recursive: true });
+
+    const result = findLocalWikiDir(root);
+    assert.strictEqual(result, standardWikiDir);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('findLocalWikiDir: prefers atris/wiki over legacy wiki and slug paths', () => {
+  const root = makeTempRoot();
+  try {
+    const standardWikiDir = path.join(root, 'atris', 'wiki');
+    const legacyWikiDir = path.join(root, 'wiki');
+    const slugWikiDir = path.join(root, 'atris', 'my-team', 'wiki');
+    fs.mkdirSync(standardWikiDir, { recursive: true });
+    fs.mkdirSync(legacyWikiDir, { recursive: true });
+    fs.mkdirSync(slugWikiDir, { recursive: true });
+
+    const result = findLocalWikiDir(root, 'my-team');
+    assert.strictEqual(result, standardWikiDir);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('findLocalWikiDir: falls back to legacy wiki, then slug paths when standard is absent', () => {
+  const root = makeTempRoot();
+  try {
+    const legacyWikiDir = path.join(root, 'wiki');
+    fs.mkdirSync(legacyWikiDir, { recursive: true });
+
+    assert.strictEqual(findLocalWikiDir(root), legacyWikiDir);
+
+    fs.rmdirSync(legacyWikiDir);
+    const nestedSlugDir = path.join(root, 'atris', 'proj-a', 'wiki');
+    fs.mkdirSync(nestedSlugDir, { recursive: true });
+    assert.strictEqual(findLocalWikiDir(root, 'proj-a'), nestedSlugDir);
+
+    const rootSlugDir = path.join(root, 'proj-a', 'wiki');
+    fs.mkdirSync(rootSlugDir, { recursive: true });
+    assert.strictEqual(findLocalWikiDir(root, 'proj-a'), nestedSlugDir);
+
+    fs.rmdirSync(nestedSlugDir);
+    assert.strictEqual(findLocalWikiDir(root, 'proj-a'), rootSlugDir);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('findLocalWikiDir: handles private mode correctly', () => {
+  const root = makeTempRoot();
+  try {
+    const standardWikiDir = path.join(root, 'atris', 'wiki');
+    fs.mkdirSync(standardWikiDir, { recursive: true });
+
+    assert.strictEqual(findLocalWikiDir(root, null, 'private'), null);
+
+    const privateDir = path.join(root, '.atris', 'presidio');
+    fs.mkdirSync(privateDir, { recursive: true });
+    assert.strictEqual(findLocalWikiDir(root, null, 'private'), privateDir);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+
+test('findLocalWikiDir: returns null when no candidate directory exists', () => {
+  const root = makeTempRoot();
+  try {
+    assert.strictEqual(findLocalWikiDir(root), null);
+    assert.strictEqual(findLocalWikiDir(root, 'nonexistent-slug'), null);
+    assert.strictEqual(findLocalWikiDir(root, 'nonexistent-slug', 'private'), null);
+  } finally {
+    cleanupTempRoot(root);
+  }
+});
+}
