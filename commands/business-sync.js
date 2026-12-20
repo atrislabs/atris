@@ -5,6 +5,7 @@ const path = require('path');
 const { loadManifest, saveManifest } = require('../lib/manifest');
 const { changedRange, safeLineMerge, removeBaseContents, writeBaseContents } = require('../lib/company-brain-sync');
 const { collectCloudOrphans } = require('../commands/cloud');
+const { readJson: readJsonFile } = require('../lib/json-file');
 
 const WATCH_IGNORED_DIRS = new Set([
   '.git', '.atris', '.claude', '.cursor', '.next', '.cache',
@@ -148,14 +149,6 @@ function canPreviewPush(cwd, slug) {
 
 function syncStatusPath(cwd) {
   return path.join(cwd, '.atris', 'sync', 'status.json');
-}
-
-function readJsonFile(filePath) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 function writeSyncStatus(cwd, payload = {}) {

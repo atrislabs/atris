@@ -15,12 +15,9 @@ const {
   requireAccountBound,
   refuseAccountGlobal,
 } = require('../lib/account-bound');
+const { readJson } = require('../lib/json-file');
 
 const STALE_DAYS = 7;
-
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
 
 function daysAgo(ms) {
   if (!ms) return null;
