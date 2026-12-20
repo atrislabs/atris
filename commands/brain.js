@@ -13,6 +13,7 @@ const {
   upsertCursorVoiceCard,
   voiceCardForRoot,
 } = require('../lib/voice-card');
+const { readJson } = require('../lib/json-file');
 
 const GENERATED_START = '<!-- ATRIS_BRAIN_COMPILE:START -->';
 const GENERATED_END = '<!-- ATRIS_BRAIN_COMPILE:END -->';
@@ -152,14 +153,6 @@ function readText(filePath) {
     return fs.readFileSync(filePath, 'utf8');
   } catch {
     return '';
-  }
-}
-
-function readJson(filePath) {
-  try {
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
   }
 }
 

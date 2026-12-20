@@ -11,16 +11,9 @@ const {
   speakFirstMinute,
   speakKeepWorkingMinute,
 } = require('../lib/first-minute');
+const { readJson } = require('../lib/json-file');
 
 const ACTIVE_MISSION_STATUSES = new Set(['planning', 'running', 'ready']);
-
-function readJson(file) {
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return null;
-  }
-}
 
 function readJsonLines(file) {
   try {

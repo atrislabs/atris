@@ -7,6 +7,7 @@ const { readUsage, usagePath } = require('../lib/usage');
 const pulse = require('../lib/pulse');
 const { isOwner } = require('../utils/owner-identity');
 const { parseLessons } = require('./autopilot');
+const { readJson: readJsonFile } = require('../lib/json-file');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VALID_LANES = new Set(['business', 'life', 'code']);
@@ -817,15 +818,6 @@ function commandSweep(args, context = {}) {
 
   overdue.forEach((flag) => console.log(sweepLine(flag)));
   return 0;
-}
-
-function readJsonFile(filePath) {
-  try {
-    if (!fs.existsSync(filePath)) return null;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return null;
-  }
 }
 
 function readJsonlFile(filePath) {
