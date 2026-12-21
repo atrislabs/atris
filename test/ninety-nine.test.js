@@ -2031,7 +2031,7 @@ test('a refused block is settled, a server error retries next time, and a free p
   f.calls.length = 0;
   result = await f.sync();
   assert.equal(result.code, 0);
-  assert.match(result.output, /\nfocus blocks stay on this computer: deep work needs Project 99 Plus$/);
+  assert.match(result.output, /\nfocus blocks stay on this computer: deep work needs Club 99 Plus$/);
   assert.equal(f.calls.filter((call) => call.method === 'PUT').length, 1, 'the error left it unsent');
   Object.assign(day, { status: 400, error: 'invalid_block' });
   f.calls.length = 0;
