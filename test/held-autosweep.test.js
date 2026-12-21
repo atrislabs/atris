@@ -18,7 +18,7 @@
 // system folders, so a machine without them (a CI runner) sees the same engines as one with them, and
 // "says nothing" means an empty stderr everywhere.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/8');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
