@@ -89,7 +89,7 @@ test('recorded GitHub costs are balanced without losing a discovered file', () =
     .slice(0, 8);
   assert.equal(expensive.length, 8);
   assert.equal(new Set(expensive.map(f => shards.findIndex(s => s.files.includes(f)))).size, expensive.length, expensive.join(', '));
-  for (const family of ['autoland', 'commands-6', 'held-autosweep', 'mission-status']) {
+  for (const family of ['autoland', 'commands-6', 'held-autosweep', 'mission-status', 'task-ready-work-root']) {
     const parts = files.filter(f => new RegExp(`(^|/)${family}(?:\\.part-\\d+)?\\.test\\.js$`).test(f));
     assert.equal(parts.length, 8);
     assert.equal(new Set(parts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, parts.join(', '));
