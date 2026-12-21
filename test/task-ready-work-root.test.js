@@ -3,7 +3,7 @@
 // `atris task ready --work-root <copy>` lets a builder name the copy it built in,
 // so the job records that copy's commit instead of the main folder's commit.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/8');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
