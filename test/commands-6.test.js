@@ -1,6 +1,6 @@
 // Part 6 of 8 of the commands suite, split so node --test runs them in parallel.
 // Shared imports and fixture helpers live in test/helpers/commands-fixtures.js.
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/8');
 const {
   assert,
   fs,
