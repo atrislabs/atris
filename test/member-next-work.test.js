@@ -217,6 +217,24 @@ test('recorded chat and previous run summaries are not unfinished work', (t) => 
   assert.equal(f.pick().pick.title, 'Map search drops the last entry');
 });
 
+test('room questions stay in chat while requests about the status button reach wake', (t) => {
+  const f = fixture(t);
+  f.run(['goal-from-mission', member, '--json']);
+  const wake = (messages) => {
+    f.write('.obelisk/threads/project/room.json', {
+      id: 'room-one', updatedAt: Date.now(), atrisContext: { teamMember: member, linkedTasks: [] },
+      messages: messages.map(text => ({ role: 'user', text })),
+    });
+    return JSON.parse(f.run(['wake', member, '--plan', '--json']));
+  };
+  const question = wake(['status?', 'Any update?', 'Can you give me an update?']);
+  assert.equal(question.checks.has_member_room_evidence, false, question.evidence.member_room.nearest?.title);
+  const request = wake(['Fix the status button', 'Any update?']);
+  assert.equal(request.evidence.member_room.nearest?.title, 'Fix the status button');
+  const mixed = wake(['Status? Then fix the broken search filter']);
+  assert.equal(mixed.evidence.member_room.nearest?.title, 'Status? Then fix the broken search filter');
+});
+
 test('next-work skips captured chat when run from the CLI', (t) => {
   const f = fixture(t);
   const date = new Date().toISOString().slice(0, 10);
