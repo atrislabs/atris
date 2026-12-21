@@ -178,8 +178,9 @@ function statusAtris(isQuick = false, jsonMode = false, verbose = false) {
     createLogFile(logFile, dateFormatted);
   }
 
+  let logContent = '';
   if (fs.existsSync(logFile)) {
-    const logContent = fs.readFileSync(logFile, 'utf8');
+    logContent = fs.readFileSync(logFile, 'utf8');
 
     const inboxMatch = logContent.match(/## Inbox\n([\s\S]*?)(?=\n##|$)/);
     if (inboxMatch && inboxMatch[1].trim()) {
@@ -206,9 +207,8 @@ function statusAtris(isQuick = false, jsonMode = false, verbose = false) {
   }
 
   // Fallback: check journal for backlog tasks if TODO.md has none
-  if (todo.backlog.length === 0 && fs.existsSync(logFile)) {
-    const journalContent = fs.readFileSync(logFile, 'utf8');
-    const backlogMatch = journalContent.match(/## Backlog\n([\s\S]*?)(?=\n##|---|$)/);
+  if (todo.backlog.length === 0 && logContent) {
+    const backlogMatch = logContent.match(/## Backlog\n([\s\S]*?)(?=\n##|---|$)/);
     if (backlogMatch && backlogMatch[1].trim()) {
       const journalTasks = backlogMatch[1].trim().split('\n')
         .filter(l => /^-\s+/.test(l) && !/\(empty|\(see /i.test(l));
