@@ -60,7 +60,7 @@ function usage() {
     '',
     'a focus block that runs its full time asks "Did you get it done? (yes/partly/no)" in a terminal;',
     '--outcome and --note answer it without asking. Scripts are never asked.',
-    'with sync on, each finished focus block also goes to your Project 99 day, so every face shows one count.',
+    'with sync on, each finished focus block also goes to your Club 99 day, so every face shows one count.',
     '',
     'sync is off without a sync block in ~/.atris/99/config.json (ATRIS_99_CONFIG overrides it).',
     'personal: {"sync":{"target":"personal","app_slug":"project-99"}}',
@@ -192,7 +192,7 @@ async function sendBlocks({ records, state, stateFile, creds, dryRun, request, n
     return 0;
   }
   if (result.locked) {
-    log('focus blocks stay on this computer: deep work needs Project 99 Plus');
+    log('focus blocks stay on this computer: deep work needs Club 99 Plus');
     return 0;
   }
   state.blocks = { ...(state.blocks || {}), [key]: result.sent };
