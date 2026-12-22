@@ -331,3 +331,8 @@ test('the full page request never asks the engine to count', async () => {
   assert.doesNotMatch(asked.prompt.split('sources:\n')[0], /at most \d+|\d+ words or fewer/);
   assert.match(asked.prompt, /billing\/file-39\.json/);
 });
+
+test('a note cut at the fact limit says so', async () => {
+  const { res } = await learnFromPages(factsAnswer(3, 70, (n, i) => `P${n}-${i}: ${i}`));
+  assert.ok(res.problems.some((p) => /had 70 facts; kept the first 60/.test(p)));
+});
