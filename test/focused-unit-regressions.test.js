@@ -16927,3 +16927,590 @@ test('returns empty string for missing, empty, or invalid input', () => {
   assert.strictEqual(receiptEngine({ results: [{ task: 'test' }] }), '');
 });
 }
+
+// ---- test/auto-accept-certified--protected-lane-of.test.js ----
+{
+const { protectedLaneOf } = require('../lib/auto-accept-certified');
+
+test('a denied tag names its lane, ignoring case and plural endings', () => {
+  assert.strictEqual(protectedLaneOf({ tag: 'billing' }), 'billing');
+  assert.strictEqual(protectedLaneOf({ tag: 'Deploys' }), 'deploy');
+  assert.strictEqual(protectedLaneOf({ tag: 'infra-deploy' }), 'deploy');
+  assert.strictEqual(protectedLaneOf({ tag: 'endgame' }), null);
+});
+
+test('a denied tag wins over a declared lane, and a tagged row skips text sniffing', () => {
+  assert.strictEqual(protectedLaneOf({ tag: 'money', title: 'PROTECTED LANE' }), 'money');
+  assert.strictEqual(
+    protectedLaneOf({ tag: 'endgame', title: 'PROTECTED LANE: auth/session minting' }),
+    'declared',
+  );
+  assert.strictEqual(
+    protectedLaneOf({ tag: 'endgame', metadata: { protected_lane_note: 'Human must accept before landing.' } }),
+    'declared',
+  );
+  // The author classified this row, so the Stripe words in the title do not count.
+  assert.strictEqual(protectedLaneOf({ tag: 'endgame', title: 'Stripe checkout' }), null);
+});
+
+test('an untagged row falls back to lane terms in its title or objective', () => {
+  assert.strictEqual(protectedLaneOf({ title: 'Wire Stripe invoices' }), 'billing');
+  assert.strictEqual(protectedLaneOf({ title: 'Rotate the API key' }), 'security');
+  assert.strictEqual(
+    protectedLaneOf({ title: 'Q3 notes', metadata: { objective: 'Send email to every trial user' } }),
+    'customer',
+  );
+  // A whitespace-only tag counts as no tag at all.
+  assert.strictEqual(protectedLaneOf({ tag: '   ', title: 'Stripe checkout' }), 'billing');
+});
+
+test('ordinary work and empty or non-object input return null', () => {
+  assert.strictEqual(protectedLaneOf(null), null);
+  assert.strictEqual(protectedLaneOf(undefined), null);
+  assert.strictEqual(protectedLaneOf('billing'), null);
+  assert.strictEqual(protectedLaneOf(42), null);
+  assert.strictEqual(protectedLaneOf({}), null);
+  assert.strictEqual(protectedLaneOf({ title: '   ', objective: '   ' }), null);
+  assert.strictEqual(protectedLaneOf({ title: 'Fix typo in README', objective: 'Rename a variable', metadata: null }), null);
+  // Matching is narrow on purpose: the bare word "security" is not a lane term.
+  assert.strictEqual(protectedLaneOf({ title: 'Improve security docs' }), null);
+});
+}
+
+// ---- test/autoland--heartbeat-status-text.test.js ----
+{
+const { heartbeatStatusText } = require('../lib/autoland');
+
+function heartbeatWorkspace(t, name) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-autoland-heartbeat-'));
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const ws = path.join(root, name);
+  fs.mkdirSync(ws, { recursive: true });
+  return { root, ws };
+}
+
+test('heartbeatStatusText reports installed and uninstalled states when no ticks exist', (t) => {
+  const { ws } = heartbeatWorkspace(t, 'ws-normal');
+
+  const uninstalled = heartbeatStatusText(ws, { installed: false });
+  assert.strictEqual(uninstalled, 'not installed - run atris autoland on');
+
+  const installed = heartbeatStatusText(ws, { installed: true });
+  assert.strictEqual(installed, 'installed, but no tick has ever run - run atris autoland tick');
+});
+
+test('heartbeatStatusText reports unknown status for missing or non-boolean scheduler answers', (t) => {
+  const { ws } = heartbeatWorkspace(t, 'ws-edge');
+
+  assert.strictEqual(heartbeatStatusText(ws, {}), 'unknown - run atris autoland on to check and repair');
+  assert.strictEqual(heartbeatStatusText(ws, { installed: 'true' }), 'unknown - run atris autoland on to check and repair');
+  assert.strictEqual(heartbeatStatusText(ws, { installed: 1 }), 'unknown - run atris autoland on to check and repair');
+  assert.strictEqual(heartbeatStatusText(ws, { installed: null }), 'unknown - run atris autoland on to check and repair');
+});
+
+test('heartbeatStatusText ignores unrelated files in runs directory and handles non-existent paths', (t) => {
+  const { root, ws } = heartbeatWorkspace(t, 'ws-runs');
+  const runsDir = path.join(ws, 'atris', 'runs');
+  fs.mkdirSync(runsDir, { recursive: true });
+
+  fs.writeFileSync(path.join(runsDir, 'not-a-tick.json'), '{}');
+  fs.writeFileSync(path.join(runsDir, 'autoland-tick-1.txt'), '{}');
+  fs.writeFileSync(path.join(runsDir, 'autoland-tick'), '{}');
+
+  const withIgnoredFiles = heartbeatStatusText(ws, { installed: true });
+  assert.strictEqual(withIgnoredFiles, 'installed, but no tick has ever run - run atris autoland tick');
+
+  const nonExistent = path.join(root, 'does-not-exist');
+  assert.strictEqual(
+    heartbeatStatusText(nonExistent, { installed: false }),
+    'not installed - run atris autoland on'
+  );
+  assert.strictEqual(
+    heartbeatStatusText(nonExistent, {}),
+    'unknown - run atris autoland on to check and repair'
+  );
+});
+}
+
+// ---- test/design-api--billing-of.test.js ----
+{
+const { billingOf } = require('../lib/design-api');
+
+test('billingOf prefers call billing over the job price and converts numeric strings', () => {
+  assert.deepStrictEqual(billingOf({
+    credits_charged: 50,
+    atris: { credits_charged: '2.5', balance_remaining_usd: '12.75' },
+  }), { credits: 2.5, balanceUsd: 12.75 });
+});
+
+test('billingOf preserves zero and falls back only for missing or null call credits', () => {
+  assert.deepStrictEqual(billingOf({
+    credits_charged: 50,
+    atris: { credits_charged: 0, balance_remaining_usd: 0 },
+  }), { credits: 0, balanceUsd: 0 });
+  for (const atris of [{}, { credits_charged: null }]) {
+    assert.deepStrictEqual(billingOf({ credits_charged: 3, atris }),
+      { credits: 3, balanceUsd: null });
+  }
+});
+
+test('billingOf returns unknown amounts for empty and non-object responses', () => {
+  assert.deepStrictEqual(billingOf(), { credits: null, balanceUsd: null });
+  for (const input of [{}, null, undefined, '', 'bad response', 42, false, []]) {
+    assert.deepStrictEqual(billingOf(input), { credits: null, balanceUsd: null });
+  }
+});
+
+test('billingOf rejects non-finite billing amounts without falling back to the job price', () => {
+  for (const value of ['invalid', NaN, Infinity, -Infinity]) {
+    assert.deepStrictEqual(billingOf({
+      credits_charged: 9,
+      atris: { credits_charged: value, balance_remaining_usd: value },
+    }), { credits: null, balanceUsd: null });
+  }
+  assert.deepStrictEqual(billingOf({ credits_charged: 4, atris: 'invalid' }),
+    { credits: 4, balanceUsd: null });
+});
+}
+
+// ---- test/engine-registry--engine-health-statuses.test.js ----
+{
+const { ENGINE_HEALTH_STATUSES, setEngineHealth } = require('../lib/engine-registry');
+
+test('lists the five health statuses in the order the registry reads them', () => {
+  assert.deepStrictEqual(
+    [...ENGINE_HEALTH_STATUSES],
+    ['ready', 'not_installed', 'credit_out', 'error', 'cooling'],
+  );
+});
+
+test('is frozen, so a caller cannot add, remove, or rewrite a status', () => {
+  assert.equal(Object.isFrozen(ENGINE_HEALTH_STATUSES), true);
+  assert.throws(() => ENGINE_HEALTH_STATUSES.push('unknown'), TypeError);
+  assert.equal(ENGINE_HEALTH_STATUSES.length, 5);
+  assert.equal(Reflect.set(ENGINE_HEALTH_STATUSES, 0, 'broken'), false);
+  assert.equal(ENGINE_HEALTH_STATUSES[0], 'ready');
+});
+
+test('matches only the exact lowercase names, so a loose or empty word is rejected', () => {
+  assert.equal(ENGINE_HEALTH_STATUSES.includes('ready'), true);
+  assert.equal(ENGINE_HEALTH_STATUSES.includes('cooling'), true);
+  assert.equal(ENGINE_HEALTH_STATUSES.includes('READY'), false);
+  assert.equal(ENGINE_HEALTH_STATUSES.includes(' ready'), false);
+  assert.equal(ENGINE_HEALTH_STATUSES.includes(''), false);
+  assert.equal(ENGINE_HEALTH_STATUSES.includes('unknown'), false);
+});
+
+test('setEngineHealth rejects a status outside the list and names every valid one', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-health-root-'));
+  try {
+    assert.throws(
+      () => setEngineHealth('claude', 'bogus', root),
+      (err) => {
+        assert.match(err.message, /Unknown health "bogus"/);
+        assert.ok(
+          err.message.endsWith(`Known health statuses: ${ENGINE_HEALTH_STATUSES.join(', ')}`),
+          err.message,
+        );
+        return true;
+      },
+    );
+    // The check throws before any registry read or write, so nothing lands on disk.
+    assert.deepStrictEqual(fs.readdirSync(root), []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/engine-registry--roster-model-label.test.js ----
+{
+const { rosterModelLabel } = require('../lib/engine-registry');
+
+test('reads a claude model id as family and version', () => {
+  assert.strictEqual(rosterModelLabel('claude-opus-5-5'), 'opus 5.5');
+  assert.strictEqual(rosterModelLabel('claude-sonnet-5-5'), 'sonnet 5.5');
+  assert.strictEqual(rosterModelLabel('claude-haiku-5-5'), 'haiku 5.5');
+  assert.strictEqual(rosterModelLabel('claude-fable-5-1'), 'fable 5.1');
+  assert.strictEqual(rosterModelLabel('claude-opus-5'), 'opus 5');
+});
+
+test('drops the 8-digit release date and keeps the version', () => {
+  assert.strictEqual(rosterModelLabel('claude-opus-5-5-20260101'), 'opus 5.5');
+  assert.strictEqual(rosterModelLabel('claude-haiku-5-5-20251001'), 'haiku 5.5');
+});
+
+test('reads grok ids, with the build-fast variant named fast', () => {
+  assert.strictEqual(rosterModelLabel('grok-4.2-build-fast'), 'grok 4.2 fast');
+  assert.strictEqual(rosterModelLabel('grok-5'), 'grok 5');
+});
+
+test('returns any other model name as written, trimmed', () => {
+  assert.strictEqual(rosterModelLabel('gpt-5.6-sol'), 'gpt-5.6-sol');
+  assert.strictEqual(rosterModelLabel('  gpt-5.6-sol  '), 'gpt-5.6-sol');
+  // A date that is not exactly 8 digits does not match the claude pattern,
+  // so the whole id is kept as written.
+  assert.strictEqual(rosterModelLabel('claude-opus-5-5-2026'), 'claude-opus-5-5-2026');
+});
+
+test('gives an empty label for a missing or blank model', () => {
+  assert.strictEqual(rosterModelLabel(''), '');
+  assert.strictEqual(rosterModelLabel('   '), '');
+  assert.strictEqual(rosterModelLabel(null), '');
+  assert.strictEqual(rosterModelLabel(undefined), '');
+});
+}
+
+// ---- test/hire--render-hires.test.js ----
+{
+const { renderHires } = require('../commands/hire');
+const NOW = Date.parse('2026-01-15T12:00:00Z');
+
+test('renders hires in order with spending, relative times, and both scoreboard windows', () => {
+  const output = renderHires({ hires: [
+    {
+      name: 'Maya', status: 'active',
+      emails_last_24h: { sent: 8, received: 3 },
+      allowance: { monthly_usd: 50, spent_this_month_usd: 1.25 },
+      last_run_at: '2026-01-15T10:00:00Z',
+      last_result: '  Found\n three leads.  ',
+      scoreboard: {
+        last_24h: { sent: 8, replies: 1, reply_rate: 0.125, bounces: 0, spend_cents: 125 },
+        last_7d: { sent: 20, replies: 4, reply_rate: 0.2, bounces: 2, spend_cents: 300 },
+        last_action_at: '2026-01-15T11:30:00Z', capped: true,
+      },
+    },
+    {
+      name: 'Ada', emails_last_24h: { sent: 0, received: 0 },
+      allowance: { monthly_usd: 10 }, next_run_at: '2026-01-15T15:00:00Z',
+    },
+  ] }, NOW);
+
+  assert.strictEqual(output, [
+    'Maya: sent 8, got 3 emails today · spent $1.25 of $50 · last ran 2 h ago: Found three leads.',
+    '  last 24h: sent 8, 1 reply (13%), 0 bounced, spent $1.25 · last 7 days: sent 20, 4 replies (20%), 2 bounced, spent $3 · last action 30 min ago · counts cover only the newest mail',
+    'Ada: sent 0, got 0 emails today · $10 a month · first run in 3 h',
+  ].join('\n'));
+});
+
+test('renders sparse and paused hires without blank scoreboard lines', () => {
+  assert.strictEqual(renderHires({ hires: [
+    { name: 'Maya', status: 'needs_inbox', schedule: { enabled: false }, scoreboard: {} },
+    { name: 'Ada', scoreboard: { last_24h: { sent: 0, reply_rate: '' }, last_7d: {} } },
+    { name: 'Sam' },
+  ] }, NOW), [
+    'Maya: paused, no inbox yet · no inbox · asleep, has not run',
+    'Ada: no inbox · has not run yet',
+    '  last 24h: sent 0, 0 replies, 0 bounced',
+    'Sam: no inbox · has not run yet',
+  ].join('\n'));
+});
+
+test('returns the getting-started message for missing, empty, or non-array hires', () => {
+  const expected = 'No hires yet. Start one: atris hire "Maya" --job "grow the newsletter"';
+  for (const data of [undefined, {}, { hires: [] }, { hires: null }, { hires: {} }, { hires: 'Maya' }]) {
+    assert.strictEqual(renderHires(data, NOW), expected);
+  }
+});
+}
+
+// ---- test/mail--render-messages.test.js ----
+{
+const { renderMessages } = require('../commands/mail');
+const inbox = { email_address: 'agent@example.test' };
+
+test('renders incoming and outgoing messages in supplied order with fixed timestamps', () => {
+  assert.strictEqual(renderMessages(inbox, [
+    {
+      created_at: '2024-03-04T05:06:59Z', direction: 'inbound',
+      from_address: 'sender@example.test', subject: '  Hello\n world ',
+      body_text: ' First\tline\nsecond line ',
+    },
+    {
+      created_at: '2024-03-03T23:45:00-08:00', direction: 'outbound',
+      to_addresses: ['one@example.test', 'two@example.test'],
+      subject: 'Reply', body_text: 'Thanks!',
+    },
+  ]), [
+    '2024-03-04 05:06  got   from sender@example.test',
+    '  Hello world',
+    '  First line second line',
+    '2024-03-03 23:45  sent  to one@example.test, two@example.test',
+    '  Reply',
+    '  Thanks!',
+  ].join('\n'));
+});
+
+test('uses fallbacks for absent fields and omits blank bodies', () => {
+  assert.strictEqual(renderMessages(inbox, [{}, { body_text: ' \n\t ' }]),
+    '  got   from ?\n  (no subject)\n  got   from ?\n  (no subject)');
+});
+
+test('accepts JSON, plain, malformed JSON, and absent outbound recipients', () => {
+  for (const [to_addresses, expected] of [
+    ['["one@example.test","two@example.test"]', 'one@example.test, two@example.test'],
+    ['one@example.test', 'one@example.test'],
+    ['[broken', '[broken'],
+    [undefined, ''],
+  ]) {
+    assert.strictEqual(renderMessages(inbox, [{ direction: 'outbound', to_addresses }]),
+      `  sent  to ${expected}\n  (no subject)`);
+  }
+});
+
+test('clips overlong subjects and bodies but preserves exact-width text', () => {
+  for (const extra of [0, 1]) {
+    assert.strictEqual(renderMessages(inbox, [{
+      subject: 's'.repeat(100 + extra), body_text: 'b'.repeat(160 + extra),
+    }]), [
+      '  got   from ?',
+      `  ${extra ? 's'.repeat(99) + '…' : 's'.repeat(100)}`,
+      `  ${extra ? 'b'.repeat(159) + '…' : 'b'.repeat(160)}`,
+    ].join('\n'));
+  }
+});
+
+test('renders an empty inbox with explicit or omitted rows', () => {
+  const expected = 'No mail in agent@example.test yet.';
+  assert.strictEqual(renderMessages(inbox, []), expected);
+  assert.strictEqual(renderMessages(inbox), expected);
+});
+}
+
+// ---- test/mission--is-yes-lock-word.test.js ----
+{
+const { isYesLockWord } = require('../commands/mission');
+
+test('identifies standard --yes-lock flags and filters argument lists', () => {
+  assert.strictEqual(typeof isYesLockWord, 'function');
+
+  // Exact flag match
+  assert.strictEqual(isYesLockWord('--yes-lock'), true);
+
+  // Key-value flag forms
+  assert.strictEqual(isYesLockWord('--yes-lock='), true);
+  assert.strictEqual(isYesLockWord('--yes-lock=inline-json'), true);
+  assert.strictEqual(
+    isYesLockWord('--yes-lock=[{"step":1,"text":"deploy","categories":["deploy"]}]'),
+    true
+  );
+
+  // Other unrelated command-line arguments and flags return false
+  assert.strictEqual(isYesLockWord('mission'), false);
+  assert.strictEqual(isYesLockWord('start'), false);
+  assert.strictEqual(isYesLockWord('--verify'), false);
+  assert.strictEqual(isYesLockWord('--always-on'), false);
+
+  // Filtering an argument array as used in commands/mission.js and commands/member.js
+  const sampleArgs = [
+    'mission',
+    'start',
+    'deploy application',
+    '--owner',
+    'mission-lead',
+    '--yes-lock',
+    '--verify',
+    'npm test',
+  ];
+  const matched = sampleArgs.filter(isYesLockWord);
+  assert.deepStrictEqual(matched, ['--yes-lock']);
+});
+
+test('handles edge cases including whitespace and prefix lookalikes', () => {
+  // Trimming leading and trailing whitespace
+  assert.strictEqual(isYesLockWord('  --yes-lock  '), true);
+  assert.strictEqual(isYesLockWord('\t--yes-lock=value\n'), true);
+
+  // Prefix lookalikes that do not have an equals sign
+  assert.strictEqual(isYesLockWord('--yes-lock-parent'), false);
+  assert.strictEqual(isYesLockWord('--yes-lock-parent=abc'), false);
+  assert.strictEqual(isYesLockWord('--yes-locks'), false);
+  assert.strictEqual(isYesLockWord('--yes-locking'), false);
+  assert.strictEqual(isYesLockWord('--yes'), false);
+
+  // Words containing --yes-lock elsewhere but not starting with it
+  assert.strictEqual(isYesLockWord('prefix--yes-lock'), false);
+  assert.strictEqual(isYesLockWord('--no--yes-lock'), false);
+  assert.strictEqual(isYesLockWord('arg=--yes-lock'), false);
+});
+
+test('returns false for empty, falsy, and non-string inputs without throwing', () => {
+  // Empty or whitespace-only strings
+  assert.strictEqual(isYesLockWord(''), false);
+  assert.strictEqual(isYesLockWord('   '), false);
+  assert.strictEqual(isYesLockWord('\t\n'), false);
+
+  // Null, undefined, and boolean values
+  assert.strictEqual(isYesLockWord(null), false);
+  assert.strictEqual(isYesLockWord(undefined), false);
+  assert.strictEqual(isYesLockWord(false), false);
+  assert.strictEqual(isYesLockWord(true), false);
+
+  // Numbers and objects
+  assert.strictEqual(isYesLockWord(0), false);
+  assert.strictEqual(isYesLockWord(123), false);
+  assert.strictEqual(isYesLockWord(NaN), false);
+  assert.strictEqual(isYesLockWord({}), false);
+  assert.strictEqual(isYesLockWord([]), false);
+});
+}
+
+// ---- test/roster-prep--with-prep-brief.test.js ----
+{
+const { withPrepBrief } = require('../lib/roster-prep');
+
+test('appends prep pass brief and instructions to a worker prompt', () => {
+  assert.strictEqual(typeof withPrepBrief, 'function');
+
+  const basePrompt = 'Fix the bug in parser.js.\nEnsure tests pass.';
+  const prep = {
+    ok: true,
+    job: 'search',
+    engine: 'claude',
+    brief: '- lib/parser.js:42 handle null token\n- test/parser.test.js:15 add regression test',
+  };
+
+  const result = withPrepBrief(basePrompt, prep);
+  const expected = [
+    'Fix the bug in parser.js.\nEnsure tests pass.',
+    '',
+    '## brief from the prep pass (search, claude)',
+    'Work from this brief. Open other files only if the brief is missing something, and say in your final report what was missing.',
+    '',
+    '- lib/parser.js:42 handle null token\n- test/parser.test.js:15 add regression test',
+  ].join('\n');
+
+  assert.strictEqual(result, expected);
+});
+
+test('handles edge cases including prompt idempotency and falsy prompts', () => {
+  const prep = {
+    ok: true,
+    job: 'scout',
+    engine: 'haiku',
+    brief: 'relevant facts',
+  };
+
+  // Idempotency: does not re-add the brief block if already present in prompt
+  const alreadyPrepped = [
+    'Original task prompt',
+    '',
+    '## brief from the prep pass (search, claude)',
+    'Work from this brief...',
+  ].join('\n');
+  assert.strictEqual(withPrepBrief(alreadyPrepped, prep), alreadyPrepped);
+
+  // Falsy / empty base prompt converts to string and appends brief
+  const emptyResult = withPrepBrief('', prep);
+  const expectedEmpty = [
+    '',
+    '',
+    '## brief from the prep pass (scout, haiku)',
+    'Work from this brief. Open other files only if the brief is missing something, and say in your final report what was missing.',
+    '',
+    'relevant facts',
+  ].join('\n');
+  assert.strictEqual(emptyResult, expectedEmpty);
+
+  const nullPromptResult = withPrepBrief(null, prep);
+  assert.strictEqual(nullPromptResult, expectedEmpty);
+
+  const undefinedPromptResult = withPrepBrief(undefined, prep);
+  assert.strictEqual(undefinedPromptResult, expectedEmpty);
+});
+
+test('returns unmodified prompt when prep is missing, failed, or empty', () => {
+  const prompt = 'Implement user profile view';
+
+  // Null or undefined prep
+  assert.strictEqual(withPrepBrief(prompt, null), prompt);
+  assert.strictEqual(withPrepBrief(prompt, undefined), prompt);
+
+  // Failed prep (ok: false)
+  assert.strictEqual(withPrepBrief(prompt, { ok: false, reason: 'timeout', brief: 'partial' }), prompt);
+  assert.strictEqual(withPrepBrief(prompt, { ok: false, job: 'search', engine: 'codex' }), prompt);
+
+  // Prep without brief or with empty/falsy brief
+  assert.strictEqual(withPrepBrief(prompt, { ok: true, job: 'search', engine: 'codex', brief: '' }), prompt);
+  assert.strictEqual(withPrepBrief(prompt, { ok: true, job: 'search', engine: 'codex', brief: null }), prompt);
+  assert.strictEqual(withPrepBrief(prompt, { ok: true, job: 'search', engine: 'codex' }), prompt);
+});
+}
+
+// ---- test/site-deploy--batch-size.test.js ----
+{
+const { BATCH_SIZE, MAX_FILES, run } = require('../commands/site-deploy');
+
+function isolate(t) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-batch-size-home-'));
+  const site = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-batch-size-site-'));
+  t.after(() => {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(site, { recursive: true, force: true });
+  });
+  return { home, site };
+}
+
+function fakeApi(calls) {
+  return async (url, options) => {
+    calls.push({ url, options });
+    const status = options.method === 'PUT' ? 200 : 201;
+    return { status, body: Buffer.from('{}') };
+  };
+}
+
+test('BATCH_SIZE is 50, a positive whole number that fits inside the file cap', () => {
+  assert.strictEqual(BATCH_SIZE, 50);
+  assert.ok(Number.isInteger(BATCH_SIZE));
+  assert.ok(BATCH_SIZE > 0);
+  assert.ok(BATCH_SIZE <= MAX_FILES, `one batch (${BATCH_SIZE}) must fit under MAX_FILES (${MAX_FILES})`);
+});
+
+test('run sends no upload requests when the folder has no publishable files', async (t) => {
+  const { home, site } = isolate(t);
+  fs.writeFileSync(path.join(site, 'logo.exe'), 'not a web asset');
+  const calls = [];
+
+  const code = await run([site, '--name', 'batch-empty', '--yes'], {
+    fs,
+    homedir: () => home,
+    httpRequest: fakeApi(calls),
+    loadCredentials: () => ({ token: 'test-token' }),
+    log: () => {},
+    error: () => {},
+  });
+
+  assert.strictEqual(code, 0);
+  assert.deepStrictEqual(calls.map((call) => call.options.method), ['POST']);
+});
+
+test('run splits pages into BATCH_SIZE chunks and keeps a short final chunk', async (t) => {
+  const { home, site } = isolate(t);
+  const fileCount = BATCH_SIZE + 1;
+  for (let i = 0; i < fileCount; i += 1) {
+    fs.writeFileSync(path.join(site, `page-${String(i).padStart(2, '0')}.txt`), 'x');
+  }
+  const calls = [];
+
+  const code = await run([site, '--name', 'batch-split', '--yes'], {
+    fs,
+    homedir: () => home,
+    httpRequest: fakeApi(calls),
+    loadCredentials: () => ({ token: 'test-token' }),
+    log: () => {},
+    error: () => {},
+  });
+
+  assert.strictEqual(code, 0);
+  const puts = calls.filter((call) => call.options.method === 'PUT');
+  const chunkSizes = puts.map((call) => JSON.parse(call.options.body).length);
+  assert.deepStrictEqual(chunkSizes, [BATCH_SIZE, 1]);
+
+  const uploadedPaths = puts.flatMap((call) => JSON.parse(call.options.body).map((page) => page.path));
+  assert.strictEqual(uploadedPaths.length, fileCount);
+  assert.strictEqual(uploadedPaths[0], 'page-00.txt');
+  assert.strictEqual(uploadedPaths[fileCount - 1], `page-${String(fileCount - 1).padStart(2, '0')}.txt`);
+});
+}
