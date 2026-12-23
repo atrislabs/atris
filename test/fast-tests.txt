@@ -32,7 +32,6 @@ test/builder-pick.test.js
 test/business-create-validation.test.js
 test/calendar-search.test.js
 test/card.test.js
-test/check-command-regression.test.js
 test/check-shape-reroute.test.js
 test/checked-merged-done.test.js
 test/clean-heal.test.js
@@ -159,7 +158,6 @@ test/youtube.test.js
 test/youtube-teach.test.js
 test/avail.test.js
 test/member-type.test.js
-test/roster-team-tables.test.js
 test/engine-launch-shapes.test.js
 test/link-command.test.js
 test/member-result.test.js
@@ -168,7 +166,6 @@ test/idea-tick.test.js
 test/idea-timer.test.js
 test/idea-ledger.test.js
 test/task-lease.test.js
-test/rating-episodes.test.js
 test/ready-merge-credit.test.js
 test/release-reason.test.js
 test/held-for-review.test.js

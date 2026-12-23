@@ -132,4 +132,4 @@ A capture made of stalls passed with card_fade 0. Now it is unreliable when stal
 
 `card_fade_raw` now reads every step including stalled frames, which is what the old check read.
 
-The reading is a pure function, `readOpenFade` in scripts/gm-phone-paths.js. test/gm-phone-open-fade.test.js feeds it frames made by hand and needs no Chrome. Each probe fails when its fix is taken out.
+The reading is a pure function, `readOpenFade` in scripts/gm-phone-paths.js. test/generated-line-regressions.test.js feeds it frames made by hand and needs no Chrome. Each probe fails when its fix is taken out.

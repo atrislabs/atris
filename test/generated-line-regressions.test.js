@@ -17288,3 +17288,1520 @@ test('a working row built from a receipt reports the live process pid', () => {
   assert.strictEqual(presence.working[0].pid, 700);
 });
 }
+
+// ---- test/check-command-regression.test.js ----
+{
+const { extractKnownCommands, extractDispatchedCommands, findUnregisteredDispatches, readKnownCommandsFromDir, diffCommandRegression } = require('../scripts/check-command-regression');
+
+test('extractKnownCommands parses the multi-line knownCommands array', () => {
+  const src = `
+const knownCommands = ['init', 'log',
+                       'deck', 'slop', 'security-review'];
+if (!knownCommands.includes(command)) {}
+`;
+  assert.deepEqual(extractKnownCommands(src), ['init', 'log', 'deck', 'slop', 'security-review']);
+});
+
+test('readKnownCommandsFromDir reads the real command surface and includes the safety surface', () => {
+  const cmds = readKnownCommandsFromDir(path.join(__dirname, '..'));
+  assert.ok(cmds.length > 50);
+  for (const c of ['deck', 'card', 'reel', 'slop', 'site', 'theme', 'signup', 'clarity', 'moves', 'unknowns', 'security-review', 'close']) {
+    assert.ok(cmds.includes(c), `knownCommands should include ${c}`);
+  }
+});
+
+test('readKnownCommandsFromDir falls back to the legacy bin/atris.js layout', () => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'atris-layout-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'bin', 'atris.js'), "const knownCommands = ['init', 'deck'];\n");
+    assert.deepEqual(readKnownCommandsFromDir(dir), ['init', 'deck']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('diffCommandRegression flags a command dropped since the published version', () => {
+  const { ok, removed } = diffCommandRegression(['init', 'deck', 'card', 'slop'], ['init', 'deck']);
+  assert.equal(ok, false);
+  assert.deepEqual(removed.sort(), ['card', 'slop']);
+});
+
+test('diffCommandRegression passes when local is a superset', () => {
+  const { ok } = diffCommandRegression(['init', 'deck'], ['init', 'deck', 'reel']);
+  assert.equal(ok, true);
+});
+
+test('diffCommandRegression honors an explicit allow-list', () => {
+  const { ok } = diffCommandRegression(['init', 'oldcmd'], ['init'], { allow: ['oldcmd'] });
+  assert.equal(ok, true);
+});
+
+test('extractDispatchedCommands pulls router verbs and drops flag aliases', () => {
+  const src = `
+    if (command === 'init') {}
+    else if (command === 'avail') {}
+    else if (command === '--help') {}
+    else if (command === '-v') {}
+    else if (command === '2' && x) {}
+  `;
+  assert.deepEqual(extractDispatchedCommands(src).sort(), ['avail', 'init']);
+});
+
+test('every command the router dispatches is registered in knownCommands (no dead commands)', () => {
+  // A dispatched-but-unregistered command falls through to the natural-language
+  // handler and silently never runs — the avail regression. This locks it out.
+  const orphans = findUnregisteredDispatches(path.join(__dirname, '..'));
+  assert.deepEqual(orphans, [], `these commands are dispatched but missing from knownCommands: ${orphans.join(', ')}`);
+});
+
+test('the publish workflow runs the regression gate before publishing', () => {
+  const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'publish.yml'), 'utf8');
+  assert.match(wf, /check-command-regression\.js/);
+  assert.ok(wf.indexOf('check-command-regression.js') < wf.indexOf('npm run publish:release'), 'gate must run before publish');
+});
+}
+
+// ---- test/gm-phone-open-fade.test.js ----
+{
+// How the page-open card fade is read, fed frames made by hand, so none of it
+// needs Chrome. The real capture is in gm-phone-motion.test.js; this pins what
+// the reading does with a slow frame, a cut that hides inside one, and a
+// capture with too few frames to judge.
+
+const { readOpenFade } = require('../scripts/gm-phone-paths');
+
+const show = x => JSON.stringify(x, null, 1);
+const foot = { y: 800, o: 1 };
+
+// the page's own fade: 300ms, ease-out (cubic-bezier 0, 0, 0.58, 1)
+function ease(p) {
+  if (p <= 0) return 0;
+  if (p >= 1) return 1;
+  const bez = (p1, p2) => t => 3 * (1 - t) * (1 - t) * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t;
+  const x = bez(0, 0.58), y = bez(0, 1);
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (x(m) < p) lo = m; else hi = m; }
+  return y((lo + hi) / 2);
+}
+const frame = (ft, card) => ({ t: ft, ft, card, foot });
+// frames that follow the page's real fade, one gap after another; the fade starts at the first frame after fadeAt
+function realFade(gaps, fadeAt = 3, duration = 300) {
+  let ft = 1000, start = null;
+  return [frame(ft, 0), ...gaps.map((g, i) => {
+    ft += g;
+    if (i === fadeAt) start = ft;
+    return frame(ft, start === null ? 0 : ease((ft - start) / duration));
+  })];
+}
+const steady = n => Array(n).fill(16.7);
+// frames with the card at the given opacities, one gap apart
+function samples(cards, gap, from = 1000) {
+  return cards.map((c, i) => frame(from + i * gap, c));
+}
+
+test('open fade: a real fade at 60fps reads 0.09, with nothing left out and nothing reported', () => {
+  const r = readOpenFade(realFade([...steady(3), ...steady(20), ...steady(5)]));
+  assert.ok(r.card_fade > 0.05 && r.card_fade <= 0.15, show(r));
+  assert.equal(r.unreliable, null, show(r));
+  assert.deepEqual([r.stall_frames, r.cuts, r.big_steps], [0, [], []], show(r));
+});
+
+test('open fade: one slow frame in a real fade is a stall left out, not a jump or a cut', () => {
+  // a 65ms frame in the steepest part of the fade: raw step past 0.3, but a fade can move that far in 65ms
+  const r = readOpenFade(realFade([...steady(3), 16.7, 16.7, 65, ...steady(16), ...steady(5)]));
+  assert.ok(r.card_fade_raw > 0.3, `the old check read the raw step: ${show(r)}`);
+  assert.ok(r.card_fade <= 0.15, show(r));
+  assert.equal(r.stall_frames, 1, show(r));
+  assert.deepEqual(r.cuts, [], show(r));
+  assert.equal(r.unreliable, null, show(r));
+});
+
+test('open fade: a cut across a 60ms frame is a cut, and so is the cut back', () => {
+  // a normal fade with six samples between, then opacity 1 to 0 across 60ms and back to 1 across another 60ms
+  const fade = samples([0, 0.14, 0.28, 0.42, 0.57, 0.71, 0.85, 1], 16.7);
+  const end = fade[fade.length - 1].ft;
+  const frames = [...fade, frame(end + 60, 0), frame(end + 120, 1)];
+  const r = readOpenFade(frames);
+  assert.ok(r.card_fade >= 0.9, show(r));
+  assert.equal(r.cuts.length, 2, show(r));
+  for (const c of r.cuts) assert.deepEqual([c.stalled, c.frame_ms], [true, 60], show(r));
+  assert.deepEqual(r.cuts.map(c => [c.from, c.to]), [[1, 0], [0, 1]], show(r));
+  assert.equal(r.card_fade_raw, 1, `the raw maximum includes stalled frames: ${show(r)}`);
+  assert.equal(r.unreliable, null, show(r));
+});
+
+test('open fade: a card cut in one normal frame fails, and the cut is reported with its frame', () => {
+  const r = readOpenFade(samples([0, 0, 0, 1, 1, 1, 1, 1, 1, 1], 16.7));
+  assert.equal(r.card_fade, 1, show(r));
+  assert.deepEqual(r.cuts.map(c => [c.from, c.to, c.frame_ms]), [[0, 1, 17]], show(r));
+  // and with no fade to read there is no good capture either
+  assert.match(r.unreliable, /0 fading frames/, show(r));
+});
+
+test('open fade: a capture made of stalls cannot pass, and says how many', () => {
+  // six samples at 0.5, 60ms apart, then 1 after another 60ms: no step is big enough to be a cut
+  const r = readOpenFade(samples([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 1], 60));
+  assert.equal(r.card_fade, 0, show(r));
+  assert.deepEqual(r.cuts, [], show(r));
+  assert.ok(r.unreliable, `an unreliable capture must not pass: ${show(r)}`);
+  assert.match(r.unreliable, /6 of 6 frames while the card faded in were stalls/, show(r));
+  assert.match(r.unreliable, /7 frames in all/, show(r));
+});
+
+test('open fade: over a quarter of the fade in stalls is unreliable, a quarter or less is not', () => {
+  // a slower fade (500ms) so that plenty of frames are left whole; each stall is 55ms
+  const withStalls = n => realFade([...steady(3), ...steady(3), ...Array(n).fill(55), ...steady(40)], 3, 500);
+  const four = readOpenFade(withStalls(4));
+  assert.equal(four.stall_frames, 4, show(four));
+  assert.ok(four.stall_frames <= 0.25 * four.fade_frames, show(four));
+  assert.equal(four.unreliable, null, show(four));
+  const five = readOpenFade(withStalls(5));
+  assert.equal(five.stall_frames, 5, show(five));
+  assert.ok(five.stall_frames > 0.25 * five.fade_frames, show(five));
+  assert.match(five.unreliable, new RegExp('^capture unreliable: 5 of ' + five.fade_frames + ' frames while the card faded in were stalls'), show(five));
+});
+
+test('open fade: fewer than 6 fading frames that were not stalls is unreliable', () => {
+  // a fade that shows in 5 frames only
+  const r = readOpenFade(samples([0, 0, 0, 0.1, 0.3, 0.5, 0.7, 0.9, 1, 1, 1], 16.7));
+  assert.match(r.unreliable, /and 5 fading frames were not \(6 needed\)/, show(r));
+  assert.equal(readOpenFade(samples([0, 0, 0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 0.97, 1, 1], 16.7)).unreliable, null);
+});
+
+test('open fade: a page that never shows a card has no fade to be unreliable about', () => {
+  const r = readOpenFade(samples([0, 0, 0, 0, 0], 16.7));
+  assert.deepEqual([r.unreliable, r.card_fade, r.stall_frames], [null, 0, 0], show(r));
+});
+}
+
+// ---- test/team-presence.test.js ----
+{
+const {
+  buildTeamPresence,
+  renderTeamPresence,
+} = require('../lib/team-presence');
+
+const NOW = '2026-07-19T12:00:00.000Z';
+const FIFTEEN_MINUTES = 15 * 60 * 1000;
+
+test('empty fixture returns the exact empty team presence envelope', () => {
+  const input = {
+    now: NOW,
+    freshnessWindowMs: FIFTEEN_MINUTES,
+    stream: {
+      active_agents: 0,
+      active: [],
+      waiting_operator: 0,
+      landing_wait: 0,
+    },
+    streamEvents: [],
+    missions: [],
+    tasks: [],
+  };
+
+  const presence = buildTeamPresence(input);
+  assert.deepEqual(presence, {
+    schema: 'atris.team_presence.v1',
+    generated_at: NOW,
+    freshness_window_seconds: 900,
+    totals: {
+      awake: 0,
+      waiting_operator: 0,
+      landing_wait: 0,
+    },
+    operator: null,
+    members: [],
+  });
+  assert.equal(JSON.stringify(buildTeamPresence(input)), JSON.stringify(presence));
+  assert.equal(renderTeamPresence(presence), [
+    'team presence: 0 awake',
+    'freshness window: 15 minutes',
+    'waiting on operator: 0',
+    'landing wait: 0',
+    'awake roster: empty',
+  ].join('\n'));
+});
+
+test('populated fixtures join doing, loop badge, totals, and the awake window', () => {
+  const presence = buildTeamPresence({
+    now: NOW,
+    freshnessWindowMs: FIFTEEN_MINUTES,
+    stream: {
+      active_agents: 3,
+      active: [
+        ['task-planner', 'building the team presence contract --json'],
+        ['stale-member', 'waiting on old work'],
+      ],
+      waiting_operator: 2,
+      landing_wait: 1,
+    },
+    streamEvents: [
+      { agent: 'task-planner', ts: '2026-07-19T11:58:00.000Z', summary: 'joined the feeds' },
+      { agent: 'stale-member', ts: '2026-07-19T11:40:00.000Z', summary: 'old activity' },
+    ],
+    missions: [
+      {
+        id: 'mission-team-presence-contract',
+        name: 'web i can',
+        owner: 'task-planner',
+        status: 'running',
+        cadence: 'manual',
+        runner: 'claude',
+        objective: 'show the awake team on the web',
+        next_action: 'join the three feeds',
+        last_tick_at: '2026-07-19T11:57:00.000Z',
+        updated_at: '2026-07-19T11:57:00.000Z',
+      },
+      {
+        id: 'mission-stale-loop',
+        owner: 'stale-member',
+        status: 'running',
+        objective: 'old loop',
+        last_tick_at: '2026-07-19T11:40:00.000Z',
+      },
+    ],
+    tasks: [
+      {
+        id: 'CLI-1135',
+        title: 'build the team presence contract',
+        status: 'claimed',
+        claimed_by: 'task-planner',
+        updated_at: '2026-07-19T11:59:00.000Z',
+      },
+      {
+        id: 'WEB-22',
+        title: 'polishing the roster',
+        status: 'doing',
+        claimed_by: 'designer',
+        updated_at: '2026-07-19T11:55:00.000Z',
+      },
+    ],
+  });
+
+  assert.deepEqual(presence, {
+    schema: 'atris.team_presence.v1',
+    generated_at: NOW,
+    freshness_window_seconds: 900,
+    totals: {
+      awake: 2,
+      waiting_operator: 2,
+      landing_wait: 1,
+    },
+    operator: null,
+    members: [
+      {
+        name: 'designer',
+        awake: true,
+        doing: 'polishing the roster.',
+        loop: null,
+        last_seen: '2026-07-19T11:55:00.000Z',
+      },
+      {
+        name: 'task-planner',
+        awake: true,
+        doing: 'building the team presence contract.',
+        loop: {
+          mission: 'web i can',
+          cadence: 'manual',
+          runner: 'claude',
+          last_tick: '2026-07-19T11:57:00.000Z',
+        },
+        last_seen: '2026-07-19T11:59:00.000Z',
+      },
+    ],
+  });
+  assert.doesNotMatch(JSON.stringify(presence), /stale-member|--json/);
+
+  const text = renderTeamPresence(presence);
+  assert.match(text, /task-planner: building the team presence contract\./);
+  assert.match(text, /loop: web i can \[manual \| claude \| last tick 2026-07-19T11:57:00\.000Z\]/);
+});
+
+test('operator activity is shown separately and excluded from the awake member count', () => {
+  const presence = buildTeamPresence({
+    now: NOW,
+    freshnessWindowMs: FIFTEEN_MINUTES,
+    operator: 'keshavrao',
+    stream: {},
+    streamEvents: [],
+    missions: [],
+    tasks: [
+      {
+        id: 'CLI-984',
+        title: 'review the customer handoff',
+        status: 'claimed',
+        claimed_by: 'keshavrao',
+        updated_at: '2026-07-19T11:59:00.000Z',
+      },
+      {
+        id: 'CLI-1260',
+        title: 'repair the team dashboard',
+        status: 'claimed',
+        claimed_by: 'builder',
+        updated_at: '2026-07-19T11:58:00.000Z',
+      },
+    ],
+  });
+
+  assert.equal(presence.totals.awake, 1);
+  assert.deepEqual(presence.members.map((member) => member.name), ['builder']);
+  assert.deepEqual(presence.operator, {
+    name: 'keshavrao',
+    awake: true,
+    doing: 'review the customer handoff.',
+    loop: null,
+    last_seen: '2026-07-19T11:59:00.000Z',
+  });
+
+  const text = renderTeamPresence(presence);
+  assert.match(text, /team presence: 1 awake/);
+  assert.match(text, /operator:\n  keshavrao: review the customer handoff\./);
+  assert.doesNotMatch(text, /awake roster:\n  keshavrao:/);
+});
+}
+
+// ---- test/self-drive.test.js ----
+{
+const { handleMissionBlocker } = require('../lib/self-drive');
+
+function harness({ engine = { id: 'codex' }, httpPost, loadSwarloApiKey } = {}) {
+  const rows = [];
+  const events = [];
+  const dialogue = [];
+  let dispatches = 0;
+  const taskDb = {
+    open: () => ({}),
+    workspaceRoot: (root) => root,
+    listTasks: () => rows,
+    withTaskDisplayRefs: (tasks) => tasks.map((task, index) => ({ ...task, display_id: `CLI-${index + 1}` })),
+    addTask: (_db, input) => {
+      const now = Date.now();
+      const task = { id: `task-${rows.length + 1}`, status: 'open', created_at: now, updated_at: now, ...input };
+      rows.push(task);
+      return { id: task.id, inserted: true };
+    },
+    getTask: (_db, id) => rows.find((row) => row.id === id),
+    reopenTask: (_db, { id, metadata }) => {
+      const row = rows.find((item) => item.id === id);
+      row.status = 'open';
+      row.claimed_by = null;
+      row.done_at = null;
+      row.updated_at = Date.now();
+      row.metadata = { ...row.metadata, ...metadata };
+      return { reopened: true, row };
+    },
+    noteTask: (_db, note) => {
+      dialogue.push(note);
+      return { noted: true };
+    },
+    claimTask: (_db, { id, claimedBy }) => {
+      const row = rows.find((item) => item.id === id);
+      row.status = 'claimed';
+      row.claimed_by = claimedBy;
+      return { claimed: true, row };
+    },
+  };
+  const deps = {
+    taskDb,
+    resolveEngineForRole: () => engine,
+    createAgentWorktree: () => ({ path: '/tmp/self-drive-worktree' }),
+    dispatchToEngine: () => { dispatches += 1; return { exitCode: 0 }; },
+    // The run record and engine health have their own test; keep this one
+    // off the disk.
+    recordDispatchOutcome: () => null,
+    // Never hit the real swarlo hub from tests: default to a no-key stub
+    // (postBlockerToFleet short-circuits before any network call).
+    loadSwarloApiKey: loadSwarloApiKey || (() => null),
+    httpPost: httpPost || (() => { throw new Error('unexpected network call in test'); }),
+  };
+  const mission = { id: 'mission-1', objective: 'ship reliable missions', status: 'paused', receipt_path: 'atris/runs/tick.json' };
+  const run = (stopReason = 'repeated-error:runner-failed') => handleMissionBlocker({
+    mission,
+    stopReason,
+    workspaceRoot: '/tmp/workspace',
+    appendEvent: (type, payload) => events.push({ type, payload }),
+  }, deps);
+  return { rows, events, dialogue, run, dispatches: () => dispatches };
+}
+
+test('blocker tasks use short plain titles and keep full context in dialogue', () => {
+  const h = harness();
+  h.run('repeated-error:runner-failed-because-the-provider-returned-an-unexpected-response');
+  const task = h.rows[0];
+  assert.equal(task.title.startsWith('get '), true);
+  assert.equal(task.title.includes('"'), false);
+  assert.equal(task.title.includes('Evidence:'), false);
+  assert.ok(task.title.length < 90, task.title);
+  assert.equal(task.metadata.mission_objective, 'ship reliable missions');
+  assert.equal(task.metadata.stop_reason, 'repeated-error:runner-failed-because-the-provider-returned-an-unexpected-response');
+  assert.equal(task.metadata.evidence, 'atris/runs/tick.json');
+  assert.match(h.dialogue[0].content, /Mission objective: ship reliable missions/);
+  assert.match(h.dialogue[0].content, /Stop reason: repeated-error:runner-failed/);
+  assert.match(h.dialogue[0].content, /Evidence: atris\/runs\/tick.json/);
+});
+
+test('dedup returns the existing open blocker task', () => {
+  const h = harness();
+  const first = h.run();
+  const second = h.run();
+  assert.equal(second.taskId, first.taskId);
+  assert.equal(second.reason, 'existing blocker task');
+  assert.equal(h.rows.length, 1);
+  assert.equal(h.dispatches(), 1);
+  assert.equal(h.events.filter((event) => event.type === 'mission_blocker_task_filed').length, 1);
+});
+
+test('refiling reopens the most recent closed blocker instead of creating another row', () => {
+  const h = harness();
+  const metadata = {
+    mission_id: 'mission-1',
+    mission_blocker_class: 'repeated-error:runner-failed',
+  };
+  h.rows.push(
+    { id: 'older', status: 'done', created_at: 10, updated_at: 20, metadata },
+    { id: 'newer', status: 'failed', created_at: 30, updated_at: 40, metadata },
+  );
+
+  const result = h.run();
+
+  assert.equal(result.taskId, 'CLI-2');
+  assert.equal(result.dispatched, true);
+  assert.equal(h.rows.length, 2);
+  assert.equal(h.rows[0].status, 'done');
+  assert.equal(h.rows[1].status, 'claimed');
+  assert.equal(h.dialogue[0].content.startsWith('Mission blocker reopened.'), true);
+  assert.deepEqual(h.events.map(event => event.type), [
+    'mission_blocker_task_reopened',
+    'mission_blocker_dispatched',
+  ]);
+});
+
+test('new blocker source keys do not include closed-row counts', () => {
+  const h = harness({ engine: null });
+  h.run();
+  assert.equal(h.rows[0].sourceKey, 'mission-blocker:mission-1:repeated-error:runner-failed');
+});
+
+test('human-blocking reasons do not file or dispatch tasks', () => {
+  const h = harness();
+  const result = h.run('auth-required');
+  assert.deepEqual(result, { taskId: null, dispatched: false, engine: null, reason: 'human-blocking' });
+  assert.equal(h.rows.length, 0);
+  assert.equal(h.dispatches(), 0);
+});
+
+test('stopped missions do not file or dispatch blocker tasks', () => {
+  const h = harness();
+  const result = handleMissionBlocker({
+    mission: { id: 'mission-stopped', objective: 'already stopped', status: 'stopped' },
+    stopReason: 'runner-failed',
+    workspaceRoot: '/tmp/workspace',
+  }, {
+    taskDb: {
+      open: () => { throw new Error('task db should not open for a stopped mission'); },
+    },
+  });
+  assert.deepEqual(result, { taskId: null, dispatched: false, engine: null, reason: 'stop condition met' });
+});
+
+test('no ready engine leaves the blocker filed', () => {
+  const h = harness({ engine: null });
+  const result = h.run();
+  assert.equal(result.dispatched, false);
+  assert.equal(result.reason, 'no ready executor engine');
+  assert.equal(h.rows[0].status, 'open');
+});
+
+test('no engine + fleet post succeeds escalates to swarlo and appends event', () => {
+  let calledWith = null;
+  const h = harness({
+    engine: null,
+    loadSwarloApiKey: () => 'test-key',
+    httpPost: (url, opts) => {
+      calledWith = { url, opts };
+      return { ok: true, status: 201, body: '{"post_id":"p1"}' };
+    },
+  });
+  const result = h.run();
+  assert.equal(result.dispatched, false);
+  assert.equal(result.fleet_posted, true);
+  assert.equal(result.reason, 'no ready executor engine; escalated to fleet');
+  assert.ok(calledWith.url.includes('/channels/escalations/posts'));
+  assert.ok(calledWith.opts.headers.Authorization.includes('test-key'));
+  assert.deepEqual(h.events.map((event) => event.type), [
+    'mission_blocker_task_filed',
+    'mission_blocker_fleet_escalated',
+  ]);
+  const escalated = h.events.find((event) => event.type === 'mission_blocker_fleet_escalated');
+  assert.equal(escalated.payload.channel, 'escalations');
+  assert.ok(escalated.payload.task_id);
+  assert.ok(escalated.payload.blocker_class);
+});
+
+test('no engine + fleet post fails (hub down) does not throw and reports fleet_posted false', () => {
+  const h = harness({
+    engine: null,
+    loadSwarloApiKey: () => 'test-key',
+    httpPost: () => { throw new Error('connect ECONNREFUSED'); },
+  });
+  const result = h.run();
+  assert.equal(result.dispatched, false);
+  assert.equal(result.fleet_posted, false);
+  assert.equal(result.reason, 'no ready executor engine');
+  assert.equal(h.events.some((event) => event.type === 'mission_blocker_fleet_escalated'), false);
+});
+
+test('engine ready never attempts a fleet post', () => {
+  let called = false;
+  const h = harness({
+    engine: { id: 'codex' },
+    loadSwarloApiKey: () => 'test-key',
+    httpPost: () => { called = true; return { ok: true, status: 201, body: '{}' }; },
+  });
+  h.run();
+  assert.equal(called, false);
+});
+
+test('ready executor receives the claimed blocker task', () => {
+  const h = harness();
+  const result = h.run();
+  assert.equal(result.dispatched, true);
+  assert.equal(result.engine, 'codex');
+  assert.equal(h.rows[0].status, 'claimed');
+  assert.equal(h.dispatches(), 1);
+  assert.deepEqual(h.events.map((event) => event.type), [
+    'mission_blocker_task_filed',
+    'mission_blocker_dispatched',
+  ]);
+});
+}
+
+// ---- test/roster-team-tables.test.js ----
+{
+// atris engine roster and atris team print plain aligned tables: a header
+// row, two spaces between columns, no pipes. atris team marks a member
+// "working now" from live engine runs read through one ps call.
+
+const { renderTable } = require('../lib/text-table');
+const { listLiveEngineRuns, liveEngineRuns, parseEngineProcess, parsePsLine, shortElapsed, splitArgs } = require('../lib/engine-processes');
+const { attachStaleModels } = require('../lib/roster-stale');
+const { renderRosterReport } = require('../commands/engine');
+
+// --- the table ---------------------------------------------------------------
+
+test('a table aligns columns two spaces apart under a header, with extra cell lines underneath', () => {
+  const out = renderTable(
+    [{ header: 'JOB' }, { header: 'LEADS' }, { header: 'MAX' }],
+    [['review', ['codex · gpt-6.1-sol', '(medium effort)'], '20 min'], ['search', 'claude · haiku 4.5', '-']],
+    { width: 100 },
+  );
+  assert.equal(out, [
+    'JOB     LEADS                MAX',
+    'review  codex · gpt-6.1-sol  20 min',
+    '        (medium effort)',
+    'search  claude · haiku 4.5   -',
+  ].join('\n'));
+  assert.ok(!out.includes('|'));
+});
+
+test('only a clip column shrinks to fit, ending in an ellipsis; a wrap column carries on underneath', () => {
+  const columns = [{ header: 'MEMBER' }, { header: 'DOING', clip: true }, { header: 'LAST' }];
+  const clipped = renderTable(columns, [['backend-independent-validator', 'second-round review of a long diff', '1m']], { width: 50 });
+  const row = clipped.split('\n')[1];
+  assert.ok(row.length <= 50, row);
+  assert.match(row, /^backend-independent-validator  second-round\S*…  1m$/);
+
+  const wrapped = renderTable([{ header: 'JOB' }, { header: 'NOTE', wrap: true }], [['build', 'not ready, falls back to build']], { width: 24 });
+  assert.deepEqual(wrapped.split('\n'), ['JOB    NOTE', 'build  not ready, falls', '       back to build']);
+});
+
+// --- live engine runs --------------------------------------------------------
+
+// Lines as `ps -axo pid=,ppid=,etime=,command=` prints them on this Mac.
+const PS = [
+  '  500     1  02:39:31 /Users/k/arena/atrisos-backend/venv/bin/python -u /Users/k/arena/atrisos-backend/scripts/orchestrator.py --loop --interval 60',
+  '31162 31146     06:18 devin -p --permission-mode dangerous --model swe-2-max -- You are the night shift for the Atris backend. You have this one run, with no human awake, to land ONE real, verified improvement.\\012\\012Working tree: /tmp/night',
+  '33648 31131     13:24 node /opt/homebrew/bin/codex exec --cd /Users/k/night-2026-10-01-0 --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m gpt-5.6-sol -o /tmp/x You are the night shift for the Atris backend.',
+  '33654 33648     13:24 /opt/homebrew/lib/node_modules/@openai/codex/node_modules/@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex exec --cd /Users/k/night-2026-10-01-0 --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m gpt-5.6-sol -o /tmp/x You are the night shift for the Atris backend.',
+  '40001 40000     01:05 node /Users/keshavrao/.bun/bin/codex exec --ephemeral -m gpt-6.1-sol -c model_reasoning_effort=medium -s read-only -o /tmp/review2-3972.md You are acting as backend-independent-validator. Second-round review of git diff origin/master...HEAD for PR 3972',
+  '40002 40001     01:05 /Users/keshavrao/.bun/install/global/node_modules/@openai/codex/vendor/codex exec --ephemeral -m gpt-6.1-sol -c model_reasoning_effort=medium -s read-only -o /tmp/review2-3972.md You are acting as backend-independent-validator. Second-round review of git diff origin/master...HEAD for PR 3972',
+  '41000     1     00:40 claude --dangerously-skip-permissions',
+  '42000     1     00:01 ps -axo pid=,ppid=,etime=,command=',
+].join('\n');
+
+test('ps lines parse into pid, parent, elapsed seconds, and the command', () => {
+  assert.deepEqual(parsePsLine('31162 31146     06:18 devin -p x'), { pid: 31162, ppid: 31146, elapsed_seconds: 378, command: 'devin -p x' });
+  assert.equal(parsePsLine('1 0 1-02:03:04 x').elapsed_seconds, 93784);
+  assert.equal(shortElapsed(30), 'now');
+  assert.equal(shortElapsed(378), '6m');
+  assert.equal(shortElapsed(7200), '2h');
+  assert.equal(shortElapsed(200000), '2d');
+});
+
+test('one ps read finds each real run once, with its member, engine, model, and what it is doing', () => {
+  const runs = listLiveEngineRuns({ runPs: () => ({ status: 0, stdout: PS }), selfPid: 42000 });
+  assert.equal(runs.length, 3, JSON.stringify(runs, null, 2));
+  const [review, devin, night] = runs;
+  assert.deepEqual(
+    [review.member, review.engine, review.model, review.effort, review.elapsed_seconds],
+    ['backend-independent-validator', 'codex', 'gpt-6.1-sol', 'medium', 65],
+  );
+  assert.equal(review.doing, 'Second-round review of git diff origin/master...HEAD for PR 3972');
+  // The node wrapper and the native binary are one run: the child is kept.
+  assert.equal(review.pid, 40002);
+  assert.equal(night.pid, 33654);
+  assert.deepEqual([night.member, night.engine, night.model], [null, 'codex', 'gpt-5.6-sol']);
+  assert.match(night.doing, /^You are the night shift for the Atris backend\.$/);
+  assert.deepEqual([devin.member, devin.engine, devin.model], [null, 'devin', 'swe-2-max']);
+  // ps writes a newline as \012; the prompt reads as one line.
+  assert.match(devin.doing, /verified improvement\. Working tree: \/tmp\/night$/);
+  assert.ok(!runs.some((run) => run.pid === 500), 'the orchestrator daemon is not a run');
+  assert.ok(!runs.some((run) => run.pid === 41000), 'an interactive claude is a person, not a run');
+});
+
+test('a dispatcher above a run is hidden, and an unnamed child takes its member', () => {
+  const entries = [
+    { pid: 10, ppid: 1, elapsed_seconds: 100, command: 'node /usr/local/bin/atris engine dispatch T-1 --engine codex' },
+    { pid: 11, ppid: 10, elapsed_seconds: 99, command: '/bin/zsh -c codex exec -m gpt-6.1-sol fix it' },
+    { pid: 12, ppid: 11, elapsed_seconds: 99, command: 'codex exec -m gpt-6.1-sol fix the flaky test' },
+    { pid: 20, ppid: 1, elapsed_seconds: 50, command: 'claude -p You are acting as executor. Build the table' },
+    { pid: 21, ppid: 20, elapsed_seconds: 40, command: 'codex exec -s read-only check the diff' },
+    { pid: 30, ppid: 1, elapsed_seconds: 10, command: 'node /x/bin/atris.js engine roster' },
+  ];
+  const runs = liveEngineRuns(entries, { selfPid: 0 });
+  assert.deepEqual(runs.map((run) => [run.pid, run.engine, run.member]), [[21, 'codex', 'executor'], [12, 'codex', null]]);
+  assert.equal(runs[0].doing, 'check the diff');
+  assert.equal(runs[1].doing, 'fix the flaky test');
+});
+
+test('a prompt that mentions the orchestrator is still a run; only the orchestrator program is skipped', () => {
+  const run = parseEngineProcess({ pid: 7, ppid: 1, elapsed_seconds: 30, command: 'codex exec You are acting as validator. Review orchestrator.py' });
+  assert.deepEqual([run.engine, run.member, run.doing], ['codex', 'validator', 'Review orchestrator.py']);
+  assert.equal(parseEngineProcess({ pid: 8, ppid: 1, elapsed_seconds: 30, command: 'node /x/bin/orchestrator.js codex exec fix it' }), null);
+  assert.equal(parseEngineProcess({ pid: 9, ppid: 1, elapsed_seconds: 30, command: '/usr/local/bin/orchestrator --loop' }), null);
+});
+
+test('two separate processes asking the same thing are two runs; only a wrapper and its own child fold', () => {
+  const command = 'codex exec -m gpt-6.1-sol You are acting as validator. Review the diff';
+  const runs = liveEngineRuns([
+    { pid: 50, ppid: 1, elapsed_seconds: 20, command },
+    { pid: 60, ppid: 2, elapsed_seconds: 10, command },
+    { pid: 70, ppid: 1, elapsed_seconds: 5, command: `node /x/bin/${command}` },
+    { pid: 71, ppid: 70, elapsed_seconds: 5, command: `/x/vendor/${command}` },
+  ], { selfPid: 0 });
+  assert.deepEqual(runs.map((run) => run.pid), [71, 60, 50]);
+});
+
+test('settings are read only before the prompt; flag words inside a prompt stay in the prompt', () => {
+  const dashed = parseEngineProcess({ pid: 1, ppid: 0, elapsed_seconds: 1, command: 'codex exec -- You are acting as validator. Fix --model parsing and --effort high' });
+  assert.deepEqual([dashed.model, dashed.effort, dashed.doing], [null, null, 'Fix --model parsing and --effort high']);
+  const bare = parseEngineProcess({ pid: 2, ppid: 0, elapsed_seconds: 1, command: 'codex exec -m gpt-6.1-sol -c model_reasoning_effort=high Fix --model parsing' });
+  assert.deepEqual([bare.model, bare.effort, bare.doing], ['gpt-6.1-sol', 'high', 'Fix --model parsing']);
+  const devin = parseEngineProcess({ pid: 3, ppid: 0, elapsed_seconds: 1, command: 'devin -p --model swe-2-max -- rename --model to --engine' });
+  assert.deepEqual([devin.model, devin.doing], ['swe-2-max', 'rename --model to --engine']);
+  // claude takes its settings after the prompt, in the shape atris launches.
+  const claude = parseEngineProcess({ pid: 4, ppid: 0, elapsed_seconds: 1, command: 'claude -p You are acting as executor. Fix --model parsing --model claude-opus-5-5 --effort high --allowedTools Bash,Read' });
+  assert.deepEqual([claude.model, claude.effort, claude.doing], ['claude-opus-5-5', 'high', 'Fix --model parsing']);
+  const loose = parseEngineProcess({ pid: 5, ppid: 0, elapsed_seconds: 1, command: 'claude -p You are acting as executor. Fix --model parsing' });
+  assert.deepEqual([loose.model, loose.effort, loose.doing], [null, null, 'Fix --model parsing']);
+});
+
+test('Atris Fast, Composer, and Command Code runs show under the names the roster uses', () => {
+  const fast = parseEngineProcess({ pid: 1, ppid: 0, elapsed_seconds: 1, command: 'node /Users/k/.local/bin/ax --fast You are acting as executor. Fix the footer' });
+  assert.deepEqual([fast.engine, fast.model, fast.member, fast.doing], ['atris-fast', 'atris:fast', 'executor', 'Fix the footer']);
+  const cmd = parseEngineProcess({ pid: 2, ppid: 0, elapsed_seconds: 1, command: 'node /opt/homebrew/bin/cmd -p You are acting as researcher. Find the docs' });
+  assert.deepEqual([cmd.engine, cmd.model, cmd.member, cmd.doing], ['commandcode', null, 'researcher', 'Find the docs']);
+  const pkg = parseEngineProcess({ pid: 3, ppid: 0, elapsed_seconds: 1, command: 'node /opt/homebrew/lib/node_modules/command-code/dist/index.mjs -p tidy up' });
+  assert.equal(pkg.engine, 'commandcode');
+  // A chat, doctor, or bare call is a person at a terminal, not a run.
+  for (const command of ['ax --rapid --chat', 'ax --fast --doctor', 'ax --approvals', 'ax --fast', 'cmd', 'cmd --help']) {
+    assert.equal(parseEngineProcess({ pid: 4, ppid: 0, elapsed_seconds: 1, command }), null, command);
+  }
+});
+
+test('one splitter separates settings from the prompt for every engine', () => {
+  const cases = [
+    ['claude', 'claude -p -- Document --model opus --effort high', { flags: [['-p', true]], prompt: 'Document --model opus --effort high', dashed: true }],
+    ['claude', 'claude -- Explain the -p flag', { flags: [], prompt: 'Explain the -p flag', dashed: true }],
+    ['claude', 'claude -p --model claude-opus-5-5 Fix it', { flags: [['-p', true], ['--model', 'claude-opus-5-5']], prompt: 'Fix it', dashed: false }],
+    ['commandcode', 'cmd -- Explain the --print flag', { flags: [], prompt: 'Explain the --print flag', dashed: true }],
+    ['atris-fast', 'ax --fast Fix --doctor parsing', { flags: [['--fast', true]], prompt: 'Fix --doctor parsing', dashed: false }],
+    ['codex', 'codex exec -- Fix --model parsing', { command: ['exec'], flags: [], prompt: 'Fix --model parsing', dashed: true }],
+    ['codex', 'codex exec -m gpt-6.1-sol -c model_reasoning_effort=high Fix --model parsing',
+      { command: ['exec'], flags: [['-m', 'gpt-6.1-sol'], ['-c', 'model_reasoning_effort=high']], prompt: 'Fix --model parsing', dashed: false }],
+    ['devin', 'devin -p --model swe-2-max -- rename --model', { flags: [['-p', true], ['--model', 'swe-2-max']], prompt: 'rename --model', dashed: true }],
+    ['opencode', 'opencode run --variant=high tidy up', { command: ['run'], flags: [['--variant', 'high']], prompt: 'tidy up', dashed: false }],
+  ];
+  for (const [engine, line, expected] of cases) {
+    const split = splitArgs(engine, line.split(' ').slice(1));
+    assert.deepEqual(
+      { command: split.command, flags: split.flags, prompt: split.prompt.join(' '), dashed: split.dashed },
+      { command: [], ...expected },
+      line,
+    );
+  }
+});
+
+test('flag words inside a prompt never make a run headless, hide it, or set its model', () => {
+  const run = (command) => parseEngineProcess({ pid: 1, ppid: 0, elapsed_seconds: 1, command });
+  const documented = run('claude -p -- Document --model opus --effort high');
+  assert.deepEqual([documented.model, documented.effort, documented.doing], [null, null, 'Document --model opus --effort high']);
+  const doctor = run('ax --fast Fix --doctor parsing');
+  assert.deepEqual([doctor.engine, doctor.doing], ['atris-fast', 'Fix --doctor parsing']);
+  assert.equal(run('claude -- Explain the -p flag'), null);
+  assert.equal(run('cmd -- Explain the --print flag'), null);
+  // Settings after a prompt count only when they read as real settings to the end.
+  const tail = run('claude -p --verbose Fix it --model claude-opus-5-5 --no-session-persistence');
+  assert.deepEqual([tail.model, tail.doing], ['claude-opus-5-5', 'Fix it']);
+  const prose = run('claude -p Fix the --model flag so it reads --model parsing');
+  assert.deepEqual([prose.model, prose.doing], [null, 'Fix the --model flag so it reads --model parsing']);
+});
+
+test('a launch with a flag nobody knows is still a row, with the model left unknown', () => {
+  const run = (command) => parseEngineProcess({ pid: 1, ppid: 0, elapsed_seconds: 1, command });
+  const grok = run('grok --brand-new-flag fast --model grok-4.7 -p You are acting as validator. Check the diff');
+  assert.deepEqual([grok.engine, grok.model, grok.member, grok.doing], ['grok', null, 'validator', 'Check the diff']);
+  const claude = run('claude --new-thing on -p Fix the footer');
+  assert.deepEqual([claude.engine, claude.model, claude.doing], ['claude', null, 'Fix the footer']);
+  // An interactive session still looks like one.
+  assert.equal(run('claude'), null);
+  assert.equal(run('codex resume'), null);
+  assert.equal(run('cursor-agent'), null);
+  // The codex watchdog is atris's wrapper, not codex.
+  assert.equal(run('node /x/scripts/det/codex-watchdog.js --startup-deadline 90 -- sh -c codex exec fix'), null);
+});
+
+test('a ps that fails or throws means no runs, never an error', () => {
+  assert.deepEqual(listLiveEngineRuns({ runPs: () => ({ status: 1, stdout: '' }) }), []);
+  assert.deepEqual(listLiveEngineRuns({ runPs: () => { throw new Error('no ps'); } }), []);
+  assert.equal(parseEngineProcess({ pid: 1, ppid: 0, command: 'opencode serve' }), null);
+  assert.equal(parseEngineProcess({ pid: 1, ppid: 0, command: 'opencode run fix it' }).doing, 'fix it');
+});
+
+// --- the roster table keeps the outdated-model flags --------------------------
+
+function view(engine, model, effort = '') {
+  return { engine, model, model_source: 'roster', effort, text: `${engine} (${model})` };
+}
+
+function staleReport() {
+  const worker = (engine, model, extra = {}) => ({ engine, model, status: 'backup', why: '', runs: view(engine, model, extra.effort || ''), ...extra });
+  return {
+    jobs: [
+      {
+        job: 'review',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        pick: { engine: 'codex', model: 'gpt-6-astra' },
+        status: 'picked',
+        lead: 'first',
+        now_runs: view('codex', 'gpt-6-astra', 'medium'),
+        workers: [
+          worker('codex', 'gpt-6-astra', { status: 'leads', effort: 'medium', max_seconds: 1200, prep: 'search', line: 11 }),
+          worker('claude', 'claude-opus-5', { line: 12 }),
+          worker('grok', 'grok-4.7-build-fast', { line: 13, until: '2026-10-24' }),
+        ],
+      },
+      {
+        job: 'hard problem',
+        from: 'all projects',
+        file: '~/.atris/ROSTER.md',
+        pick: { engine: 'codex', model: 'gpt-6.1-sol' },
+        status: 'picked',
+        lead: 'first',
+        now_runs: view('codex', 'gpt-6.1-sol'),
+        workers: [worker('codex', 'gpt-6.1-sol', { status: 'leads', line: 15, verified: '2026-08-15' })],
+      },
+    ],
+    team: [{ member: 'orb', job: 'review', engine: 'claude', model: 'claude-opus-4-6', source: 'file', file: '~/.atris/ROSTER.md' }],
+    expiring: [],
+    warnings: [],
+  };
+}
+
+test('the roster table flags an outdated lead, an outdated backup, and an old pin, and keeps every backup', () => {
+  const catalog = { codex: ['gpt-6.1-sol', 'gpt-6-astra'], claude: ['opus 5.5', 'opus 5', 'opus 4.6'] };
+  const report = attachStaleModels(staleReport(), { catalog, runs: [], now: new Date(2026, 8, 30, 12) });
+  const out = renderRosterReport(report, { width: 200 });
+  const lines = out.split('\n');
+  assert.equal(lines[0], 'jobs, from ~/.atris/ROSTER.md');
+  assert.match(lines[1], /^JOB +LEADS +BACKUP +MAX +UNTIL +NOTE$/);
+  assert.match(lines[2], /^review +codex · gpt-6-astra +claude · opus 5 +20 min +- +prep: search, newer gpt-6\.1-sol out, backup newer opus 5\.5 out$/);
+  assert.match(lines[3], /^ +\(medium effort\) +grok · grok 4\.7 fast \(until oct 24\)$/);
+  assert.match(lines[4], /^hard problem +codex · gpt-6\.1-sol +none +- +- +pin 46 days old$/);
+  // The full lines with their fix commands still print under the table.
+  assert.match(out, /^review: codex runs gpt-6-astra, newer gpt-6\.1-sol is available\. renew: atris engine assign review codex/m);
+  assert.match(out, /^MEMBER +JOB +ENGINE · MODEL +SOURCE$/m);
+  assert.match(out, /^orb +review +claude · opus 4\.6 \(newer opus 5\.5 out\) +~\/\.atris\/ROSTER\.md$/m);
+  assert.ok(!out.includes('|'));
+});
+}
+
+// ---- test/member-task-pick.test.js ----
+{
+const taskDb = require('../lib/task-db');
+const { claimTaskForMember, jobForTask, pickTaskForMember, taskObjective } = require('../lib/member-task-pick');
+
+function withProject(fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-pick-'));
+  taskDb.close();
+  const db = taskDb.open(path.join(dir, 'tasks.db'));
+  const ws = taskDb.workspaceRoot(dir);
+  let clock = 1000;
+  const add = (title, opts = {}) => {
+    const { id } = taskDb.addTask(db, { title, workspaceRoot: ws, ...opts });
+    db.prepare('UPDATE tasks SET created_at = ? WHERE id = ?').run(clock += 1000, id);
+    return id;
+  };
+  try {
+    fn({ db, ws, add });
+  } finally {
+    taskDb.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('picks the oldest open build task and claims it for the member', () => {
+  withProject(({ db, ws, add }) => {
+    const oldest = add('Fix the flaky clock test', { metadata: { objective: 'The clock test fails one run in five.' } });
+    add('Add a retry to the uploader');
+    const got = claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' });
+    assert.equal(got.task.id, oldest);
+    assert.equal(got.task.status, 'claimed');
+    assert.equal(got.task.claimed_by, 'executor');
+    assert.equal(got.objective, 'Fix the flaky clock test. The clock test fails one run in five.');
+    assert.equal(taskDb.getTask(db, oldest).claimed_by, 'executor');
+  });
+});
+
+test('skips needs-human, claimed, and billing tasks', () => {
+  withProject(({ db, ws, add }) => {
+    add('Pick the launch price', { tag: 'needs-human' });
+    add('Decide the copy', { metadata: { tags: ['needs-human'] } });
+    add('Already being built', { status: 'claimed', claimedBy: 'someone' });
+    add('Refund the duplicate charge', { tag: 'billing' });
+    const fits = add('Rename the stale flag');
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'build' }).id, fits);
+  });
+});
+
+test('matches the member job: review and search tasks go to their members', () => {
+  withProject(({ db, ws, add }) => {
+    const build = add('Wire the new flag');
+    const review = add('Review the uploader change', { tag: 'review' });
+    const search = add('Research how other tools page results');
+    assert.equal(jobForTask({ title: 'Review the uploader change' }), 'review');
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'review' }).id, review);
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'search' }).id, search);
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'build' }).id, build);
+  });
+});
+
+test('returns null when nothing fits so the caller falls back', () => {
+  withProject(({ db, ws, add }) => {
+    assert.equal(claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' }), null);
+    add('Ship the invoice email', { tag: 'payments' });
+    add('Hold for owner', { tag: 'needs-human' });
+    assert.equal(claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' }), null);
+  });
+});
+
+test('objective is just the title when the task has no body', () => {
+  assert.equal(taskObjective({ title: 'Rename the flag', metadata: {} }), 'Rename the flag');
+});
+
+test('objective with a body stays on one line so mission start accepts it', () => {
+  const objective = taskObjective({
+    title: 'Read README.md and report the documented upload retry policy',
+    metadata: { body: 'Confirm uploads retry three times\nbefore reporting failure.' },
+  });
+  assert.equal(objective, 'Read README.md and report the documented upload retry policy. Confirm uploads retry three times before reporting failure.');
+  assert.doesNotMatch(objective, /[\n\r]/);
+});
+
+test('skips tasks protected by a declared phrase in the body or a denied tag in metadata', () => {
+  withProject(({ db, ws, add }) => {
+    add('Tune the landing gate', { metadata: { objective: 'Protected lane: a human accepts this one.' } });
+    add('Rotate the shared token', { metadata: { tags: ['security'] } });
+    add('Wire the stripe webhook');
+    const ok = add('Add a retry to the uploader');
+    const got = claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' });
+    assert.equal(got.task.id, ok);
+  });
+});
+
+test('a claim that throws is released, not stranded', () => {
+  withProject(({ db, ws, add }) => {
+    const id = add('Add a retry to the uploader');
+    const failing = {
+      ...taskDb,
+      claimTask: (d, args) => { taskDb.claimTask(d, args); throw new Error('event write failed'); },
+    };
+    assert.throws(() => claimTaskForMember(failing, db, { workspaceRoot: ws, member: 'executor', job: 'build' }), /event write failed/);
+    const row = taskDb.getTask(db, id);
+    assert.equal(row.claimed_by, null);
+    assert.equal(row.status, 'open');
+  });
+});
+
+test('skips a protected note in any text field and a denied tag written in the title', () => {
+  withProject(({ db, ws, add }) => {
+    add('Tidy the upload copy', { metadata: { objective: 'Shorter wording.', details: 'Protected lane: a human accepts this one.' } });
+    add('Rotate keys #security');
+    const ok = add('Add a retry to the uploader');
+    const got = claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' });
+    assert.equal(got.task.id, ok);
+  });
+});
+
+test('skips needs-human and decision tags written in metadata', () => {
+  withProject(({ db, ws, add }) => {
+    add('Pick the pricing copy', { metadata: { tag: 'needs-human' } });
+    add('Choose the launch date', { metadata: { tags: ['decision'] } });
+    const ok = add('Add a retry to the uploader');
+    const got = claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' });
+    assert.equal(got.task.id, ok);
+  });
+});
+
+test('skips a task whose required check is prose that cannot be run', () => {
+  withProject(({ db, ws, add }) => {
+    add('Polish the docs', { metadata: { verify: 'looks good to a reader' } });
+    const ok = add('Add a retry to the uploader', { metadata: { verify: 'node --test test/upload.test.js' } });
+    const got = claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build' });
+    assert.equal(got.task.id, ok);
+  });
+});
+
+test('requireCheck skips tasks with no check or a prose check, and finds nothing when none has one', () => {
+  withProject(({ db, ws, add }) => {
+    add('Tidy the readme');
+    add('Polish the docs', { metadata: { verify: 'looks good to a reader' } });
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'build', requireCheck: true }), null);
+    assert.equal(claimTaskForMember(taskDb, db, { workspaceRoot: ws, member: 'executor', job: 'build', requireCheck: true }), null);
+    const ok = add('Add a retry to the uploader', { metadata: { verify: 'node --test test/upload.test.js' } });
+    assert.equal(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'build', requireCheck: true }).id, ok);
+    assert.notEqual(pickTaskForMember(taskDb, db, { workspaceRoot: ws, job: 'build' }).id, ok, 'without the flag a task with no check still fits');
+  });
+});
+}
+
+// ---- test/engine-autoland-validation.test.js ----
+{
+const {
+  engineAnswerValidationLine,
+  runEngineAnswerValidation,
+} = require('../commands/autoland');
+const {
+  MAX_AUTOMATIC_VALIDATIONS_PER_TICK,
+  VALIDATION_SCHEMA,
+  validateRecentAskReceipts,
+} = require('../lib/engine-validate');
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-engine-autoland-validation-'));
+}
+
+function answered(engine = 'codex', overrides = {}) {
+  return {
+    engine,
+    model: `${engine}-test`,
+    prompt: `question for ${engine}`,
+    label: `${engine}-answer`,
+    status: 'answered',
+    ok: true,
+    stdout: `answer from ${engine}`,
+    stderr: '',
+    duration_ms: 1,
+    ...overrides,
+  };
+}
+
+function writeAskReceipt(root, name, { at, status = 'completed', answers = [answered()] } = {}) {
+  const runsDir = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runsDir, { recursive: true });
+  const receiptPath = path.join(runsDir, `engine-ask-${name}.json`);
+  fs.writeFileSync(receiptPath, `${JSON.stringify({
+    schema: 'atris.engine_ask_receipt.v1',
+    at: at || '2026-08-12T20:00:00.000Z',
+    status,
+    answers,
+  }, null, 2)}\n`);
+  return receiptPath;
+}
+
+function validationRows(root) {
+  const filePath = path.join(root, 'atris', 'benchmarks', 'validations.jsonl');
+  if (!fs.existsSync(filePath)) return [];
+  return fs.readFileSync(filePath, 'utf8').trim().split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+function fakePassingReferee(calls = []) {
+  return async (job) => {
+    calls.push(job);
+    return {
+      ok: true,
+      stdout: 'VERDICT: pass\nREASON: the answer addresses the prompt.',
+      stderr: '',
+      duration_ms: 2,
+    };
+  };
+}
+
+test('hourly tick grades an unchecked completed ask receipt', async () => {
+  const root = tempRoot();
+  const calls = [];
+  try {
+    writeAskReceipt(root, 'unchecked');
+    const receipt = {};
+    await runEngineAnswerValidation(root, receipt, {
+      executeAskJob: fakePassingReferee(calls),
+      now: () => new Date('2026-08-12T21:00:00.000Z'),
+    });
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].engine, 'haiku');
+    assert.equal(receipt.engine_answer_validation.graded_receipts, 1);
+    assert.equal(receipt.engine_answer_validation.graded_answers, 1);
+    assert.equal(validationRows(root).length, 1);
+    assert.equal(engineAnswerValidationLine(receipt), 'graded 1 engine answer, scoreboard updated');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hourly validation skips a receipt already covered by the verdict ledger', async () => {
+  const root = tempRoot();
+  let calls = 0;
+  try {
+    writeAskReceipt(root, 'covered');
+    const benchmarksDir = path.join(root, 'atris', 'benchmarks');
+    fs.mkdirSync(benchmarksDir, { recursive: true });
+    fs.writeFileSync(path.join(benchmarksDir, 'validations.jsonl'), `${JSON.stringify({
+      schema: VALIDATION_SCHEMA,
+      source_receipt: 'atris/runs/engine-ask-covered.json',
+      worker_engine: 'codex',
+      verdict: 'pass',
+    })}\n`);
+
+    const summary = await validateRecentAskReceipts(root, {
+      executeAskJob: async () => { calls += 1; },
+    });
+
+    assert.equal(calls, 0);
+    assert.equal(summary.skipped_covered, 1);
+    assert.equal(summary.graded_answers, 0);
+    assert.equal(engineAnswerValidationLine({ engine_answer_validation: summary }), '');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hourly validation skips running and failed ask receipts', async () => {
+  const root = tempRoot();
+  let calls = 0;
+  try {
+    writeAskReceipt(root, 'running', { status: 'running' });
+    writeAskReceipt(root, 'failed', { status: 'failed' });
+
+    const summary = await validateRecentAskReceipts(root, {
+      executeAskJob: async () => { calls += 1; },
+    });
+
+    assert.equal(calls, 0);
+    assert.equal(summary.skipped_status, 2);
+    assert.equal(summary.graded_answers, 0);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hourly validation grades only the three newest candidates', async () => {
+  const root = tempRoot();
+  const calls = [];
+  try {
+    for (let index = 1; index <= 5; index += 1) {
+      writeAskReceipt(root, `candidate-${index}`, {
+        at: `2026-08-12T2${index}:00:00.000Z`,
+        answers: [answered('codex', { label: `answer-${index}` })],
+      });
+    }
+
+    const summary = await validateRecentAskReceipts(root, {
+      executeAskJob: fakePassingReferee(calls),
+    });
+
+    assert.equal(MAX_AUTOMATIC_VALIDATIONS_PER_TICK, 3);
+    assert.equal(summary.attempted_receipts, 3);
+    assert.equal(summary.graded_receipts, 3);
+    assert.equal(calls.length, 3);
+    assert.deepEqual(validationRows(root).map((row) => row.source_receipt), [
+      'atris/runs/engine-ask-candidate-5.json',
+      'atris/runs/engine-ask-candidate-4.json',
+      'atris/runs/engine-ask-candidate-3.json',
+    ]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hourly validation skips haiku worker answers instead of self-grading', async () => {
+  const root = tempRoot();
+  const calls = [];
+  try {
+    writeAskReceipt(root, 'haiku-only', {
+      at: '2026-08-12T22:00:00.000Z',
+      answers: [answered('haiku')],
+    });
+    writeAskReceipt(root, 'mixed', {
+      at: '2026-08-12T21:00:00.000Z',
+      answers: [answered('haiku'), answered('cursor')],
+    });
+
+    const summary = await validateRecentAskReceipts(root, {
+      executeAskJob: fakePassingReferee(calls),
+    });
+
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].prompt, /answer from cursor/);
+    assert.doesNotMatch(calls[0].prompt, /answer from haiku/);
+    assert.equal(summary.skipped_self_grade, 2);
+    assert.equal(summary.graded_answers, 1);
+    assert.equal(summary.notes.length, 2);
+    assert.match(summary.notes[0], /judge never equals worker/);
+    assert.deepEqual(validationRows(root).map((row) => row.worker_engine), ['cursor']);
+
+    const verdictReceipt = fs.readdirSync(path.join(root, 'atris', 'runs'))
+      .find((name) => name.startsWith('validate-'));
+    const verdict = JSON.parse(fs.readFileSync(path.join(root, 'atris', 'runs', verdictReceipt), 'utf8'));
+    assert.deepEqual(verdict.skipped, [{
+      answer_label: 'haiku-answer',
+      worker_engine: 'haiku',
+      reason: 'judge never equals worker',
+    }]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('hourly tick records unsure and survives a referee failure', async () => {
+  const root = tempRoot();
+  try {
+    writeAskReceipt(root, 'referee-failure');
+    const receipt = {};
+
+    await runEngineAnswerValidation(root, receipt, {
+      executeAskJob: async () => { throw new Error('fake referee unavailable'); },
+    });
+
+    assert.equal(receipt.engine_answer_validation.graded_answers, 1);
+    assert.equal(receipt.engine_answer_validation.failures, 0);
+    assert.equal(receipt.engine_answer_validation_error, undefined);
+    assert.equal(validationRows(root)[0].verdict, 'unsure');
+    assert.equal(validationRows(root)[0].reason, 'referee failed (runner error): fake referee unavailable.');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/rating-episodes.test.js ----
+{
+const { DatabaseSync } = require('node:sqlite');
+const { loadSeason } = require('../lib/gm-season');
+const { ratingCommand } = require('../commands/rating');
+
+test('real event history scores one result per claim, handoffs, expiry dates, and structured merges', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rating-episodes-'));
+  const dbPath = path.join(dir, 'tasks.db');
+  const db = new DatabaseSync(dbPath);
+  const now = Date.now(), day = 86400000;
+  try {
+    db.exec(`CREATE TABLE tasks (id TEXT PRIMARY KEY,title TEXT,status TEXT,tag TEXT,workspace_root TEXT,claimed_by TEXT,claimed_at INTEGER,created_at INTEGER,updated_at INTEGER,metadata TEXT);
+      CREATE TABLE task_events (event_id TEXT PRIMARY KEY,task_id TEXT,version INTEGER,workspace_root TEXT,actor TEXT,event_type TEXT,payload TEXT,created_at INTEGER)`);
+    const t = db.prepare('INSERT INTO tasks VALUES (?, ?, ?, NULL, ?, NULL, NULL, ?, ?, ?)');
+    const e = db.prepare('INSERT INTO task_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+    let id = 0;
+    function task(name, events) {
+      t.run(name, name, 'archived', dir, now - 40 * day, now, '{}');
+      events.forEach(([type, actor, payload, at], i) => e.run(String(++id), name, i + 1, dir, actor, type, JSON.stringify(payload), at));
+    }
+    const at = now - day;
+    task('handoff', [['claimed','alpha',{},at], ['claim_released','alpha',{reason:'handoff'},at+1], ['claimed','beta',{},at+2], ['proof_ready','beta',{landing:{merge_commit:'abcdef123456'}},at+3], ['archived','auto',{reason:'old'},at+4]]);
+    task('accepted-after-revision', [['claimed','beta',{},at], ['revision_requested','reviewer',{reason:'redo'},at+1], ['completed','reviewer',{action:'accepted'},at+2]]);
+    task('repeat', [['claimed','alpha',{},at], ['revision_requested','reviewer',{reason:'redo'},at+1], ['reopened','reviewer',{reason:'redo'},at+2], ['archived','auto',{reason:'old'},at+3]]);
+    task('old-expiry', [['claimed','alpha',{},now-40*day], ['claim_expired','auto',{claimed_by:'alpha',lease_until:now-35*day,reason:'lease'},at]]);
+    task('iso-expiry', [['claimed','alpha',{},now-40*day], ['claim_expired','auto',{claimed_by:'alpha',lease_until:new Date(now-35*day).toISOString(),reason:'lease'},at]]);
+    task('new-expiry', [['claimed','alpha',{},at], ['claim_expired','auto',{claimed_by:'alpha',lease_until:at+10,reason:'lease'},at+20], ['archived','auto',{reason:'old'},at+30]]);
+    task('merged-pr', [['claimed','beta',{},at], ['landing','beta',{pull_request:{number:42,state:'merged'}},at+1], ['archived','auto',{reason:'old'},at+2]]);
+    task('fallback-expiry', [['claimed','beta',{},at], ['claim_expired','auto',{claimed_by:'beta',reason:'expired'},at+5]]);
+    task('text', [['claimed','beta',{},at], ['proof_ready','beta',{proof:'merged PR 123 at abcdef123456'},at+1], ['archived','auto',{reason:'no proof'},at+2]]);
+    task('slow', [['claimed','alpha',{},at], ['claim_released','alpha',{reason:'slow'},at+1], ['claimed','beta',{},at+120002]]);
+    task('same', [['claimed','alpha',{},at], ['claim_released','alpha',{reason:'same'},at+1], ['claimed','alpha',{},at+2]]);
+    db.close();
+    const season = loadSeason(dir, {dbPath, now, lastSeen:null});
+    assert.equal(season.error, undefined);
+    const finished = season.outcomes.filter(x => x.kind !== 'took');
+    const results = name => finished.filter(x => x.task_id === name);
+    assert.deepEqual(results('handoff').map(x => [x.member,x.kind]), [['beta','landed']]);
+    assert.deepEqual(results('accepted-after-revision').map(x => x.kind), ['landed']);
+    assert.deepEqual(results('repeat').map(x => x.kind), ['sent_back']);
+    assert.equal(results('old-expiry').length, 0);
+    assert.equal(results('iso-expiry').length, 0);
+    const wider = loadSeason(dir, {dbPath, now, days: 40, lastSeen:null});
+    assert.equal(wider.outcomes.find(x => x.task_id === 'iso-expiry' && x.kind === 'dropped').at, now - 35 * day);
+    assert.deepEqual(results('new-expiry').map(x => [x.member,x.at,x.reason]), [['alpha',at+10,'lease']]);
+    assert.equal(results('merged-pr')[0].kind, 'landed');
+    assert.equal(results('fallback-expiry')[0].at, at+5);
+    assert.deepEqual(results('text').map(x => x.kind), ['abandoned']);
+    assert.equal(results('slow')[0].kind, 'dropped');
+    assert.equal(results('same')[0].kind, 'dropped');
+    let output = '';
+    assert.equal(ratingCommand(['alpha'], {root:dir,season,lineup:null,write:s => output += s}), 0);
+    assert.match(output, /top miss reasons:/);
+    assert.match(output, /1: lease/);
+    assert.equal((output.match(/  1: /g) || []).length, 3);
+    let json = '';
+    ratingCommand(['alpha','--json'], {root:dir,season,lineup:null,write:s => json += s});
+    assert.equal(JSON.parse(json).member.miss_reasons.length, 3);
+  } finally { try { db.close(); } catch {} fs.rmSync(dir, {recursive:true,force:true}); }
+});
+}
+
+// ---- test/dream-cmd--mut-L48-6.test.js ----
+{
+const { dreamCommand } = require('../commands/dream');
+
+test('recent saved wishes are included in the day notes', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dream-recent-wish-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const journal = path.join(root, 'atris', 'logs', '2025');
+  fs.mkdirSync(journal, { recursive: true });
+  fs.writeFileSync(path.join(journal, '2025-01-01.md'), '# Notes\n\nReview the current work.\n');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'wishes.jsonl'), JSON.stringify({
+    ts: '2025-01-01T12:00:00.000Z',
+    kind: 'wish',
+    text: 'Bring the garden notebook to the planning meeting',
+  }) + '\n');
+
+  let prompt = '';
+  await dreamCommand(['--yes'], root, {
+    now: new Date('2025-01-02T00:00:00.000Z'),
+    stamp: '2025-01-02T00:00:00.000Z',
+    log: () => {},
+    runner: async (call) => {
+      prompt = call.prompt;
+      return { ok: true, stdout: JSON.stringify([
+        { title: 'Review the garden plan', why: 'Prepare for the meeting', move: 'Open the garden notebook' },
+        { title: 'Review the current work', why: 'Find the next step', move: 'Read the current notes' },
+      ]) };
+    },
+  });
+
+  assert.equal(prompt.includes('garden notebook to the planning meeting'), true);
+});
+}
+
+// ---- test/dream-cmd--mut-L55-6.test.js ----
+{
+const { dreamCommand } = require('../commands/dream');
+
+test('dream prompt excludes wish events outside the requested window', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-dream-window-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(dir, { recursive: true });
+  const rows = [
+    { id: 'wish-old', n: 1, ts: '2099-01-01T12:00:00.000Z', text: 'obsoletewishmarker', status: 'captured' },
+    { id: 'wish-recent', n: 2, ts: '2099-02-01T12:00:00.000Z', text: 'currentwishmarker', status: 'captured' },
+  ];
+  fs.writeFileSync(path.join(dir, 'wishes.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  let prompt = '';
+  await dreamCommand(['--yes'], root, {
+    stamp: '2099-02-02T00:00:00.000Z',
+    now: new Date('2099-02-02T00:00:00.000Z'),
+    log: () => {},
+    runner: async (call) => {
+      prompt = call.prompt;
+      return { ok: true, stdout: '[]' };
+    },
+  });
+  assert.ok(prompt.includes('currentwishmarker'));
+  assert.equal(prompt.includes('obsoletewishmarker'), false);
+});
+}
+
+// ---- test/dream-cmd--mut-L278-6.test.js ----
+{
+const { dreamCommand } = require('../commands/dream');
+
+test('an unsuccessful model exit reports no answer rather than a startup failure', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-dream-exit-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const logs = path.join(root, 'atris', 'logs', '2099');
+  fs.mkdirSync(logs, { recursive: true });
+  fs.writeFileSync(path.join(logs, '2099-01-01.md'), '# Notes\n\n- shipped a loop\n');
+  const lines = [];
+  await dreamCommand(['--yes'], root, {
+    stamp: '2099-01-02T00:00:00.000Z',
+    runner: async () => ({ ok: false, status: 1, stdout: '', stderr: '' }),
+    log: (line) => lines.push(String(line)),
+  });
+  assert.match(lines.join('\n'), /no dreams tonight:.*answer/i);
+});
+}
+
+// ---- test/engine-watch-cmd--mut-L168-0.test.js ----
+{
+const { runEngineWatchCommand } = require('../commands/engine-watch');
+
+test('running job log age uses the supplied clock', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-log-age-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runs = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const liveLog = path.join(runs, 'sample.live.log');
+  fs.writeFileSync(liveLog, 'working\n');
+  const loggedAt = new Date('2020-01-01T00:00:00.000Z');
+  fs.utimesSync(liveLog, loggedAt, loggedAt);
+  fs.writeFileSync(path.join(runs, 'sample.json'), JSON.stringify({
+    status: 'running',
+    engine: 'codex',
+    pid: 4242,
+    started_at: loggedAt.toISOString(),
+    live_log: path.join('atris', 'runs', 'sample.live.log'),
+  }));
+  const output = [];
+  await runEngineWatchCommand([], root, {
+    nowMs: loggedAt.getTime() + 120000,
+    log: (line) => output.push(String(line)),
+    pidIsAlive: () => true,
+  });
+  assert.match(output.find((line) => line.includes('sample')) || '', /last log\s+2m ago\b/);
+});
+}
+
+// ---- test/lesson-cmd--mut-L79-6.test.js ----
+{
+const { autoResolveLessons } = require('../commands/lesson');
+
+test('resolving an empty lesson list does not create metadata', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-empty-lessons-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'), '# Lessons\n');
+
+  autoResolveLessons(root);
+
+  assert.strictEqual(fs.existsSync(path.join(root, 'atris', 'lessons.json')), false);
+});
+}
+
+// ---- test/search-cmd--mut-L208-7.test.js ----
+{
+const { collectSearchResults } = require('../commands/search');
+
+test('a source filename match is returned even when its contents do not match', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-search-path-only-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'lib'));
+  fs.writeFileSync(path.join(root, 'lib', 'orchard.js'), 'module.exports = 42;\n');
+
+  const result = collectSearchResults(root, 'orchard');
+
+  assert.strictEqual(
+    result.layers.source.fileHits.some(hit => hit.file === 'lib/orchard.js'),
+    true
+  );
+});
+}
+
+// ---- test/live-cmd--mut-L70-6.test.js ----
+{
+const { parseLiveOptions } = require('../commands/live');
+
+test('a business without a local folder keeps the working folder', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-business-file-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = parseLiveOptions(['acme', '--once'], root);
+  assert.strictEqual(options.cwd, root);
+});
+}
+
+// ---- test/live-cmd--mut-L30-1.test.js ----
+{
+const { parseLiveOptions } = require('../commands/live');
+
+test('a leading root flag preserves the chosen workspace folder', (t) => {
+  const room = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-root-option-'));
+  t.after(() => fs.rmSync(room, { recursive: true, force: true }));
+  const root = path.join(room, 'portfolio');
+  fs.mkdirSync(root);
+  const options = parseLiveOptions(['--root', root], room);
+  assert.equal(options.root, root);
+});
+}
+
+// ---- test/report-cmd--mut-L30-4.test.js ----
+{
+const { buildWeekReportData } = require('../commands/report');
+
+test('zero days falls back to a week and includes recent earned xp', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-zero-days-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'career_xp_receipts.jsonl'), `${JSON.stringify({
+    receipt_id: 'recent-earned-xp',
+    outcome: 'accepted',
+    xp: 8,
+    accepted_at: '2026-07-03T12:00:00Z',
+  })}\n`);
+
+  const data = buildWeekReportData(root, {
+    days: 0,
+    now: Date.parse('2026-07-05T12:00:00Z'),
+  });
+
+  assert.equal(data.days, 7, 'zero days should use the default weekly window');
+  assert.equal(data.xp.total, 8, 'the weekly window should retain xp earned two days ago');
+});
+}
+
+// ---- test/one-lap-cmd--mut-L497-6.test.js ----
+{
+const { runOneLap } = require('../commands/one-lap');
+
+test('retrying with the saved verifier does not report a verifier conflict', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lap-saved-verifier-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const verifier = 'node --test';
+  fs.writeFileSync(path.join(state, 'wishes.jsonl'), JSON.stringify({
+    id: 'wish-retry', text: 'fix parser', status: 'delegated',
+    mission_id: 'mission-retry', task_id: 'task-retry', one_lap: true,
+    ts: '2020-01-01T00:00:00Z',
+  }) + '\n');
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+    id: 'mission-retry', objective: 'fix parser', status: 'running',
+    verifier, lane: 'code', runner: 'codex_goal',
+    created_at: '2020-01-01T00:00:00Z',
+  }) + '\n');
+  let result;
+  await runOneLap('fix parser', {
+    root, verifier, quiet: true, onResult(value) { result = value; },
+    ownCli(args) {
+      if (args[0] !== 'task' || args[1] !== 'show') throw new Error('unexpected CLI call');
+      return { status: 0, stdout: JSON.stringify({ id: 'task-retry', title: 'fix parser', status: 'review' }) };
+    },
+    progress() {},
+  });
+  assert.match(result.reason, /Review/);
+});
+}
