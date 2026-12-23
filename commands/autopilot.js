@@ -3170,22 +3170,21 @@ function isLessonResolvedLegacy(lessonLine, cwd) {
   const keywords = slug.split('-').filter(w => w.length > 2);
   if (keywords.length === 0) return false;
 
-  // Grep each named file for any keyword. If at least one file still matches → not resolved.
+  // Scan each named file once for any keyword. If at least one file still matches → not resolved.
   for (const ref of fileRefs) {
     const absPath = path.isAbsolute(ref) ? ref : path.join(cwd, ref);
     if (!fs.existsSync(absPath)) continue; // file deleted = pattern gone
-    for (const kw of keywords) {
-      try {
-        execFileSync('grep', ['-q', '-i', kw, absPath], {
-          cwd,
-          timeout: 5000,
-          stdio: ['ignore', 'ignore', 'ignore']
-        });
-        // grep exited 0 → keyword found → lesson still applies
-        return false;
-      } catch {
-        // grep exited non-zero → keyword not found in this file, continue
-      }
+    const grepArgs = ['-q', '-i', ...keywords.flatMap(kw => ['-e', kw]), '--', absPath];
+    try {
+      execFileSync('grep', grepArgs, {
+        cwd,
+        timeout: 5000,
+        stdio: ['ignore', 'ignore', 'ignore']
+      });
+      // grep exited 0 → keyword found → lesson still applies
+      return false;
+    } catch {
+      // grep exited non-zero → no keyword found in this file, continue
     }
   }
 
@@ -3981,23 +3980,22 @@ function isStillTrue(fact, cwd) {
     if (!fs.existsSync(sourcePath)) return 'stale';
   }
 
-  // Strategy 2: grep the codebase for key terms from the title
-  let grepHits = 0;
-  for (const kw of keywords) {
-    try {
-      execFileSync('grep', ['-r', '-l', '--include=*.js', '--include=*.md', '-m', '1', kw, '.'], {
-        cwd,
-        stdio: ['ignore', 'pipe', 'ignore'],
-        timeout: 10000
-      });
-      grepHits++;
-    } catch {
-      // grep returns non-zero when no match, that's fine
-    }
+  // Strategy 2: grep the codebase once for key terms from the title. Only the
+  // zero/nonzero outcome is used, so one any-pattern scan carries the same signal.
+  const grepArgs = [
+    '-r', '-q', '--include=*.js', '--include=*.md', '-m', '1',
+    ...keywords.flatMap(kw => ['-e', kw]), '--', '.'
+  ];
+  try {
+    execFileSync('grep', grepArgs, {
+      cwd,
+      stdio: ['ignore', 'ignore', 'ignore'],
+      timeout: 10000
+    });
+  } catch {
+    // grep returns non-zero when no keyword matches.
+    return 'stale';
   }
-
-  // If none of the keywords appear in the codebase, it's stale
-  if (grepHits === 0) return 'stale';
 
   // Strategy 3: check git log for recent activity related to the keywords
   let gitHits = 0;
