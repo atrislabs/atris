@@ -17514,3 +17514,776 @@ test('run splits pages into BATCH_SIZE chunks and keeps a short final chunk', as
   assert.strictEqual(uploadedPaths[fileCount - 1], `page-${String(fileCount - 1).padStart(2, '0')}.txt`);
 });
 }
+
+// ---- test/brain--read-text.test.js ----
+{
+const { readText } = require('../commands/brain');
+
+function readTextFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-brain-read-text-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('readText returns the exact text of a normal file', (t) => {
+  const root = readTextFixture(t);
+  const file = path.join(root, 'note.txt');
+  const body = 'first line\nsecond line\ncafé\n';
+  fs.writeFileSync(file, body, 'utf8');
+  assert.strictEqual(readText(file), body);
+});
+
+test('readText returns an empty string for an empty file', (t) => {
+  const root = readTextFixture(t);
+  const file = path.join(root, 'empty.txt');
+  fs.writeFileSync(file, '', 'utf8');
+  assert.strictEqual(readText(file), '');
+});
+
+test('readText returns an empty string when the path cannot be read', (t) => {
+  const root = readTextFixture(t);
+  assert.strictEqual(readText(path.join(root, 'missing.txt')), '');
+  const dir = path.join(root, 'folder');
+  fs.mkdirSync(dir);
+  assert.strictEqual(readText(dir), '');
+});
+}
+
+// ---- test/scoreboard--to-json.test.js ----
+{
+const { toJson } = require('../commands/scoreboard');
+
+const DATE = '2024-06-15';
+
+test('toJson copies a normal score and repo counts under a fixed date', () => {
+  const best = { date: '2024-06-12', count: 41 };
+  const commits = { total: 3, you: 1, members: 2 };
+  const out = toJson({ today: 37, best, streak: 3, extra: 'dropped' }, commits, DATE);
+  assert.deepStrictEqual(out, {
+    date: DATE,
+    today: 37,
+    best: { date: '2024-06-12', count: 41 },
+    streak: 3,
+    repo: { total: 3, you: 1, members: 2 },
+  });
+  assert.strictEqual(out.best, best);
+  assert.strictEqual(out.repo, commits);
+  assert.strictEqual(out.extra, undefined);
+});
+
+test('toJson keeps a quiet board when there is no best day and no git repo', () => {
+  assert.deepStrictEqual(toJson({ today: 0, best: null, streak: 0 }, null, DATE), {
+    date: DATE,
+    today: 0,
+    best: null,
+    streak: 0,
+    repo: null,
+  });
+  assert.deepStrictEqual(
+    toJson({ today: 1, best: { date: '2024-01-02', count: 1 }, streak: 1 }, { total: 0, you: 0, members: 0 }, DATE),
+    {
+      date: DATE,
+      today: 1,
+      best: { date: '2024-01-02', count: 1 },
+      streak: 1,
+      repo: { total: 0, you: 0, members: 0 },
+    },
+  );
+});
+
+test('toJson throws when the score is missing and leaves blanks when the score is empty', () => {
+  assert.throws(() => toJson(null, null, DATE), TypeError);
+  assert.throws(() => toJson(undefined, { total: 0, you: 0, members: 0 }, DATE), TypeError);
+  assert.deepStrictEqual(toJson({}, null, DATE), {
+    date: DATE,
+    today: undefined,
+    best: undefined,
+    streak: undefined,
+    repo: null,
+  });
+});
+}
+
+// ---- test/task--kept-count.test.js ----
+{
+const { keptCount } = require('../commands/task');
+
+test('counts put_away and reaped items together', () => {
+  const result = {
+    put_away: [{ id: 'a' }, { id: 'b' }],
+    reaped: [{ id: 'c' }],
+  };
+  assert.strictEqual(keptCount(result), 3);
+});
+
+test('missing list keys count as zero', () => {
+  assert.strictEqual(keptCount({ put_away: [{ id: 'a' }] }), 1);
+  assert.strictEqual(keptCount({ reaped: [{ id: 'a' }, { id: 'b' }] }), 2);
+  assert.strictEqual(keptCount({}), 0);
+});
+
+test('null, undefined, and empty lists all return zero', () => {
+  assert.strictEqual(keptCount(null), 0);
+  assert.strictEqual(keptCount(undefined), 0);
+  assert.strictEqual(keptCount({ put_away: [], reaped: [] }), 0);
+});
+}
+
+// ---- test/member-task-pick--task-check.test.js ----
+{
+const { taskCheck } = require('../lib/member-task-pick');
+
+test('taskCheck trims an allowed verification command without changing the task', () => {
+  const task = { metadata: { verify: ' \n node --test test/example.test.js\t ' } };
+  assert.deepStrictEqual(taskCheck(task), {
+    command: 'node --test test/example.test.js',
+    runnable: true,
+  });
+  assert.strictEqual(task.metadata.verify, ' \n node --test test/example.test.js\t ');
+});
+
+test('taskCheck allows a chain only when every command is allowed', () => {
+  const allowed = 'node --test test/first.test.js && node --test test/second.test.js';
+  assert.deepStrictEqual(taskCheck({ metadata: { verify: allowed } }), {
+    command: allowed,
+    runnable: true,
+  });
+  const rejected = 'node --test test/first.test.js && ask a person to review';
+  assert.deepStrictEqual(taskCheck({ metadata: { verify: rejected } }), {
+    command: rejected,
+    runnable: false,
+  });
+});
+
+test('taskCheck preserves rejected prose and shell syntax as non-runnable checks', () => {
+  for (const command of [
+    'review the result manually',
+    'node --test test/example.test.js | cat',
+    'node --test test/example.test.js &&',
+  ]) {
+    assert.deepStrictEqual(taskCheck({ metadata: { verify: `  ${command}  ` } }), {
+      command,
+      runnable: false,
+    });
+  }
+});
+
+test('taskCheck treats missing, blank, and non-string checks as optional', () => {
+  for (const task of [
+    undefined, null, {}, { metadata: null }, { metadata: {} },
+    ...['', ' \n\t ', null, false, 42, [], {}].map((verify) => ({ metadata: { verify } })),
+    { verify: 'review manually', metadata: { body: 'node --test' } },
+  ]) {
+    assert.deepStrictEqual(taskCheck(task), { command: '', runnable: true });
+  }
+});
+}
+
+// ---- test/member-task-pick--held-for-person.test.js ----
+{
+const { heldForPerson } = require('../lib/member-task-pick');
+
+test('heldForPerson normal inputs: distinguishes unheld tasks, decision holds, and protected lanes', () => {
+  const normalTask = { title: 'Fix CSS styling issue', tag: 'frontend' };
+  assert.strictEqual(heldForPerson(normalTask), '');
+
+  const needsHumanTask = { title: 'Select database engine', tag: 'needs-human' };
+  assert.strictEqual(heldForPerson(needsHumanTask), 'needs_human');
+
+  const decisionTask = { title: 'Pricing model change', tag: 'decision' };
+  assert.strictEqual(heldForPerson(decisionTask), 'needs_human');
+
+  const billingTask = { title: 'Update invoice template', tag: 'billing' };
+  assert.strictEqual(heldForPerson(billingTask), 'protected_lane');
+
+  const securityTask = { title: 'Rotate access keys', tag: 'security' };
+  assert.strictEqual(heldForPerson(securityTask), 'protected_lane');
+
+  const declaredProtectedTask = {
+    title: 'Migrate user tables',
+    metadata: { description: 'human review required' },
+  };
+  assert.strictEqual(heldForPerson(declaredProtectedTask), 'protected_lane');
+
+  const sniffedLaneTask = { title: 'Deploy to prod safely' };
+  assert.strictEqual(heldForPerson(sniffedLaneTask), 'protected_lane');
+});
+
+test('heldForPerson edge cases: handles tags in metadata, titles, case insensitivity, and untagged tasks', () => {
+  const untaggedOrdinaryTask = { title: 'Update internal documentation' };
+  assert.strictEqual(heldForPerson(untaggedOrdinaryTask), '');
+
+  const titleHashtagTask = { title: 'Evaluate architecture options #needs-human' };
+  assert.strictEqual(heldForPerson(titleHashtagTask), 'needs_human');
+
+  const metaTagsArrayTask = {
+    title: 'Vendor selection',
+    metadata: { tags: ['decision'] },
+  };
+  assert.strictEqual(heldForPerson(metaTagsArrayTask), 'needs_human');
+
+  const metaProtectedTagTask = {
+    title: 'Stripe webhook listener',
+    metadata: { tag: 'payments' },
+  };
+  assert.strictEqual(heldForPerson(metaProtectedTagTask), 'protected_lane');
+
+  const uppercaseTagTask = { title: 'Apply database migration', tag: 'DEPLOY' };
+  assert.strictEqual(heldForPerson(uppercaseTagTask), 'protected_lane');
+});
+
+test('heldForPerson empty and error cases: returns empty string for empty objects and throws on invalid inputs', () => {
+  assert.strictEqual(heldForPerson({}), '');
+  assert.strictEqual(heldForPerson({ title: '' }), '');
+  assert.strictEqual(heldForPerson({ title: '   ', metadata: {} }), '');
+
+  assert.throws(() => heldForPerson(null), { name: 'TypeError' });
+  assert.throws(() => heldForPerson(undefined), { name: 'TypeError' });
+});
+}
+
+// ---- test/close--scan-state.test.js ----
+{
+const { scanState } = require('../commands/close');
+
+const now = '2025-04-20T12:00:00.000Z';
+
+function scanStateFixture(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'close-scan-state-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  function write(relative, value) {
+    const file = path.join(cwd, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, value);
+  }
+  return {
+    cwd,
+    scan: () => scanState(cwd, { now }),
+    tasks: (tasks) => write('.atris/state/tasks.projection.json', JSON.stringify({ tasks })),
+    write,
+  };
+}
+
+test('scanState opens a stale review reminder once and closes it when accepted', (t) => {
+  const f = scanStateFixture(t);
+  const task = {
+    id: 'review-one', display_id: 'R1', status: 'review',
+    review: { approval_status: 'pending' }, updated_at: '2025-04-14T12:00:00.000Z',
+  };
+  f.tasks([task]);
+  const first = f.scan();
+  assert.strictEqual(first.opened.length, 1);
+  const opened = first.opened[0];
+  assert.deepStrictEqual({
+    what: opened.what, source: opened.source, lane: opened.lane,
+    ttl_days: opened.ttl_days, opened_at: opened.opened_at,
+  }, {
+    what: 'task R1 has waited in review too long, accept it or send it back',
+    source: 'task:review-one', lane: 'code', ttl_days: 3, opened_at: now,
+  });
+  assert.deepStrictEqual(first.auto_closed, []);
+  assert.deepStrictEqual(f.scan(), { opened: [], auto_closed: [], skipped: { missions: 0 } });
+  f.tasks([{ ...task, status: 'done' }]);
+  const resolved = f.scan();
+  assert.deepStrictEqual(resolved.opened, []);
+  assert.strictEqual(resolved.auto_closed.length, 1);
+  assert.strictEqual(resolved.auto_closed[0].flag.source, 'task:review-one');
+  assert.deepStrictEqual(resolved.auto_closed[0].event, {
+    kind: 'closed', at: now, id: opened.id, proof: 'resolved in source store',
+  });
+  const ledger = fs.readFileSync(path.join(f.cwd, '.atris/state/closure.jsonl'), 'utf8')
+    .trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepStrictEqual(ledger, [opened, resolved.auto_closed[0].event]);
+});
+
+test('scanState requires more than five days and ignores invalid review dates', (t) => {
+  const f = scanStateFixture(t);
+  f.tasks([
+    { id: 'boundary', status: 'review', review: {}, updated_at: '2025-04-15T12:00:00.000Z' },
+    { id: 'invalid', status: 'review', review: {}, updated_at: 'not-a-date' },
+    { id: 'older', status: 'review', review: {}, updated_at: '2025-04-15T11:59:59.999Z' },
+  ]);
+  assert.deepStrictEqual(f.scan().opened.map((event) => event.source), ['task:older']);
+});
+
+test('scanState returns empty results without creating a ledger for empty state', (t) => {
+  const f = scanStateFixture(t);
+  assert.deepStrictEqual(f.scan(), { opened: [], auto_closed: [], skipped: { missions: 0 } });
+  assert.strictEqual(fs.existsSync(path.join(f.cwd, '.atris/state/closure.jsonl')), false);
+});
+
+test('scanState rejects malformed closure ledger JSON without changing it', (t) => {
+  const f = scanStateFixture(t);
+  const content = '{broken json}\n';
+  f.write('.atris/state/closure.jsonl', content);
+  assert.throws(() => f.scan(), /invalid closure ledger json on line 1/);
+  assert.strictEqual(fs.readFileSync(path.join(f.cwd, '.atris/state/closure.jsonl'), 'utf8'), content);
+});
+}
+
+// ---- test/mission--release-mission-lock.test.js ----
+{
+const { releaseMissionLock } = require('../commands/mission');
+
+function makeMissionLockDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-release-mission-lock-'));
+}
+
+test('a held lock is closed and its file is removed', () => {
+  const dir = makeMissionLockDir();
+  const lockFile = path.join(dir, 'mission-fixed.lock');
+  const fd = fs.openSync(lockFile, 'wx');
+  fs.writeSync(fd, '{"pid":4242,"mission_id":"mission-fixed"}');
+  try {
+    const lock = { ok: true, fd, lockFile, missionId: 'mission-fixed' };
+    const result = releaseMissionLock(lock);
+    assert.strictEqual(result, undefined);
+    assert.strictEqual(lock.ok, true);
+    assert.strictEqual(lock.fd, fd);
+    assert.strictEqual(fs.existsSync(lockFile), false);
+    assert.throws(() => fs.fstatSync(fd), { code: 'EBADF' });
+  } finally {
+    try { fs.closeSync(fd); } catch { /* already closed by release */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a lock with no descriptor still removes only its own file', () => {
+  const dir = makeMissionLockDir();
+  try {
+    const lockFile = path.join(dir, 'mission-edge.lock');
+    const neighbor = path.join(dir, 'keep.txt');
+    fs.writeFileSync(lockFile, 'held');
+    fs.writeFileSync(neighbor, 'stay');
+
+    const result = releaseMissionLock({ ok: true, fd: null, lockFile });
+    assert.strictEqual(result, undefined);
+    assert.strictEqual(fs.existsSync(lockFile), false);
+    assert.strictEqual(fs.readFileSync(neighbor, 'utf8'), 'stay');
+
+    const again = releaseMissionLock({ ok: true, fd: null, lockFile });
+    assert.strictEqual(again, undefined);
+    assert.strictEqual(fs.readFileSync(neighbor, 'utf8'), 'stay');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an empty or busy lock stays put, and a bad path does not throw', () => {
+  const dir = makeMissionLockDir();
+  const lockFile = path.join(dir, 'mission-busy.lock');
+  const fd = fs.openSync(lockFile, 'wx');
+  fs.writeSync(fd, 'busy');
+  try {
+    assert.strictEqual(releaseMissionLock(null), undefined);
+    assert.strictEqual(releaseMissionLock(undefined), undefined);
+    assert.strictEqual(releaseMissionLock({}), undefined);
+    assert.strictEqual(releaseMissionLock({ ok: false, fd, lockFile }), undefined);
+    assert.strictEqual(releaseMissionLock({ ok: '', fd, lockFile }), undefined);
+    assert.strictEqual(fs.readFileSync(lockFile, 'utf8'), 'busy');
+    assert.strictEqual(fs.fstatSync(fd).isFile(), true);
+
+    const notAFile = path.join(dir, 'not-a-file');
+    fs.mkdirSync(notAFile);
+    const releaseFd = fs.openSync(lockFile, 'r');
+    const result = releaseMissionLock({ ok: true, fd: releaseFd, lockFile: notAFile });
+    assert.strictEqual(result, undefined);
+    assert.strictEqual(fs.statSync(notAFile).isDirectory(), true);
+    assert.strictEqual(fs.readFileSync(lockFile, 'utf8'), 'busy');
+    assert.throws(() => fs.fstatSync(releaseFd), { code: 'EBADF' });
+  } finally {
+    try { fs.closeSync(fd); } catch { /* left open on purpose until cleanup */ }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/first-minute--order-built.test.js ----
+{
+const { orderBuilt } = require('../lib/first-minute');
+
+test('keeps the order when no file is an index page', () => {
+  const files = ['js/app.js', 'css/site.css', 'notes.txt'];
+  const before = [...files];
+  const out = orderBuilt(files);
+
+  assert.deepStrictEqual(out, ['js/app.js', 'css/site.css', 'notes.txt']);
+  assert.notStrictEqual(out, files, 'returns a new array');
+  assert.deepStrictEqual(files, before, 'does not change the input');
+});
+
+test('moves the root index page to the front and keeps the rest in order', () => {
+  const files = ['js/app.js', 'index.html', 'css/site.css'];
+
+  assert.deepStrictEqual(orderBuilt(files), [
+    'index.html',
+    'js/app.js',
+    'css/site.css',
+  ]);
+});
+
+test('picks the shallowest index page when several exist', () => {
+  const files = ['blog/index.html', 'docs/index.html', 'index.html'];
+
+  assert.deepStrictEqual(orderBuilt(files), [
+    'index.html',
+    'blog/index.html',
+    'docs/index.html',
+  ]);
+});
+
+test('breaks a depth tie by name', () => {
+  const files = ['b/index.html', 'a/index.html'];
+
+  assert.deepStrictEqual(orderBuilt(files), ['a/index.html', 'b/index.html']);
+});
+
+test('matches index.htm in any letter case', () => {
+  const files = ['notes.txt', 'site/INDEX.htm'];
+
+  assert.deepStrictEqual(orderBuilt(files), ['site/INDEX.htm', 'notes.txt']);
+});
+
+test('does not treat a file that only ends in "index" as an index page', () => {
+  const files = ['about.html', 'myindex.html', 'sub/myindex.html'];
+
+  assert.deepStrictEqual(orderBuilt(files), [
+    'about.html',
+    'myindex.html',
+    'sub/myindex.html',
+  ]);
+});
+
+test('empty and non-list input gives an empty list', () => {
+  assert.deepStrictEqual(orderBuilt([]), []);
+  assert.deepStrictEqual(orderBuilt(), []);
+  assert.deepStrictEqual(orderBuilt(null), []);
+  assert.deepStrictEqual(orderBuilt('index.html'), []);
+});
+
+test('a single file comes back alone', () => {
+  assert.deepStrictEqual(orderBuilt(['only.html']), ['only.html']);
+});
+}
+
+// ---- test/first-minute--is-bare-atris-flag.test.js ----
+{
+const { isBareAtrisFlag } = require('../lib/first-minute');
+
+test('isBareAtrisFlag accepts each known bare flag', () => {
+  for (const flag of ['--yes', '-y', '--json', '--verbose']) {
+    assert.strictEqual(isBareAtrisFlag(flag), true, flag);
+  }
+});
+
+test('isBareAtrisFlag rejects real commands and unknown flags', () => {
+  for (const token of ['task', 'help', '--help', '-v', '--version', '--Yes', '-Y', 'yes', '-yes']) {
+    assert.strictEqual(isBareAtrisFlag(token), false, token);
+  }
+});
+
+test('isBareAtrisFlag does not trim or partially match', () => {
+  assert.strictEqual(isBareAtrisFlag(' --yes'), false);
+  assert.strictEqual(isBareAtrisFlag('--yes '), false);
+  assert.strictEqual(isBareAtrisFlag('--json=true'), false);
+  assert.strictEqual(isBareAtrisFlag('--yes --json'), false);
+});
+
+test('isBareAtrisFlag returns false for empty and missing input', () => {
+  for (const token of [undefined, null, '', 0, false, NaN]) {
+    assert.strictEqual(isBareAtrisFlag(token), false, String(token));
+  }
+});
+
+test('isBareAtrisFlag coerces non-string input to a string before matching', () => {
+  assert.strictEqual(isBareAtrisFlag({ toString: () => '--verbose' }), true);
+  assert.strictEqual(isBareAtrisFlag(['-y']), true);
+  assert.strictEqual(isBareAtrisFlag(['--yes', '--json']), false);
+  assert.strictEqual(isBareAtrisFlag({}), false);
+});
+}
+
+// ---- test/wish-audit--verify-outcome-text.test.js ----
+{
+const { deriveVerifyPlan, verifyOutcomeText } = require('../lib/wish-audit');
+
+const JOURNAL_RESULT_TEXT = 'the wish is recorded and the result comes back for review';
+
+test('plan objects report their outcome, and the test command reads as the tests passing', () => {
+  assert.strictEqual(
+    verifyOutcomeText({ command: 'npm run lint', outcome: 'the lint step is clean', status: 'explicit' }),
+    'the lint step is clean',
+  );
+  assert.strictEqual(verifyOutcomeText('node --test'), 'the tests pass');
+  assert.strictEqual(verifyOutcomeText('  node --test  '), 'the tests pass');
+  assert.strictEqual(verifyOutcomeText(deriveVerifyPlan('add tests for the parser')), 'the tests pass');
+});
+
+test('a plain verify command is quoted in the outcome, and quotes inside it are escaped', () => {
+  assert.strictEqual(verifyOutcomeText('npm run lint'), 'the verify command "npm run lint" passes');
+  assert.strictEqual(verifyOutcomeText('   npm run lint  '), 'the verify command "npm run lint" passes');
+  assert.strictEqual(verifyOutcomeText('echo "hi"'), 'the verify command "echo \\"hi\\"" passes');
+});
+
+test('empty, missing, or outcome-less input falls back to the journal result text', () => {
+  assert.strictEqual(verifyOutcomeText(''), JOURNAL_RESULT_TEXT);
+  assert.strictEqual(verifyOutcomeText('   '), JOURNAL_RESULT_TEXT);
+  assert.strictEqual(verifyOutcomeText(undefined), JOURNAL_RESULT_TEXT);
+  assert.strictEqual(verifyOutcomeText(null), JOURNAL_RESULT_TEXT);
+  assert.strictEqual(verifyOutcomeText({}), JOURNAL_RESULT_TEXT);
+  assert.strictEqual(verifyOutcomeText({ command: '' }), JOURNAL_RESULT_TEXT);
+});
+}
+
+// ---- test/accept-verify-gate--non-falsifying-issue.test.js ----
+{
+const { nonFalsifyingIssue } = require('../lib/accept-verify-gate');
+
+test('flags each known hollow command with a message naming the command', () => {
+  const hollow = ['git diff --check', 'git status', 'git log', 'git log --oneline -5', 'ls', 'ls -la .', 'ls -I ignored', 'true',
+    'git diff --check HEAD~1', 'git status --short', 'git -C . diff --check', 'git -C repo status --porcelain',
+    '/usr/bin/printf hello', '/bin/echo ok'];
+  for (const command of hollow) {
+    const issue = nonFalsifyingIssue(command);
+    assert.strictEqual(
+      issue,
+      `\`${command}\` cannot fail for the reason this task exists, it passes on a commit that deletes the work`,
+      command,
+    );
+  }
+});
+
+test('returns an empty string for commands that can actually fail', () => {
+  const real = [
+    'npm test',
+    'node --test test/accept-verify-gate.test.js',
+    'git diff --exit-code HEAD~1',
+    'git diff --exit-code -- --check',
+    "git diff --exit-code -S '--check' HEAD",
+    "git diff -G '--check' --exit-code HEAD",
+    'git diff --exit-code --output --check HEAD',
+    'git status --short && node --test check.js',
+    'git logs',
+    'lsof -i',
+    './ls',
+    'ls -la test',
+    'ls -- -file',
+    './tools/echo',
+    './git status',
+    'trueish',
+    'true && npm test',
+    'grep -q needle file.txt',
+  ];
+  for (const command of real) {
+    assert.strictEqual(nonFalsifyingIssue(command), '', command);
+  }
+});
+
+test('trims surrounding whitespace before matching and in the message', () => {
+  const issue = nonFalsifyingIssue('  \tgit diff --check \n');
+  assert.ok(issue.startsWith('`git diff --check` cannot fail'), issue);
+  assert.ok(!issue.includes('\n'));
+
+  const spaced = nonFalsifyingIssue('git   diff    --check');
+  assert.ok(spaced.startsWith('`git   diff    --check` cannot fail'), spaced);
+});
+
+test('matches case-insensitively and keeps the original casing in the message', () => {
+  const issue = nonFalsifyingIssue('GIT Status');
+  assert.ok(issue.startsWith('`GIT Status` cannot fail'), issue);
+  assert.notStrictEqual(nonFalsifyingIssue('TRUE'), '');
+  assert.notStrictEqual(nonFalsifyingIssue('LS -l'), '');
+});
+
+test('empty and whitespace-only input is not flagged', () => {
+  assert.strictEqual(nonFalsifyingIssue(''), '');
+  assert.strictEqual(nonFalsifyingIssue('   \n\t '), '');
+});
+
+test('non-string input throws instead of returning a verdict', () => {
+  assert.throws(() => nonFalsifyingIssue(undefined), TypeError);
+  assert.throws(() => nonFalsifyingIssue(null), TypeError);
+});
+}
+
+// ---- test/task-proof--local-success-proof-example.test.js ----
+{
+const {
+  LOCAL_SUCCESS_PROOF_EXAMPLE,
+  taskProofState,
+  taskProofLooksMeaningful,
+  taskProofExecutionState,
+  taskProofLooksExecuted,
+  namedUnrunProofCommand,
+} = require('../lib/task-proof');
+
+test('LOCAL_SUCCESS_PROOF_EXAMPLE is a non-empty string with expected guide content', () => {
+  assert.strictEqual(typeof LOCAL_SUCCESS_PROOF_EXAMPLE, 'string');
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.length > 0, true);
+
+  const expected =
+    'local success example: atris task ready <id> --verify "<cmd>" --result "<plain sentence>" (exit 0 plus the written atris/runs/ receipt path is enough; do not paste a CI URL unless atris fetched it or you pass --proof-url with --i-fetched)';
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE, expected);
+
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.startsWith('local success example:'), true);
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.includes('atris task ready <id>'), true);
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.includes('--verify "<cmd>"'), true);
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.includes('--result "<plain sentence>"'), true);
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.includes('atris/runs/'), true);
+  assert.strictEqual(LOCAL_SUCCESS_PROOF_EXAMPLE.includes('--proof-url with --i-fetched'), true);
+});
+
+test('LOCAL_SUCCESS_PROOF_EXAMPLE evaluates as meaningful proof but not executed proof', () => {
+  // The example includes "atris task", which is a valid command recognized by COMMAND_PROOF_RE
+  const state = taskProofState(LOCAL_SUCCESS_PROOF_EXAMPLE);
+  assert.strictEqual(state.ok, true);
+  assert.strictEqual(state.reason, 'proof names a command');
+  assert.strictEqual(taskProofLooksMeaningful(LOCAL_SUCCESS_PROOF_EXAMPLE), true);
+
+  // The example text is guidance and has not been executed through buildVerifiedProof
+  const execState = taskProofExecutionState(LOCAL_SUCCESS_PROOF_EXAMPLE);
+  assert.strictEqual(execState.ok, false);
+  assert.strictEqual(execState.reason, 'proof_not_executed');
+  assert.strictEqual(taskProofLooksExecuted(LOCAL_SUCCESS_PROOF_EXAMPLE), false);
+
+  // It does not name unrun commands like npm test or git diff --check
+  assert.strictEqual(namedUnrunProofCommand(LOCAL_SUCCESS_PROOF_EXAMPLE), '');
+
+  // Edge case 1: substituting template parameters with a plain description yields a valid proof
+  const customized = LOCAL_SUCCESS_PROOF_EXAMPLE
+    .replace('<id>', 'task-42')
+    .replace('<cmd>', 'node --test')
+    .replace('<plain sentence>', 'verified parser edge cases');
+  const customizedState = taskProofState(customized);
+  assert.strictEqual(customizedState.ok, true);
+  assert.strictEqual(customizedState.reason, 'proof names a command');
+
+  // Edge case 2: claiming the entire suite passed triggers citation requirements
+  const unverifiedSuiteClaim = LOCAL_SUCCESS_PROOF_EXAMPLE
+    .replace('<id>', 'task-42')
+    .replace('<cmd>', 'node --test')
+    .replace('<plain sentence>', 'all tests pass');
+  const suiteClaimState = taskProofState(unverifiedSuiteClaim);
+  assert.strictEqual(suiteClaimState.ok, false);
+  assert.strictEqual(suiteClaimState.code, 'suite_green_citation_required');
+});
+
+test('calling LOCAL_SUCCESS_PROOF_EXAMPLE directly throws TypeError since it is a string constant', () => {
+  assert.throws(
+    () => {
+      LOCAL_SUCCESS_PROOF_EXAMPLE();
+    },
+    {
+      name: 'TypeError',
+    }
+  );
+});
+}
+
+// ---- test/first-minute--render-whats-next-ask.test.js ----
+{
+const { renderWhatsNextAsk } = require('../lib/first-minute');
+
+const ASK = 'say the next thing you want here, in your own words.';
+const NEXT = 'next: atris "<the next thing you want>"';
+
+test('names the shipped task, greets the person, and ends with the next command', () => {
+  const out = renderWhatsNextAsk({
+    person: 'maya',
+    task: { title: 'Landing page for my bakery' },
+    folder: 'bakery',
+  });
+  assert.strictEqual(
+    out,
+    `hey maya, Landing page for my bakery is shipped. ${ASK}\n\n${NEXT}`
+  );
+});
+
+test('has the same three-part shape every time: line, blank line, next command', () => {
+  const lines = renderWhatsNextAsk({ task: { title: 'Podcast intro' } }).split('\n');
+  assert.strictEqual(lines.length, 3);
+  assert.ok(lines[0].endsWith(`is shipped. ${ASK}`));
+  assert.strictEqual(lines[1], '');
+  assert.strictEqual(lines[2], NEXT);
+});
+
+test('no person means no greeting', () => {
+  const out = renderWhatsNextAsk({ task: { title: 'Podcast intro' }, folder: 'studio' });
+  assert.strictEqual(out.split('\n')[0], `Podcast intro is shipped. ${ASK}`);
+  assert.ok(!out.includes('hey '));
+});
+
+test('no arguments falls back to "this folder" with no greeting', () => {
+  assert.strictEqual(
+    renderWhatsNextAsk(),
+    `this folder is shipped. ${ASK}\n\n${NEXT}`
+  );
+});
+
+test('missing, empty, or blank titles fall back to the folder name', () => {
+  const folderLine = (task, folder) => renderWhatsNextAsk({ task, folder }).split('\n')[0];
+
+  assert.strictEqual(folderLine(null, 'bakery'), `bakery is shipped. ${ASK}`);
+  assert.strictEqual(folderLine({}, 'bakery'), `bakery is shipped. ${ASK}`);
+  assert.strictEqual(folderLine({ title: '' }, 'bakery'), `bakery is shipped. ${ASK}`);
+  assert.strictEqual(folderLine({ title: '   \n\t ' }, 'bakery'), `bakery is shipped. ${ASK}`);
+});
+
+test('an empty or null folder with no title becomes "this folder"', () => {
+  assert.strictEqual(
+    renderWhatsNextAsk({ task: null, folder: '' }).split('\n')[0],
+    `this folder is shipped. ${ASK}`
+  );
+  assert.strictEqual(
+    renderWhatsNextAsk({ task: { title: '' }, folder: null }).split('\n')[0],
+    `this folder is shipped. ${ASK}`
+  );
+});
+
+test('the folder is ignored when the task has a title', () => {
+  const out = renderWhatsNextAsk({ task: { title: 'Tax notes' }, folder: 'some-room' });
+  assert.ok(out.startsWith('Tax notes is shipped.'));
+  assert.ok(!out.includes('some-room'));
+});
+
+test('title whitespace is collapsed and trailing punctuation is dropped', () => {
+  const messy = renderWhatsNextAsk({ task: { title: '  spaced   out\n title!?  ' } });
+  assert.strictEqual(messy.split('\n')[0], `spaced out title is shipped. ${ASK}`);
+
+  const dotted = renderWhatsNextAsk({ task: { title: 'Landing page.' } });
+  assert.strictEqual(dotted.split('\n')[0], `Landing page is shipped. ${ASK}`);
+});
+
+test('a long title is cut at a word boundary, under 80 characters', () => {
+  const title = 'word '.repeat(30).trim();
+  const first = renderWhatsNextAsk({ task: { title } }).split('\n')[0];
+  const spoken = first.slice(0, first.indexOf(' is shipped.'));
+
+  assert.strictEqual(spoken, Array(15).fill('word').join(' '));
+  assert.ok(spoken.length < 80);
+  assert.ok(first.endsWith(`is shipped. ${ASK}`));
+});
+
+test('a long title with no spaces is cut hard at 77 characters', () => {
+  const first = renderWhatsNextAsk({ task: { title: 'x'.repeat(100) } }).split('\n')[0];
+  assert.strictEqual(first, `${'x'.repeat(77)} is shipped. ${ASK}`);
+});
+
+test('a title of exactly 80 characters is left whole', () => {
+  const title = 'y'.repeat(80);
+  const first = renderWhatsNextAsk({ task: { title } }).split('\n')[0];
+  assert.strictEqual(first, `${title} is shipped. ${ASK}`);
+});
+
+test('a non-string title is turned into text instead of throwing', () => {
+  const first = renderWhatsNextAsk({ task: { title: 12345 } }).split('\n')[0];
+  assert.strictEqual(first, `12345 is shipped. ${ASK}`);
+});
+
+test('does not change the task it is given', () => {
+  const task = { title: 'Original title.', status: 'done' };
+  const copy = JSON.parse(JSON.stringify(task));
+  renderWhatsNextAsk({ person: 'sam', task, folder: 'room' });
+  assert.deepStrictEqual(task, copy);
+});
+}
