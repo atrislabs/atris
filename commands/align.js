@@ -25,7 +25,7 @@ const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
-const { unknownOption } = require('../lib/arg-parser');
+const { optionError } = require('../lib/arg-parser');
 
 const SKIP_DIRS = new Set([
   'node_modules', '__pycache__', '.git', 'venv', '.venv',
@@ -496,9 +496,9 @@ async function alignAtris() {
     process.exit(0);
   }
 
-  const unknown = unknownOption(alignArgs, { switches: ['--fix', '--hard', '--dry-run'], values: ['--from'] });
-  if (unknown) {
-    console.error(`unknown option ${unknown}. nothing was changed. run atris align --help for the options.`);
+  const badOption = optionError(alignArgs, { switches: ['--fix', '--hard', '--dry-run'], values: ['--from'] });
+  if (badOption) {
+    console.error(`${badOption}. nothing was changed. run atris align --help for the options.`);
     process.exit(2);
   }
 

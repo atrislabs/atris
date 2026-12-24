@@ -3,6 +3,7 @@ const path = require('path');
 const readline = require('readline');
 const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
+const { optionError } = require('../lib/arg-parser');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
 const { writeBaseContents, removeBaseContents } = require('../lib/company-brain-sync');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
@@ -457,6 +458,16 @@ async function pushAtris() {
     console.log('  --allow-sync-artifacts       Explicitly allow *.remote/*.local/*.base/*.cloud files');
     console.log('  --yes                        Skip interactive confirmation (e.g. force broad workspace)');
     process.exit(0);
+  }
+
+  const badOption = optionError(process.argv.slice(3), {
+    switches: ['--changed', '--force', '--conditional', '--delete', '--delete-all', '--dry-run', '--yes', '--auto-wake',
+      '--allow-broad-workspace', '--allow-nested-workspace', '--allow-sync-artifacts', '--allow-cross-root-manifest'],
+    values: ['--from', '--only', '--timeout'],
+  });
+  if (badOption) {
+    console.error(`${badOption}. nothing was pushed. run atris push --help for the options.`);
+    process.exit(2);
   }
 
   const force = process.argv.includes('--force');

@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
+const { optionError } = require('../lib/arg-parser');
 const { findAllMembers } = require('./member');
 const { loadConfig } = require('../utils/config');
 const { getLogPath } = require('../lib/file-ops');
@@ -114,7 +115,7 @@ function mergePulledManifestFiles(remoteFiles = {}, onlyPrefixes = null, manifes
 async function pullAtris() {
   let arg = process.argv[3];
 
-  if (arg === '--help' || arg === '-h' || arg === 'help') {
+  if (arg === 'help' || process.argv.slice(3).some((a) => a === '--help' || a === '-h')) {
     console.log('Usage: atris pull [business] [--into <path>] [--only <prefix>] [--keep-local] [--timeout <seconds>] [--dry-run] [--no-manifest]');
     console.log('');
     console.log('  Pull is force-overwrite by default. Cloud is the source of truth.');
@@ -128,6 +129,16 @@ async function pullAtris() {
     console.log('  atris pull --dry-run         Preview pull changes without writing local files');
     console.log('  atris pull --no-manifest     Pull for inspection without changing this machine\'s sync anchor');
     return;
+  }
+
+  // Pull overwrites local edits, so a typo must not fall through to a real one.
+  const badOption = optionError(process.argv.slice(3), {
+    switches: ['--keep-local', '--force', '--dry-run', '--no-manifest', '--fail-on-conflict', '--auto-wake'],
+    values: ['--into', '--only', '--timeout'],
+  });
+  if (badOption) {
+    console.error(`${badOption}. nothing was pulled. run atris pull --help for the options.`);
+    process.exit(2);
   }
 
   // Auto-detect business from .atris/business.json in current dir

@@ -6,7 +6,7 @@ const path = require('node:path');
 
 // These cases stop before API discovery. Keep the real command, filesystem,
 // argument parsing, and credential loading; intercept only output and exit.
-async function runPush(t, args, prepare = () => {}) {
+async function runPush(t, args, prepare = () => {}, command = 'push') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'push-atris-'));
   const cwd = process.cwd();
   const argv = process.argv;
@@ -30,9 +30,8 @@ async function runPush(t, args, prepare = () => {}) {
       exitCode = code;
       throw stopped;
     });
-    const { pushAtris } = require('../commands/push');
     try {
-      await pushAtris();
+      await require(`../commands/${command}`)[`${command}Atris`]();
       assert.fail('expected the command to exit before API discovery');
     } catch (error) {
       assert.strictEqual(error, stopped);
@@ -56,6 +55,16 @@ test('pushAtris prints help for an explicit help flag without login', async (t) 
   assert.deepStrictEqual(result.errors, []);
   assert.match(result.logs[0], /^Usage: atris push \[business\]/);
   assert.ok(result.logs.includes('  atris push --changed         Push only files that differ from the last-synced manifest'));
+});
+
+test('push and pull stop on a misspelled option or an empty --only', async (t) => {
+  for (const command of ['push', 'pull']) {
+    for (const [args, message] of [[['--force', '--dryrun'], /unknown option --dryrun/], [['--only='], /--only needs a value/]]) {
+      const result = await runPush(t, ['example-co', ...args], undefined, command);
+      assert.strictEqual(result.exitCode, 2);
+      assert.match(result.errors[0], message);
+    }
+  }
 });
 
 test('pushAtris treats positional help as help', async (t) => {
