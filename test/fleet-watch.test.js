@@ -247,6 +247,10 @@ test('pollOnce nudges once per new work set and stays silent while it is unchang
   const refused = await watch.pollOnce({ launched, state: {}, home, request: refusing, now: at(30) });
   const retried = await watch.pollOnce({ launched, state: refused.state, home, request, now: at(60) });
   assert.equal(retried.events.filter((e) => e.type === 'nudge').length, 1);
+  // Work already rung for stays silent when only part of it is gone.
+  const assigned = async (method, url) => (url.includes('/mine/') ? { status: 200, data: { tasks: [{ task_key: 'a' }] } } : request(method, url));
+  const rung = { testhub: { builder: { since: at(60), signature: 'mine:a|post:b', nudged_at: at(60) } } };
+  assert.deepEqual((await watch.pollOnce({ launched, state: rung, home, request: assigned, now: at(90) })).events, []);
 });
 
 test('pollOnce drops a member that left the launched list', async () => {
