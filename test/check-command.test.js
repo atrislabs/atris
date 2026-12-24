@@ -381,11 +381,11 @@ test('a docs change needs no proof', async (t) => {
 
 test('a proof that never runs a changed line is flagged', async (t) => {
   const files = {
-    'src/feature.js': 'function feature() {\n  return 1;\n}\nfunction other() {\n  return 1;\n}\nmodule.exports = { feature, other };\n',
-    'proof.test.js': "const assert = require('assert');\nconst { feature } = require('./src/feature');\nassert.equal(feature(), 1);\n",
+    'src/my feature.js': 'function feature() {\n  return 1;\n}\nfunction other() {\n  return 1;\n}\nmodule.exports = { feature, other };\n',
+    'proof.test.js': "const assert = require('assert');\nconst { feature } = require('./src/my feature');\nassert.equal(feature(), 1);\n",
   };
   const { root } = project(t, { map: BASE_MAP, files });
-  write(root, 'src/feature.js', files['src/feature.js'].replace('function other() {\n  return 1;', 'function other() {\n  return 2;'));
+  write(root, 'src/my feature.js', files['src/my feature.js'].replace('function other() {\n  return 1;', 'function other() {\n  return 2;'));
   const result = await check(root, PROOF);
   assert.equal(result.code, 1);
   assert.match(receiptOf(root).proof.why, /without running a single changed line/);
@@ -437,13 +437,13 @@ test('--deep: the proof must fail on the base code and pass here', async (t) => 
 test('the key scan fails the change and never prints the key', async (t) => {
   const { root } = project(t, { map: BASE_MAP });
   const key = ['sk', 'ant', 'api03', 'Zx9'.repeat(10)].join('-');
-  write(root, 'docs/setup.md', `use this: ${key}\n`);
+  write(root, 'README.md', `++ setup\nuse this: ${key}\n`);
   const result = await check(root, ['--json']);
   assert.equal(result.code, 1);
   assert.ok(!result.out.includes(key), 'not in the output');
   const raw = fs.readFileSync(path.join(root, '.atris', 'receipts', fs.readdirSync(path.join(root, '.atris', 'receipts')).find((name) => name.startsWith('check-'))), 'utf8');
   assert.ok(!raw.includes(key), 'not in the receipt');
-  assert.match(receiptOf(root).secret_scan.why, /docs\/setup\.md:1 \(anthropic key\)/);
+  assert.match(receiptOf(root).secret_scan.why, /README\.md:2 \(anthropic key\)/);
 });
 
 // ------------------------------------------------------------ init
