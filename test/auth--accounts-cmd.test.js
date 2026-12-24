@@ -161,3 +161,12 @@ test('accounts remove without a name prints usage, exits 1, and deletes nothing'
   ]);
   assert.ok(fs.existsSync(path.join(dir, '.atris', 'profiles', 'alice.json')));
 });
+
+test('accounts remove signs out the shared login even from a terminal on another account', (t) => {
+  const dir = sandbox(t);
+  for (const name of ['alice', 'bob']) seedProfile(dir, name, { email: `${name}@example.com` });
+  seedCredentials(dir, { token: 'token-alice', email: 'alice@example.com' });
+  require('node:child_process').execFileSync(process.execPath, [path.join(__dirname, '../bin/atris.js'), 'accounts', 'remove', 'alice'],
+    { cwd: dir, input: 'y\n', env: { ...process.env, ATRIS_PROFILE: 'bob', ATRIS_SKIP_UPDATE_CHECK: '1' } });
+  assert.equal(fs.existsSync(path.join(dir, '.atris', 'credentials.json')), false);
+});

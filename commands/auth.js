@@ -1222,17 +1222,17 @@ async function accountsCmd(argv = null) {
       process.exit(1);
     }
     const profile = loadProfile(match);
-    const email = profile?.email || 'unknown';
+    const email = profileLabel(profile, 'unknown');
+    // The shared login, not whatever this terminal is using right now.
+    const wasGlobal = activeProfileName(readStoredCredentialsFile()) === match;
     const confirm = await promptUser(`Remove ${match} (${email})? (y/N): `);
     if (confirm.toLowerCase() !== 'y') {
       console.log('Cancelled.');
       process.exit(0);
     }
     deleteProfile(match);
-    // If this was the active account, clear credentials
-    const current = loadCredentials();
-    if (current && savedProfileName(current.email) === match) {
-      deleteCredentials();
+    if (wasGlobal) deleteCredentials();
+    if (!loadCredentials()) {
       const remaining = listProfiles();
       if (remaining.length > 0) {
         console.log(`✓ Removed ${email}. No active account.`);
