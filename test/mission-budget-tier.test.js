@@ -136,4 +136,5 @@ test('mission budget rejects unknown tier names', () => {
 test('the run length is the whole time asked for', () => {
   const seconds = (objective, ...args) => require('../commands/mission').inferRunObjectiveBudgetContract(objective, args)?.requested_seconds ?? null;
   assert.equal(seconds('fix login', '--hours', '1', '--minutes', '30'), 5400);
+  assert.equal(seconds('fix login', '--cadence', '15m', '--verify', 'timeout 60s npm test'), null);
 });

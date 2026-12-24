@@ -2367,7 +2367,8 @@ function budgetContractFromTier(tier, args = []) {
 
 function inferRunObjectiveBudgetContract(objective, args = []) {
   const budgetTier = readMissionBudgetTier(args, { json: wantsJson(args) });
-  const text = `${objective || ''} ${Array.isArray(args) ? args.join(' ') : ''}`;
+  // Only the person's own words: `--cadence 15m` and `--verify "timeout 60s ..."` are not the time to work.
+  const text = String(objective || '');
   const positiveFlag = (name) => {
     const value = Number(readFlag(args, name, ''));
     return Number.isFinite(value) && value > 0 ? value : 0;
@@ -2413,7 +2414,7 @@ function budgetStopCondition(contract) {
 }
 
 function inferRunObjectiveLoopOptions(objective, args = []) {
-  const text = `${objective || ''} ${Array.isArray(args) ? args.join(' ') : ''}`;
+  const text = String(objective || '');
   const hoursMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/i);
   const requestedHours = hoursMatch ? Number(hoursMatch[1]) : null;
   const wantsLongRun = /\b(overnight|nonstop|forever|goal\s+after\s+goal|self[-\s]?improve)\b/i.test(text)
