@@ -3,6 +3,7 @@ const path = require('path');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
+const { folderIsForAnotherBusiness } = require('../lib/business-core');
 const { computeLocalHashes, isIgnoredSyncPath } = require('../lib/manifest');
 const { assertSafeWorkspaceRoot } = require('../lib/workspace-safety');
 const { isMassDeletePlan } = require('./push');
@@ -86,6 +87,9 @@ async function collectCloudOrphans(cwd, slug, deps = {}) {
   const resolvedSlug = slug || readCloudCleanSlug(cwd, []);
   if (!resolvedSlug) {
     throw new Error('No business workspace found. Run inside a business workspace or pass a business slug.');
+  }
+  if (folderIsForAnotherBusiness(cwd, resolvedSlug)) {
+    throw new Error(`This folder belongs to another business, not "${resolvedSlug}". Run this from the ${resolvedSlug} folder.`);
   }
   const biz = await resolveBusinessWorkspace(credentials.token, resolvedSlug, d);
   if (!biz) {

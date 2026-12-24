@@ -2240,6 +2240,8 @@ test('push source resolver keeps pulled business folder as root', () => {
       resolvePushSourceDir({ slug: 'example-co', cwd: dir, argv: ['node', 'atris', 'push', 'example-co'] }),
       dir
     );
+    // Another business's name never sends this folder's files to it.
+    assert.equal(resolvePushSourceDir({ slug: 'other-co', cwd: dir, argv: [] }), null);
   } finally {
     cleanupTempDir(dir);
   }

@@ -5,6 +5,7 @@ const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
 const { writeBaseContents, removeBaseContents } = require('../lib/company-brain-sync');
+const { folderIsForAnotherBusiness } = require('../lib/business-core');
 const { loadManifest, saveManifest, buildManifest, computeLocalHashes, isIgnoredSyncPath, filterSyncFiles } = require('../lib/manifest');
 const { normalizeWikiOnlyPrefix } = require('../lib/wiki');
 const { emitSyncEvent, startTimer } = require('../lib/sync-telemetry');
@@ -27,7 +28,7 @@ function resolvePushSourceDir({ slug, argv = process.argv, cwd = process.cwd() }
     return path.resolve(cwd, argv[fromIdx + 1]);
   }
 
-  if (fs.existsSync(path.join(cwd, '.atris', 'business.json'))) {
+  if (fs.existsSync(path.join(cwd, '.atris', 'business.json')) && !folderIsForAnotherBusiness(cwd, slug)) {
     // A pulled business folder is the workspace root. Its cloud paths include
     // the top-level `atris/` directory, so pushing from `<business>/atris`
     // strips that prefix and makes a force push look like "delete atris/* and

@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
+const { folderIsForAnotherBusiness } = require('../lib/business-core');
 const { unknownOption } = require('../lib/arg-parser');
 
 const SKIP_DIRS = new Set([
@@ -534,7 +535,7 @@ async function alignAtris() {
   // Determine local dir
   let localDir;
   const bizFileCwd = path.join(process.cwd(), '.atris', 'business.json');
-  if (fs.existsSync(bizFileCwd)) {
+  if (fs.existsSync(bizFileCwd) && !folderIsForAnotherBusiness(process.cwd(), slug)) {
     localDir = process.cwd();
   } else if (fs.existsSync(path.join(process.cwd(), slug))) {
     localDir = path.join(process.cwd(), slug);

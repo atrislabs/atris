@@ -3,6 +3,7 @@ const path = require('path');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses } = require('./business');
+const { folderIsForAnotherBusiness } = require('../lib/business-core');
 const { loadManifest, computeLocalHashes, threeWayCompare } = require('../lib/manifest');
 
 /**
@@ -68,7 +69,7 @@ async function businessStatus(slug) {
 
   // Determine local directory
   let localDir = null;
-  if (fs.existsSync(path.join(process.cwd(), '.atris', 'business.json'))) {
+  if (fs.existsSync(path.join(process.cwd(), '.atris', 'business.json')) && !folderIsForAnotherBusiness(process.cwd(), slug)) {
     localDir = process.cwd();
   } else {
     const cwdDir = path.join(process.cwd(), slug);
@@ -167,7 +168,7 @@ async function businessDiff(slug) {
 
   // Find local dir
   let localDir = null;
-  if (fs.existsSync(path.join(process.cwd(), '.atris', 'business.json'))) {
+  if (fs.existsSync(path.join(process.cwd(), '.atris', 'business.json')) && !folderIsForAnotherBusiness(process.cwd(), slug)) {
     localDir = process.cwd();
   } else {
     const cwdDir = path.join(process.cwd(), slug);
