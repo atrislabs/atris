@@ -1560,7 +1560,7 @@ async function popshareCommand(args = [], deps = {}) {
       else postList = gotPosts.posts || [];
       if (gotBoard.error) problems.push(gotBoard.error);
       else board = gotBoard.data || {};
-      return problems.length ? problems.join('; ') : null;
+      return [...new Set(problems)].join('; ');
     };
 
     const buildView = (weekKey) => {
@@ -1767,8 +1767,7 @@ async function popshareCommand(args = [], deps = {}) {
     };
     process.on('SIGINT', onSigint);
     try {
-      await refresh();
-      let state = openInitialState(anchor);
+      let state = { ...openInitialState(anchor), note: await refresh() };
       for (;;) {
         const view = buildView(state.week);
         draw(state, view);
@@ -1778,8 +1777,8 @@ async function popshareCommand(args = [], deps = {}) {
         if (result.action && result.action.type === 'quit') break;
         if (result.action) {
           const note = await handleAction(result.action, view);
-          if (note) state = { ...state, note };
-          await refresh();
+          const problem = await refresh();
+          if (note || problem) state = { ...state, note: [note, problem].filter(Boolean).join('; ') };
         }
       }
     } finally {

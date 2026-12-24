@@ -1043,6 +1043,13 @@ test('open prints the week when there is no terminal', async () => {
   assert.match(out, /week of/);
 });
 
+test('open says the calendar did not load instead of drawing an empty week', async () => {
+  const [stdin, stdout] = [0, 0].map(() => Object.assign(new (require('stream').PassThrough)(), { isTTY: true, columns: 100 }));
+  setTimeout(() => stdin.write('q'), 50);
+  await popshareCommand(['open'], { stdin, stdout, loadCredentials: () => ({ token: 't' }), apiRequestJson: async () => ({ ok: false, status: 0, error: 'could not reach atris.ai' }) });
+  assert.match(String(stdout.read()), /note: could not reach atris\.ai\n/);
+});
+
 // ------------------------------------------------------------------ open reducer
 
 const xScheduledPost = { id: 'x1sched00', platform: 'x', status: 'scheduled', text: 'x words' };
