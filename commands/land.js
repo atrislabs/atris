@@ -526,10 +526,10 @@ function timeStamp() {
 function remoteHeads(root) {
   const result = runGit(['ls-remote', '--heads', 'origin'], { cwd: root, check: false });
   if (result.status !== 0) return null;
-  const heads = new Set();
+  const heads = new Map();
   for (const line of result.stdout.split(/\r?\n/).filter(Boolean)) {
-    const ref = line.split(/\s+/)[1] || '';
-    if (ref.startsWith('refs/heads/')) heads.add(ref.slice('refs/heads/'.length));
+    const [sha, ref = ''] = line.split(/\s+/);
+    if (ref.startsWith('refs/heads/')) heads.set(ref.slice('refs/heads/'.length), sha);
   }
   return heads;
 }
@@ -658,6 +658,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
     removedWorktrees: [],
     deletedBranches: [],
     deletedRemote: [],
+    keptRemote: [],
     kept: board.branches.filter((b) => !targetNames.has(b.name)).map((b) => b.name),
   };
   if (targetNames.size === 0 && worktreeTargets.length === 0) return receipt;
@@ -775,6 +776,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
   // board snapshot may have missed it entirely (a `worktree add` mid-flight),
   // and git's own -D refusal only reads fully wired registrations.
   const live = liveCheckouts(root, now);
+  const deletedTips = new Map();
   for (const name of targetNames) {
     const bound = live.bound.get(name);
     if (bound) {
@@ -793,9 +795,11 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
       receipt.keptMovedBranches.push(name);
       continue;
     }
+    const tip = resolveSha(root, `refs/heads/${name}`);
     const deleted = runGit(['branch', '-D', name], { cwd: root, check: false });
     if (deleted.status === 0) {
       receipt.deletedBranches.push(name);
+      deletedTips.set(name, tip);
     } else {
       // Same silence class as the worktree-remove path: a branch checked
       // out in a side copy the board never saw makes -D refuse, and an
@@ -808,10 +812,16 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
   if (remote && receipt.deletedBranches.length > 0) {
     const heads = remoteHeads(root);
     if (heads) {
-      const remoteTargets = receipt.deletedBranches.filter((name) => heads.has(name));
+      // Someone may have pushed to origin's copy since this one was fetched.
+      // Only the local copy was judged and backed up, so origin's goes only
+      // when every commit on it is in that copy or in the base.
+      const contains = (tip, sha) => Boolean(tip) && runGit(['merge-base', '--is-ancestor', sha, tip], { cwd: root, check: false }).status === 0;
+      const onOrigin = receipt.deletedBranches.filter((name) => heads.has(name));
+      const remoteTargets = onOrigin.filter((name) => contains(deletedTips.get(name), heads.get(name)) || contains(board.base, heads.get(name)));
+      receipt.keptRemote = onOrigin.filter((name) => !remoteTargets.includes(name));
       for (let i = 0; i < remoteTargets.length; i += 25) {
         const batch = remoteTargets.slice(i, i + 25);
-        const pushed = runGit(['push', 'origin', '--delete', ...batch], { cwd: root, check: false });
+        const pushed = runGit(['push', ...batch.map((name) => `--force-with-lease=refs/heads/${name}:${heads.get(name)}`), 'origin', '--delete', ...batch.map((name) => `refs/heads/${name}`)], { cwd: root, check: false });
         if (pushed.status === 0) receipt.deletedRemote.push(...batch);
       }
     }
@@ -978,6 +988,7 @@ function printReceipt(receipt) {
       else console.log(`  ✋ kept, needs a human: ${k}`);
     }
     for (const m of receipt.keptMovedBranches || []) console.log(`  moved since scan, left alone: ${m}`);
+    for (const k of receipt.keptRemote || []) console.log(`  kept on github, it has commits this copy never saw: ${k}`);
     if (receipt.deletedRemote.length > 0) console.log(`  also cleared on github: ${receipt.deletedRemote.length}`);
   }
   console.log(`  still flying (recent work, left alone): ${receipt.kept.length}`);

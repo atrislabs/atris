@@ -314,6 +314,23 @@ test('reap salvages staged and untracked files before removing a worktree', () =
   }
 });
 
+test('reap clears origin\'s copy of a branch only when nobody pushed more to it', () => {
+  const { base, repo } = makeTempRepo();
+  try {
+    const origin = path.join(base, 'origin.git');
+    runGit(['clone', '-q', '--bare', repo, origin], base);
+    runGit(['remote', 'add', 'origin', origin], repo);
+    for (const name of ['finished', 'shared']) { runGit(['branch', name], repo); runGit(['push', '-q', 'origin', name], repo); }
+    const pushed = runGit(['commit-tree', '-p', 'shared', '-m', 'from another computer', 'shared^{tree}'], origin).stdout.trim();
+    runGit(['update-ref', 'refs/heads/shared', pushed], origin);
+    const receipt = require('../commands/land').reap(repo, { activeCwds: [] });
+    assert.deepEqual([receipt.deletedRemote, receipt.keptRemote], [['finished'], ['shared']]);
+    assert.equal(runGit(['rev-parse', 'shared'], origin).stdout.trim(), pushed);
+  } finally {
+    cleanupTempDir(base);
+  }
+});
+
 test('reap leaves a branch alone when it moved after the scan', () => {
   const { base, repo } = makeTempRepo();
   try {
