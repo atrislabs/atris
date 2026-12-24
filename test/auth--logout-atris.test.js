@@ -105,6 +105,14 @@ test('logout deletes credentials.json and reports the email plus remaining accou
   assert.ok(lines.includes('Or remove all: atris accounts remove --all'), `lines: ${lines.join(' | ')}`);
 });
 
+test('logout in a switched terminal signs out that account and keeps the shared one', (t) => {
+  const home = freshHome(t);
+  writeCredentials(home, { token: 'stored-token', email: 'alice@example.com' });
+  writeProfile(home, 'bob', { email: 'bob@example.com', token: 'bob-token' });
+  require('../utils/auth').setSessionProfile('bob');
+  assert.deepStrictEqual(runLogout().lines.slice(0, 2), ['✓ Signed out from bob@example.com', 'This terminal now uses alice@example.com.']);
+});
+
 test('logout prints "Not signed in." and exits 0 when nothing is stored', (t) => {
   freshHome(t);
 

@@ -1,4 +1,4 @@
-const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, readStoredCredentialsFile, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, savedProfileName, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
+const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, readStoredCredentialsFile, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, savedProfileName, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, clearSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
 const { getAppBaseUrl, getApiBaseUrl, apiRequestJson } = require('../utils/api');
 const { isNonInteractive, wantsJson } = require('../lib/noninteractive');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
@@ -933,11 +933,27 @@ function logoutAtris() {
     process.exit(0);
   }
 
-  const profiles = listProfiles();
-  const currentName = savedProfileName(credentials?.email);
+  if (credentials.source === 'env') {
+    console.log('This login comes from ATRIS_TOKEN in your environment.');
+    console.log('Unset ATRIS_TOKEN to sign it out.');
+    process.exit(0);
+  }
 
-  deleteCredentials();
+  const profiles = listProfiles();
+  const currentName = activeProfileName(credentials);
+
+  // This terminal can use a saved account while the shared login is another
+  // person. Sign out only the account being named, and drop this tab's pick.
+  if (!credentials.source_profile || activeProfileName(readStoredCredentialsFile()) === currentName) deleteCredentials();
+  if (getSessionProfile() === currentName) clearSessionProfile();
   console.log(`✓ Signed out from ${credentials.email || (credentials.client_id ? `agent client ${credentials.client_id}` : 'current account')}`);
+
+  const next = loadCredentials();
+  if (next && process.env.ATRIS_PROFILE && next.source_profile === currentName) {
+    console.log('This terminal still uses it because ATRIS_PROFILE is set. Run: unset ATRIS_PROFILE');
+  } else if (next) {
+    console.log(`This terminal now uses ${profileLabel(next, 'another saved login')}.`);
+  }
 
   // Remind about other profiles
   const remaining = profiles.filter(p => p !== currentName);
