@@ -9691,6 +9691,11 @@ function memberDispatch(...args) {
     process.exitCode = 1;
     return;
   }
+  if (preferredMember && picked.member.toLowerCase() !== preferredMember.trim().toLowerCase()) {
+    console.error(`no member called ${preferredMember} on this team. see who is: atris member list`);
+    process.exitCode = 1;
+    return;
+  }
 
   const forwardedArgs = [];
   for (let i = 0; i < args.length; i += 1) {

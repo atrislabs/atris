@@ -558,6 +558,7 @@ test('member dispatch, natural prompt, go, card, and room unite members, skills,
     assert.equal(parsed.member, 'auto-improver');
     assert.match(parsed.command, /atris member run auto-improver/);
 
+    assert.equal(runCli(['member', 'dispatch', 'review the diff', '--to', 'exectuor', '--dry-run'], root).status, 1);
     const refused = runCli(['member', 'dispatch', 'review x', '--shared-checkout', '--json'], root);
     assert.deepEqual([refused.status, JSON.parse(refused.stdout).started], [1, false]);
     const goDryRun = runCli(['member', 'go', '--max-wall', '600', '--engine=codex', '--dry-run', '--json'], root);
