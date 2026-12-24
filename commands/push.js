@@ -3,7 +3,7 @@ const path = require('path');
 const readline = require('readline');
 const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
-const { optionError } = require('../lib/arg-parser');
+const { optionError, readFlag } = require('../lib/arg-parser');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
 const { writeBaseContents, removeBaseContents } = require('../lib/company-brain-sync');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
@@ -24,10 +24,8 @@ function refusalText(result) {
 }
 
 function resolvePushSourceDir({ slug, argv = process.argv, cwd = process.cwd() }) {
-  const fromIdx = argv.indexOf('--from');
-  if (fromIdx !== -1 && argv[fromIdx + 1]) {
-    return path.resolve(cwd, argv[fromIdx + 1]);
-  }
+  const from = readFlag(argv, '--from');
+  if (from) return path.resolve(cwd, from);
 
   if (fs.existsSync(path.join(cwd, '.atris', 'business.json')) && !folderIsForAnotherBusiness(cwd, slug)) {
     // A pulled business folder is the workspace root. Its cloud paths include

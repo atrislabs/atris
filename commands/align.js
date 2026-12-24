@@ -25,7 +25,7 @@ const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
-const { optionError } = require('../lib/arg-parser');
+const { optionError, readFlag } = require('../lib/arg-parser');
 
 const SKIP_DIRS = new Set([
   'node_modules', '__pycache__', '.git', 'venv', '.venv',
@@ -519,8 +519,7 @@ async function alignAtris() {
   const fix = process.argv.includes('--fix');
   const dryRun = process.argv.includes('--dry-run');
   const hard = process.argv.includes('--hard');
-  const fromIdx = process.argv.indexOf('--from');
-  const fromSide = (fromIdx !== -1 && process.argv[fromIdx + 1]) ? process.argv[fromIdx + 1] : 'local';
+  const fromSide = readFlag(process.argv, '--from', 'local');
 
   if (!['local', 'cloud'].includes(fromSide)) {
     console.error(`Invalid --from value: ${fromSide}. Use 'local' or 'cloud'.`);

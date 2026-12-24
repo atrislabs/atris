@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
-const { optionError } = require('../lib/arg-parser');
+const { optionError, readFlag } = require('../lib/arg-parser');
 const { findAllMembers } = require('./member');
 const { loadConfig } = require('../utils/config');
 const { getLogPath } = require('../lib/file-ops');
@@ -277,10 +277,10 @@ async function pullBusiness(slug) {
   //
   // Fallback: create a fresh ./{slug}/ subdir. Always safe, even if cwd is
   // $HOME or /tmp, we land in a dedicated subfolder.
-  const intoIdx = process.argv.indexOf('--into');
+  const into = readFlag(process.argv, '--into');
   let outputDir;
-  if (intoIdx !== -1 && process.argv[intoIdx + 1]) {
-    outputDir = path.resolve(process.argv[intoIdx + 1]);
+  if (into) {
+    outputDir = path.resolve(into);
   } else {
     const bizFile = path.join(process.cwd(), '.atris', 'business.json');
     let cwdMatchesSlug = false;

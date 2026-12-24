@@ -2257,6 +2257,7 @@ test('push source resolver honors explicit --from path', () => {
       resolvePushSourceDir({ slug: 'example-co', cwd: dir, argv: ['node', 'atris', 'push', 'example-co', '--from', './custom-root'] }),
       source
     );
+    assert.equal(resolvePushSourceDir({ slug: 'example-co', cwd: dir, argv: ['--from=./custom-root'] }), source);
   } finally {
     cleanupTempDir(dir);
   }

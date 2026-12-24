@@ -117,7 +117,7 @@ test('help prints usage and exits before any align, even when a business file is
 
 test('bad --from and --hard --from cloud exit with their errors', async () => {
   const badFrom = await runAlign(
-    ['node', 'atris', 'align', 'example-co', '--from', 'sideways'],
+    ['node', 'atris', 'align', 'example-co', '--from=sideways'],
     emptyDir
   );
   assert.equal(badFrom.exitCode, 1);
