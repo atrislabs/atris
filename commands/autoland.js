@@ -686,16 +686,20 @@ function turnOn(root, args, deps = {}) {
     ? Number(previous.digest_hour)
     : autoland.DEFAULT_DIGEST_HOUR;
   const parsedDigestHour = Number(flag(args, '--digest-hour', autoland.DEFAULT_DIGEST_HOUR));
-  const digestHour = hasDigestHour
-    ? (Number.isFinite(parsedDigestHour) ? parsedDigestHour : autoland.DEFAULT_DIGEST_HOUR)
-    : prevDigestHour;
+  if (hasDigestHour && !(Number.isInteger(parsedDigestHour) && parsedDigestHour >= 0 && parsedDigestHour <= 23)) {
+    console.error('--digest-hour takes an hour from 0 to 23. nothing was changed.');
+    return 2;
+  }
+  const digestHour = hasDigestHour ? parsedDigestHour : prevDigestHour;
   const prevAlarmHours = previous.alarm_hours !== undefined && previous.alarm_hours !== null && Number.isFinite(Number(previous.alarm_hours)) && Number(previous.alarm_hours) > 0
     ? Number(previous.alarm_hours)
     : autoland.DEFAULT_ALARM_HOURS;
   const parsedAlarmHours = Number(flag(args, '--alarm-hours', autoland.DEFAULT_ALARM_HOURS));
-  const alarmHours = hasAlarmHours
-    ? (Number.isFinite(parsedAlarmHours) && parsedAlarmHours > 0 ? parsedAlarmHours : autoland.DEFAULT_ALARM_HOURS)
-    : prevAlarmHours;
+  if (hasAlarmHours && !(parsedAlarmHours > 0 && Number.isFinite(parsedAlarmHours))) {
+    console.error('--alarm-hours takes a number of hours above 0. nothing was changed.');
+    return 2;
+  }
+  const alarmHours = hasAlarmHours ? parsedAlarmHours : prevAlarmHours;
   const strictVerify = args.includes('--no-strict-verify')
     ? false
     : (args.includes('--strict-verify') ? true : (previous.strict_verify !== undefined ? Boolean(previous.strict_verify) : true));

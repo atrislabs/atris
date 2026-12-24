@@ -336,6 +336,7 @@ test('Bug 4: autoland on preserves saved imessage_to & switches, and tick accumu
 
     // Re-running plain `autoland on` must NOT wipe any previously configured setting!
     commandsAutoland.turnOn(root, [], { scheduler: fakeSched });
+    assert.equal(commandsAutoland.turnOn(root, ['--digest-hour', '25'], { scheduler: fakeSched }), 2, 'a time that never comes is refused');
     const afterPlain = autoland.readPolicy(root);
     assert.equal(afterPlain.imessage_to, '+15551234567');
     assert.equal(afterPlain.digest_hour, 9);
