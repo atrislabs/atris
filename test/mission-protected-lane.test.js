@@ -406,18 +406,13 @@ test('markdown that only mentions a protected surface does not trip the guard', 
   assert.deepEqual(result.surfaces, []);
 });
 
-test('the same words in a real code file still pause the mission', () => {
-  const codeDiff = [
-    'diff --git a/app/hvac/page.tsx b/app/hvac/page.tsx',
-    '--- a/app/hvac/page.tsx',
-    '+++ b/app/hvac/page.tsx',
-    '@@ -1,0 +1,1 @@',
-    "+export const dynamic = 'force-dynamic';",
-  ].join('\n');
-
-  const result = matchProtectedMissionDiff(codeDiff, { tags: [] });
-  assert.equal(result.protected, true);
-  assert.ok(result.surfaces.includes('public dynamic rendering'));
+test('the same words in a real code file still pause the mission, however git writes its name', () => {
+  const page = 'app/hvac/page.tsx';
+  for (const names of [`a/${page} b/${page}`, `i/${page} w/${page}`, `${page} ${page}`, '"a/app/caf\\303\\251/page.tsx" "b/app/caf\\303\\251/page.tsx"']) {
+    const result = matchProtectedMissionDiff(`diff --git ${names}\n@@ -1,0 +1,1 @@\n+export const dynamic = 'force-dynamic';`, { tags: [] });
+    assert.equal(result.protected, true, names);
+    assert.ok(result.surfaces.includes('public dynamic rendering'));
+  }
 });
 
 test('a path signal still fires even on a non-code file', () => {
