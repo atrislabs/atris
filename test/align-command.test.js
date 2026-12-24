@@ -162,6 +162,15 @@ test('--hard with --dry-run lists what would go and changes nothing', async () =
   assert.deepEqual(writes, []);
 });
 
+test('--from cloud deletes nothing here when the cloud listing fails', async () => {
+  const mine = path.join(withBiz, 'mine.md');
+  fs.writeFileSync(mine, 'mine');
+  cloud = {};
+  const { exitCode } = await runAlign(['node', 'atris', 'align', '--fix', '--from', 'cloud'], withBiz);
+  assert.equal(exitCode, 1);
+  assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+});
+
 test.after(() => {
   process.env.HOME = savedHome;
   for (const [key, value] of Object.entries(savedEnv)) {

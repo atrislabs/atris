@@ -130,7 +130,10 @@ async function walkCloud(token, businessId, workspaceId) {
   }
 
   async function walk(dirPath, depth) {
-    if (depth > 12) return;
+    if (depth > 12) {
+      errors.push({ path: dirPath, status: 'too deep' });
+      return;
+    }
     await sleep(300);
     let result = await apiRequestJson(
       `/business/${businessId}/workspaces/${workspaceId}/files${dirPath ? `?path=${encodeURIComponent(dirPath)}` : ''}`,
@@ -637,6 +640,14 @@ async function alignAtris() {
     console.log('  Run with --fix to align. Local is the default canonical side.');
     console.log(`  Use --from cloud to make cloud the canonical side instead.`);
     return;
+  }
+
+  // A folder the cloud failed to list looks exactly like a folder it does not
+  // have. Never delete local files on the word of a listing with holes in it.
+  const unread = walkErrors.filter((e) => e.path !== '<snapshot>').map((e) => e.path || 'the workspace');
+  if (fromSide === 'cloud' && (unread.length > 0 || cloudPaths.size === 0)) {
+    console.error(`  The cloud copy could not be read in full (${unread.join(', ') || 'it reported no files'}), so nothing here was changed. Try again in a minute.`);
+    process.exit(1);
   }
 
   // FIX MODE
