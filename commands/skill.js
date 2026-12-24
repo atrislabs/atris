@@ -323,6 +323,18 @@ function getStatus(checks) {
 
 // --- Auto-Fix ---
 
+// Tags in prose become brackets. Code, fenced or inline, is set aside and put back untouched.
+function bracketTags(text) {
+  const code = [];
+  const prose = text.replace(/^[ \t]*(`{3,}|~{3,})[^`\n]*\n[\s\S]*?(?:^[ \t]*\1.*$|(?![\s\S]))|(`+)[^`\n]+\2/gm, (match) => `\0${code.push(match) - 1}\0`);
+  let count = 0;
+  const changed = prose.replace(/<([a-zA-Z][a-zA-Z0-9]*)[^>]*>([\s\S]*?)<\/\1>/g, (match, tag, inner) => {
+    count++;
+    return `[${inner.trim()}]`;
+  });
+  return { count, text: changed.replace(/\0(\d+)\0/g, (match, index) => code[index]) };
+}
+
 function autoFix(skill, dryRun) {
   const fixes = [];
   let content = skill.content;
@@ -393,13 +405,7 @@ function autoFix(skill, dryRun) {
   // Fix 5: remove XML tags from body
   const fmEnd = content.indexOf('\n---', 4);
   if (fmEnd !== -1) {
-    let body = content.substring(fmEnd);
-    const xmlPattern = /<([a-zA-Z][a-zA-Z0-9]*)[^>]*>([\s\S]*?)<\/\1>/g;
-    let xmlCount = 0;
-    const newBody = body.replace(xmlPattern, (match, tag, inner) => {
-      xmlCount++;
-      return `[${inner.trim()}]`;
-    });
+    const { text: newBody, count: xmlCount } = bracketTags(content.substring(fmEnd));
     if (xmlCount > 0) {
       content = content.substring(0, fmEnd) + newBody;
       fixes.push(`Replaced ${xmlCount} XML tag(s) with bracket notation`);
@@ -412,13 +418,7 @@ function autoFix(skill, dryRun) {
     const bodyPart = content.substring(fmEndIdx + 4); // after closing ---
     const newContent = '---\n' + newFmLines.join('\n') + '\n---' + bodyPart;
 
-    // Re-apply XML fixes to the full content
-    const xmlPattern = /<([a-zA-Z][a-zA-Z0-9]*)[^>]*>([\s\S]*?)<\/\1>/g;
-    const finalContent = newContent.replace(xmlPattern, (match, tag, inner) => {
-      return `[${inner.trim()}]`;
-    });
-
-    fs.writeFileSync(skill.path, finalContent, 'utf8');
+    fs.writeFileSync(skill.path, bracketTags(newContent).text, 'utf8');
   }
 
   return fixes;

@@ -102,10 +102,11 @@ test('fix keeps every line of the description it edits around', () => {
   for (const triggers of ['', 'triggers:\n  - weekly\n']) inSandbox((root) => {
     const file = path.join(root, 'atris', 'skills', 'a', 'SKILL.md');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, `---\nname: a\ndescription: >\n  Report: write it.\n  Use when asked.\n${triggers}---\n1. go\n`);
+    fs.writeFileSync(file, `---\nname: a\ndescription: >\n  Report: write it.\n  Use when asked.\n${triggers}---\n1. <b>go</b> \`<i>x</i>\`\n\n\`\`\`html\n<p>42</p>\n\`\`\`\n`);
     skillCommand('fix', 'a');
     const text = fs.readFileSync(file, 'utf8');
     assert.match(parseFrontmatter(text).description, /^Report: write it\. Use when asked\./);
     assert.match(text, triggers ? /\ndescription: "Report.*\nversion: 1\.0\.0\n/ : /asked\.\nversion: 1\.0\.0\n/);
+    assert.match(text, /1\. \[go\] `<i>x<\/i>`\n\n```html\n<p>42<\/p>\n```\n$/);
   });
 });
