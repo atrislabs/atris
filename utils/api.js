@@ -263,9 +263,10 @@ function streamProChat(url, token, body, showTools = false) {
 
       let buffer = '';
       let emittedText = false;
+      res.setEncoding('utf8'); // a letter split across two chunks stays whole
 
       res.on('data', (chunk) => {
-        buffer += chunk.toString();
+        buffer += chunk;
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 

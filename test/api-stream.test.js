@@ -27,8 +27,13 @@ test('streamProChat emits text_delta and suppresses duplicate result output', as
     });
     req.on('end', () => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      res.write('data: {"type":"text_delta","content":"hello"}\n\n');
-      res.end('data: {"type":"result","result":"hello"}\n\n');
+      const delta = Buffer.from('data: {"type":"text_delta","content":"héllo"}\n\n');
+      const mid = delta.indexOf(0xc3) + 1; // the network may split a letter
+      res.write(delta.subarray(0, mid));
+      setTimeout(() => {
+        res.write(delta.subarray(mid));
+        res.end('data: {"type":"result","result":"héllo"}\n\n');
+      }, 20);
     });
   });
   const port = await listen(server);
@@ -49,5 +54,5 @@ test('streamProChat emits text_delta and suppresses duplicate result output', as
   }
 
   assert.equal(requestBody, '{"message":"what now?"}');
-  assert.equal((output.match(/hello/g) || []).length, 1);
+  assert.equal((output.match(/héllo/g) || []).length, 1);
 });
