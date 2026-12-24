@@ -290,6 +290,10 @@ test('pull smart merge fails closed when batch omits changed content', () => {
   );
   assert.equal(complete.ok, true);
   assert.equal(complete.files[1].content, '');
+
+  // An image comes back with no content. That is an answer, not a gap.
+  const image = mergeSmartPullFiles([{ path: '/logo.png', hash: 'h' }], [{ path: '/logo.png', binary: true }], ['/logo.png']);
+  assert.deepEqual(image, { ok: true, files: [{ path: '/logo.png', hash: 'h', binary: true }] });
 });
 
 test('business sync review command is local-only and works without credentials', () => {

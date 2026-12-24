@@ -50,7 +50,7 @@ function mergeSmartPullFiles(hashFiles = [], batchFiles = [], changedPaths = [])
 
   const missingContent = changedPaths.filter((p) => {
     const item = contentMap[p];
-    return !item || typeof item.content !== 'string';
+    return !item || (typeof item.content !== 'string' && !item.binary);
   });
   if (missingContent.length > 0) {
     return { ok: false, missingContent };
@@ -59,7 +59,7 @@ function mergeSmartPullFiles(hashFiles = [], batchFiles = [], changedPaths = [])
   const files = hashFiles.map((f) => {
     const normalizedPath = normalizePullFilePath(f && f.path);
     const normalizedHashOnly = normalizedPath ? { ...f, path: normalizedPath } : f;
-    return contentMap[normalizedPath] || normalizedHashOnly;
+    return { ...normalizedHashOnly, ...contentMap[normalizedPath] };
   });
   return { ok: true, files };
 }
@@ -434,6 +434,8 @@ async function pullBusiness(slug) {
       const remoteHashes = {};
       for (const f of hashResult.data.files) {
         const normalizedPath = normalizePullFilePath(f.path);
+        if (f.hash && manifest.binary_files?.[normalizedPath] === f.hash) f.binary = true;
+        if (f.binary) continue;
         if (isIgnoredSyncPath(normalizedPath)) continue;
         if (normalizedPath && f.hash) remoteHashes[normalizedPath] = f.hash;
       }
@@ -597,8 +599,10 @@ async function pullBusiness(slug) {
   // smart-pull to mark every unchanged file as deleted-on-cloud and rmSync them.
   const remoteFiles = {};
   const remoteContent = {};
+  const binaryFiles = {};
   const crypto = require('crypto');
   for (const file of files) {
+    if (file.path && file.binary && file.hash) binaryFiles[normalizePullFilePath(file.path)] = file.hash;
     if (!file.path || file.binary) continue;
     const normalizedPath = normalizePullFilePath(file.path);
     if (!normalizedPath) continue;
@@ -621,6 +625,8 @@ async function pullBusiness(slug) {
       remoteFiles[normalizedPath] = { hash: file.hash, size: file.size || 0 };
     }
   }
+
+  const knownBinaryFiles = mergePulledManifestFiles(binaryFiles, onlyPrefixes, { files: manifest?.binary_files });
 
   // Compute local file hashes
   const localFiles = localFilesBeforePull;
@@ -920,7 +926,7 @@ async function pullBusiness(slug) {
       const manifestFiles = mergePulledManifestFiles(remoteFiles, onlyPrefixes, manifest);
       packet.files[`.atris/sync/conflicts/${timestamp}/manifest.json`] = `${JSON.stringify({
         slug: resolvedSlug || slug,
-        manifest: buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir }),
+        manifest: buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir, binaryFiles: knownBinaryFiles }),
         baseContents: remoteContent,
         deletedRemote: diff.deletedRemote,
       }, null, 2)}\n`;
@@ -965,7 +971,7 @@ async function pullBusiness(slug) {
   // cloud" drift, blocking pushes for no reason.
   const manifestFiles = mergePulledManifestFiles(remoteFiles, onlyPrefixes, manifest);
   if (!noManifest) {
-    const newManifest = buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir });
+    const newManifest = buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir, binaryFiles: knownBinaryFiles });
     saveManifest(resolvedSlug || slug, newManifest);
     writeBaseContents(outputDir, remoteContent);
     removeBaseContents(outputDir, diff.deletedRemote);

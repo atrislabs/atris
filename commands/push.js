@@ -657,6 +657,7 @@ async function pushAtris() {
         // Apply --only filter to drift detection too: if user is scoping the
         // push to a subtree, only block on drift inside that subtree.
         if (!pathInScope(p, onlyPrefixes)) continue;
+        if (manifest?.binary_files?.[p] === hash) continue; // an image already seen, never synced
         const manifestEntry = manifestFiles[p];
         if (!manifestEntry || manifestEntry.hash !== hash) {
           driftFiles.push(p);
@@ -1074,7 +1075,7 @@ async function pushAtris() {
   }
   writeBaseContents(sourceDir, landedContents);
   removeBaseContents(sourceDir, deletedConfirmed);
-  saveManifest(resolvedSlug || slug, buildManifest(updatedFiles, null, { workspaceRoot: sourceDir }));
+  saveManifest(resolvedSlug || slug, buildManifest(updatedFiles, null, { workspaceRoot: sourceDir, binaryFiles: manifest?.binary_files }));
 
   // Telemetry, outcome reflects actual run quality, not just exit-code-zero.
   // Partial delete failures or rate-limit retries mean the run was NOT a clean win;
