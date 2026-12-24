@@ -164,9 +164,8 @@ function gitChangedLines(staged, cwd = process.cwd(), range = null, env = proces
 // Idempotent and non-destructive: appends a marked block, skips gracefully if atris is absent.
 function installHook(root = process.cwd()) {
   if (!fs.existsSync(path.join(root, '.git'))) throw new Error('not a git repo (no .git here)');
-  const hookDir = path.join(root, '.git', 'hooks');
-  fs.mkdirSync(hookDir, { recursive: true });
-  const hookPath = path.join(hookDir, 'pre-commit');
+  const hookPath = require('./sign').hookPathFor(root, 'pre-commit');
+  fs.mkdirSync(path.dirname(hookPath), { recursive: true });
   const marker = '# atris slop gate';
   let content = '';
   try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}

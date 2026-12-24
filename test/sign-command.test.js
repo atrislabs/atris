@@ -135,6 +135,7 @@ test('the hook goes where git will run it, and never outside the repo', (t) => {
   git('init', '-q');
   git('config', 'core.hooksPath', '.husky');
   assert.strictEqual(installSignHook(root).hookPath, path.join(root, '.husky', 'prepare-commit-msg'));
+  assert.strictEqual(require('../commands/slop').installHook(root).hookPath, path.join(root, '.husky', 'pre-commit'));
   git('config', 'core.hooksPath', path.join(root, '..', 'shared-hooks'));
   assert.throws(() => installSignHook(root), /outside this repo/);
 });

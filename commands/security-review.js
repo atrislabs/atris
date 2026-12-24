@@ -385,10 +385,9 @@ function renderMarkdownReport({ findings, allFindings, counts, countsAll, scanne
 
 function installHook() {
   const root = process.cwd();
-  const hookDir = path.join(root, '.git', 'hooks');
   try {
-    fs.mkdirSync(hookDir, { recursive: true });
-    const hookPath = path.join(hookDir, 'pre-commit');
+    const hookPath = require('./sign').hookPathFor(root, 'pre-commit');
+    fs.mkdirSync(path.dirname(hookPath), { recursive: true });
     const marker = '# atris security gate';
     let content = '';
     try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}

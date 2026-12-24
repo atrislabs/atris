@@ -50,9 +50,9 @@ ${PERSON_BLOCK}fi
 `;
 
 // Ask git: a worktree's .git is a file, and core.hooksPath (husky) moves hooks.
-function hookPathFor(root) {
-  const asked = spawnSync('git', ['rev-parse', '--show-toplevel', '--git-common-dir', '--git-path', 'hooks/prepare-commit-msg'], { cwd: root, encoding: 'utf8' });
-  if (asked.status !== 0) return path.join(root, '.git', 'hooks', 'prepare-commit-msg');
+function hookPathFor(root, name = 'prepare-commit-msg') {
+  const asked = spawnSync('git', ['rev-parse', '--show-toplevel', '--git-common-dir', '--git-path', `hooks/${name}`], { cwd: root, encoding: 'utf8' });
+  if (asked.status !== 0) return path.join(root, '.git', 'hooks', name);
   const [top, gitDir, hook] = asked.stdout.trim().split('\n').map((line) => path.resolve(root, line));
   if (![path.resolve(root), top, gitDir].some((dir) => hook.startsWith(dir + path.sep))) {
     throw new Error(`git takes hooks from ${path.dirname(hook)}, outside this repo, so nothing was changed there`);
@@ -131,4 +131,4 @@ function signCommand(sub) {
   return 0;
 }
 
-module.exports = { signCommand, installSignHook, removeSignHook, signStatus, TRAILER };
+module.exports = { signCommand, hookPathFor, installSignHook, removeSignHook, signStatus, TRAILER };
