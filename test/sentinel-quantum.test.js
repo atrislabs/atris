@@ -149,6 +149,8 @@ test('scan says so when the project has more files than it reads', () => {
   const root = tmp('quantum-big-');
   for (let i = 0; i < 5; i += 1) write(root, `src/f${i}.js`, 'const x = 1;\n');
   assert.strictEqual(quantum.scanCode(root, { maxFiles: 3 }).incomplete, true);
+  fs.writeFileSync(path.join(root, 'big.js'), '//'.repeat(300000));
+  assert.deepStrictEqual(quantum.scanCode(root).too_big, ['big.js'], 'a file too large to read is named');
 });
 
 test('scan skips copies of the code that agents and tools leave inside the project', () => {
