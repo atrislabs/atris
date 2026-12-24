@@ -98,9 +98,10 @@ test('applySlug limits normalized output to 48 characters', () => {
 });
 
 test('applySlug falls back to query when no slug characters remain', () => {
-  for (const input of [undefined, null, '', '   ', '!!!___---', '你好']) {
+  for (const input of [undefined, null, '', '   ', '!!!___---']) {
     assert.strictEqual(applySlug(input), 'query');
   }
+  assert.notStrictEqual(applySlug('東京 ramen'), applySlug('大阪 ramen'), 'two searches never share a saved file');
 });
 
 test('applySlug coerces truthy non-string values before normalization', () => {
