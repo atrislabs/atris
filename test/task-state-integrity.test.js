@@ -77,7 +77,11 @@ test('acceptTask marks done and accepted in one write, or neither', () => {
   assert.equal(after.status, 'claimed', 'a failed accept leaves no half-done row');
   assert.equal(events(db, id, 'completed').length, 0);
 
+  const episodes = path.join(ws, '.atris', 'state', 'task_episodes.jsonl');
+  fs.mkdirSync(path.dirname(episodes), { recursive: true });
+  fs.appendFileSync(episodes, '{"schema":"cut sho'); // a crash mid-write
   const accepted = taskDb.acceptTask(db, { id, actor: 'judge', reward: 1, proof: 'checked by hand' });
+  fs.readFileSync(episodes, 'utf8').trim().split('\n').forEach((line) => JSON.parse(line));
   assert.equal(accepted.updated, true);
   assert.equal(accepted.reviewed.reviewed, true);
   const row = taskDb.getTask(db, id);
