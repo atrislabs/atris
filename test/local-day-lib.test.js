@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { localDay } = require('../lib/local-day');
+const { localDay, dayOf } = require('../lib/local-day');
 
 function withTimezone(tz, fn) {
   const had = Object.prototype.hasOwnProperty.call(process.env, 'TZ');
@@ -57,6 +57,7 @@ test('localDay gives the local day, not the UTC day, west of Greenwich', () => {
   assert.strictEqual(instant.toISOString().slice(0, 10), '2026-03-06');
   withTimezone('America/Los_Angeles', () => {
     assert.strictEqual(localDay(instant), '2026-03-05');
+    assert.deepStrictEqual(['2026-03-06T03:00:00+00:00', '2026-03-06', '2026-03-06T00:00:00+00:00', null].map(dayOf), ['2026-03-05', '2026-03-06', '2026-03-06', '']);
   });
 });
 

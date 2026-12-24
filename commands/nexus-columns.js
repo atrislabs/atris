@@ -16,6 +16,7 @@
 
 const model = require('../lib/nexus-model');
 const S = require('../lib/nexus-store');
+const { dayOf } = require('../lib/local-day');
 const { LOCKED_LINE } = require('./nexus-store');
 
 const SUBS = new Set(['set', 'unset', 'undo', 'columns', 'table']);
@@ -44,7 +45,7 @@ const BUILT_IN = {
   group: (c) => (c.private || {}).group_name,
   next_move: (c) => (c.private || {}).next_move,
   due: (c) => (c.private || {}).due_on,
-  last_touch: (c) => String((c.private || {}).last_touch_at || '').slice(0, 10),
+  last_touch: (c) => dayOf((c.private || {}).last_touch_at),
   paid: (c) => ((c.private || {}).paid_cents ? (c.private || {}).paid_cents / 100 : ''),
 };
 

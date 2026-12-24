@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const model = require('../lib/nexus-model');
 const S = require('../lib/nexus-store');
+const { dayOf } = require('../lib/local-day');
 const { storeClient, StoreDown, StoreLocked, StoreError } = require('./nexus-store');
 
 const SUBS = new Set(['pull', 'local', 'push-notes']);
@@ -267,7 +268,7 @@ function localShow(ctx, index, query) {
     lines.push('', 'Not sent yet');
     for (const n of waiting) lines.push(`  ${n.text}`);
   }
-  lines.push('', `Id: ${found.row.id}`, `From your local copy, pulled ${model.shortDay(String(index.pulled_at || '').slice(0, 10), now) || 'earlier'}.`);
+  lines.push('', `Id: ${found.row.id}`, `From your local copy, pulled ${model.shortDay(dayOf(index.pulled_at), now) || 'earlier'}.`);
   for (const line of lines) log(line);
   return 0;
 }

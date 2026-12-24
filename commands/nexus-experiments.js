@@ -23,6 +23,7 @@
 const crypto = require('crypto');
 const readline = require('readline');
 const S = require('../lib/nexus-store');
+const { dayOf } = require('../lib/local-day');
 const { LOCKED_LINE } = require('./nexus-store');
 
 const SUBS = new Set(['lists', 'experiment', 'score', 'guess', 'learned', 'common', 'alike', 'compare', 'drafts']);
@@ -241,7 +242,7 @@ function experimentLines(experiment) {
   const e = experiment && typeof experiment === 'object' ? experiment : {};
   const lines = [];
   if (clean(e.guess)) lines.push(`Guess: ${clean(e.guess)}`);
-  if (clean(e.started_at)) lines.push(`Started: ${clean(e.started_at).slice(0, 10)}`);
+  if (clean(e.started_at)) lines.push(`Started: ${dayOf(clean(e.started_at))}`);
   if (clean(e.learned)) lines.push(`Learned: ${clean(e.learned)}`);
   return lines;
 }
@@ -456,7 +457,7 @@ async function run(ctx) {
       if (json) { out({ ok: true, ...data }); return 0; }
       const e = data.experiment || {};
       log(sub === 'guess' ? `Guess kept on ${listName}: ${clean(e.guess) || text}` : `Kept on ${listName}: ${clean(e.learned) || text}`);
-      if (sub === 'guess' && clean(e.started_at)) log(`Counting from ${clean(e.started_at).slice(0, 10)}.`);
+      if (sub === 'guess' && clean(e.started_at)) log(`Counting from ${dayOf(clean(e.started_at))}.`);
       return 0;
     }
 
