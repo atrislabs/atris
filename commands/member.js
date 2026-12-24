@@ -10230,9 +10230,11 @@ function memberCard(name, ...args) {
     const allSlugs = findAllMembers(teamDir)
       .filter(isFleetMember)
       .map(memberSlugFromRecord);
+    const core = coreOrder.filter((s) => allSlugs.includes(s));
     const ordered = [
-      ...coreOrder.filter((s) => allSlugs.includes(s)),
-      ...allSlugs.filter((s) => !coreOrder.includes(s) && hasFlag(args, '--all')),
+      ...core,
+      // a team with none of the stock members is shown whole
+      ...allSlugs.filter((s) => !coreOrder.includes(s) && (hasFlag(args, '--all') || !core.length)),
     ];
     const cards = ordered.map((slug) => buildMemberCard(slug, process.cwd()));
     printJsonOrText(
