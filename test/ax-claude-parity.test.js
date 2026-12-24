@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const { spawn } = require('child_process');
 const { Readable } = require('stream');
 
 const ax = require('../ax');
@@ -308,6 +309,15 @@ test('ax postTurn relays local_file_op over real HTTP SSE and runStreamJsonTurn 
     assert.ok(events.some((e) => e.type === 'tool_result' && e.diff && e.diff.file === 'sample.txt'));
     assert.ok(events.some((e) => e.type === 'receipt' && Array.isArray(e.receipt.diffs) && e.receipt.diffs.length === 1));
     assert.equal(events[events.length - 1].type, 'result');
+
+    // The same turn typed as one command keeps the flags it was given.
+    const oneShot = async (...flags) => {
+      fs.writeFileSync(path.join(dir, 'sample.txt'), 'before value\n');
+      await new Promise((resolve) => spawn(process.execPath, [path.join(__dirname, '..', 'ax'), '--local', ...flags, 'go'], { cwd: dir, stdio: 'ignore' }).on('close', resolve));
+      return fs.readFileSync(path.join(dir, 'sample.txt'), 'utf8');
+    };
+    assert.equal(await oneShot('--dangerously-skip-permissions'), 'after value\n');
+    assert.equal(await oneShot('--dangerously-skip-permissions', '--plan'), 'before value\n');
   } finally {
     if (prevUrl === undefined) delete process.env.AX_BACKEND_URL;
     else process.env.AX_BACKEND_URL = prevUrl;

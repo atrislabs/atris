@@ -6003,6 +6003,10 @@ async function main() {
         verify,
         reasoningEffort,
         diffuse,
+        planMode,
+        approveMode: autoApprove ? 'auto' : 'stage',
+        maxTurns,
+        allowedTools,
       });
       appendAutoOutcome(autoPick, {
         ok: true,
