@@ -58,6 +58,9 @@ function renderTransactions(data = {}) {
 
 function buildQuery(flags) {
   const params = new URLSearchParams();
+  // A misspelled filter must not answer with every row as if it had been applied.
+  const unknown = Object.keys(flags).find((key) => !['since', 'kind', 'kinds', 'limit', 'include_quotes', 'json'].includes(key));
+  if (unknown) return { ok: false, error: `unknown option --${unknown.replace(/_/g, '-')}. see: atris transactions --help` };
   if (flags.since != null) {
     const since = String(flags.since).trim();
     if (!/^\d{4}-\d{2}-\d{2}/.test(since)) return { ok: false, error: '--since must be a date like 2026-09-01' };
