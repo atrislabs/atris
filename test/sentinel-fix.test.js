@@ -368,6 +368,11 @@ test('with no id it lists confirmed findings only', async () => {
   assert.match(r.out, new RegExp(`${short}\\s+high\\s+Shell command built from the branch name`));
   assert.doesNotMatch(r.out, /not real/);
   assert.match(r.out, new RegExp(`fix one with: atris sentinel fix ${short}`));
+  // A later review of another folder leaves it waiting. It can still be fixed.
+  const run = path.join(auditHome, audit.historyFolder(root), 'run-1');
+  fs.writeFileSync(path.join(run, 'findings.json'), '[]');
+  fs.writeFileSync(path.join(run, 'carried-pending.json'), JSON.stringify([{ ...RECORD, trace: [{ ...RECORD.trace[0], kind: 'sink' }], verified_by: [{ engine: 'claude', agent_id: 'v-01' }] }]));
+  assert.match((await capture(() => fixCommand([], baseDeps(root)))).out, new RegExp(`fix one with: atris sentinel fix ${short}`));
 });
 
 test('test command detection', () => {
