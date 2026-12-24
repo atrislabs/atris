@@ -9832,7 +9832,7 @@ function collectMemberWorkFeed(root = process.cwd(), options = {}) {
   const limit = Number.isFinite(Number(options.limit)) && Number(options.limit) > 0 ? Number(options.limit) : 15;
 
   const verifierByObjective = new Map();
-  for (const mission of memberRunMissionMap(root).values()) {
+  for (const mission of (options.missionMap || memberRunMissionMap(root)).values()) {
     const objective = String(mission?.objective || '').trim();
     if (objective && mission?.verifier) verifierByObjective.set(`${mission.owner}\u0000${objective}`, String(mission.verifier));
   }
@@ -10104,7 +10104,7 @@ function buildMemberSubagentShell(owner, role, engineId, objective, root = proce
   };
 }
 
-function buildMemberCard(name, root = process.cwd()) {
+function buildMemberCard(name, root = process.cwd(), missionMap = memberRunMissionMap(root)) {
   const paths = requireMemberDir(name);
   const owner = paths.storageName || name;
   let fm = {};
@@ -10112,12 +10112,12 @@ function buildMemberCard(name, root = process.cwd()) {
     fm = parseFrontmatter(fs.readFileSync(paths.memberFile, 'utf8')) || {};
   } catch {}
   const goalPlane = memberGoalPlaneStatus(owner, paths);
-  const mission = memberMissionSummary(owner, memberRunMissionMap(root), root);
+  const mission = memberMissionSummary(owner, missionMap, root);
   const activity = memberLastActivity(owner, paths, root);
   const verdict = memberVerdict({ mission, activity });
   const skills = listMemberUnlockedSkills(paths.memberDir, fm.skills);
   const northStar = extractMemberNorthStar(paths.memberDir, fm.description);
-  const recentWork = collectMemberWorkFeed(root, { member: owner, limit: 3 });
+  const recentWork = collectMemberWorkFeed(root, { member: owner, limit: 3, missionMap });
   const engineSeat = resolveMemberEngineSeat(owner, root);
 
   const rawMissionSummary = !isFeedFillerText(mission.latest?.last_summary)
@@ -10236,7 +10236,8 @@ function memberCard(name, ...args) {
       // a team with none of the stock members is shown whole
       ...allSlugs.filter((s) => !coreOrder.includes(s) && (hasFlag(args, '--all') || !core.length)),
     ];
-    const cards = ordered.map((slug) => buildMemberCard(slug, process.cwd()));
+    const missionMap = memberRunMissionMap(process.cwd());
+    const cards = ordered.map((slug) => buildMemberCard(slug, process.cwd(), missionMap));
     printJsonOrText(
       { ok: true, action: 'member_card_all', cards },
       cards.flatMap((c) => [...renderMemberCardLines(c), '']),
@@ -11316,7 +11317,9 @@ function buildMemberRoom(root = process.cwd()) {
     ...coreOrder.filter((s) => allSlugs.includes(s)),
     ...allSlugs.filter((s) => !coreOrder.includes(s)),
   ];
-  const rawCards = baseOrder.map((slug) => buildMemberCard(slug, root));
+  // reading every mission asks git for its work copies, so read them once
+  const missionMap = memberRunMissionMap(root);
+  const rawCards = baseOrder.map((slug) => buildMemberCard(slug, root, missionMap));
   const cardStatus = (c) => (c.roadmap.doing_now ? c.roadmap.doing_now.state : c.verdict.toLowerCase());
   const cards = [...rawCards].sort((a, b) => {
     const aBusy = isBusyStandupStatus(cardStatus(a)) ? 0 : 1;
@@ -11324,7 +11327,7 @@ function buildMemberRoom(root = process.cwd()) {
     return aBusy - bBusy;
   });
   const ordered = cards.map((c) => c.member);
-  const feed = collectMemberWorkFeed(root, { limit: 6 });
+  const feed = collectMemberWorkFeed(root, { limit: 6, missionMap });
 
   const standup = cards.map((c) => {
     const status = c.roadmap.doing_now ? c.roadmap.doing_now.state : c.verdict.toLowerCase();
