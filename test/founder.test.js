@@ -102,6 +102,7 @@ test('counts default-branch commits and closed tasks in rolling 7-day windows, t
     commitAt(beta, '2026-06-01T12:00:00Z', 'outside the window');
     commitAt(beta, '2026-07-31T12:00:00Z', 'beta last week');
     commitAt(beta, '2026-08-05T12:00:00Z', 'beta this week');
+    spawnSync('git', ['worktree', 'add', '-q', '-b', 'fix', path.join(scanRoot, 'beta-fix')], { cwd: beta });
 
     const ignored = initRepo(path.join(scanRoot, '.agent-worktrees'), 'ignored');
     commitAt(ignored, '2026-08-04T12:00:00Z', 'must stay ignored');

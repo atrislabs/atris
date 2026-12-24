@@ -161,6 +161,18 @@ function totalInRange(timestamps, start, end, includeEnd = false) {
   }, 0);
 }
 
+// A project and its extra git worktrees share one history, so it scores once,
+// under the main checkout's name when that is in the scan too.
+function oneCheckoutPerRepo(roots) {
+  const byHistory = new Map();
+  for (const repoRoot of roots) {
+    const common = runGit(repoRoot, ['rev-parse', '--git-common-dir']);
+    const key = common.ok ? fs.realpathSync(path.resolve(repoRoot, common.stdout.trim())) : repoRoot;
+    if (!byHistory.has(key) || path.join(fs.realpathSync(repoRoot), '.git') === key) byHistory.set(key, repoRoot);
+  }
+  return [...byHistory.values()];
+}
+
 function discoverRepos(root) {
   return fs.readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== '.agent-worktrees')
@@ -188,7 +200,7 @@ function collectRepoScorecards(root, bounds, { singleRepo = false, workspace = n
     }
     return [];
   }
-  return discoverRepos(root).map((repoRoot) => scoreOneRepo(repoRoot, bounds)).sort((left, right) => (
+  return oneCheckoutPerRepo(discoverRepos(root)).map((repoRoot) => scoreOneRepo(repoRoot, bounds)).sort((left, right) => (
     right.commitsThisWeek - left.commitsThisWeek
     || right.commitsLastWeek - left.commitsLastWeek
     || left.repo.localeCompare(right.repo)
