@@ -70,6 +70,7 @@ test('night refuses a cap of 0 before calling the backend', async () => {
     assert.equal(code, 1, `cap ${cap}`);
     assert.match(sink.err.join('\n'), /cap must be more than \$0/);
   }
+  assert.equal(await nightCommand(['learn refunds', '--budget', '0.25'], deps(api).deps), 1, 'a mistyped cap spends nothing');
   assert.equal(api.calls.length, 0);
 });
 

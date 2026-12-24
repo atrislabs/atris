@@ -126,6 +126,12 @@ async function nightCommand(args = [], deps = {}) {
   }
 
   const { flags, positionals } = parseFlags(args, ['--cap', '--business', '--agent'], ['--watch']);
+  // A shift spends money, so a mistyped option stops it instead of becoming part of the goal.
+  const unknown = positionals.find((word) => /^--[a-z][\w-]*(=|$)/i.test(word));
+  if (unknown) {
+    err(`Nothing started: ${unknown.split('=')[0]} is not an option here. See: atris night --help`);
+    return 1;
+  }
   const goal = positionals.join(' ').trim();
   if (!goal) {
     err('Say what to learn tonight. Example: atris night "learn how our refunds work" --cap 1');
