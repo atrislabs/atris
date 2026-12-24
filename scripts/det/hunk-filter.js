@@ -66,6 +66,7 @@ if (require.main === module) {
     process.exit(2);
   }
   let input = '';
+  process.stdin.setEncoding('utf8'); // a letter split across two chunks stays whole
   process.stdin.on('data', (c) => { input += c; });
   process.stdin.on('end', () => {
     process.stdout.write(filterHunks(input, pattern));
