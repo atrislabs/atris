@@ -20,6 +20,11 @@ test('exec and chat help never start a cloud run', async () => {
         assert.match(output.join('\n'), new RegExp(`Usage: atris computer ${subcommand}`));
       }
     }
+    for (const subcommand of ['help', 'sleep', 'wake', 'onboard', 'activate', 'learn']) {
+      output.length = 0;
+      await runComputer([subcommand, '--help']);
+      assert.match(output.join('\n'), /Usage: atris computer/);
+    }
   } finally {
     console.log = originalLog;
   }

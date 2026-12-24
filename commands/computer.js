@@ -2697,7 +2697,17 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     }
   }
 
-  if (sub === '--help') {
+  // Asking how a command works must never run it: sleep, wake and onboard act
+  // on a real computer. `run ls --help` still sends --help to ls.
+  const asksHelp = (arg) => arg === '--help' || arg === '-h';
+  if (sub === 'recruiting' && args[1] !== 'create' && asksHelp(args[2])) {
+    printRecruitingComputerHelp();
+    return;
+  }
+  if (sub === 'codeops' && asksHelp(args[2])) args.splice(1, args.length, 'help');
+
+  if (sub === '--help' || sub === '-h' || sub === 'help'
+    || (asksHelp(args[1]) && !['codeops', 'delete', 'rm'].includes(sub))) {
     console.log('Usage: atris computer [mode|command]');
     console.log('');
     console.log('Atris computers are persistent AI workspaces for scoped jobs.');
