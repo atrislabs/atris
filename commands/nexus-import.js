@@ -156,7 +156,7 @@ function readPeople(text) {
   const head = findHeader(text);
   if (!head) return { error: 'I could not find a header row with a name column. A header like "Name" or "First Name,Last Name,Email,Company" works.' };
   const data = head.rows.slice(head.at + 1).filter((row) => row.some((cell) => String(cell).trim() !== ''));
-  const seen = new Set();
+  const seen = new Map();
   const people = [];
   let named = 0;
   for (const row of data) {
@@ -164,9 +164,11 @@ function readPeople(text) {
     if (!node) continue;
     named += 1;
     const keys = keysOf(node);
-    if (keys.some((key) => seen.has(key))) continue;
-    keys.forEach((key) => seen.add(key));
-    people.push(node);
+    // A repeat fills in what the first row left blank, and never changes what it said.
+    const same = keys.map((key) => seen.get(key)).find(Boolean);
+    if (same) for (const [field, value] of Object.entries(node)) if (same[field] === undefined) same[field] = value;
+    keys.forEach((key) => { if (!seen.has(key)) seen.set(key, same || node); });
+    if (!same) people.push(node);
   }
   const heads = head.rows[head.at];
   const column = (field) => (head.map[field] === undefined ? null : tidy(heads[head.map[field]]));

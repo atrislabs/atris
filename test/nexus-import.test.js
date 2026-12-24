@@ -184,7 +184,7 @@ test('repeats inside the file are left out only when an email, a LinkedIn link o
   const got = readPeople([
     'Name,Email,Company,URL',
     'Rae Sample,rae@example.com,,',
-    'R. Sample,RAE@example.com,,',
+    'R. Sample,RAE@example.com,Sample Co,https://www.linkedin.com/in/rae-sample',
     'Bo Example,,Example Inc,',
     'Bo Example,,example inc,',
     'Sam Same,,,https://www.linkedin.com/in/sam-one',
@@ -196,6 +196,7 @@ test('repeats inside the file are left out only when an email, a LinkedIn link o
   assert.equal(got.named, 8);
   assert.deepEqual(got.people.map((p) => p.n), ['Rae Sample', 'Bo Example', 'Sam Same', 'Sam Same', 'Pat Plain', 'Pat Plain']);
   assert.equal(got.repeats, 2);
+  assert.deepEqual(got.people[0], { t: 'p', n: 'Rae Sample', email: 'rae@example.com', co: 'Sample Co', links: ['https://www.linkedin.com/in/rae-sample'] }, 'a repeat fills the blanks');
 });
 
 test('a file with no name column is refused with the header words it needs, and nothing is sent', async () => {
