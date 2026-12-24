@@ -484,6 +484,10 @@ test('audit regressions: no fleet/swarm recursion, startSwarm failure stops natu
   const check = await freezeModules(root, [], { check: true, home });
   assert.equal(check.ok, false);
   assert.ok(check.changed.includes('lib/a.js'));
+
+  // A workspace in a subfolder of its repo gets that subfolder of the work copy.
+  const inLib = await comms.runSwarmUpLoop(path.join(root, 'lib'), { once: true, exec: 'cat b.js', server: 'http://127.0.0.1:1', home, json: true });
+  assert.equal(inLib.succeeded_count, 1);
 });
 
 test('gold upgrades: quoted duration, dry-run zero writes, full MAP+wiki+descriptions+track-record sight, parallel waves, isolated worktrees, offline local queue, honest review_pending, unfreeze release', async (t) => {
