@@ -1187,7 +1187,7 @@ function writeLesson(cwd, slug, status, explanation) {
   if (content.includes(lessonLine)) return;
   // Append after the --- separator
   if (content.includes('---\n')) {
-    content = content.replace(/---\n/, `---\n\n${lessonLine}\n`);
+    content = content.replace(/---\n/, () => `---\n\n${lessonLine}\n`);
   } else {
     content += `\n${lessonLine}\n`;
   }
