@@ -271,7 +271,7 @@ test('top-level who help routes without reading processes or state', () => {
       env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' },
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /usage: atris who \[--json\]/);
+    assert.match(result.stdout, /^usage: atris who \[--json\]/m);
     assert.equal(fs.existsSync(path.join(root, '.atris')), false);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

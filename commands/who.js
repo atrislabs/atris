@@ -192,7 +192,7 @@ function helpText() {
     '',
     'default scope is this workspace. pass --global for the whole machine.',
     '--clear archives finished run receipts under atris/runs/archive/.',
-  ].join('\\n');
+  ].join('\n');
 }
 
 function whoCommand(args = [], deps = {}) {
