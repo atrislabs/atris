@@ -68,6 +68,7 @@ test('member go --dry-run never uses a member name as the objective', () => {
     const payload = JSON.parse(result.stdout);
     assert.equal(payload.ok, true);
     assert.ok(payload.prompt, 'member go should still produce an objective');
+    assert.equal(fs.existsSync(path.join(root, 'atris', 'team', payload.member, 'goals.json')), false);
 
     const memberNames = new Set([...slugs, 'auto-improver']);
     assert.ok(

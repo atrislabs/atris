@@ -10537,7 +10537,7 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
   const { autoQueueMemberNextPush, closeMemberHandoffsForReceiver } = require('./mission');
   const subagentShell = buildMemberSubagentShell(owner, fm.role || 'Team Member', engineSeat.engine_id, effectivePrompt, root);
 
-  if (effectivePrompt && !pulled) {
+  if (effectivePrompt && !pulled && !dryRun) {
     try {
       autoQueueMemberNextPush(owner, effectivePrompt, missionSummary.live?.objective || '', root);
     } catch {}
@@ -10581,7 +10581,7 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
       subagent_shell: subagentShell,
     };
     const lines = [
-      `Steered ${owner} mid-run (${missionSummary.live.id}).`,
+      `${dryRun ? 'Would steer' : 'Steered'} ${owner} mid-run (${missionSummary.live.id}).`,
       `Direction: ${effectivePrompt}`,
       `Consequence: ${owner} will read this steer on the next loop and adjust course.`,
     ];

@@ -563,6 +563,7 @@ test('member dispatch, natural prompt, go, card, and room unite members, skills,
     assert.ok(goPayload.engine);
     assert.ok(goPayload.prompt);
 
+    runCli(['member', 'goal', 'auto-improver', 'Fix repeat errors'], root);
     const cardRes = runCli(['member', 'card', 'auto-improver', '--json'], root);
     assert.equal(cardRes.status, 0, cardRes.stderr || cardRes.stdout);
     const cardPayload = JSON.parse(cardRes.stdout);
