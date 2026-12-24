@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
+const { unknownOption } = require('../lib/arg-parser');
 
 const SKIP_DIRS = new Set([
   'node_modules', '__pycache__', '.git', 'venv', '.venv',
@@ -478,6 +479,12 @@ async function alignAtris() {
   if (alignArgs[0] === 'help' || alignArgs.includes('--help') || alignArgs.includes('-h')) {
     printUsage();
     process.exit(0);
+  }
+
+  const unknown = unknownOption(alignArgs, { switches: ['--fix', '--hard', '--dry-run'], values: ['--from'] });
+  if (unknown) {
+    console.error(`unknown option ${unknown}. nothing was changed. run atris align --help for the options.`);
+    process.exit(2);
   }
 
   let slug = process.argv[3];

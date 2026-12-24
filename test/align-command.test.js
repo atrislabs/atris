@@ -123,6 +123,10 @@ test('bad --from and --hard --from cloud exit with their errors', async () => {
   assert.equal(hardCloud.exitCode, 1);
   assert.match(hardCloud.err, /^--hard only works with --from local:/);
   assert.equal(hardCloud.out, '');
+
+  const typo = await runAlign(['node', 'atris', 'align', 'example-co', '--fix', '--dryrun'], withBiz);
+  assert.equal(typo.exitCode, 2);
+  assert.match(typo.err, /unknown option --dryrun\. nothing was changed/);
 });
 
 test('a missing workspace exits, and a bare flag with no business file prints usage', async () => {
