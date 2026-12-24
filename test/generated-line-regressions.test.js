@@ -18805,3 +18805,370 @@ test('retrying with the saved verifier does not report a verifier conflict', asy
   assert.match(result.reason, /Review/);
 });
 }
+
+// ---- test/agent-client-cmd--mut-L152-0.test.js ----
+{
+const { agentClientCommand } = require('../commands/agent-client');
+
+function deps() {
+  return {
+    log() {},
+    err() {},
+    readActiveCredentials() { return null; },
+    ensureValidCredentials: async () => {
+      throw new Error('login must not run');
+    },
+    apiRequestJson: async () => {
+      throw new Error('api must not run');
+    },
+  };
+}
+
+test('missing arguments exit 1 and an explicit help request exits 0', async () => {
+  assert.equal(await agentClientCommand([], deps()), 1);
+  assert.equal(await agentClientCommand(['--help'], deps()), 0);
+});
+}
+
+// ---- test/agent-client-cmd--mut-L210-6.test.js ----
+{
+test('list explains that agent clients need a backend update when the endpoint returns 404', async () => {
+  const { agentClientCommand } = require('../commands/agent-client');
+  const errors = [];
+  const code = await agentClientCommand(['list'], {
+    log: () => {},
+    err: (line) => errors.push(String(line)),
+    readActiveCredentials: () => null,
+    ensureValidCredentials: async () => ({ credentials: { token: 'owner-token' }, user: null }),
+    apiRequestJson: async () => ({
+      ok: false,
+      status: 404,
+      data: { detail: 'Not Found' },
+    }),
+  });
+
+  assert.equal(code, 1);
+  assert.match(errors.join('\n'), /agent clients are not live on the server yet/i);
+  assert.match(errors.join('\n'), /backend update/i);
+});
+}
+
+// ---- test/buy-cmd--mut-L68-7.test.js ----
+{
+test('buy status displays a completed purchase when approval is explicitly null', async () => {
+  const { buyCommand } = require('../commands/buy');
+  const output = [];
+  const errors = [];
+  const result = await buyCommand(['status', 'ord_completed'], {
+    loadCredentials: () => ({ token: 'saved-login' }),
+    apiRequestJson: async () => ({
+      ok: true,
+      status: 200,
+      data: {
+        id: 'ord_completed',
+        kind: 'shop',
+        state: 'done',
+        what: 'Navy tee',
+        amount_cents: 2500,
+        currency: 'usd',
+        approval: null,
+      },
+    }),
+    now: () => 0,
+    log: (line) => output.push(String(line)),
+    err: (line) => errors.push(String(line)),
+  });
+  assert.match(output.join('\n'), /Navy tee/);
+  assert.match(output.join('\n'), /DONE/i);
+  assert.equal(result, 0, errors.join('\n'));
+});
+}
+
+// ---- test/buy-cmd--mut-L98-0.test.js ----
+{
+test('a quoted purchase displays its selected options', async () => {
+  const { buyCommand } = require('../commands/buy');
+  const output = [];
+  await buyCommand(['quote', '--kind', 'shop', '--query', 'cotton shirt'], {
+    loadCredentials: () => ({ token: 'test-login' }),
+    apiRequestJson: async () => ({
+      ok: true,
+      status: 200,
+      data: {
+        status: 'quoted',
+        id: 'shirt-quote',
+        kind: 'shop',
+        options: { size: 'large' },
+      },
+    }),
+    now: () => 0,
+    log: (line) => output.push(String(line)),
+    err: () => {},
+  });
+  assert.match(output.join('\n'), /size[^\n]*large/);
+});
+}
+
+// ---- test/topup-cmd--mut-L53-6.test.js ----
+{
+test('failed purchase JSON retains the HTTP status code', async () => {
+  const { topupCommand } = require('../commands/topup');
+  const output = [];
+  await topupCommand(['25', '--json'], {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => ({ ok: false, status: 503, error: 'Service unavailable' }),
+    log: (line) => output.push(String(line)),
+    err: () => {},
+  });
+  assert.strictEqual(JSON.parse(output.join('')).status, 503);
+});
+}
+
+// ---- test/topup-cmd--mut-L82-6.test.js ----
+{
+test('a request error without a message prints a readable failure', async () => {
+  const { topupCommand } = require('../commands/topup');
+  const output = [];
+  await topupCommand(['10', '--json'], {
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => { throw new Error(); },
+    log: (line) => output.push(String(line)),
+    err: () => {},
+  });
+  assert.match(JSON.parse(output.join('')).error, /failed/);
+});
+}
+
+// ---- test/transactions-cmd--mut-L75-4.test.js ----
+{
+test('transactions accepts the maximum limit of 200 and sends it in the query', async () => {
+  const { transactionsCommand } = require('../commands/transactions');
+  let requestedLimit;
+  const output = [];
+  const code = await transactionsCommand(['--limit', '200', '--json'], {
+    loadCredentials: () => ({ token: 'test-login' }),
+    apiRequestJson: async (pathname) => {
+      requestedLimit = new URL(pathname, 'https://example.invalid').searchParams.get('limit');
+      return { ok: true, status: 200, data: { transactions: [], count: 0, sources: {} } };
+    },
+    log: (line) => output.push(String(line)),
+    err: (line) => output.push(String(line)),
+  });
+
+  assert.equal(requestedLimit, '200', 'the inclusive upper limit must reach the transaction request');
+  assert.equal(code, 0, output.join('\n'));
+});
+}
+
+// ---- test/transactions-cmd--mut-L75-5.test.js ----
+{
+test('transactions accepts a limit of one and sends it in the request', async () => {
+  const { transactionsCommand } = require('../commands/transactions');
+  const requests = [];
+  const output = [];
+  const errors = [];
+  const code = await transactionsCommand(['--limit', '1', '--json'], {
+    loadCredentials: () => ({ token: 'test-login' }),
+    apiRequestJson: async (pathname) => {
+      requests.push(pathname);
+      return { ok: true, status: 200, data: { transactions: [], count: 0, sources: {} } };
+    },
+    log: (line) => output.push(String(line)),
+    err: (line) => errors.push(String(line)),
+  });
+
+  assert.equal(code, 0, [...errors, ...output].join('\n'));
+  assert.equal(requests.length, 1, 'the minimum valid limit must reach the request');
+  assert.equal(new URL(requests[0], 'https://example.invalid').searchParams.get('limit'), '1');
+});
+}
+
+// ---- test/x-search-cmd--mut-L300-0.test.js ----
+{
+test('a structured search error keeps its provider message in the failure output', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-search-error-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const { xSearchCommand } = require('../commands/x-search');
+  const output = [];
+  const credentials = { token: 'fixture-user-token' };
+  const status = await xSearchCommand(['orchard harvest', '--no-check'], {
+    cwd: home,
+    output: (line) => output.push(String(line)),
+    ensureValidCredentials: async () => ({ credentials }),
+    loadCredentials: () => credentials,
+    mintScopedAgentToken: async () => ({ ok: true, token: 'fixture-search-token' }),
+    apiRequestJson: async () => ({
+      ok: false,
+      status: 503,
+      error: { message: 'Search provider temporarily unavailable' },
+    }),
+  });
+
+  assert.equal(status, 1);
+  assert.match(output.join('\n'), /Search provider temporarily unavailable/);
+});
+}
+
+// ---- test/human-missions-cmd--mut-L495-0.test.js ----
+{
+test('missing proof tells the user to finish a mission first', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-proof-missing-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const output = [];
+  const { proofCommand } = require('../commands/human-missions');
+  await proofCommand(['--json'], {
+    root,
+    setProcessExitCode: false,
+    loadCredentials: () => ({ token: 'test-token', user_id: 'user-1' }),
+    apiRequestJson: async () => ({
+      ok: false,
+      status: 404,
+      data: { detail: 'Not Found' },
+      error: 'Not Found',
+    }),
+    log: (line) => output.push(String(line)),
+    error: (line) => output.push(String(line)),
+  });
+  assert.match(JSON.parse(output.join('\n')).next, /finish a mission/i);
+});
+}
+
+// ---- test/site-publish--mut-L186-1.test.js ----
+{
+const { run } = require('../lib/site-publish');
+
+test('publishing accepts the strict security profile and sends it to the API', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'strict-profile-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<h1>hello</h1>');
+  let sentProfile;
+  const code = await run([dir, '--slug', 'strict-example', '--profile', 'strict', '--no-claim'], {
+    loadCredentials: () => ({ token: 'test-token' }),
+    fetch: async (_url, options) => {
+      sentProfile = JSON.parse(options.body).csp_profile;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          publish_id: 'pub-strict',
+          pages: 1,
+          verified: true,
+          urls: { site: 'https://strict-example.atris.ai/' },
+        }),
+      };
+    },
+    log: () => {},
+    error: () => {},
+  });
+  assert.equal(sentProfile, 'strict');
+  assert.equal(code, 0);
+});
+}
+
+// ---- test/site-publish--mut-L339-7.test.js ----
+{
+test('a successful publish does not follow its Location header', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'publish-location-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'index.html'), '<h1>hello</h1>');
+
+  const { run } = require('../lib/site-publish');
+  const code = await run([dir, '--slug', 'created-site', '--no-claim'], {
+    apiBase: 'https://api.example.test/api',
+    loadCredentials: () => ({ token: 'test-token' }),
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ Location: 'https://created-site.example.test/' }),
+      json: async () => ({
+        publish_id: 'published-site',
+        pages: 1,
+        verified: true,
+        urls: { site: 'https://created-site.example.test/' },
+      }),
+    }),
+    log: () => {},
+    error: () => {},
+  });
+
+  assert.equal(code, 0);
+});
+}
+
+// ---- test/engine-watch-cmd--mut-L93-0.test.js ----
+{
+const { runEngineWatchCommand } = require('../commands/engine-watch');
+
+test('roster reports recent output for a nonempty live log', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-log-age-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runs = path.join(root, 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  const liveLog = path.join(runs, 'sample.live.log');
+  fs.writeFileSync(liveLog, 'working on the requested change\n');
+  const modified = new Date('2026-08-12T11:00:00.000Z');
+  fs.utimesSync(liveLog, modified, modified);
+  fs.writeFileSync(path.join(runs, 'sample.json'), JSON.stringify({
+    schema: 'atris.engine_ask_receipt.v1',
+    engine: 'codex',
+    status: 'running',
+    pid: 111,
+    started_at: '2026-08-12T10:00:00.000Z',
+    live_log: liveLog,
+  }));
+  const output = [];
+  await runEngineWatchCommand([], root, {
+    log: (line) => output.push(String(line)),
+    pidIsAlive: () => true,
+    nowMs: Date.parse('2026-08-12T11:00:10.000Z'),
+  });
+  assert.match(output.find((line) => line.includes('sample')) || '', /last log\s+10s/);
+});
+}
+
+// ---- test/human-missions-cmd--mut-L422-9.test.js ----
+{
+const { renderProofCard, missionProofPayload } = require('../commands/human-missions');
+
+test('proof lists a null check as not passed', () => {
+  const proof = missionProofPayload({
+    result: { proof: { checks: [null] } },
+  });
+  const lines = renderProofCard(proof);
+  assert.strictEqual(lines.some((line) => /checks not passed/i.test(line)), true);
+});
+}
+
+// ---- test/loop-front-cmd--mut-L114-6.test.js ----
+{
+const { routeLoop, renderLoopHome } = require('../commands/loop-front');
+
+test('bare loop home does not suggest correcting a stray start flag', () => {
+  const output = renderLoopHome(routeLoop([]), []);
+  assert.doesNotMatch(output, /did you mean/i,
+    'opening the loop home without flags must not show a flag correction');
+});
+}
+
+// ---- test/next-cmd--mut-L137-7.test.js ----
+{
+test('approving a waiting wish preserves its unanswered question', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-next-review-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { nextCommand } = require('../commands/next');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'wishes.jsonl'), JSON.stringify({
+    id: 'wish-8',
+    n: 8,
+    text: 'Publish the guide',
+    status: 'needs_input',
+    questions: ['Which audience should the guide address?'],
+  }) + '\n');
+
+  const lines = [];
+  nextCommand(['yes'], root, { log: (line) => lines.push(String(line)) });
+
+  assert.match(lines.join('\n'), /\baudience\b/);
+});
+}
