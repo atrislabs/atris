@@ -1744,6 +1744,11 @@ test('scoreboard: with none saved, the first card asks what number says it is go
   assert.equal(own.d.answer({ choice: 'other', text: 'fewer support emails' }).ack, 'got it: fewer support emails.');
   const ownBoard = gmBet.readScoreboard(gmBet.scoreboardPath(path.dirname(own.ledgerFile)), ownRoot);
   assert.deepEqual([ownBoard.name, ownBoard.up, ownBoard.source], ['fewer support emails', false, 'reported']);
+  // more bugs fixed is good news, though bugs are not
+  const fixed = desk(workspace(), { scoreboard: true });
+  fixed.d.next();
+  fixed.d.answer({ choice: 'other', text: 'bugs fixed this week' });
+  assert.match(fs.readFileSync(gmBet.scoreboardPath(path.dirname(fixed.ledgerFile)), 'utf8'), /"up":true/);
   // before the model suggests, plain ones that fit any project
   const plain = desk(workspace(), { scoreboard: true });
   assert.deepEqual(plain.d.next().question.choices.map(c => c.label), ['installs each week', 'people who used it this week', 'money that came in this month', 'something else']);
