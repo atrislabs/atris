@@ -13,6 +13,7 @@ for (const [scenario, messages, argv = ['exec', 'hello']] of [
   ['no-business', ['nothing was run. looked for: typo'], ['sleep', '--business', 'typo']],
   ['not-ready', ['Computer did not become ready in time.'], ['run', 'ls']],
   ['lost-answer', ['found the first run']],
+  ['lost-answer', ['found the first run'], ['chat', '--message', 'hi']],
   ['pull-fails', ['b.md: not pulled. disk error'], ['pull', 'soul', require('node:os').tmpdir()]],
   ['remote-exit-1', ['Exit: 1'], ['run', 'npm test']],
 ]) {

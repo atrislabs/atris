@@ -1822,7 +1822,8 @@ async function sendBusinessChat(token, ctx, message, sessionId, resetContext = f
   const nextSessionId = data.session_id || sessionId;
   if (rl) rl.pause();
   try {
-    await streamBusinessChatResult(token, ctx, data.execution_id, rl, { quiet: Boolean(options.quiet) });
+    const streamed = await streamBusinessChatResult(token, ctx, data.execution_id, rl, { quiet: Boolean(options.quiet) });
+    if (!streamed.ok) options.onFailure?.({ result: streamed });
   } finally {
     if (rl) rl.resume();
   }
@@ -1881,6 +1882,7 @@ async function computerChat(token, ctx, initialOptions = {}) {
   const awake = await ensureBusinessAwake(token, ctx, 90, { quiet: oneShotMessage });
   if (!awake) {
     console.error('  Computer did not become ready in time.');
+    process.exitCode = 1;
     return;
   }
 
@@ -1930,6 +1932,7 @@ async function computerChat(token, ctx, initialOptions = {}) {
         systemPrompt: chatSystemPrompt,
         allowedTools: initialOptions.allowedTools,
         quiet: oneShotMessage,
+        onFailure: () => { process.exitCode = 1; },
       });
     }
     return;
