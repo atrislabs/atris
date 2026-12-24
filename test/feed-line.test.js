@@ -28,6 +28,7 @@ test('unqueue: the work leaves the line and the card comes back to the person sa
   assert.throws(() => feed.unqueueCard(ctx.root, ids[1], { env: ctx.env }), /not waiting in line/);
   feed.decide(ctx.root, ids[1], 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(place(ctx, ids[1]), 3, 'approved again, it goes to the end');
+  assert.equal(feed.moveCard(ctx.root, ids[1], { to: 'first', env: ctx.env }).card.run?.position, 1, 'moved ahead of its own earlier try');
 });
 
 test('move: first, last and a place, the others keep their order', (t) => {
