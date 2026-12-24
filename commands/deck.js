@@ -52,6 +52,7 @@ function api(method, apiPath, body, tok) {
       },
     }, (res) => {
       let b = '';
+      res.setEncoding('utf8'); // a letter split across two chunks stays whole
       res.on('data', (c) => { b += c; });
       res.on('end', () => {
         let j;

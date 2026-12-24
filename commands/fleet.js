@@ -71,9 +71,10 @@ function request(method, urlStr, body, headers = {}) {
       headers: { 'Content-Type': 'application/json', ...headers },
     };
     const req = mod.request(opts, (res) => {
-      let data = '';
-      res.on('data', (chunk) => (data += chunk));
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
       res.on('end', () => {
+        const data = Buffer.concat(chunks).toString('utf8'); // whole, so no letter is split
         try {
           resolve({ status: res.statusCode, data: JSON.parse(data) });
         } catch {
