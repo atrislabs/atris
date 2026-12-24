@@ -37,7 +37,7 @@ check(
   ['const x = 1;', 'plain']
 );
 
-check('numbers', extract('numbers', 'got 1,234 items at 9.5 each, -3 lost'), ['1,234', '9.5', '-3']);
+check('numbers', extract('numbers', 'got 1,234 items at 9.5 each, -3 lost, ages 10-20'), ['1,234', '9.5', '-3', '10', '20']);
 
 check('ipv4', extract('ipv4', 'from 192.168.0.1 not 999.1.1.1'), ['192.168.0.1']);
 

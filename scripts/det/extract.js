@@ -20,7 +20,7 @@ const EXTRACTORS = {
   emails: (t) => match(t, /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g),
   ipv4: (t) => match(t, /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g),
   hashtags: (t) => match(t, /(?:^|\s)(#[A-Za-z0-9_]+)/g).map((m) => m.trim()),
-  numbers: (t) => match(t, /-?\b\d[\d,]*(?:\.\d+)?\b/g),
+  numbers: (t) => match(t, /(?:(?<!\w)-)?\b\d[\d,]*(?:\.\d+)?\b/g),
   code: (t) => {
     // Fenced blocks: ```lang\n...\n```  — return block contents (not fences).
     const blocks = [];
