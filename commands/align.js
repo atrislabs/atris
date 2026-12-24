@@ -275,7 +275,7 @@ async function deleteCloudFile(token, businessId, workspaceId, filePath) {
  * slow part (cloud has hundreds of files local doesn't, walking them
  * times out). --hard just trusts local and overwrites cloud.
  */
-async function alignHardLocalToCloud(token, biz, localDir) {
+async function alignHardLocalToCloud(token, biz, localDir, dryRun = false) {
   const { businessId, workspaceId, businessName, resolvedSlug } = biz;
   const { buildManifest, saveManifest, computeLocalHashes } = require('../lib/manifest');
 
@@ -349,6 +349,13 @@ async function alignHardLocalToCloud(token, biz, localDir) {
     if (localType !== entry.type) return true; // type mismatch, must clear
     return false;
   });
+
+  if (dryRun) {
+    toDelete.forEach((entry) => console.log(`    - ${entry.name}  would be deleted from the cloud`));
+    console.log(`  ${Object.keys(computeLocalHashes(localDir)).length} local files would be pushed.`);
+    console.log('  (--dry-run, no changes made)');
+    return;
+  }
 
   let deleteFailures = 0;
   if (toDelete.length > 0) {
@@ -556,7 +563,7 @@ async function alignAtris() {
     console.log(`  Local:  ${localDir}`);
     console.log(`  Cloud:  ${endpoint}`);
     console.log('  Mode:   --hard (force-push: wipe cloud cruft, upload local)');
-    return alignHardLocalToCloud(creds.token, biz, localDir);
+    return alignHardLocalToCloud(creds.token, biz, localDir, dryRun);
   }
 
   // Walk both sides in parallel

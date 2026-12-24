@@ -30,6 +30,15 @@ fs.writeFileSync(
 );
 fs.mkdirSync(emptyDir);
 
+// A fake cloud: the answer for each route, and every write it was asked for.
+let cloud = {};
+let writes = [];
+require('../utils/api').apiRequestJson = async (route, { method }) => {
+  if (method !== 'GET') { writes.push(`${method} ${route}`); return { ok: true, data: {} }; }
+  if (route === '/business/') return { ok: true, data: [{ id: 'b', workspace_id: 'w', slug: 'example-co', name: 'Example' }] };
+  if (route.endsWith('/status')) return { ok: true, data: { status: 'running', endpoint: 'x' } };
+  return cloud[route.split('/').pop().split('?')[0]] || { ok: false, status: 500 };
+};
 const { alignAtris } = require('../commands/align');
 
 class ExitError extends Error {
@@ -82,9 +91,8 @@ function runAlign(argv, cwd) {
       console.error = prevError;
       try { process.chdir(prevCwd); } catch {}
     }
-    assert.notStrictEqual(exitCode, null, 'align returned without exiting');
     return {
-      exitCode,
+      exitCode: exitCode ?? 'returned',
       out: logs.join('\n'),
       err: errors.join('\n'),
     };
@@ -143,6 +151,15 @@ test('a missing workspace exits, and a bare flag with no business file prints us
   assert.equal(bareFlag.exitCode, 0);
   assert.equal(bareFlag.err, '');
   assertUsage(bareFlag.out);
+});
+
+test('--hard with --dry-run lists what would go and changes nothing', async () => {
+  process.env.ATRIS_TOKEN = 'test';
+  writes = [];
+  cloud = { files: { ok: true, data: { files: [{ name: 'old.md', type: 'file' }] } } };
+  const { out } = await runAlign(['node', 'atris', 'align', '--fix', '--hard', '--dry-run'], withBiz);
+  assert.match(out, /old\.md {2}would be deleted/);
+  assert.deepEqual(writes, []);
 });
 
 test.after(() => {
