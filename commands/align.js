@@ -25,6 +25,7 @@ const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
+const { isSyncTextBuffer } = require('../lib/manifest');
 const { optionError, readFlag } = require('../lib/arg-parser');
 
 const SKIP_DIRS = new Set([
@@ -688,12 +689,16 @@ async function alignAtris() {
     if (toPush.length > 0) {
       console.log(`  Pushing ${toPush.length} local files to cloud...`);
       const fileObjs = [];
+      const notText = [];
       for (const p of toPush) {
         try {
-          const content = fs.readFileSync(path.join(localDir, p), 'utf-8');
-          fileObjs.push({ path: '/' + p, content });
+          // The upload carries text. An image sent as text arrives broken.
+          const raw = fs.readFileSync(path.join(localDir, p));
+          if (isSyncTextBuffer(raw)) fileObjs.push({ path: '/' + p, content: raw.toString('utf8') });
+          else notText.push(p);
         } catch {}
       }
+      if (notText.length > 0) console.log(`  Not pushed, not plain text: ${notText.join(', ')}`);
       // Push in batches of 50 to avoid huge payloads
       const BATCH = 50;
       let written = 0;

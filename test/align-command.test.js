@@ -177,6 +177,8 @@ test('--from cloud deletes nothing here when the cloud listing fails', async () 
   assert.deepEqual(fs.readdirSync(withBiz), ['.atris', 'CLAUDE.md']);
 
   // The local scan skips dot folders, so a cloud one is not a cloud-only extra.
+  // An image cannot travel as text, so it is never uploaded.
+  fs.writeFileSync(path.join(withBiz, 'logo.png'), Buffer.from([0x89, 0]));
   writes = [];
   cloud = { snapshot: { ok: true, data: { files: [{ path: '/CLAUDE.md' }, { path: '/.github/ci.yml' }] } } };
   await runAlign(['node', 'atris', 'align', '--fix'], withBiz);
