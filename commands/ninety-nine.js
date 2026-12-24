@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { argsWantHelp } = require('../lib/noninteractive');
 const { getAtrisDir, loadCredentials } = require('../utils/auth');
 const { stateHome } = require('../lib/state-home');
+const { acquireFileLock } = require('../lib/file-lock');
 const tty = require('node:tty');
 const { apiRequestJson } = require('../utils/api');
 const { validateSync, checkpointKey, syncLines, syncBlocks, blockAccountKey } = require('../lib/ninety-nine-sync');
@@ -81,6 +82,15 @@ function readJson(file, fallback) {
   try { return JSON.parse(text); } catch { throw new Error('check the 99 config or sync-state json'); }
 }
 
+// A command stopped halfway (Ctrl-C during sync) leaves its lock file behind. A lock
+// whose process is gone is taken over; one that names no process (another face, or an
+// older version) counts as abandoned after 10 minutes, well past the longest sync request.
+function takeLock(file, name) {
+  const lock = acquireFileLock(file, { unreadableGraceMs: 10 * 60000 });
+  if (!lock.ok) throw new Error(`session ${name} is busy; try again`);
+  return lock;
+}
+
 function saveSyncState(file, state) {
   const temporary = `${file}.${randomUUID()}.tmp`;
   try {
@@ -97,9 +107,7 @@ async function syncNinetyNine(args, { log, logPath, configPath, statePath, reque
     return 2;
   }
   let lock;
-  let lockPath;
   let stateLock;
-  let stateLockPath;
   try {
     const dir = path.join(stateHome(), '.atris', '99');
     const config = readJson(configPath || process.env.ATRIS_99_CONFIG || path.join(dir, 'config.json'), {});
@@ -118,10 +126,8 @@ async function syncNinetyNine(args, { log, logPath, configPath, statePath, reque
         fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
       }
       // Serialize cursor updates, even if callers use different local logs.
-      stateLockPath = `${stateFile}.lock`;
-      stateLock = fs.openSync(stateLockPath, 'wx', 0o600);
-      lockPath = `${file}.lock`;
-      lock = fs.openSync(lockPath, 'wx', 0o600);
+      stateLock = takeLock(`${stateFile}.lock`, 'sync');
+      lock = takeLock(`${file}.lock`, 'sync');
     }
     let text = readLog(file);
     const records = parseSessionLog(text);
@@ -157,17 +163,12 @@ async function syncNinetyNine(args, { log, logPath, configPath, statePath, reque
     }
     return await sendBlocks({ records: [...records, ...result.pull], state, stateFile, creds, dryRun, request, now, log });
   } catch (error) {
-    const message = error.code === 'EEXIST' ? 'session sync is busy; try again'
-      : error.code ? 'check the sync file paths and permissions' : error.message;
+    const message = error.code ? 'check the sync file paths and permissions' : error.message;
     log(`could not sync: ${String(message).replace(/\s+/g, ' ')}`);
     return 1;
   } finally {
-    for (const [handle, file] of [[lock, lockPath], [stateLock, stateLockPath]]) {
-      if (handle !== undefined) {
-        fs.closeSync(handle);
-        fs.unlinkSync(file);
-      }
-    }
+    lock?.release();
+    stateLock?.release();
   }
 }
 
@@ -618,7 +619,6 @@ function ninetyNineAtris(args = process.argv.slice(3), {
   }
 
   let lock;
-  let lockPath;
   try {
     const time = now();
     const override = logPath || process.env.ATRIS_99_LOG;
@@ -630,11 +630,7 @@ function ninetyNineAtris(args = process.argv.slice(3), {
     // Ask a person at a terminal before taking the lock, so an open question never
     // makes another command or the Mac app wait. Scripts and json readers are never asked.
     const answers = interactive && !json ? askFirst(readLog(file), time, action, stopping, ask) : new Map();
-    lockPath = `${file}.lock`;
-    try { lock = fs.openSync(lockPath, 'wx', 0o600); } catch (error) {
-      if (error.code === 'EEXIST') throw new Error('session log is busy; try again');
-      throw error;
-    }
+    lock = takeLock(`${file}.lock`, 'log');
     let text = readLog(file);
     const records = parseSessionLog(text);
     const seen = observe(records, time, action);
@@ -761,10 +757,7 @@ function ninetyNineAtris(args = process.argv.slice(3), {
     log(`could not use the session log: ${String(message).replace(/\s+/g, ' ')}`);
     return 1;
   } finally {
-    if (lock !== undefined) {
-      fs.closeSync(lock);
-      fs.unlinkSync(lockPath);
-    }
+    lock?.release();
   }
 }
 

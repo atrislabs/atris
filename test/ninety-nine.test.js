@@ -620,6 +620,8 @@ test('unwritable log destinations and an occupied lock give one-line failures', 
   assert.match(busy.output, /session log is busy/);
   assert.equal(fs.readFileSync(`${f.logPath}.lock`, 'utf8'), 'another writer');
   assert.equal(f.text(), '');
+  fs.writeFileSync(`${f.logPath}.lock`, JSON.stringify({ pid: spawnSync('true').pid, host: os.hostname() }));
+  assert.equal(f.run('focus', '25').code, 0, 'a lock left by a stopped command is taken over');
 });
 
 test('the actual dispatcher uses the environment override and persists across short-lived invocations', (t) => {
