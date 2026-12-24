@@ -212,6 +212,10 @@ test('atris clean --help, atris restore --help, and invalid --grace-minutes beha
   assert.match(restoreHelp.stdout, /Usage: atris restore/);
   assert.match(restoreHelp.stdout, /--slice <name>/);
 
+  const typo = runCli(['clean', '--apply', '--dryrun'], dir, home);
+  assert.equal(typo.status, 2);
+  assert.match(typo.stderr, /does not know "--dryrun"\. nothing was cleaned/);
+
   const badGrace = runCli(['clean', '--grace-minutes', 'not-a-number', '--json'], dir, home);
   assert.equal(badGrace.status, 2);
   const badPayload = JSON.parse(badGrace.stdout);

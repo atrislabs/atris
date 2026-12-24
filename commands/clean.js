@@ -58,6 +58,7 @@ function parseCleanArgs(args = []) {
       }
       continue;
     }
+    setError(`atris clean does not know "${arg}". nothing was cleaned. run atris clean --help for the options.`);
   }
 
   return { dryRun, json, apply, vaultOnly, graceMinutes, error };

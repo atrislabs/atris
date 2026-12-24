@@ -3065,7 +3065,7 @@ if (command === 'guide') {
   process.exit(code);
 } else if (command === 'clean') {
   const args = process.argv.slice(3);
-  if (args.includes('--help') || args.includes('-h')) {
+  if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     showCleanHelp();
     process.exit(0);
   }
