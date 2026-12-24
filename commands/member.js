@@ -10852,7 +10852,7 @@ async function memberUp(...args) {
     console.log('Usage: atris member up [--max N] [--only a,b] [--dry-run]');
     console.log('Keeps the team working: every minute, starts each free member that has a fitting task with a runnable check.');
     console.log('A member with no such task writes its next job from its mission when the mission has a ## Check, then starts it.');
-    console.log('Without a check it stays idle. At most one self-written job is open per member, and 3 a day.');
+    console.log(`Without a check it stays idle. At most one self-written job is open per member, and ${require('../lib/member-self-next-job').MAX_PER_DAY} a day.`);
     console.log('The longer a member stays idle, the less often it is checked: 5, 10, 20, then every 30 minutes.');
     console.log('A working member with no new step for 20 minutes is called out as stuck, once until it moves again.');
     console.log('Every 5 minutes it also puts member changes github dropped from its merge line back in, when self-landing is on.');
