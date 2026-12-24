@@ -501,6 +501,8 @@ test('worktree start defaults to upstream remote base and records ship metadata'
 
     assert.equal(defaultStartBase(repo), 'origin/master');
     assert.equal(normalizeTargetRef(repo, 'master'), 'origin/master');
+    runGit(['branch', 'only-here']);
+    assert.equal(normalizeTargetRef(repo, 'only-here'), 'only-here');
     worktreePath = path.join(dir, 'agent-worktree');
     const res = runCli([
       'worktree',
