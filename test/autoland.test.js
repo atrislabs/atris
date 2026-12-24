@@ -755,6 +755,10 @@ test('live update receipt keeps the exact sent text when the daily digest is sen
     assert.equal(persisted.live_update_sent, true);
     assert.equal(persisted.live_update_text, sentTexts[0]);
     assert.equal(persisted.digest_text, sentTexts[1]);
+    autoland.sendImessage = () => ({ ok: false });
+    autoland.writeState(repo, {});
+    await commandsAutoland.runTickBody(repo, { json: false, policy, receipt: { ...receipt, landed: [], digest_sent: false } });
+    assert.equal(autoland.readState(repo).last_digest_date, undefined, 'a digest that did not go out is still due');
   } finally {
     autoland.sendImessage = originalSend;
     for (const key of agentEnvKeys) {

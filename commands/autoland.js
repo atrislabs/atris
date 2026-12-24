@@ -1768,9 +1768,12 @@ async function runTickBody(root, { json, policy, receipt, engineValidationDeps =
       receipt.digest_sent = sent.ok;
     }
     receipt.digest_text = text;
-    state.last_digest_date = today;
-    state.last_digest_local = true;
-    delete state.janitor;
+    // A message that did not go out is not today's digest: the next tick tries again, with its counts kept.
+    if (receipt.digest_sent || !policy.imessage_to) {
+      state.last_digest_date = today;
+      state.last_digest_local = true;
+      delete state.janitor;
+    }
 
     // 5. once a day, keep the receipt shelf lean: compress old run receipts
     // into the manifest and drop unreferenced clutter, newest 200 kept.
