@@ -84,3 +84,19 @@ test('without launchd the heartbeat goes in the crontab, beside the jobs already
   assert.match(script, /^#!\/bin\/bash\n/);
   assert.ok(fs.existsSync(/^ATRIS="(.*)"$/m.exec(script)[1]), 'the tick runs a program that is there');
 });
+
+test('a tick that is still working is not a ghost and keeps its lock past the stale limit', (t) => {
+  const { root } = workspace(t);
+  const pulse = require('../lib/pulse');
+  const pidFile = path.join(root, '.atris', 'state', 'pulse.lock', 'pid');
+  const started = pulse.buildPulseReceipt({ tickIndex: 1, phase: 'started' });
+  pulse.acquireLock(root);
+  const later = Date.now() + pulse.STALE_TICK_MS + 1000;
+  for (const [pid, reason, taken] of [[process.ppid, 'running', false], [2 ** 30, 'started_without_finish', true]]) {
+    fs.writeFileSync(pidFile, String(pid));
+    const seen = pulse.summarizePulse([{ ...started, pid }], later);
+    assert.equal(seen.stale.reason, reason);
+    assert.equal(seen.orphan_ticks.length, taken ? 1 : 0);
+    assert.equal(pulse.acquireLock(root, later).acquired, taken);
+  }
+});
