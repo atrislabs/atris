@@ -26,7 +26,9 @@ const RUN_VALUE_FLAGS = new Set([
 
 function readValueFlag(args, name) {
   const index = args.indexOf(name);
-  return index >= 0 && index + 1 < args.length ? args[index + 1] : null;
+  if (index >= 0) return index + 1 < args.length ? args[index + 1] : null;
+  const inline = args.find((arg) => String(arg).startsWith(`${name}=`));
+  return inline ? inline.slice(name.length + 1) : null;
 }
 
 function positiveNumber(value) {
@@ -40,6 +42,14 @@ function runBudgetSeconds(args = []) {
   const minutes = positiveNumber(readValueFlag(args, '--minutes'));
   if (minutes) return Math.round(minutes * 60);
   return null;
+}
+
+// A time limit that cannot be read must stop the start. Taken as no limit, a
+// typo would leave autopilot working, and spending, until someone noticed.
+function budgetProblem(args = []) {
+  const bad = ['--hours', '--minutes'].find((name) => args.some((arg) => arg === name || String(arg).startsWith(`${name}=`))
+    && !positiveNumber(readValueFlag(args, name)));
+  return bad ? `${bad} needs a number above zero, like ${bad} ${bad === '--hours' ? 2 : 30}. nothing was started.` : '';
 }
 
 function runObjective(args = []) {
@@ -114,6 +124,8 @@ function runTickBudget(args, budgetSeconds) {
 }
 
 async function runMissionFront(args = []) {
+  const problem = budgetProblem(args);
+  if (problem) { console.error(problem); return 2; }
   const objective = runObjective(args);
   const budgetSeconds = runBudgetSeconds(args);
   const maxTicks = runTickBudget(args, budgetSeconds);
@@ -163,6 +175,7 @@ module.exports = {
   pickRunnableMission,
   isHoursMission,
   runObjective,
+  budgetProblem,
   runBudgetSeconds,
   runTickBudget,
 };

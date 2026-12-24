@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { pickRunnableMission, runBudgetSeconds } = require('./run-front');
+const { budgetProblem, pickRunnableMission, runBudgetSeconds } = require('./run-front');
 const { wantsJson, hasYesFlag } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
@@ -277,6 +277,9 @@ async function autopilotFront(args = []) {
   // --yes / --auto start the loop. They are not a workspace unlock.
   // An unbound scratch folder is not a room (same class as slack/gmail).
   if (isUnboundScratchFolder(root)) return refuseUnboundScratch();
+
+  const problem = budgetProblem(args);
+  if (problem) { console.error(problem); return 2; }
 
   const existing = readState(root);
   if (existing && pidAlive(existing.pid) && existing.pid !== process.pid) {

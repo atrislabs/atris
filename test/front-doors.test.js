@@ -9,6 +9,7 @@ const {
   pickRunnableMission,
   isHoursMission,
   runObjective,
+  budgetProblem,
   runBudgetSeconds,
   runTickBudget,
 } = require('../commands/run-front');
@@ -50,6 +51,8 @@ test('runBudgetSeconds reads minutes and hours', () => {
   assert.equal(runBudgetSeconds(['--minutes', '30']), 1800);
   assert.equal(runBudgetSeconds(['--hours', '2']), 7200);
   assert.equal(runBudgetSeconds([]), null);
+  assert.equal(runBudgetSeconds(['--minutes=30']), 1800);
+  assert.match(budgetProblem(['--minutes', '3O']), /^--minutes needs a number above zero/);
 });
 
 test('runTickBudget: timed runs are loop contracts, untimed default small', () => {
