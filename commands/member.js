@@ -9227,8 +9227,8 @@ function memberHistory(name, ...args) {
     if (result.status === 0 && result.stdout) {
       const lines = result.stdout.trim().split('\n').filter(Boolean);
       commits = lines.map((line) => {
-        const [hash, date, subject] = line.split('|');
-        return { hash: hash || '', date: date || '', subject: subject || '' };
+        const [hash, date, ...subject] = line.split('|');
+        return { hash: hash || '', date: date || '', subject: subject.join('|') };
       });
 
       // apply limit if specified

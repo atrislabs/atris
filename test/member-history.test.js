@@ -31,7 +31,7 @@ function buildSeed() {
 
   // edit role line and commit 2
   fs.writeFileSync(memberMdPath, '# Member\n\nRole: updated\n', 'utf8');
-  execSync('git add -A && git commit -qm "update member role"', { cwd, stdio: 'pipe' });
+  execSync('git add -A && git commit -qm "update member role | lead"', { cwd, stdio: 'pipe' });
 
   // create SOUL.md and commit 3
   const soulMdPath = path.join(memberDir, 'SOUL.md');
@@ -81,7 +81,7 @@ test('member history shows commits in reverse chronological order', () => {
     const memberSection = output.substring(output.indexOf('MEMBER.md'));
     const soulSection = output.substring(output.indexOf('SOUL.md'));
 
-    assert.ok(memberSection.includes('update member role'), 'MEMBER.md should show update commit');
+    assert.ok(memberSection.includes('update member role | lead'), 'MEMBER.md should show update commit');
     assert.ok(memberSection.includes('initial member'), 'MEMBER.md should show initial commit');
     assert.ok(soulSection.includes('add soul file'), 'SOUL.md should show soul commit');
   } finally {
