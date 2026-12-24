@@ -109,6 +109,7 @@ test('a standing campaign reads its judge once per check', async () => {
   });
   await loop.run('cmp-loop', 1);
   assert.equal(judged, 1);
+  assert.match((await loop.run('cmp-loop', 9)).reason, /healthy, nothing to plan/, 'an empty plan waits instead of asking again at once');
 });
 
 test('the loop stops for money, for asks, and when nothing usable is proposed', async () => {
