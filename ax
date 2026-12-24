@@ -5552,6 +5552,22 @@ async function runBenchmark(options = {}) {
   return results;
 }
 
+// A turn that continued a saved conversation belongs in it, or the next resume would not know it happened.
+function saveResumedTurn(resumed, mode, user, result) {
+  if (!resumed) return;
+  try {
+    axSessions.appendSessionRecord(resumed.id, {
+      type: 'turn',
+      cwd: process.cwd(),
+      mode,
+      user,
+      assistant: String((result && result.output) || '').trim(),
+      credits: creditsFromState(result || {}) || 0,
+      diffs: (result && result.diffs) || [],
+    });
+  } catch {}
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h') || (args.length === 1 && args[0] === 'help')) {
@@ -5679,6 +5695,18 @@ async function main() {
       resumeSessionId = '__latest__';
       args.splice(resumeIdx, 1);
     }
+  }
+
+  // One place decides which saved conversation this run goes on with, so no form of the command starts blank instead.
+  let resumed = null;
+  if (resumeSessionId && resumeSessionId !== '__latest__') {
+    resumed = axSessions.loadSession(resumeSessionId);
+    if (!resumed) {
+      console.error(`session not found: ${resumeSessionId}. type /sessions in ax chat to list them`);
+      process.exit(1);
+    }
+  } else if (continueSession || resumeSessionId) {
+    resumed = axSessions.latestSessionForCwd(process.cwd());
   }
 
   let outputFormat = 'json';
@@ -5953,8 +5981,11 @@ async function main() {
           approveMode: autoApprove ? 'auto' : 'stage',
           maxTurns,
           allowedTools,
+          history: resumed ? resumed.history : undefined,
+          conversationId: resumed ? resumed.id : undefined,
         })
         : { ok: false, model: modelForMode(mode), output: '', durationMs: 0, error: 'missing prompt' };
+      if (payload.ok) saveResumedTurn(resumed, mode, effectivePrompt, payload);
       // Drain stdout before exiting: process.exit right after a large write
       // truncates piped output at the 64KB pipe buffer (same class as BCK-1306).
       const code = payload.ok ? 0 : 1;
@@ -6007,7 +6038,10 @@ async function main() {
         approveMode: autoApprove ? 'auto' : 'stage',
         maxTurns,
         allowedTools,
+        history: resumed ? resumed.history : undefined,
+        conversationId: resumed ? resumed.id : undefined,
       });
+      saveResumedTurn(resumed, mode, prompt, result);
       appendAutoOutcome(autoPick, {
         ok: true,
         model: modelForMode(mode),

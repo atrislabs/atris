@@ -318,6 +318,12 @@ test('ax postTurn relays local_file_op over real HTTP SSE and runStreamJsonTurn 
     };
     assert.equal(await oneShot('--dangerously-skip-permissions'), 'after value\n');
     assert.equal(await oneShot('--dangerously-skip-permissions', '--plan'), 'before value\n');
+    assert.equal(receivedPayload.previous_messages, undefined);
+    await oneShot('--continue');
+    assert.equal(receivedPayload.previous_messages[0].content, 'Update @sample.txt');
+    receivedPayload = null;
+    await oneShot('--resume', 'nope');
+    assert.equal(receivedPayload, null);
   } finally {
     if (prevUrl === undefined) delete process.env.AX_BACKEND_URL;
     else process.env.AX_BACKEND_URL = prevUrl;
