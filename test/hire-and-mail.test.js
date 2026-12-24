@@ -292,8 +292,8 @@ test('mail refuses an invalid project, missing inbox or invalid limit before log
 
 test('atris mail read shows newest messages with the limit passed through', async () => {
   const h = mailHarness({}, [
-    { direction: 'inbound', from_address: 'pat@example.com', subject: 'Re: newsletter', body_text: 'Love it', created_at: '2026-10-01T08:00:00Z' },
-    { direction: 'outbound', to_addresses: '["pat@example.com"]', subject: 'Newsletter idea', body_text: 'Hi Pat', created_at: '2026-10-01T07:00:00Z' },
+    { direction: 'inbound', from_address: 'pat@example.com', subject: 'Re: newsletter', body_text: 'Love it', created_at: '2026-10-01T08:00:00' },
+    { direction: 'outbound', to_addresses: '["pat@example.com"]', subject: 'Newsletter idea', body_text: 'Hi Pat', created_at: '2026-10-01T07:00:00' },
   ]);
   assert.equal(await mailCommand(['read', 'maya', '--limit', '5'], h.deps), 0);
   assert.equal(h.calls[1].pathname, '/business/biz-uuid/mail/inboxes/i1/messages?limit=5');

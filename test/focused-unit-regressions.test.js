@@ -17225,12 +17225,12 @@ const inbox = { email_address: 'agent@example.test' };
 test('renders incoming and outgoing messages in supplied order with fixed timestamps', () => {
   assert.strictEqual(renderMessages(inbox, [
     {
-      created_at: '2024-03-04T05:06:59Z', direction: 'inbound',
+      created_at: '2024-03-04T05:06:59', direction: 'inbound',
       from_address: 'sender@example.test', subject: '  Hello\n world ',
       body_text: ' First\tline\nsecond line ',
     },
     {
-      created_at: '2024-03-03T23:45:00-08:00', direction: 'outbound',
+      created_at: '2024-03-03T23:45:00', direction: 'outbound',
       to_addresses: ['one@example.test', 'two@example.test'],
       subject: 'Reply', body_text: 'Thanks!',
     },

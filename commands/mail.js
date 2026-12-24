@@ -7,6 +7,7 @@
 const readline = require('readline');
 const { apiRequestJson } = require('../utils/api');
 const { NOT_LOGGED_IN } = require('../lib/developer-api');
+const { timeOf } = require('../lib/local-day');
 const { parseBusinessSelector } = require('../lib/dashboard-links');
 const {
   parseArgs, businessOrSay, loginToken, errorText, clip,
@@ -56,7 +57,7 @@ function renderMessages(inbox, rows = []) {
   if (!rows.length) return `No mail in ${inbox.email_address} yet.`;
   const lines = [];
   for (const m of rows) {
-    const when = String(m.created_at || '').slice(0, 16).replace('T', ' ');
+    const when = timeOf(m.created_at || '');
     const out = m.direction === 'outbound';
     const who = out ? `to ${toList(m.to_addresses).join(', ')}` : `from ${m.from_address || '?'}`;
     lines.push(`${when}  ${out ? 'sent' : 'got '}  ${who}`);

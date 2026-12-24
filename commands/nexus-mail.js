@@ -22,7 +22,7 @@
 const crypto = require('crypto');
 const readline = require('readline');
 const S = require('../lib/nexus-store');
-const { localDay } = require('../lib/local-day');
+const { timeOf } = require('../lib/local-day');
 const { LOCKED_LINE } = require('./nexus-store');
 
 const SUBS = new Set(['mail', 'reply']);
@@ -35,11 +35,7 @@ const UNKNOWN = 'Gmail may have sent it. Check Sent in that inbox. Running this 
 
 // Strip control characters so a stranger's subject cannot move the cursor or recolor the terminal.
 const clean = (value) => String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
-// The moment on this computer's clock, the way a mail app shows it.
-const when = (at) => {
-  const d = new Date(clean(at));
-  return Number.isNaN(d.getTime()) ? clean(at).slice(0, 16).replace('T', ' ') : `${localDay(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
+const when = (at) => timeOf(clean(at));
 const inboxName = (a) => clean((a && (a.email || a.name)) || (a && a.account_id) || 'an inbox');
 const quote = (text) => `"${String(text).replace(/(["\\$`])/g, '\\$1')}"`;
 

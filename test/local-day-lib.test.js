@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { localDay, dayOf } = require('../lib/local-day');
+const { localDay, dayOf, timeOf } = require('../lib/local-day');
 
 function withTimezone(tz, fn) {
   const had = Object.prototype.hasOwnProperty.call(process.env, 'TZ');
@@ -81,4 +81,9 @@ test('localDay on an invalid date does not throw and is not a real day', () => {
   const out = localDay(new Date('not a date'));
   assert.strictEqual(typeof out, 'string');
   assert.doesNotMatch(out, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('timeOf shows a mail on this clock and leaves an unreadable time as said', () => {
+  assert.strictEqual(withTimezone('America/Los_Angeles', () => timeOf('2027-01-01T03:15:00Z')), '2026-12-31 19:15');
+  assert.strictEqual(timeOf('soon'), 'soon');
 });
