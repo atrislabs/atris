@@ -21,6 +21,7 @@ const axContext = require('./lib/ax-context');
 const axExt = require('./lib/ax-ext');
 const { runWriter1, buildSwapHandoff, createFlowSession, runFlowTurn } = require('./lib/writer-1');
 const axCommands = require('./lib/ax-commands');
+const { displayWidth } = require('./lib/text-table');
 const { buildMysteryBugDiagnosticPrompt } = require('./lib/effort-router');
 
 const EXIT_WORDS = new Set(['exit', 'quit', ':q']);
@@ -2014,8 +2015,9 @@ function renderInlineMarkdown(text, options = {}) {
 function renderMarkdownTable(lines, options = {}) {
   const rows = [];
   for (const line of lines) {
-    const trimmed = String(line || '').trim().replace(/^\|/, '').replace(/\|$/, '');
-    const cells = trimmed.split('|').map(cell => cell.trim());
+    // `\|` is a pipe inside a cell, not the end of one.
+    const trimmed = String(line || '').trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
+    const cells = trimmed.split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
     if (cells.length && cells.every(cell => /^:?-{2,}:?$/.test(cell))) continue;
     rows.push(cells);
   }
@@ -2024,13 +2026,13 @@ function renderMarkdownTable(lines, options = {}) {
   const plain = value => String(value || '').replace(/\x1b\[[0-9;]*m/g, '');
   const rendered = rows.map(row => row.map(cell => renderInlineMarkdown(cell, options)));
   const colWidths = Array.from({ length: width }, (_, col) => (
-    Math.max(...rendered.map(row => plain(row[col] || '').length))
+    Math.max(...rendered.map(row => displayWidth(plain(row[col] || ''))))
   ));
   const sep = paint('│', [ANSI.muted], options);
   return rendered.map((row, rowIndex) => {
     const cells = Array.from({ length: width }, (_, col) => {
       const cell = row[col] || '';
-      const pad = ' '.repeat(Math.max(0, colWidths[col] - plain(cell).length));
+      const pad = ' '.repeat(Math.max(0, colWidths[col] - displayWidth(plain(cell))));
       const value = `${cell}${pad}`;
       return rowIndex === 0 ? paint(plain(value), [ANSI.bold], options) : value;
     });
