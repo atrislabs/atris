@@ -588,6 +588,12 @@ function gitRepo(files) {
   return root;
 }
 
+test('watch: a threat still on main in a folder with an accent is seen from a side branch', () => {
+  const root = gitRepo({ 'café/requirements.txt': 'requests==2.19.0\n' });
+  execFileSync('git', ['checkout', '-qb', 'side'], { cwd: root });
+  assert.strictEqual(watch.branchState(root).liveFingerprints.size, 1);
+});
+
 test('watch --fix: updates on a new branch, never commits on main and never pushes', async () => {
   const srv = await fakeServer({ vulns: OSV_VULNS, byPackage: OSV_BY_PACKAGE });
   const env = { ...process.env, HOME: tmp('sw-fix-home-'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
