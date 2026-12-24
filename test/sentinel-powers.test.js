@@ -174,7 +174,7 @@ test('agents: permissions that allow any command or skip approval', () => {
 test('agents: codex config that never asks or has no sandbox', () => {
   const home = tmp('sa-codex-home-');
   const root = tmp('sa-codex-');
-  write(home, '.codex/config.toml', 'model = "gpt"\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n\n[mcp_servers.docs]\ncommand = "npx"\nargs = ["-y", "docs-mcp"]\n');
+  write(home, '.codex/config.toml', 'model = "gpt"\napproval_policy = "never"\nsandbox_mode = "danger-full-access"\n\n[mcp_servers.docs]\ncommand = "npx"\nargs = [ # list\n  "-y",\n  "docs-mcp",\n]\n');
   assert.deepStrictEqual(rulesIn(root, { home: true, homeDir: home }), ['codex-full-access', 'codex-never-ask', 'mcp-unpinned']);
   const safeHome = tmp('sa-codex-home-neg-');
   write(safeHome, '.codex/config.toml', 'approval_policy = "on-request"\nsandbox_mode = "workspace-write"\n\n[mcp_servers.docs]\ncommand = "npx"\nargs = ["-y", "docs-mcp@2.1.0"]\n');
