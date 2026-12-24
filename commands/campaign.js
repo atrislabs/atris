@@ -1066,6 +1066,12 @@ async function cmdWake(args, ctx) {
       skipped.push({ campaign_id: view.id, reason: `next check at ${new Date(saved.wake_at).toISOString()}` });
       continue;
     }
+    // A slot is not used up by a wake that cannot run: it fires when the other run ends.
+    const holder = require('../lib/campaign-run-lock').liveHolder(ctx.campaignHome, view.id);
+    if (holder) {
+      skipped.push({ campaign_id: view.id, reason: `another run drives it (pid ${holder.pid})` });
+      continue;
+    }
     if (schedule) schedules.markFired(ctx.campaignHome, view.id, schedule, now());
     const loopArgs = schedule
       ? ['run', view.id, '--max-steps', String(schedule.steps), '--parallel', '1', ...flags]

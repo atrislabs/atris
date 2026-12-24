@@ -109,6 +109,11 @@ test('wake leaves a scheduled campaign alone until its time, then runs it once a
   assert.match(early.body.skipped[0].reason, /^scheduled: next run /);
   assert.equal(judged.count, 0);
 
+  const lock = path.join(home, 'campaigns', 'cmp-daily', 'run.lock');
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname() }));
+  assert.deepEqual((await run(store, home, ['wake'], { at: T0 + 60 * MIN })).body.woke, [], 'another run holds it, so the slot waits');
+  fs.rmSync(lock);
+
   const due = await run(store, home, ['wake'], { at: T0 + 61 * MIN, judged });
   assert.equal(due.code, 0, 'the timer keeps firing after an individual campaign fails');
   assert.equal(due.body.woke.length, 1, JSON.stringify(due.body));
