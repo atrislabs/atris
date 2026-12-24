@@ -84,6 +84,8 @@ for (const command of commands) {
       fs.mkdirSync(path.dirname(profilePath), { recursive: true });
       fs.mkdirSync(memberDir, { recursive: true });
       fs.writeFileSync(path.join(memberDir, 'MEMBER.md'), memberContent);
+      fs.mkdirSync(path.join(memberDir, 'logs'));
+      fs.writeFileSync(path.join(memberDir, 'logs', '2026-01-02.md'), 'shipped here\n');
       fs.writeFileSync(path.join(workspace, 'atris', '.config'), JSON.stringify({ agent_id: 'agent-sync' }));
       fs.writeFileSync(path.join(workspace, 'atris', 'now.md'), localContent);
 
@@ -152,7 +154,7 @@ for (const command of commands) {
             return reply(200, { agent_id: 'agent-sync' });
           }
           if (pathname === '/agent/agent-sync/export-member') return reply(200, memberContent, 'text/markdown');
-          if (pathname === '/agent/agent-sync/export-journal') return reply(200, { files: [] });
+          if (pathname === '/agent/agent-sync/export-journal') return reply(200, { files: [{ path: 'journal/2026-01-02.md', content: cloudContent }] });
           if (pathname.startsWith('/agents/agent-sync/journal/')) return reply(200, { content: cloudContent });
           if (pathname === '/atris-sync/telemetry') return reply(200, {});
           return reply(404, { detail: 'Unexpected test endpoint' });
@@ -228,6 +230,7 @@ for (const command of commands) {
       }
       if (command.name === 'member pull') {
         assert.ok(fs.readFileSync(path.join(memberDir, 'MEMBER.md'), 'utf8') === memberContent);
+        assert.equal(fs.readFileSync(path.join(memberDir, 'logs', '2026-01-02.md'), 'utf8'), `${cloudContent.trimEnd()}\n\nshipped here\n`);
       }
     });
   }

@@ -4415,7 +4415,11 @@ async function memberPull(nameOrAgentId) {
       const localJournalPath = String(file.path).replace(/^journal\//, 'logs/');
       const localPath = path.join(memberDir, localJournalPath);
       fs.mkdirSync(path.dirname(localPath), { recursive: true });
-      fs.writeFileSync(localPath, file.content);
+      // The day's own log lives in this same file: keep what was written here.
+      const cloudLines = new Set(String(file.content).split(/\r?\n/));
+      const localOnly = fs.existsSync(localPath)
+        ? fs.readFileSync(localPath, 'utf8').split(/\r?\n/).filter((line) => line.trim() && !cloudLines.has(line)) : [];
+      fs.writeFileSync(localPath, localOnly.length ? `${String(file.content).trimEnd()}\n\n${localOnly.join('\n')}\n` : file.content);
       synced++;
     }
 
