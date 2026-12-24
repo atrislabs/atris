@@ -855,6 +855,14 @@ async function computerOnboard(token, businessSlug) {
 
 
   console.log(`\nOnboarding "${businessSlug}"...`);
+  const failed = (result) => {
+    const code = result.data?.exit_code;
+    if (result.ok && !code) return false;
+    console.error(`    Failed: ${code ? result.data.stderr || `exit ${code}` : apiFailureDetail(result)}`);
+    console.error(`\n  "${businessSlug}" is not set up yet. Run the same command again to retry.`);
+    process.exitCode = 1;
+    return true;
+  };
 
   // Step 1: Push soul template
   console.log('\n  1. Pushing soul template...');
@@ -864,7 +872,8 @@ async function computerOnboard(token, businessSlug) {
     method: 'POST', token,
     body: { command: `mkdir -p soul tools && echo '${soulTemplate.replace(/'/g, "'\\''")}' > soul/soul.md && echo "Soul created"` },
   });
-  if (templateResult.ok) console.log('    Soul template created');
+  if (failed(templateResult)) return;
+  console.log('    Soul template created');
 
   // Step 2: Push tools
   console.log('  2. Pushing tools...');
@@ -894,7 +903,8 @@ async function computerOnboard(token, businessSlug) {
       'bash tools/rebuild_index.sh',
     ].join('\n') },
   });
-  if (toolsResult.ok) console.log(`    Tools installed. ${(toolsResult.data.stdout || '').trim()}`);
+  if (failed(toolsResult)) return;
+  console.log(`    Tools installed. ${(toolsResult.data.stdout || '').trim()}`);
 
   // Step 3: Trigger first learning cycle
   console.log('  3. Starting first learning cycle...');
@@ -909,9 +919,8 @@ async function computerOnboard(token, businessSlug) {
         `Then run: bash tools/rebuild_index.sh`,
     },
   });
-  if (learnResult.ok) {
-    console.log(`    Learning cycle started: ${learnResult.data.execution_id}`);
-  }
+  if (failed(learnResult)) return;
+  console.log(`    Learning cycle started: ${learnResult.data.execution_id}`);
 
   console.log(`\n  ✓ Computer onboarded for "${businessSlug}"`);
   console.log('');
