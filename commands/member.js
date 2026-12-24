@@ -2564,7 +2564,7 @@ function buildMemberAliveCronScript(name, args = [], paths = memberLoopPaths(nam
     command,
     rendered_command: renderedCommand,
     script: [
-      '#!/bin/zsh',
+      '#!/bin/sh',
       'set -u',
       `ROOT=${shellSingleQuote(root)}`,
       `LOG_DIR=${shellSingleQuote(logDir)}`,

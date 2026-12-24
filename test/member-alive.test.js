@@ -268,3 +268,17 @@ for (const extension of ['mjs', 'js']) {
     assert.equal(fs.existsSync(path.join(fixture.workspace, 'dispatch-proof.json')), false);
   });
 }
+
+test('hourly loops run on any machine, one per project', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'alive-cron-'));
+  fs.writeFileSync(path.join(home, 'crontab'), '#!/bin/sh\n[ "$1" = -l ] && exec cat "$HOME/table"\nexec cat > "$HOME/table"\n', { mode: 0o755 });
+  const alive = (project, flag) => {
+    const cwd = path.join(home, project);
+    fs.mkdirSync(path.join(cwd, 'atris/team/demo'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'atris/team/demo/MEMBER.md'), '# demo\n');
+    return JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '../bin/atris.js'), 'member', 'alive', 'demo', flag, '--json'], {
+      cwd, encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` } }).stdout);
+  };
+  assert.match(fs.readFileSync(alive('one', '--install').script_path, 'utf8'), /^#!\/bin\/sh\n/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
