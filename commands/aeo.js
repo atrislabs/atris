@@ -91,12 +91,8 @@ function readArg(args, ...keys) {
 }
 
 function pickSlug(args) {
-  const wsIdx = args.findIndex((a) => a === '--workspace' || a === '-w');
-  if (wsIdx !== -1 && args[wsIdx + 1]) {
-    const slug = args[wsIdx + 1];
-    args.splice(wsIdx, 2);
-    return slug;
-  }
+  const named = readArg(args, '--workspace', '-w');
+  if (named !== null) return named;
   const bizFile = path.join(process.cwd(), '.atris', 'business.json');
   if (fs.existsSync(bizFile)) {
     try { return JSON.parse(fs.readFileSync(bizFile, 'utf8')).slug; } catch { /* ignore */ }
@@ -226,13 +222,7 @@ async function aeoInit(args) {
 async function aeoDraft(args) {
   // Pull --slug, --url, --queries, --workspace; remainder is the topic.
   const opts = {};
-  for (const k of ['slug', 'url', 'queries']) {
-    const i = args.findIndex((a) => a === `--${k}`);
-    if (i !== -1 && args[i + 1]) {
-      opts[k] = args[i + 1];
-      args.splice(i, 2);
-    }
-  }
+  for (const k of ['slug', 'url', 'queries']) opts[k] = readArg(args, `--${k}`);
   const slug = pickSlug(args);
   const topic = args.join(' ').trim();
   if (!topic) {
