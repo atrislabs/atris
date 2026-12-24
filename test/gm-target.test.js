@@ -212,6 +212,9 @@ test('gm target sets, shows, and clears the target; the board and json carry it'
     assert.equal(fs.readdirSync(targetsDir).length, 1);
     assert.equal(fs.existsSync(path.join(ws, '.atris', 'state', 'gm-targets')), false);
 
+    const asJson = args => JSON.parse(cli(dir, dbPath, ['gm', 'target', ...args, '--json', '--workspace', dir]).stdout).target;
+    assert.deepEqual([asJson(['--clear']), asJson(['--landed', '3', '--max-abandoned', '1']).target, asJson([]).landed], [null, T(3, 1, 0), 1]);
+
     // a target from three weeks ago scores the completed weeks since
     target.writeTarget(ws, T(1, 2, 0), { dir: targetsDir, now: Date.now() - 21 * DAY });
     const board = cli(dir, dbPath, ['gm', '--board', '--workspace', dir]);

@@ -29,7 +29,7 @@ function showHelp() {
   console.log('       atris gm --league         print the league, every project as a club');
   console.log('       atris gm replay [--since 12h|2d|last-seen] [--speed N] [--plain] [--league]');
   console.log('       atris gm card <member> [--json]  one member\'s profile page');
-  console.log('       atris gm target [--landed N] [--max-abandoned N] [--max-stuck N] [--clear]');
+  console.log('       atris gm target [--landed N] [--max-abandoned N] [--max-stuck N] [--clear] [--json]');
   console.log('       atris gm phone [--port 7777] [--send] [--new-link]  decision cards on your phone');
   console.log('       atris gm walk [--real-copy <workspace>] [--votes 3] [--no-browser]  check every stage of the phone orb');
   console.log('       atris gm --json           machine-readable state');
@@ -1471,12 +1471,18 @@ function gmTargetCommand(args = []) {
   const workspaceRoot = boardWorkspaceRoot(args);
   const board = loadBoard(workspaceRoot);
   if (board.error) return failRead(board.error);
+  // --json: the target as it stands, after a set or a clear too
+  const json = hasFlagOrValue(args, '--json');
+  const printJson = ({ week_of, target, target_default, record, no_history }) => console.log(JSON.stringify({
+    schema: 'atris.gm_target.v1', workspace_root: workspaceRoot, week_of, target: target || null, target_default, record: record || null, no_history,
+  }, null, 2));
   if (hasExactFlag(args, '--clear')) {
     if (!gmTarget.writeTarget(workspaceRoot, { cleared: true })) {
       console.error('could not save the target');
       process.exitCode = 1;
       return undefined;
     }
+    if (json) return printJson(loadBoard(workspaceRoot));
     console.log(`target cleared from the ${weekLabel(board.week_of)} on`);
     return undefined;
   }
@@ -1486,6 +1492,7 @@ function gmTargetCommand(args = []) {
     maxStuck: flag(args, '--max-stuck'),
   };
   if (given.landed == null && given.maxAbandoned == null && given.maxStuck == null) {
+    if (json) return printJson(board);
     if (board.target) console.log(gmTarget.targetLine(board.target));
     else console.log(`no target for the ${weekLabel(board.week_of)}. suggested: ${targetSummary(board.target_default)}`);
     if (board.record) console.log(gmTarget.recordLine(board.record));
@@ -1504,8 +1511,9 @@ function gmTargetCommand(args = []) {
     process.exitCode = 1;
     return undefined;
   }
-  console.log(`target for the ${weekLabel(board.week_of)}: ${targetSummary(built.target)}`);
   const after = loadBoard(workspaceRoot);
+  if (json) return printJson(after);
+  console.log(`target for the ${weekLabel(board.week_of)}: ${targetSummary(built.target)}`);
   if (after.target) console.log(gmTarget.targetLine(after.target));
   if (after.no_history) console.log('no task history yet');
   return undefined;
