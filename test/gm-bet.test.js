@@ -3743,6 +3743,8 @@ test('card contract: the checks catch a card with no way out, options for other 
   assert.deepEqual(gmCard.cardProblems(y), []);
   assert.match(gmCard.cardProblems({ ...y, options: y.options.map(o => (o.id === 'yes' ? { ...o, binds: { job: 'm2', key: 'm1:0' } } : o)) }).join('\n'), /does not bind/);
   assert.match(gmCard.cardProblems({ ...y, options: y.options.filter(o => o.id !== 'no') }).join('\n'), /has no no/);
+  // a yes says the branch it would delete, by name, when the exact command under it does
+  assert.equal(gmCard.enforce({ ...y, title: 'builder wants to delete fix/login on GitHub', exact: 'git push origin --delete fix/login' }).title, 'builder wants to delete fix/login on GitHub');
   // a card that slips through is made safe before it is served
   const fixed = gmCard.enforce({ ...base, title: 'edit lib/gm-bet.js', options: [], input: null });
   assert.deepEqual(gmCard.cardProblems(fixed), []);
