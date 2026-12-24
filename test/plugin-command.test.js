@@ -68,7 +68,9 @@ test('publish help exits successfully before checking or changing the workspace'
 
     assert.throws(() => pluginCommand('publish', '--help'), (error) => error === exitSignal);
 
-    assert.deepStrictEqual(exitCodes, [0]);
+    assert.throws(() => pluginCommand('publish', '--dry-run'), (error) => error === exitSignal);
+
+    assert.deepStrictEqual(exitCodes, [0, 2]);
     const output = lines.join('\n');
     assert.match(output, /Usage: atris plugin <subcommand>/);
     assert.match(output, /build \[--output=path\]/);

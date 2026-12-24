@@ -3,6 +3,16 @@ const path = require('path');
 const os = require('os');
 const { execSync } = require('child_process');
 const { findAllSkills } = require('./skill');
+const { optionError, readFlag } = require('../lib/arg-parser');
+
+// Building overwrites a file and publishing pushes to a shared repo, so neither
+// may run past an option it does not take, like --dry-run.
+function stopOnBadOption(args, values) {
+  const badOption = optionError(args, { values });
+  if (!badOption) return;
+  console.error(`✗ ${badOption}. nothing was changed.`);
+  process.exit(2);
+}
 
 // --- Recursive Copy Helper ---
 
@@ -174,6 +184,7 @@ ${skillList}
  * @param {...string} args - CLI arguments
  */
 function buildPlugin(...args) {
+  stopOnBadOption(args, ['--output']);
   const projectDir = process.cwd();
   const atrisDir = path.join(projectDir, 'atris');
   const skillsDir = path.join(atrisDir, 'skills');
@@ -240,12 +251,7 @@ function buildPlugin(...args) {
     console.log('  ✓ Created README.md');
 
     // 8. Parse --output flag
-    let outputFile = path.join(projectDir, 'atris-workspace.plugin');
-    for (const arg of args) {
-      if (typeof arg === 'string' && arg.startsWith('--output=')) {
-        outputFile = path.resolve(arg.split('=')[1]);
-      }
-    }
+    const outputFile = path.resolve(projectDir, readFlag(args, '--output', 'atris-workspace.plugin'));
 
     // 9. ZIP it
     try {
@@ -338,6 +344,7 @@ function publishPlugin(...args) {
     console.error('Usage: atris plugin publish [--repo=path]');
     process.exit(2);
   }
+  stopOnBadOption(args, ['--repo']);
   const projectDir = process.cwd();
   const skillsDir = path.join(projectDir, 'atris', 'skills');
 
@@ -347,12 +354,8 @@ function publishPlugin(...args) {
   }
 
   // Find the marketplace repo: check sibling dir or --repo flag
-  let marketplaceDir = null;
-  for (const arg of args) {
-    if (typeof arg === 'string' && arg.startsWith('--repo=')) {
-      marketplaceDir = path.resolve(arg.split('=')[1]);
-    }
-  }
+  const repo = readFlag(args, '--repo');
+  let marketplaceDir = repo ? path.resolve(repo) : null;
   if (!marketplaceDir) {
     // Default: look for atris-plugins as a sibling directory
     const siblingDir = path.join(path.dirname(projectDir), 'atris-plugins');
