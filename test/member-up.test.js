@@ -291,6 +291,7 @@ test('live watcher prints steps while a child is still working', async (t) => {
 test('checked child result supplies the change summary or the actual failure reason', () => {
   assert.deepEqual(memberUpResult('noise\n' + JSON.stringify({ task: { outcome: 'review' }, work_step: { summary: 'fixed retries' } })),
     { ok: true, summary: 'fixed retries' });
+  assert.equal(memberUpResult(JSON.stringify({ task: { outcome: 'done' } })).ok, true);
   const failed = memberUpResult(JSON.stringify({ task: { outcome: 'released', reason: 'the check did not pass' } }));
   assert.deepEqual(failed, { ok: false, reason: 'the check did not pass' });
   const team = fakeTeam([{ name: 'a' }], { a: [{ id: 't1', title: 'one' }] });
