@@ -504,6 +504,8 @@ test('watch: version compare and fixed version from osv ranges', () => {
   assert.ok(watch.compareVersions('1.2.10', '1.2.9') > 0);
   assert.ok(watch.compareVersions('1.0.0-beta', '1.0.0') < 0);
   assert.strictEqual(watch.compareVersions('v1.2.0', '1.2'), 0);
+  const order = ['1.0.dev1', '1.0a2', '1.0b1', '1.0-rc.9', '1.0-rc.10', '1.0', '1.0.post1', '1.0.1', '9.0.0.beta2', '9', '10rc1', '10.0.0'];
+  assert.deepStrictEqual([...order].reverse().sort(watch.compareVersions), order);
   const vuln = { id: 'GHSA-aaaa-bbbb-cccc', affected: [{ package: { ecosystem: 'npm', name: 'left-pad' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, { fixed: '1.1.0' }, { introduced: '1.2.0' }, { fixed: '1.3.1' }] }] }] };
   assert.strictEqual(watch.fixedVersionFor(vuln, { ecosystem: 'npm', name: 'left-pad', version: '1.3.0' }), '1.3.1');
   assert.strictEqual(watch.fixedVersionFor(vuln, { ecosystem: 'npm', name: 'left-pad', version: '1.0.5' }), '1.1.0');
