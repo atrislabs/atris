@@ -60,6 +60,16 @@ test('buildSite writes an index + a page per doc, all slop-clean', (t) => {
   }
 });
 
+test('a page keeps every part of its doc and links to the other pages', (t) => {
+  const dir = tempDir(t, 'site-all-');
+  fs.mkdirSync(path.join(dir, 'more'));
+  fs.writeFileSync(path.join(dir, 'more', 'b.md'), 'No heading here.\n\nSecond <b>line</b>.\n');
+  fs.writeFileSync(path.join(dir, 'a.md'), ['# A', '', 'Lead.', '', 'Next one.', '', '## Needs', '- a1', '- a2', '- a3', '- a4', '- a5', '', '```sh', 'run <it>', '```', '', '| h |', '|---|', '| x \\| y |', '', '### Deep', '1. see [b](more/b.md) or [pic](p.png)', ''].join('\n'));
+  const [a, b] = buildSite(dir, { out: path.join(dir, 'dist') }).pages.map((p) => fs.readFileSync(p.out, 'utf8'));
+  for (const part of ['<p>Next one.</p>', '<li>a5</li>', '<pre><code>run &lt;it&gt;</code></pre>', '<th>h</th>', '<td>x | y</td>', '<h3>Deep</h3>', '<li>see <a href="more-b.html">b</a> or pic</li>']) assert.ok(a.includes(part), part);
+  assert.match(b, /No heading here\.[^]*Second &lt;b&gt;line/);
+});
+
 test('a single markdown file builds a one-page site', (t) => {
   const dir = tempDir(t, 'site1-');
   const doc = path.join(dir, 'only.md');
