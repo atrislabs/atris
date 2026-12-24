@@ -169,6 +169,7 @@ test('malformed taste.json degrades to empty without crashing', () => {
     fs.writeFileSync(path.join(root, 'atris', 'taste.json'), '{not json\n', 'utf8');
     assert.deepEqual(listTaste({ root }), []);
     assert.deepEqual(matchTaste({ briefText: 'dashboard typography', scope: 'design', root }), []);
+    assert.throws(() => addTaste({ verdict: 'keep', subject: 's', why: 'w', added: '2026-01-01', root }), /nothing was saved/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
