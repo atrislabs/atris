@@ -130,6 +130,13 @@ test('map seeds units from source, skips tests, and validates', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('a finding in a path with brackets or a leading dot is kept', () => withHome(async () => {
+  const engines = fakeEngines([]);
+  const runJobs = async (jobs) => (await engines(jobs)).map((a) => ({ ...a, stdout: a.stdout.replaceAll('lib/run.js:runTask', '.lib/[run].js:runTask') }));
+  const { records } = await audit.runAudit({ root: makeRepo(), profile: 'standard', runJobs });
+  assert.deepStrictEqual(records.map((r) => [r.fingerprint, r.verdict]), [['lib/-run-.js:runTask/shell-from-task-title', 'confirmed']]);
+}));
+
 test('map sees Ruby and Go entry points, crypto, and gem manifests', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-polyglot-'));
   try {
