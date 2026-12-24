@@ -525,7 +525,7 @@ test('watch: batch query, threat events and the plain title', async () => {
   const srv = await fakeServer({ vulns: OSV_VULNS, byPackage: OSV_BY_PACKAGE });
   const root = tmp('sw-run-');
   write(root, 'package-lock.json', PACKAGE_LOCK);
-  write(root, 'requirements.txt', 'requests==2.19.0\n');
+  fs.writeFileSync(path.join(root, 'requirements.txt'), '\uFEFFrequests==2.19.0\r\n', 'utf16le'); // as PowerShell writes it
   try {
     const result = await watch.runWatch(root, { base: srv.base });
     const batch = srv.calls.find((c) => c.url === '/v1/querybatch');
