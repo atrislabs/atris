@@ -172,6 +172,16 @@ test('work a closed run left behind is picked up, and work a person paused is no
   assert.deepEqual(getCampaign(store, 'cmp-loop').missions.map((m) => m.status), ['ended', 'running']);
 });
 
+test('a plan that repeats failed work tries it again, and one that repeats kept work waits', async () => {
+  for (const [stopsShort, asked, statuses] of [[true, 2, ['ended', 'ended']], [false, 2, ['ended']]]) {
+    const store = campaign(10);
+    let asks = 0;
+    const loop = makeLoop('/x', {}, { store, ...fakeCli(store, { stopsShort }), log: () => {}, skipReconcile: true, judge: () => ({ passed: false, summary: 'no' }), ask: async () => { asks += 1; return { ok: true, text: proposals(1) }; } });
+    await loop.run('cmp-loop', 6);
+    assert.deepEqual([asks, getCampaign(store, 'cmp-loop').missions.map((m) => m.status)], [asked, statuses]);
+  }
+});
+
 test('a job that never ran ends as a fault with its reason, not as failed work', async () => {
   const store = campaign(10);
   const { cli, calls } = fakeCli(store, { neverRuns: 'error: engine codex not found on PATH' });
