@@ -304,7 +304,7 @@ test('staffing skips denied lanes and keeps concurrent picks file-disjoint', () 
   const tasks = [
     { display_id: 'A', status: 'open', title: 'touch commands/mission.js Done: x. Check: y.' },
     { display_id: 'B', status: 'open', title: 'billing invoice run #billing Done: x. Check: y.' },
-    { display_id: 'C', status: 'open', title: 'also edits commands/mission.js plus lib/other.js Done: x. Check: y.' },
+    { display_id: 'C', status: 'open', title: 'also edits lib/other.js plus commands/mission.js. Done: x. Check: y.' },
     { display_id: 'D', status: 'open', title: 'edits lib/fleet.js only Done: x. Check: y.' },
     { display_id: 'E', status: 'review', title: 'not open' },
   ];
