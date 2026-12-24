@@ -108,6 +108,8 @@ test('collects accepted proof, persists a chain, and does not award duplicates o
   assert.strictEqual(repeated.collected_receipts, 0);
   assert.strictEqual(repeated.total_xp, 1200);
   assert.deepStrictEqual(receipts(w.state), ledger);
+  fs.writeFileSync(path.join(w.state, 'career_xp.cursor.json'), '{"bytes_re');
+  assert.strictEqual(w.collect().total_xp, 1200);
   // generated_at, today_xp and contribution_graph intentionally have no assertions.
 });
 
