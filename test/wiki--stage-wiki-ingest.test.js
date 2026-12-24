@@ -115,3 +115,10 @@ test('stageWikiIngest preserves empty and missing sources as unresolved requests
   }
   assert.strictEqual(fs.existsSync(path.join(root, 'missing.md')), false);
 });
+
+test('a page checked out with Windows line endings still passes verify', (t) => {
+  const root = fixture(t);
+  fs.mkdirSync(path.join(root, 'atris/wiki/concepts'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris/wiki/concepts/p.md'), '---\nsources: [hubspot]\nlast_compiled: 2026-01-01\nlast_verified: 2026-01-01\nconfidence: 1\ndependencies: []\nactionability: x\n---\n'.replace(/\n/g, '\r\n'));
+  assert.deepStrictEqual(require('../lib/wiki').validateAgentReadableWikiPages(root).findings, []);
+});
