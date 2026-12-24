@@ -43,6 +43,7 @@ test('a single "**value** label" section becomes a bignumber slide', () => {
   assert.ok(big, 'expected a bignumber slide');
   assert.equal(big.number, '11 min');
   assert.equal(big.label, 'median time to first action');
+  assert.equal(parseMarkdownToSpec('## Install\n\n**Warning** not as root').slides[0].text, 'Install');
 });
 
 test('Close/CTA section becomes a close slide', () => {
