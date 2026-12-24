@@ -91,14 +91,15 @@ test('review of PR 1650: secrets, staged atris state, and the main checkout stay
   try {
     fs.writeFileSync(path.join(side, 'app.js'), 'new\n');
     fs.writeFileSync(path.join(side, 'credentials.json'), '{"key":"x"}\n');
-    fs.writeFileSync(path.join(side, '.env'), 'TOKEN=x\n');
+    fs.mkdirSync(path.join(side, 'café'));
+    fs.writeFileSync(path.join(side, 'café', '.env'), 'TOKEN=x\n');
     fs.mkdirSync(path.join(side, '.atris'), { recursive: true });
     fs.writeFileSync(path.join(side, '.atris', 'secret.json'), '{}\n');
     git(['add', '-f', '.atris/secret.json'], side);
     const saved = saveLeftoverMemberWork({ worktreePath: side, member: 'executor', objective: 'fix app.js' });
     assert.equal(saved.saved, true);
     assert.deepEqual(saved.files, ['app.js']);
-    assert.deepEqual(saved.skipped.sort(), ['.env', 'credentials.json']);
+    assert.deepEqual(saved.skipped.sort(), ['café/.env', 'credentials.json']);
     assert.equal(git(['show', '--name-only', '--format=', 'navigator-job'], main), 'app.js');
 
     fs.writeFileSync(path.join(main, 'app.js'), 'edited in main\n');
