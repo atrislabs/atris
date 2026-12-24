@@ -49,8 +49,9 @@ function guardCommand(action = 'status') {
 }
 
 function logCommand(args) {
-  const i = args.indexOf('--limit');
-  const limit = i >= 0 ? Math.max(1, Number(args[i + 1]) || 20) : 20;
+  const i = args.findIndex((arg) => arg === '--limit' || arg.startsWith('--limit='));
+  const asked = i < 0 ? '' : args[i].slice('--limit='.length) || args[i + 1];
+  const limit = Math.max(1, Math.floor(Number(asked)) || 20);
   const file = guard.ledgerPath();
   if (!fs.existsSync(file)) {
     console.log('no guard decisions recorded on this computer.');
