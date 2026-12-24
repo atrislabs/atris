@@ -38,6 +38,7 @@ function makeFixture() {
     [
       '# session',
       '',
+      '## Handoff\n**Context:** half way through the deck\n',
       '## Completed ✅',
       '- **C1: Ship the strongest onboarding story**',
       '- **C2: Tighten the daily review**',
@@ -82,6 +83,7 @@ test('activate narrates the session start without visual markers', () => {
     assert.deepEqual(lines, [
       'atris is up.',
       '',
+      'last session left a note: half way through the deck.',
       'since last time: three things landed; the biggest: ship the strongest onboarding story.',
       'right now: one task is in progress; the focus is keep the session story moving.',
       'waiting on you: three approvals. see them: atris task reviews',

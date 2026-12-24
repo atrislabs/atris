@@ -172,15 +172,7 @@ function buildActivationSummary(workspaceDir) {
   const context = loadContext(workspaceDir);
   const wikiStatus = readWikiStatus(workspaceDir);
 
-  // Check for handoff from previous session
   let handoffContent = null;
-  if (fs.existsSync(logFile)) {
-    const journalContent = fs.readFileSync(logFile, 'utf8');
-    const handoffMatch = journalContent.match(/## Handoff\n([\s\S]*?)(?=\n---|\n## |$)/);
-    if (handoffMatch && handoffMatch[1].trim() && handoffMatch[1].includes('**Context:**')) {
-      handoffContent = handoffMatch[1].trim();
-    }
-  }
 
   // Get last 3 completions from journal logs
   let recentCompletions = [];
@@ -197,6 +189,13 @@ function buildActivationSummary(workspaceDir) {
     }
     // Sort descending (most recent first)
     allLogs.sort().reverse();
+
+    // The handoff from the previous session: in today's journal, or in the last one before it.
+    for (const file of [logFile, allLogs.find(f => f !== logFile)]) {
+      if (handoffContent || !file || !fs.existsSync(file)) continue;
+      const handoffMatch = fs.readFileSync(file, 'utf8').match(/## Handoff\r?\n([\s\S]*?)(?=\n---|\n## |$)/);
+      if (handoffMatch && handoffMatch[1].includes('**Context:**')) handoffContent = handoffMatch[1].trim();
+    }
 
     // Extract C# items from logs until we have 3. Dedupe by ID across files
     // since per-day numbering reuses C1, C2, etc. the same ID appearing
