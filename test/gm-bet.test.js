@@ -1796,6 +1796,11 @@ test('scoreboard: a bet on it is scored from the first report on or after its ch
   report(7, '2026-10-20T09:00:00.000Z');
   const scored = await gmBet.scoreBets(root, { ledgerFile, today: '2026-10-22' });
   assert.deepEqual(scored.map(r => [r.status, r.actual, r.window]), [['won', 7, 'reported on or after 2026-10-20']]);
+  // the owner picked another number since: its reports never score this bet
+  ledgerRow(ledgerFile, root, 'sb', { status: 'doing' });
+  writeBoard(root, root, { name: 'money that came in', up: true, source: 'reported' }, []);
+  report(4000, '2026-10-21T09:00:00.000Z');
+  assert.equal((await gmBet.scoreBets(root, { ledgerFile, today: '2026-10-22' }))[0].status, 'unreadable');
 });
 
 test('money: ideas never propose trades or moving money; the code, the writer, and the skeptic all say so', async () => {
