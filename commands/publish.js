@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { isUtf8 } = require('buffer');
 const { stateHome } = require('../lib/state-home');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
@@ -60,6 +61,7 @@ async function publishAtris() {
 
   const EXCLUDE = ['logs', '.env', 'secrets'];
   const files = [];
+  const leftOut = [];
 
   function collectFiles(dir, prefix) {
     const entries = fs.readdirSync(dir);
@@ -68,14 +70,18 @@ async function publishAtris() {
       if (entry.startsWith('.env') || entry === 'secrets') continue;
       const full = path.join(dir, entry);
       const rel = prefix ? `${prefix}/${entry}` : entry;
-      const stat = fs.statSync(full);
+      const stat = fs.statSync(full, { throwIfNoEntry: false });
+      if (!stat) { leftOut.push(`${rel} (broken link)`); continue; }
       if (stat.isDirectory()) {
         collectFiles(full, rel);
-      } else if (stat.isFile() && stat.size < 512 * 1024) {
+      } else if (stat.isFile()) {
+        if (stat.size >= 512 * 1024) { leftOut.push(`${rel} (512 KB or more)`); continue; }
         try {
-          const content = fs.readFileSync(full, 'utf8');
-          files.push({ path: `/${rel}`, content });
-        } catch {}
+          const bytes = fs.readFileSync(full);
+          // Templates carry text. A binary file sent as text reaches everyone broken.
+          if (isUtf8(bytes)) files.push({ path: `/${rel}`, content: bytes.toString('utf8') });
+          else leftOut.push(`${rel} (not text)`);
+        } catch { leftOut.push(`${rel} (could not be read)`); }
       }
     }
   }
@@ -89,6 +95,7 @@ async function publishAtris() {
 
   console.log('');
   console.log(`Publishing "${name}" (${files.length} files)...`);
+  if (leftOut.length) console.log(`  Left out: ${leftOut.join(', ')}`);
 
   // POST to API
   const body = { name, description: description || '', files };
