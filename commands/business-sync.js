@@ -429,6 +429,8 @@ function applyReviewChoice(cwd, entry, choice) {
     const localContent = readTextIfExists(entry.localPath);
     const remoteContent = readTextIfExists(entry.remotePath);
     fs.writeFileSync(targetPath, buildConflictMarkers(localContent, remoteContent), 'utf8');
+  } else if (strategy === 'cloud' && entry.remoteDeleted) {
+    fs.rmSync(targetPath, { force: true });
   } else {
     const sourcePath = strategy === 'local' ? entry.localPath : entry.remotePath;
     if (!fs.existsSync(sourcePath)) {
@@ -551,6 +553,9 @@ function collectConflictResolutionEntries(cwd = process.cwd()) {
   const dir = latestConflictDir(cwd);
   if (!dir) return [];
   const entries = [];
+  // Files deleted on the cloud have an empty .remote copy. Taking the cloud
+  // version of one means deleting it here, not keeping an empty file.
+  const deletedRemote = (readJsonFile(path.join(dir, 'manifest.json'))?.deletedRemote || []).map(normalizeResolvePath);
 
   function walk(current) {
     let items;
@@ -569,6 +574,7 @@ function collectConflictResolutionEntries(cwd = process.cwd()) {
         const targetRel = path.relative(dir, full).replace(/\\/g, '/').replace(/\.local$/, '');
         entries.push({
           targetRel,
+          remoteDeleted: deletedRemote.includes(targetRel),
           packetDir: dir,
           basePath: full.replace(/\.local$/, '.base'),
           localPath,
@@ -781,7 +787,7 @@ function resolveLatestConflict(cwd = process.cwd(), strategy = 'local', target =
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });
         fs.copyFileSync(entry.localPath, targetPath);
       }
-      if (fs.existsSync(entry.remotePath)) {
+      if (fs.existsSync(entry.remotePath) && !entry.remoteDeleted) {
         const remoteCopyRel = `${entry.targetRel}.cloud`;
         const remoteCopyPath = assertWorkspaceTarget(cwd, remoteCopyRel);
         fs.mkdirSync(path.dirname(remoteCopyPath), { recursive: true });
@@ -818,7 +824,8 @@ function resolveLatestConflict(cwd = process.cwd(), strategy = 'local', target =
     const sourcePath = strategy === 'local' ? entry.localPath : entry.remotePath;
     if (!fs.existsSync(sourcePath)) continue;
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    fs.copyFileSync(sourcePath, targetPath);
+    if (strategy === 'cloud' && entry.remoteDeleted) fs.rmSync(targetPath, { force: true });
+    else fs.copyFileSync(sourcePath, targetPath);
     cleanupResolvedConflictSidecars(cwd, entry.targetRel);
     cleanupConflictPacketArtifacts(entry);
     resolved.push(entry.targetRel);

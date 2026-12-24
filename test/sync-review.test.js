@@ -99,14 +99,18 @@ test('runSyncReview --take cloud keeps cloud content without workspace .remote d
   const dir = makeWorkspace(t);
   writeConflictPacket(dir, [
     { rel: 'atris/wiki/a.md', local: 'local a\n', remote: 'cloud a\n' },
+    { rel: 'gone.md', local: 'edited here\n', remote: '' },
   ]);
+  const packet = path.join(dir, '.atris/sync/conflicts/2026-07-09T10-00-00Z/manifest.json');
+  fs.writeFileSync(packet, JSON.stringify({ deletedRemote: ['/gone.md'] }));
 
   const result = await runSyncReview(dir, { take: 'cloud' });
   assert.equal(result.exitCode, 0);
+  assert.equal(fs.existsSync(path.join(dir, 'gone.md')), false, 'the cloud version of a deleted file is no file');
   assert.equal(fs.readFileSync(path.join(dir, 'atris/wiki/a.md'), 'utf8'), 'cloud a\n');
   assert.equal(fs.existsSync(path.join(dir, 'atris/wiki/a.md.remote')), false);
   assert.equal(fs.existsSync(path.join(dir, 'atris/wiki/a.md.local')), false);
-  assert.match(result.message, /1 file conflict/);
+  assert.match(result.message, /2 files conflict/);
   assert.match(result.message, /cloud/);
 });
 
