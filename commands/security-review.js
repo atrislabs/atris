@@ -137,6 +137,12 @@ function securityReviewCommand(argv = []) {
     return 2;
   }
 
+  const missing = opts.paths.find((p) => !fs.existsSync(path.resolve(root, p)));
+  if (missing !== undefined) {
+    console.error(`security-review: there is no file or folder called ${missing} here. nothing was checked`);
+    return 2;
+  }
+
   let raw;
   let result;
   try {
