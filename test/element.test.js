@@ -660,3 +660,12 @@ test('element: an outside helper card, once the owner said yes, is not asked aga
   assert.equal(/earlier yes never started/.test(card.last_failure?.reason || ''), false);
   assert.equal((await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o)).code, 0, 'and the helper can still take it');
 });
+
+test('a finished result that asks something is answered on its own card and then stops asking', async (t) => {
+  const ctx = project(t);
+  const opts = { cwd: ctx.root, env: ctx.env, deps: ctx.deps };
+  await captureRun(['result', 'Customers can resume their orders.', '--project', 'store', '--as', 'writer', '--decision', 'Open it to everyone?'], opts);
+  const { focus } = element.focusPayload(ctx.root, { env: ctx.env });
+  room.reply(ctx.root, focus.id, 'Yes, open it', { env: ctx.env, deps: ctx.deps });
+  assert.deepEqual([focus.needs_decision, element.focusPayload(ctx.root, { env: ctx.env }).focus.needs_decision, feed.readCard(ctx.root, focus.id).needs_decision], [true, false, false]);
+});
