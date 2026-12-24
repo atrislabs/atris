@@ -140,9 +140,9 @@ test('buildDeck never throws on malformed-but-plausible specs (engine is self-de
 });
 
 test('bignumber renders a literal 0 instead of dropping it (no falsy coalescing)', () => {
-  const { requests } = buildDeck({ theme: 'ink', brand: { name: 'X' }, slides: [{ type: 'bignumber', number: 0, label: 'zero defects' }] });
+  const { requests } = buildDeck({ theme: 'ink', brand: { name: 'X' }, slides: [{ type: 'bignumber', number: 0, label: 'zero defects' }, { type: 'metricgrid', metrics: [{ value: 0 }] }] });
   const texts = requests.filter((r) => r.insertText).map((r) => r.insertText.text);
-  assert.ok(texts.includes('0'), 'the big number 0 must render');
+  assert.equal(texts.filter((t) => t === '0').length, 2, 'a 0 must render as the big number and in a metric grid');
 });
 
 test('narrative archetypes shrink long copy to stay on-slide (lede, quote)', () => {
