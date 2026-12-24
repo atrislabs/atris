@@ -41,7 +41,7 @@ const STATE_ICON = { ' ': '·', '~': '◐', x: '●' };
 const STATE_WORD = { ' ': 'empty', '~': 'drafted', x: 'passed' };
 
 function slugify(topic) {
-  return topic.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'untitled';
+  return topic.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'untitled';
 }
 
 function sessionDir(slug, root = process.cwd()) {

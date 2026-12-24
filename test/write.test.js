@@ -19,6 +19,7 @@ test('start creates a plan with beats and a human-only draft scaffold', (t) => {
   const root = tmpRoot(t);
   const code = start(['My First Essay', '--dump', 'idea one. idea two.'], root);
   assert.equal(code, 0);
+  assert.notEqual(slugify('Почему это важно'), slugify('Другая тема'));
   const slug = slugify('My First Essay');
   const plan = readPlan(slug, root);
   assert.equal(plan.topic, 'My First Essay');
