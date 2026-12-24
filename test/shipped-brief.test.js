@@ -37,5 +37,8 @@ test('cli reports and safely reverts a real change', () => {
     fs.writeFileSync(path.join(root, 'file'), 'dirty\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 1); assert.match(result.stderr, /uncommitted changes/);
     fs.mkdirSync(path.join(root, '.atris/state/feed'), { recursive: true }); fs.writeFileSync(path.join(root, '.atris/state/feed/posts.jsonl'), '');
     fs.writeFileSync(path.join(root, 'file'), 'after\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(path.join(root, 'file'), 'utf8'), 'before\n'); assert.match(run(root, ['log', '-1', '--format=%s']), /^Revert /);
+    assert.equal(JSON.parse(command(root, 'undo', '1', '--dry-run', '--json').stdout).title, 'improve the file', 'number one is still the change the list showed');
+    assert.match(command(root, 'undo', '1').stderr, /already undone/);
+    fs.utimesSync(path.join(root, '.atris/state/feed/shipped-shown.json'), 1, 1); assert.match(JSON.parse(command(root, 'undo', '1', '--dry-run', '--json').stdout).title, /^Revert/, 'an old list is not on the screen');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
