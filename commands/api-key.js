@@ -60,7 +60,7 @@ function parseApiKeyArgs(args = []) {
   return {
     action,
     id: rest,
-    name: name || rest || 'cli',
+    name: name || positionals.slice(1).join(' ') || 'cli',
     cap,
   };
 }
