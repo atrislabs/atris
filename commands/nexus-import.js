@@ -183,6 +183,14 @@ function readPeople(text) {
   return { read: data.length, named, repeats: named - people.length, people, columns, skippedTop: head.at };
 }
 
+/** Excel on Windows saves a plain CSV in the Windows code page and "Unicode Text" as UTF-16; read as UTF-8 they lose every accent. */
+function decode(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le');
+  const utf8 = bytes.toString('utf8');
+  // Any accent that did read as UTF-8 means the file is UTF-8 with a stray byte.
+  return utf8.includes('\ufffd') && !/[\u0080-\ufffc]/.test(utf8) ? new TextDecoder('windows-1252').decode(bytes) : utf8;
+}
+
 function expand(file) {
   return file.startsWith('~/') || file === '~' ? path.join(os.homedir(), file.slice(1)) : file;
 }
@@ -209,7 +217,7 @@ async function run(ctx) {
     const stat = fs.statSync(target);
     if (!stat.isFile()) return refuse(`${file} is not a file.`);
     if (stat.size > FILE_MOST) return refuse(`${file} is bigger than ${FILE_MOST / 1024 / 1024} MB. Nothing was sent.`);
-    text = fs.readFileSync(target, 'utf8');
+    text = decode(fs.readFileSync(target));
   } catch (error) {
     return refuse(error && error.code === 'ENOENT' ? `No file at ${file}.` : `${file} could not be read. Nothing was sent.`);
   }

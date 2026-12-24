@@ -163,6 +163,12 @@ test('a plain CSV with its own header words: quotes, line breaks inside quotes, 
   ]);
 });
 
+test('an Excel file saved in the Windows code page or as UTF-16 keeps its accents', async () => {
+  const server = backend();
+  for (const bytes of [Buffer.from('Name,Email\nJosé Muñoz,jose@example.com\n', 'latin1'), Buffer.from('\ufeffName\tEmail\nJosé Muñoz\tjose@example.com\n', 'utf16le')]) await run(['import', file(bytes), '--yes'], server);
+  assert.deepEqual(server.state.imports.map((body) => body.nodes[0].n), ['José Muñoz', 'José Muñoz']);
+});
+
 test('column guessing from header words, in any order, with one column never used twice', () => {
   const got = readPeople('Company Name,Name,Mail,Role,City,URL\nSample Co,Rae Sample,rae@example.com,Founder,Austin,https://www.linkedin.com/in/rae-sample\n');
   assert.deepEqual(got.columns, { name: 'Name', email: 'Mail', company: 'Company Name', title: 'Role', city: 'City', linkedin: 'URL' });
