@@ -175,6 +175,7 @@ function textCard(card) {
   // A campaign's card carries what happened last, newest at the bottom.
   if (campaign && Array.isArray(card.steps)) for (const step of card.steps.slice(-5)) lines.push(`          ${step.who}${step.engine ? ` (${step.engine})` : ''}: ${step.text}`);
   if (card.why) lines.push(`        why: ${card.why}`);
+  if (card.decision_question) lines.push(`        asks: ${card.decision_question}`);
   const noteForDecision = feed.decisionNote(card);
   if (noteForDecision) lines.push(`        ${noteForDecision}`);
   if (card.kind === 'result' || card.proof.status !== 'none') lines.push(`        proof: ${card.proof.status}`);

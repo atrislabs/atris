@@ -10,6 +10,7 @@ const ops = require('../lib/element-ops');
 const cmds = require('../lib/element-commands');
 const sched = require('../lib/element-schedules');
 const inspect = require('../lib/element-inspect');
+const room = require('../lib/feed-room');
 const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
@@ -137,6 +138,9 @@ function focusPayload(root, { filter = 'all', env = process.env, preferDecision 
   const remaining = Math.max(0, cards.length - (focus ? 1 : 0));
   const actions = !focus
     ? ['atris element more', 'atris element post "<note>"']
+    // A question is answered in words. Approving it is refused, so it is never offered.
+    : focus.cannot_decide_reason === feed.QUESTION_REASON
+      ? [`atris element reply ${focus.id} "<answer>"`, 'atris element no', ...(room.isNoteId(focus.id) ? [] : ['atris element pass'])]
     : focus.needs_decision
       ? ['atris element yes', 'atris element no', 'atris element pass', 'atris element talk "<words>"']
       : ['atris element pass', 'atris element talk "<words>"', 'atris element no'];
@@ -577,12 +581,14 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
         cardId = out.focus.id;
       }
       if (!message) throw new feed.FeedError(400, 'usage: atris element talk [<card>] "<words>"');
+      // Talk on a note is a comment on it: a note has no conversation of its own.
+      if (room.isNoteId(cardId)) return decisionFeed.run(['reply', cardId, message, ...forwardedFlags], { cwd, env, deps });
       if (!flags.as && !feed.viewerOf(env).agent && cardId.startsWith('task:')) {
         const k = feed._internal;
         const { row } = k.cardAndTask(root, k.openWrite(), cardId);
         const ask = k.obj(k.feedOf(row.metadata).ask);
         if (ask.text && !ask.answered_at) {
-          const out = require('../lib/feed-room').reply(root, cardId, message, { env, deps });
+          const out = room.reply(root, cardId, message, { env, deps });
           if (json) console.log(JSON.stringify(out, null, 2));
           else console.log('answer saved.');
           return 0;

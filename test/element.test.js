@@ -666,6 +666,8 @@ test('a finished result that asks something is answered on its own card and then
   const opts = { cwd: ctx.root, env: ctx.env, deps: ctx.deps };
   await captureRun(['result', 'Customers can resume their orders.', '--project', 'store', '--as', 'writer', '--decision', 'Open it to everyone?'], opts);
   const { focus } = element.focusPayload(ctx.root, { env: ctx.env });
-  room.reply(ctx.root, focus.id, 'Yes, open it', { env: ctx.env, deps: ctx.deps });
+  const shown = await captureRun(['next'], opts);
+  assert.match(shown.stdout, /asks: Open it to everyone\?[^]*element reply post:/);
+  assert.equal((await captureRun(['talk', 'Yes, open it'], opts)).code, 0);
   assert.deepEqual([focus.needs_decision, element.focusPayload(ctx.root, { env: ctx.env }).focus.needs_decision, feed.readCard(ctx.root, focus.id).needs_decision], [true, false, false]);
 });
