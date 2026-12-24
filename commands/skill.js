@@ -956,6 +956,9 @@ function skillDelete(name) {
 
   // Remove from atris/skills/
   const skillDir = path.join(process.cwd(), 'atris', 'skills', name);
+  const kept = [];
+  let text = null;
+  try { text = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8'); } catch { /* no local copy */ }
   if (fs.existsSync(skillDir)) {
     fs.rmSync(skillDir, { recursive: true, force: true });
     removed.push(`atris/skills/${name}`);
@@ -975,9 +978,15 @@ function skillDelete(name) {
   }
 
   // Remove symlinks, use unlinkSync for symlinks, rmSync for directories
-  function removeLink(linkPath, label) {
+  function removeLink(linkPath, label, shared = false) {
     try {
       const stat = fs.lstatSync(linkPath);
+      // The home folders serve every project. A link that still leads somewhere, or a folder that
+      // is not the copy create makes where links fail, is another skill with the same name.
+      if (shared && (stat.isSymbolicLink() ? fs.existsSync(linkPath) : fs.readFileSync(path.join(linkPath, 'SKILL.md'), 'utf8') !== text)) {
+        kept.push(label);
+        return;
+      }
       if (stat.isSymbolicLink()) {
         fs.unlinkSync(linkPath);
       } else {
@@ -998,8 +1007,9 @@ function skillDelete(name) {
   ];
 
   for (const { dir, label } of toolDirs) {
-    removeLink(dir, `${label}/skills/${name}`);
+    removeLink(dir, `${label}/skills/${name}`, true);
   }
+  for (const k of kept) console.log(`• Kept ${k}, a different skill with the same name`);
 
   if (removed.length === 0) {
     console.error(`✗ Skill "${name}" not found anywhere.`);

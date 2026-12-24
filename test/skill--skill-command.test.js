@@ -115,3 +115,17 @@ test('fix keeps every line of the description it edits around', () => {
     assert.strictEqual(findAllSkills(path.dirname(path.dirname(file)))[0].frontmatter.name, 'a');
   });
 });
+
+test('delete leaves a home skill that only shares the name', () => {
+  inSandbox((root, output) => {
+    skillCommand('create', 'notes', '--local');
+    fs.mkdirSync(path.join(root, '.claude/skills/notes'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude/skills/notes/SKILL.md'), 'my own');
+    const cwd = fs.mkdirSync(path.join(root, 'p/atris'), { recursive: true }) && path.join(root, 'p');
+    fs.renameSync(path.join(root, 'atris/skills'), path.join(cwd, 'atris/skills'));
+    process.chdir(cwd);
+    skillCommand('delete', 'notes');
+    assert.strictEqual(fs.readFileSync(path.join(root, '.claude/skills/notes/SKILL.md'), 'utf8'), 'my own');
+    assert.match(output.join('\n'), /Kept ~\/\.claude\/skills\/notes[^]*Removed atris\/skills\/notes/);
+  });
+});
