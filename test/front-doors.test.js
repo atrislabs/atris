@@ -49,6 +49,7 @@ test('runObjective keeps words, drops flags and their values', () => {
 test('runBudgetSeconds reads minutes and hours', () => {
   assert.equal(runBudgetSeconds(['--minutes', '30']), 1800);
   assert.equal(runBudgetSeconds(['--hours', '2']), 7200);
+  assert.equal(runBudgetSeconds(['--hours', '1', '--minutes', '30']), 5400);
   assert.equal(runBudgetSeconds([]), null);
 });
 

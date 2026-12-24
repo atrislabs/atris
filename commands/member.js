@@ -305,11 +305,9 @@ function memberRunAutoMissionText(name, args = []) {
 }
 
 function memberRunBudgetSeconds(args = []) {
-  const hours = readNumberFlag(args, '--hours', null);
-  if (Number.isFinite(hours) && hours > 0) return Math.round(hours * 3600);
-  const minutes = readNumberFlag(args, '--minutes', null);
-  if (Number.isFinite(minutes) && minutes > 0) return Math.round(minutes * 60);
-  return null;
+  const hours = Math.max(0, readNumberFlag(args, '--hours', 0));
+  const minutes = Math.max(0, readNumberFlag(args, '--minutes', 0));
+  return Math.round(hours * 3600 + minutes * 60) || null;
 }
 
 // A job with no time given gets 15 minutes, or the roster's limit for this

@@ -132,3 +132,8 @@ test('mission budget rejects unknown tier names', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the run length is the whole time asked for', () => {
+  const seconds = (objective, ...args) => require('../commands/mission').inferRunObjectiveBudgetContract(objective, args)?.requested_seconds ?? null;
+  assert.equal(seconds('fix login', '--hours', '1', '--minutes', '30'), 5400);
+});

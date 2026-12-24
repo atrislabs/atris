@@ -2368,14 +2368,12 @@ function budgetContractFromTier(tier, args = []) {
 function inferRunObjectiveBudgetContract(objective, args = []) {
   const budgetTier = readMissionBudgetTier(args, { json: wantsJson(args) });
   const text = `${objective || ''} ${Array.isArray(args) ? args.join(' ') : ''}`;
-  const explicitHours = Number(readFlag(args, '--hours', ''));
-  const explicitMinutes = Number(readFlag(args, '--minutes', ''));
-  const explicitMaxWall = Number(readFlag(args, '--max-wall', ''));
-  const explicitSeconds = Number.isFinite(explicitHours) && explicitHours > 0
-    ? Math.round(explicitHours * 3600)
-    : (Number.isFinite(explicitMinutes) && explicitMinutes > 0
-      ? Math.round(explicitMinutes * 60)
-      : (Number.isFinite(explicitMaxWall) && explicitMaxWall > 0 ? Math.round(explicitMaxWall) : null));
+  const positiveFlag = (name) => {
+    const value = Number(readFlag(args, name, ''));
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  const explicitSeconds = Math.round(positiveFlag('--hours') * 3600 + positiveFlag('--minutes') * 60)
+    || Math.round(positiveFlag('--max-wall'));
   if (explicitSeconds) {
     return buildMissionBudgetContract(explicitSeconds, args, {
       text,
@@ -12184,6 +12182,7 @@ function missionCommand(args) {
 }
 
 module.exports = {
+  inferRunObjectiveBudgetContract,
   roundLimitEnding,
   isLiveInFlightMission,
   missionHaltedSince,

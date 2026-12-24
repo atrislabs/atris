@@ -35,11 +35,9 @@ function positiveNumber(value) {
 }
 
 function runBudgetSeconds(args = []) {
-  const hours = positiveNumber(readValueFlag(args, '--hours'));
-  if (hours) return Math.round(hours * 3600);
-  const minutes = positiveNumber(readValueFlag(args, '--minutes'));
-  if (minutes) return Math.round(minutes * 60);
-  return null;
+  const hours = positiveNumber(readValueFlag(args, '--hours')) || 0;
+  const minutes = positiveNumber(readValueFlag(args, '--minutes')) || 0;
+  return Math.round(hours * 3600 + minutes * 60) || null;
 }
 
 function runObjective(args = []) {
