@@ -60,4 +60,7 @@ test('list uses the window following --since to select recent posts', async (t) 
 
   const posts = JSON.parse(logs.join('\n') || '[]');
   assert.strictEqual(posts[0]?.id, 'recent');
+  logs.length = 0;
+  await feedCommand(['list', '--since=48h', '--author=?', '--json']);
+  assert.deepEqual(JSON.parse(logs.join('\n')).map((p) => p.id), ['recent']);
 });

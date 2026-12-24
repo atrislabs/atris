@@ -118,7 +118,9 @@ async function feedCommand(args = []) {
 
   const personal = args.includes('--personal');
   const bizParsed = stripValueFlag(args.filter((a) => a !== '--personal'), '--business');
-  const cleanArgs = bizParsed.args;
+  const authorParsed = stripValueFlag(bizParsed.args, '--author');
+  const sinceParsed = stripValueFlag(authorParsed.args, '--since');
+  const cleanArgs = sinceParsed.args;
   const explicitBusiness = bizParsed.value ? bizParsed.value.trim() : null;
 
   const business = personal
@@ -144,7 +146,6 @@ async function feedCommand(args = []) {
   const positional = [];
   for (let i = 0; i < cleanArgs.length; i++) {
     const a = cleanArgs[i];
-    if (a === '--author' || a === '--since') { i += 1; continue; }
     if (a.startsWith('--')) continue;
     positional.push(a);
   }
@@ -242,9 +243,9 @@ async function feedCommand(args = []) {
 
   const countArg = parseInt(positional[1], 10);
   const count = Number.isFinite(countArg) ? Math.max(1, Math.min(300, countArg)) : 15;
-  const authorFlag = cleanArgs.includes('--author') ? String(cleanArgs[cleanArgs.indexOf('--author') + 1] || '').toLowerCase() : null;
-  const sinceFlag = cleanArgs.includes('--since') ? parseSince(cleanArgs[cleanArgs.indexOf('--since') + 1]) : null;
-  if (cleanArgs.includes('--since') && sinceFlag === null) {
+  const authorFlag = authorParsed.value ? authorParsed.value.toLowerCase() : null;
+  const sinceFlag = sinceParsed.value === null ? null : parseSince(sinceParsed.value);
+  if ((sinceParsed.value !== null || cleanArgs.includes('--since')) && sinceFlag === null) {
     console.error('✗ Bad --since window. Use forms like 7d or 48h.');
     return 1;
   }
