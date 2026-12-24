@@ -14701,6 +14701,7 @@ test('integrations-core exports shared Gmail, Google, Calendar, Slack, and iMess
 test('integrations-core normalizes iMessage handles and scores contact matches', () => {
   assert.equal(integrationsCore.normalizeImessageHandle('(415) 555-2671'), '+14155552671');
   assert.equal(integrationsCore.normalizeImessageHandle('14155552671'), '+14155552671');
+  assert.equal(integrationsCore.normalizeImessageHandle('+44 20 7946 0958'), '+442079460958');
   assert.equal(integrationsCore.normalizeImessageHandle('alex@example.com'), 'alex@example.com');
   assert.equal(integrationsCore.scoreImessageContact('Alex Rivera', { name: 'Alex Rivera' }), 95);
   assert.equal(integrationsCore.scoreImessageContact('Alex', { name: 'Alex Rivera' }), 80);
