@@ -1237,7 +1237,7 @@ function regressionCheck(cwd) {
       // Create a worktree at the commit
       execSync(`git worktree add "${worktreePath}" ${entry.hash} --detach 2>/dev/null`, { cwd, stdio: 'pipe' });
       try {
-        execSync(entry.verifyCmd, { cwd: worktreePath, stdio: 'pipe', timeout: 60000 });
+        execSync(entry.verifyCmd, { cwd: worktreePath, stdio: 'pipe', timeout: 60000, maxBuffer: 64 * 1024 * 1024 });
         pass = true;
       } catch {
         pass = false;
@@ -2065,7 +2065,7 @@ function runTaskOnce(context, options = {}) {
   const skipFalsifiability = options.skipFalsifiability === true;
   if (!skipFalsifiability && verifyResult.explicit && context.kind === 'endgame' && verifyCmd) {
     try {
-      execSync(verifyCmd, { cwd, stdio: 'pipe', timeout: 300000 });
+      execSync(verifyCmd, { cwd, stdio: 'pipe', timeout: 300000, maxBuffer: 64 * 1024 * 1024 });
       // T33b (lesson: tick-must-mark-own-bullet): a pre-work verify pass WITH
       // a completion receipt already in today's journal means the work shipped
       // but the reporter died before bookkeeping. Check the bullet and advance
@@ -2189,7 +2189,7 @@ function runTaskOnce(context, options = {}) {
     verifyRan = true;
     let t0 = Date.now();
     try {
-      execSync(verifyCmd, { cwd, stdio: 'pipe' });
+      execSync(verifyCmd, { cwd, stdio: 'pipe', maxBuffer: 64 * 1024 * 1024 });
       verifyPass = true;
       const verifyTime = Math.round((Date.now() - t0) / 1000);
       phaseResults.verify = {
@@ -3067,7 +3067,7 @@ function parseLessons(cwd) {
 function runLessonDetector(detector, cwd, timeoutMs = 60000) {
   if (!detector || typeof detector !== 'string') return false;
   try {
-    execSync(detector, { cwd, stdio: 'pipe', timeout: timeoutMs });
+    execSync(detector, { cwd, stdio: 'pipe', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
     return true;
   } catch {
     return false;

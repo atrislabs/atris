@@ -50,6 +50,7 @@ function runTaskAuditVerify(task, verify) {
     cwd: task.workspace_root,
     encoding: 'utf8',
     timeout,
+    maxBuffer: 64 * 1024 * 1024,
   });
   const passed = !result.error && result.status === 0;
   return {

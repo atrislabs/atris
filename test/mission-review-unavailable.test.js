@@ -14,7 +14,7 @@ test('a passed check with an unavailable review is recorded and displayed withou
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-result-'));
   try {
     const at = new Date().toISOString();
-    const passed = runVerifier('node -e "process.exit(0)"', root);
+    const passed = runVerifier('node -e "console.log(String(9).repeat(2e6))"', root);
     const failed = runVerifier('node -e "process.exit(1)"', root);
     function record(verifierResult) {
       recordMissionTickRosterRun(root, { mission: { id: 'example', owner: 'builder' }, engineId: 'codex', result: { status: 'ran' }, verifierResult, startedAt: at, endedMs: Date.now() });

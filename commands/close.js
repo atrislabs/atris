@@ -227,8 +227,7 @@ function runProbe(command, context = {}) {
     shell: true,
     cwd: context.cwd || process.cwd(),
     timeout: PROBE_TIMEOUT_MS,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    encoding: 'utf8',
+    stdio: 'ignore',
   });
   const exitCode = typeof result.status === 'number' ? result.status : 1;
   return { pass: exitCode === 0, exit_code: exitCode };

@@ -211,6 +211,7 @@ function runVerify(root, verifyCmd, timeoutMs = 1800000) {
     shell: true,
     encoding: 'utf8',
     timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
     env: envWithNodeDir({ ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_AGENT_PROOF_ONLY: '0' }),
   });
   return { passed: r.status === 0, cmd: verifyCmd, status: r.status };

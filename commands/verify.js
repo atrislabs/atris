@@ -310,7 +310,7 @@ function runTests(cwd) {
   const [cmd, ...args] = testCmd.split(' ');
   const proc = spawnSync(cmd, args, {
     cwd,
-    stdio: 'pipe',
+    stdio: 'ignore',
     timeout: 60000
   });
 

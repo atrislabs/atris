@@ -5638,6 +5638,7 @@ function runVerifier(command, root = process.cwd()) {
     shell: true,
     encoding: 'utf8',
     timeout: timeoutMs,
+    maxBuffer: 64 * 1024 * 1024,
     env: envWithNodeDir(process.env),
   });
   // A verifier that blows its window is not a failing check: the code may be
