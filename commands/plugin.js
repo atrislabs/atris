@@ -255,9 +255,9 @@ function buildPlugin(...args) {
 
     // 9. ZIP it
     try {
-      // Create zip in /tmp first (Cowork best practice)
-      const tmpZip = path.join(os.tmpdir(), 'atris-workspace.plugin');
-      if (fs.existsSync(tmpZip)) fs.unlinkSync(tmpZip);
+      // Create zip in /tmp first (Cowork best practice), under this build's own
+      // name so two projects building at once never swap contents.
+      const tmpZip = `${tempDir}.zip`;
 
       execSync(`cd "${tempDir}" && zip -r "${tmpZip}" . -x "*.DS_Store" "*.git*"`, {
         stdio: 'pipe'
