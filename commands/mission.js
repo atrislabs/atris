@@ -2267,27 +2267,28 @@ function inferRunObjectiveVerifier(objective, root = process.cwd()) {
   return missionRunSmokeVerifier();
 }
 
+// One time as a person writes it, parts and all: "2 hours", "1h30m", "1 hour and 30 minutes".
+function timePattern(units) {
+  const part = `\\d+(?:\\.\\d+)?[-\\s]*(?:${units})(?![a-z])`;
+  return `${part}(?:\\s*(?:,|and\\b)?\\s*${part})*`;
+}
+
 // How long the person asked the work to run: "2 hours on the docs", "for 2 hours",
 // "in 20 minutes", "nonstop 6 hours". A time that only describes the work ("times
 // out after 30 seconds", "the 24 hour clock", "a 14 day trial") is not a limit.
 function runLengthText(objective) {
-  const unit = '(?:m|mins?|minutes?|h|hrs?|hours?|d|days?)';
-  const time = `\\d+(?:\\.\\d+)?[-\\s]*${unit}`;
+  const time = timePattern('m|mins?|minutes?|h|hrs?|hours?|d|days?');
   const lead = '(?:(?:^|[,;:.(]\\s*)(?:(?:please|run|work|go)\\s+)*|\\b(?:for|in|spend|use|whole|full|entire|nonstop|next|up\\s+to)\\s+(?:the\\s+next\\s+|another\\s+)?)';
-  const match = String(objective || '').match(new RegExp(`${lead}(${time})\\b`, 'i'));
+  const match = String(objective || '').match(new RegExp(`${lead}(${time})`, 'i'));
   return match ? match[1] : '';
 }
 
 function durationSecondsFromText(text) {
-  const match = String(text || '').match(/\b(\d+(?:\.\d+)?)[-\s]*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\b/i);
-  if (!match) return null;
-  const value = Number(match[1]);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const unit = match[2].toLowerCase();
-  if (/^d/.test(unit)) return Math.round(value * 86400);
-  if (/^h/.test(unit)) return Math.round(value * 3600);
-  if (/^m(?!s)/.test(unit)) return Math.round(value * 60);
-  return Math.round(value);
+  let total = 0;
+  for (const [, value, unit] of String(text || '').matchAll(/(\d+(?:\.\d+)?)[-\s]*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)(?![a-z])/gi)) {
+    total += Number(value) * { d: 86400, h: 3600, m: 60, s: 1 }[unit[0].toLowerCase()];
+  }
+  return Math.round(total) || null;
 }
 
 function durationLabel(seconds, fallback = 'the requested time') {
@@ -2323,7 +2324,7 @@ function wantsFullBudget(text, args = []) {
   if (hasFlag(args, '--spend-full-budget') || hasFlag(args, '--use-whole-budget')) return true;
   if (hasFlag(args, '--hours') || hasFlag(args, '--minutes')) return true;
   const compact = String(text || '').toLowerCase().replace(/\s+/g, ' ');
-  const duration = '\\d+(?:\\.\\d+)?[-\\s]*(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)';
+  const duration = timePattern('s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days');
   return /\b(use|spend)\s+(the\s+)?(whole|full|entire)\s+(time|budget|window)\b/.test(compact)
     || /\b(use|spend)\s+(the\s+)?(whole|full|entire)\s+\d/.test(compact)
     || new RegExp(`\\b(?:spend|use)\\s+${duration}\\b`).test(compact)
@@ -2426,8 +2427,8 @@ function budgetStopCondition(contract) {
 
 function inferRunObjectiveLoopOptions(objective, args = []) {
   const text = String(objective || '');
-  const hoursMatch = runLengthText(text).match(/\b(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/i);
-  const requestedHours = hoursMatch ? Number(hoursMatch[1]) : null;
+  const runLength = runLengthText(text);
+  const requestedHours = /\d\s*h/i.test(runLength) ? durationSecondsFromText(runLength) / 3600 : null;
   const wantsLongRun = /\b(overnight|nonstop|forever|goal\s+after\s+goal|self[-\s]?improve)\b/i.test(text)
     || (Number.isFinite(requestedHours) && requestedHours > 0);
   if (!wantsLongRun) return { wantsLongRun: false, requestedHours: null, cadence: '' };
