@@ -33,6 +33,7 @@ test('durations read as minutes by default', () => {
   assert.equal(parseDuration('10', 0), 600000);
   assert.equal(parseDuration('', 5), 5);
   assert.throws(() => parseDuration('soon', 0), /50m, 10m/);
+  for (const bad of [{ rounds: 'two' }, { work: '0m' }]) assert.throws(() => makeCadence('/x', {}, bad, { store: {} }), /--(rounds|work)/);
 });
 
 test('rounds work, then review: lessons are written and the next plan reads them', async () => {
