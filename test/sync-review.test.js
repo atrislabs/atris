@@ -83,10 +83,12 @@ test('runSyncReview --take local keeps local content and removes packet artifact
     { rel: 'atris/wiki/b.md', local: 'local b\n', remote: 'cloud b\n' },
   ]);
 
+  // The person merged a.md by hand after the sync paused. That is their version.
+  fs.writeFileSync(path.join(dir, 'atris/wiki/a.md'), 'merged by hand\n');
   const result = await runSyncReview(dir, { take: 'local' });
   assert.equal(result.exitCode, 0);
   assert.deepEqual(result.resolved, ['atris/wiki/a.md', 'atris/wiki/b.md']);
-  assert.equal(fs.readFileSync(path.join(dir, 'atris/wiki/a.md'), 'utf8'), 'local a\n');
+  assert.equal(fs.readFileSync(path.join(dir, 'atris/wiki/a.md'), 'utf8'), 'merged by hand\n');
   assert.equal(fs.readFileSync(path.join(dir, 'atris/wiki/b.md'), 'utf8'), 'local b\n');
   assert.equal(fs.existsSync(path.join(dir, 'atris/wiki/a.md.remote')), false);
   assert.equal(collectConflictResolutionEntries(dir).length, 0);

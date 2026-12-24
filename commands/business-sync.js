@@ -408,6 +408,13 @@ function listConflictFiles(entries = []) {
   return `${lines.join('\n')}\n`;
 }
 
+// The packet's .local copy dates from when the sync paused. Anything the person
+// has done to the file since then, like merging by hand, is their local version.
+function refreshLocalCopy(cwd, entry) {
+  const current = assertWorkspaceTarget(cwd, entry.targetRel);
+  if (fs.existsSync(current)) fs.copyFileSync(current, entry.localPath);
+}
+
 function applyReviewChoice(cwd, entry, choice) {
   const strategy = String(choice || '').trim().toLowerCase();
   if (!['local', 'cloud', 'merge'].includes(strategy)) {
@@ -416,6 +423,7 @@ function applyReviewChoice(cwd, entry, choice) {
 
   const targetPath = assertWorkspaceTarget(cwd, entry.targetRel);
   fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  refreshLocalCopy(cwd, entry);
 
   if (strategy === 'merge') {
     const localContent = readTextIfExists(entry.localPath);
@@ -767,6 +775,7 @@ function resolveLatestConflict(cwd = process.cwd(), strategy = 'local', target =
   const unresolved = [];
   for (const entry of entries) {
     const targetPath = assertWorkspaceTarget(cwd, entry.targetRel);
+    refreshLocalCopy(cwd, entry);
     if (strategy === 'both') {
       if (fs.existsSync(entry.localPath)) {
         fs.mkdirSync(path.dirname(targetPath), { recursive: true });

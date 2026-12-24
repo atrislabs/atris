@@ -2586,6 +2586,8 @@ test('business sync resolve applies local or cloud conflict artifacts to workspa
       fs.writeFileSync(path.join(conflictRoot, 'README.md.remote'), packet.readmeRemote, 'utf8');
       fs.writeFileSync(path.join(conflictRoot, 'summary.md'), '# Review\n', 'utf8');
       fs.mkdirSync(path.join(dir, 'atris', 'wiki'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'atris', 'wiki', 'a.md'), packet.aLocal, 'utf8');
+      fs.writeFileSync(path.join(dir, 'README.md'), packet.readmeLocal, 'utf8');
       for (const rel of ['atris/wiki/a.md.remote', 'atris/wiki/a.md.local', 'README.md.remote']) {
         fs.writeFileSync(path.join(dir, rel), 'workspace sidecar\n', 'utf8');
       }
