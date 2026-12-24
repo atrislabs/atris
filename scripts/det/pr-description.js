@@ -19,7 +19,7 @@
 
 const { execFileSync } = require('child_process');
 const { parseSubject, SECTIONS } = require('./changelog');
-const { leadFile } = require('./commit-msg');
+const { leadFile, readDiff } = require('./commit-msg');
 
 // --- pure core (no git, no process) ---------------------------------------
 
@@ -77,6 +77,7 @@ function areaBullets(files) {
     const parts = [];
     if (counts.A) parts.push(`${counts.A} added`);
     if (counts.M) parts.push(`${counts.M} changed`);
+    if (counts.R) parts.push(`${counts.R} renamed`);
     if (counts.D) parts.push(`${counts.D} removed`);
     bullets.push(`- **${area}**: ${parts.join(', ')} (+${added}/-${deleted})`);
   }
@@ -151,35 +152,6 @@ function readCommits(range) {
   return commits;
 }
 
-// merge-base diff (three-dot) so the PR shows only this branch's changes.
-function readFiles(threeDot) {
-  const numstat = execFileSync('git', ['diff', '--numstat', threeDot], { encoding: 'utf8' });
-  const names = execFileSync('git', ['diff', '--name-status', threeDot], { encoding: 'utf8' });
-  const stat = {};
-  for (const line of numstat.split('\n')) {
-    if (!line.trim()) continue;
-    const [added, deleted, path] = line.split('\t');
-    stat[path] = {
-      added: added === '-' ? 0 : Number(added),
-      deleted: deleted === '-' ? 0 : Number(deleted),
-    };
-  }
-  const files = [];
-  for (const line of names.split('\n')) {
-    if (!line.trim()) continue;
-    const parts = line.split('\t');
-    const status = parts[0][0];
-    const path = parts[parts.length - 1];
-    files.push({
-      path,
-      status,
-      added: (stat[path] || {}).added || 0,
-      deleted: (stat[path] || {}).deleted || 0,
-    });
-  }
-  return files;
-}
-
 function main() {
   const args = process.argv.slice(2).filter((a) => a !== '--json');
   const wantJson = process.argv.includes('--json');
@@ -189,7 +161,7 @@ function main() {
   let files;
   try {
     commits = readCommits(`${base}..${head}`);
-    files = readFiles(`${base}...${head}`);
+    files = readDiff([`${base}...${head}`]); // three dots: only this branch's changes
   } catch (e) {
     process.stderr.write(`git failed: ${e.message}\n`);
     process.exit(2);

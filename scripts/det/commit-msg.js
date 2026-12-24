@@ -104,23 +104,23 @@ function draft(files) {
 
 // --- git plumbing (impure, only in main) ----------------------------------
 
-// Merge `--numstat` (added/deleted) with `--name-status` (A/M/D) by path.
-function readStaged() {
-  const numstat = execFileSync('git', ['diff', '--cached', '--numstat'], { encoding: 'utf8' });
-  const names = execFileSync('git', ['diff', '--cached', '--name-status'], { encoding: 'utf8' });
+// The changed files of a `git diff`, with exact counts. -z keeps a renamed file's
+// new path and a path with accents readable; one rename is `counts\0old\0new`.
+function readDiff(args) {
+  const read = (format) => execFileSync('git', ['diff', ...args, format, '-M', '-z'], { encoding: 'utf8' }).split('\0');
   const stat = {};
-  for (const line of numstat.split('\n')) {
-    if (!line.trim()) continue;
-    const [added, deleted, path] = line.split('\t');
-    stat[path] = { added: added === '-' ? 0 : Number(added), deleted: deleted === '-' ? 0 : Number(deleted) };
+  const numstat = read('--numstat');
+  for (let i = 0; i < numstat.length - 1; i += 1) {
+    const [added, deleted, ...name] = numstat[i].split('\t');
+    const path = name.join('\t') || numstat[i += 2];
+    stat[path] = { added: Number(added) || 0, deleted: Number(deleted) || 0 }; // a binary file counts as -
   }
   const files = [];
-  for (const line of names.split('\n')) {
-    if (!line.trim()) continue;
-    const parts = line.split('\t');
-    const status = parts[0][0]; // R100 -> R
-    const path = parts[parts.length - 1];
-    files.push({ path, status, added: (stat[path] || {}).added || 0, deleted: (stat[path] || {}).deleted || 0 });
+  const names = read('--name-status');
+  for (let i = 0; i < names.length - 1; i += 2) {
+    const status = names[i][0]; // R100 -> R
+    if (status === 'R' || status === 'C') i += 1; // the old path comes first
+    files.push({ path: names[i + 1], status, added: 0, deleted: 0, ...stat[names[i + 1]] });
   }
   return files;
 }
@@ -129,7 +129,7 @@ function main() {
   const wantJson = process.argv.includes('--json');
   let files;
   try {
-    files = readStaged();
+    files = readDiff(['--cached']);
   } catch (e) {
     process.stderr.write(`git failed: ${e.message}\n`);
     process.exit(2);
@@ -150,4 +150,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { draft, commonDirScope, pickType, summarize, leadFile };
+module.exports = { draft, readDiff, commonDirScope, pickType, summarize, leadFile };
