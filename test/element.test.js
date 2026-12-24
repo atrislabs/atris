@@ -496,6 +496,9 @@ test('element deterministic slash commands run allowlisted workflows, redact tok
   const replies = room.replies(ctx.root, posted.card_id, { env: ctx.env }).replies;
   assert.ok(replies.some((r) => r.text.startsWith('/smoke passed:')));
 
+  // The result comes back twice in a row, and to an agent that gave no name to post under.
+  for (const env of [ctx.env, ctx.env, ctx.agentEnv]) assert.equal((await captureRun(['run', '/smoke', '--json'], { cwd: ctx.root, env })).code, 0);
+
   // Built-in /curve workflow runs with zero setup.
   const builtin = await captureRun(['run', '/curve', posted.card_id, '--json'], { cwd: ctx.root, env: ctx.env });
   assert.equal(builtin.code, 0);
