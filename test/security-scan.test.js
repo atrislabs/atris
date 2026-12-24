@@ -131,6 +131,10 @@ test('baseline update suppresses accepted fingerprints and --no-baseline ignores
     assert.equal(rerun.status, 0, rerun.stdout + rerun.stderr);
     assert.equal(JSON.parse(rerun.stdout).suppressed, 1);
 
+    fs.mkdirSync(path.join(dir, 'sub'));
+    spawnSync(process.execPath, [cli, 'security-review', 'sub', '--update-baseline'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' } });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, '.security-review.baseline.json'), 'utf8')).fingerprints.length, 1, 'accepting sub keeps what was accepted elsewhere');
+
     const typo = spawnSync(process.execPath, [cli, 'security-review', 'srcc/', '--no-record'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' } });
     assert.equal(typo.status, 2, 'a path that is not there was not checked');
 

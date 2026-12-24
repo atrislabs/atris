@@ -97,6 +97,11 @@ function failingCount(findings, threshold) {
   return findings.filter((f) => SEVERITY_RANK[f.sev] >= SEVERITY_RANK[threshold]).length;
 }
 
+// --staged or a path below the root: what it does not see is not gone.
+function isPartial(root, opts) {
+  return opts.staged || (opts.paths.length > 0 && !opts.paths.some((p) => path.resolve(root, p) === root));
+}
+
 function applyBaselineOptions(root, rawFindings, opts) {
   if (opts.noBaseline) {
     const active = applyBaseline(rawFindings, []);
@@ -106,7 +111,8 @@ function applyBaselineOptions(root, rawFindings, opts) {
   let baseline = loadBaseline(root, opts.baseline);
   let updated = false;
   if (opts.updateBaseline) {
-    baseline = writeBaseline(root, rawFindings, opts.baseline);
+    const keep = isPartial(root, opts) ? baseline.fingerprints.map((fingerprint) => ({ fingerprint })) : [];
+    baseline = writeBaseline(root, [...keep, ...rawFindings], opts.baseline);
     updated = true;
   }
   const applied = applyBaseline(rawFindings, baseline.fingerprints);
