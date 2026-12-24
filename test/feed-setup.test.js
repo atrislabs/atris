@@ -156,6 +156,9 @@ test('setup: nothing found means no finding card; at most three questions, asked
   const asks = cardsOf(ctx.root, ctx.env).filter((c) => c.kind === 'ask');
   assert.equal(asks.length, 1, 'one question at a time');
   assert.equal(asks[0].title, 'What is this project for, in one sentence?');
+  room.clear(ctx.root, { env: ctx.env, confirmed: true });
+  const again = await setupLib.setup(ctx.root, { env: ctx.env, deps: ctx.deps });
+  assert.equal(feed.readCard(ctx.root, again.asks.waiting.card_id, { env: ctx.env }).title, out.asks.waiting.text, 'a cleared feed asks it again');
 });
 
 test('setup: a project goal already set is not asked again', async (t) => {
