@@ -1714,13 +1714,14 @@ test('scoreboard: with none saved, the first card asks what number says it is go
   // a number nobody can read on its own: the plain weekly card, before any idea
   const r = h.d.next();
   assert.deepEqual([r.kind, r.report], ['report', { what: 'people who ran it twice: what is it this week?', why: 'one number a week shows if this is going well.' }]);
-  assert.equal(h.d.report({ value: 'lots' }).reason, 'bad_number');
+  for (const bad of ['lots', '1.234,56']) assert.equal(h.d.report({ value: bad }).reason, 'bad_number');
   assert.equal(h.d.report({ value: '12' }).ack, 'saved: 12.');
   assert.deepEqual(gmBet.readScoreboard(file, root).reports.map(x => x.value), [12]);
   assert.notEqual(h.d.next().kind, 'report', 'once a week');
   const later = desk(root, { scoreboard: true, ledgerFile: h.ledgerFile, start: NOW + 8 * 24 * 60 * 60 * 1000 });
   const back = later.d.next();
   assert.deepEqual([back.kind, back.report.why], ['report', 'last time it was 12, on oct 21.']);
+  assert.equal(later.d.report({ value: '3,5' }).ack, 'saved: 3.5.', 'a phone keypad with a comma for the decimal');
   // installs on a workspace with npm numbers are read on their own: no weekly card
   const npmRoot = workspace();
   const npm = desk(npmRoot, { scoreboard: true, suggest: SUGGEST, warm: true });
