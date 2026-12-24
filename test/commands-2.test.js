@@ -1385,6 +1385,7 @@ test('member alive install dry-run writes hourly cron plan without touching cron
     assert.equal(payload.forever, true);
     assert.match(payload.crontab_line, /ATRIS_MEMBER_ALIVE_MISSION_LEAD/);
     assert.match(payload.crontab_line, /23 \* \* \* \*/);
+    assert.match(payload.crontab_line, / '.*hourly-alive\.sh' #/);
     assert.equal(payload.preview.member, 'mission-lead');
     assert.equal(payload.preview.cadence, '23 * * * *');
     assert.match(payload.preview.mission_text, /Run mission-lead on meaningful work/);

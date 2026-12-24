@@ -2590,7 +2590,9 @@ function memberAliveCronCadence(args = []) {
 }
 
 function buildMemberAliveCrontabLine(name, args = [], paths = memberLoopPaths(name)) {
-  return `${memberAliveCronCadence(args)} ${paths.cronScriptPath} # ${memberAliveCronMarker(name)}`;
+  // Cron hands the line to a shell, and reads a bare % as a line break.
+  const script = shellSingleQuote(paths.cronScriptPath).replace(/%/g, '\\%');
+  return `${memberAliveCronCadence(args)} ${script} # ${memberAliveCronMarker(name)}`;
 }
 
 function dirtyGitStatus(root = process.cwd()) {
