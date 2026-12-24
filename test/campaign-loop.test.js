@@ -159,6 +159,19 @@ test('work the money cannot hold right now waits its turn instead of being dropp
   assert.deepEqual(getCampaign(store, 'cmp-loop').missions.map((m) => m.status), ['ended', 'ended', 'claimed']);
 });
 
+test('work a closed run left behind is picked up, and work a person paused is not', async () => {
+  const store = campaign(10);
+  const fs = require('node:fs');
+  const root = fs.mkdtempSync(`${require('node:os').tmpdir()}/cmp-left-`);
+  for (const [id, stop_reason] of [['m-cut', 'aborted-during-claude'], ['m-paused', 'not today']]) {
+    for (const [type, data] of [['mission_proposed', { objective: id }], ['mission_started', { member: 'builder' }]]) store.append({ campaign_id: 'cmp-loop', type, actor: 'builder', data: { mission_id: id, ...data } });
+    fs.mkdirSync(`${root}/.atris/state`, { recursive: true });
+    fs.appendFileSync(`${root}/.atris/state/missions.jsonl`, `${JSON.stringify({ id, status: 'paused', stop_reason, runner: 'claude' })}\n`);
+  }
+  await makeLoop(root, {}, { store, ...fakeCli(store), log: () => {}, skipReconcile: true, judge: () => ({ passed: false }) }).step('cmp-loop');
+  assert.deepEqual(getCampaign(store, 'cmp-loop').missions.map((m) => m.status), ['ended', 'running']);
+});
+
 test('a job that never ran ends as a fault with its reason, not as failed work', async () => {
   const store = campaign(10);
   const { cli, calls } = fakeCli(store, { neverRuns: 'error: engine codex not found on PATH' });
