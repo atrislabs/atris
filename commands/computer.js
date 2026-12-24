@@ -1045,6 +1045,21 @@ function computerModel(rest, ctx) {
   console.log(`  Saved model for ${key}: ${requested}.`);
 }
 
+const startedRuns = new Set();
+
+// Start a paid run. When the answer is lost the run may still have begun, so look
+// for it under its session before anyone starts, and pays for, a second one.
+async function startBusinessChat(token, ctx, body) {
+  let result = await apiRequestJson(`/business/${ctx.businessId}/chat`, { method: 'POST', token, body, timeoutMs: 40000, retries: 0 });
+  if (!result.ok && [0, 502, 504].includes(result.status)) {
+    const audit = await fetchBusinessChatAudit(token, ctx, 5);
+    const run = (audit.ok && audit.data?.rows || []).find((row) => row.session_id === body.session_id && row.execution_id && !startedRuns.has(row.execution_id));
+    if (run) result = { ok: true, status: 200, data: { execution_id: run.execution_id, session_id: run.session_id } };
+  }
+  if (result.ok) startedRuns.add(result.data?.execution_id);
+  return result;
+}
+
 async function computerExec(token, prompt, ctx = null, options = {}) {
   const savedModel = !options.model && ctx?.model;
   options = { ...options, model: options.model || ctx?.model || null };
@@ -1064,19 +1079,14 @@ async function computerExec(token, prompt, ctx = null, options = {}) {
     const worker = activeWorker(options.worker || ctx.worker);
     const laneSource = options.worker ? '' : ctx.worker ? '  (saved for this business)' : '';
     console.log(`  Lane: ${formatWorkerName(worker)}  ${formatCloudSelection({ worker, model: options.model })}${savedModel ? ' (saved for this business)' : ''}${laneSource}`);
-    const result = await apiRequestJson(`/business/${ctx.businessId}/chat`, {
-      method: 'POST',
-      token,
-      body: {
-        message: prompt,
-        workspace_id: ctx.workspaceId,
-        worker,
-        ...(options.model ? { model: options.model } : {}),
-        ...(options.systemPrompt ? { system_prompt: options.systemPrompt } : {}),
-        ...(options.allowedTools ? { allowed_tools: options.allowedTools } : {}),
-      },
-      timeoutMs: 40000,
-      retries: 0,
+    const result = await startBusinessChat(token, ctx, {
+      message: prompt,
+      workspace_id: ctx.workspaceId,
+      session_id: `exec-${require('node:crypto').randomUUID()}`,
+      worker,
+      ...(options.model ? { model: options.model } : {}),
+      ...(options.systemPrompt ? { system_prompt: options.systemPrompt } : {}),
+      ...(options.allowedTools ? { allowed_tools: options.allowedTools } : {}),
     });
     if (!result.ok) {
       const fallback = await runBusinessPromptViaRunnerProxy(token, ctx, prompt, options);
@@ -1771,21 +1781,16 @@ async function streamBusinessChatResult(token, ctx, executionId, rl = null, opti
 }
 
 async function sendBusinessChat(token, ctx, message, sessionId, resetContext = false, rl = null, options = {}) {
-  const result = await apiRequestJson(`/business/${ctx.businessId}/chat`, {
-    method: 'POST',
-    token,
-    body: {
-      message,
-      workspace_id: ctx.workspaceId,
-      session_id: sessionId,
-      reset_context: resetContext,
-      ...(options.worker ? { worker: options.worker } : {}),
-      ...(options.model ? { model: options.model } : {}),
-      ...(options.systemPrompt ? { system_prompt: options.systemPrompt } : {}),
-      ...(options.allowedTools ? { allowed_tools: options.allowedTools } : {}),
-      ...(options.localCliSessionId ? { local_cli_session_id: options.localCliSessionId } : {}),
-    },
-    timeoutMs: 40000,
+  const result = await startBusinessChat(token, ctx, {
+    message,
+    workspace_id: ctx.workspaceId,
+    session_id: sessionId,
+    reset_context: resetContext,
+    ...(options.worker ? { worker: options.worker } : {}),
+    ...(options.model ? { model: options.model } : {}),
+    ...(options.systemPrompt ? { system_prompt: options.systemPrompt } : {}),
+    ...(options.allowedTools ? { allowed_tools: options.allowedTools } : {}),
+    ...(options.localCliSessionId ? { local_cli_session_id: options.localCliSessionId } : {}),
   });
 
   if (!result.ok) {
