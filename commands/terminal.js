@@ -217,7 +217,9 @@ async function terminalAtris() {
     console.error(`\n[timed out after ${timeoutSec}s]`);
   }
 
-  // Exit with the same code as the remote command (so shell pipelines work)
+  // Exit with the same code as the remote command (so shell pipelines work).
+  // A command that ran out of time has no code of its own; 124 is what timeout(1) uses.
+  if (timedOut && !(exitCode > 0)) process.exit(124);
   process.exit(typeof exitCode === 'number' ? exitCode : 0);
 }
 

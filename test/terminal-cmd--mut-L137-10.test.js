@@ -37,7 +37,7 @@ test('parses --timeout from argument following the flag and reports configured s
     if (pathname.includes('/terminal')) {
       return {
         ok: true,
-        data: { stdout: '', stderr: '', timed_out: true, exit_code: 124 },
+        data: { stdout: '', stderr: '', timed_out: true, exit_code: null },
       };
     }
     return { ok: false };
