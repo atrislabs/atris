@@ -104,10 +104,14 @@ function parseDaysArg(raw) {
   for (const part of key.split(/[,+\s]+/).filter(Boolean)) {
     if (part.includes('-')) {
       const [a, b] = part.split('-');
-      const start = DAY_INDEX[a];
-      const end = DAY_INDEX[b];
+      const start = DAY_INDEX[a.slice(0, 3)];
+      const end = DAY_INDEX[b.slice(0, 3)];
       if (start == null || end == null) throw new Error(`invalid day range: ${part}`);
-      for (let d = start; d <= end; d += 1) out.add(d);
+      // fri-mon runs on through the weekend.
+      for (let d = start; ; d = (d + 1) % 7) {
+        out.add(d);
+        if (d === end) break;
+      }
       continue;
     }
     const idx = DAY_INDEX[part.slice(0, 3)] ?? DAY_INDEX[part];

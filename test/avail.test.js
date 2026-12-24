@@ -41,6 +41,7 @@ describe('avail parseDaysArg', () => {
     assert.deepEqual(parseDaysArg('all'), [0, 1, 2, 3, 4, 5, 6]);
     assert.deepEqual(parseDaysArg('weekdays'), [0, 1, 2, 3, 4]);
     assert.deepEqual(parseDaysArg('mon,wed,fri'), [0, 2, 4]);
+    assert.deepEqual(parseDaysArg('fri-mon'), [0, 4, 5, 6]);
   });
 });
 
