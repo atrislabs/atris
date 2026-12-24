@@ -465,6 +465,10 @@ test('custom .claude/commands and .atris/commands expand $ARGUMENTS in ax chat a
   assert.equal(expanded.prompt, 'Verify all tests and diff for auth module.');
   assert.equal(axCommands.expandCustomSlashCommand('/shipcheck the $50 plan', dir, { homeDir: fakeHome }).prompt, 'Verify all tests and diff for the $50 plan.');
 
+  fs.mkdirSync(path.join(dir, '.claude', 'commands', 'Git'));
+  fs.writeFileSync(path.join(dir, '.claude', 'commands', 'Git', 'Push.md'), 'Push it.');
+  assert.equal(axCommands.expandCustomSlashCommand('/Git:Push', dir, { homeDir: fakeHome }).prompt, 'Push it.');
+
   let seenPrompt = '';
   let out = '';
   await ax.chat({
