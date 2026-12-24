@@ -28,9 +28,8 @@ function jwtWithClaims(claims) {
 }
 
 test('parseFlags turns --flags into snake_case keys and keeps positional words', () => {
-  // A bare flag takes the next word as its value, so the flag goes last here.
   const { flags, pos } = parseFlags([
-    'buy', 'ticket', '--event-url', 'https://example.test/e/1', '--quantity', '2', '--accept-extras',
+    'buy', '--accept-extras', 'ticket', '--event-url', 'https://example.test/e/1', '--quantity', '2',
   ]);
   assert.deepStrictEqual(flags, {
     event_url: 'https://example.test/e/1',
