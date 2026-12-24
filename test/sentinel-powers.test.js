@@ -494,6 +494,7 @@ test('watch: parses package-lock, yarn, pnpm, requirements, poetry, go.sum and G
   assert.deepStrictEqual(pnpm.map((p) => `${p.name}@${p.version}`), ['left-pad@1.3.0', '@scope/util@2.0.0', 'react-dom@18.2.0']);
   assert.deepStrictEqual(watch.parsePnpmLock('lockfileVersion: 5.4\npackages:\n  /left-pad/1.3.0:\n    resolution: {}\n').map((p) => `${p.name}@${p.version}`), ['left-pad@1.3.0']);
   assert.deepStrictEqual(watch.parseRequirements('# deps\nrequests==2.19.0\nflask>=1.0\nDjango[bcrypt]==3.2.1 ; python_version > "3"\n-r other.txt\n').map((p) => `${p.name}@${p.version}`), ['requests@2.19.0', 'Django@3.2.1']);
+  assert.deepStrictEqual(watch.parseRequirements('a==1.0 \\\n    --hash=sha256:00 \\\n    --hash=sha256:11\nb==2.0 --hash=sha256:22\n').map((p) => `${p.name}@${p.version}`), ['a@1.0', 'b@2.0']);
   assert.deepStrictEqual(watch.parsePoetryLock('[[package]]\nname = "jinja2"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "pyyaml"\nversion = "5.3"\n').map((p) => `${p.name}@${p.version}`), ['jinja2@2.10', 'pyyaml@5.3']);
   assert.deepStrictEqual(watch.parseGoSum('golang.org/x/text v0.3.7 h1:abc=\ngolang.org/x/text v0.3.7/go.mod h1:def=\n').map((p) => `${p.name}@${p.version}`), ['golang.org/x/text@0.3.7']);
   assert.deepStrictEqual(watch.parseGemfileLock('GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.1)\n    nokogiri (1.10.0-x86_64-linux)\n      racc (~> 1.4)\n\nPLATFORMS\n  ruby\n').map((p) => `${p.name}@${p.version}`), ['rack@2.0.1', 'nokogiri@1.10.0']);
