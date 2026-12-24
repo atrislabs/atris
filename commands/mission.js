@@ -9788,6 +9788,12 @@ async function executeMissionRunTicksPhase(context) {
       else if (lastRateLimit && lastRateLimit.resetsAt && Date.now() / 1000 < Number(lastRateLimit.resetsAt)) {
         const waitSec = Number(lastRateLimit.resetsAt) - Math.floor(Date.now() / 1000);
         if (waitSec > remainingWall) { pauseReason = 'rate-limit-exceeded-wall'; break; }
+        // Waiting is not work: note it once, then wait without using up the tick limit.
+        if (ticks[ticks.length - 1]?.reason === 'rate-limited') {
+          await sleep(Math.min(60, waitSec) * 1000, controller.signal).catch(() => {});
+          continue;
+        }
+        cycleTickLimit += 1;
         result = { ...result, status: 'skipped', reason: 'rate-limited', resets_at: lastRateLimit.resetsAt };
       }
       // Real tick
