@@ -419,10 +419,18 @@ function assertSafeLoginWrite(targetPath) {
   throw new Error(`Refusing to write ${targetPath} during a test: set HOME to a temp dir first`);
 }
 
+// Whole file or nothing: another command reading a half-written login would
+// say you are not signed in. A linked file stays a link.
+function writeLogin(filePath, credentials) {
+  let target = filePath;
+  try { target = fs.realpathSync(filePath); } catch {} // not there yet
+  agentClient.writeFileAtomic(target, JSON.stringify(credentials, null, 2));
+}
+
 function saveProfile(name, credentials) {
   const profilePath = path.join(getProfilesDir(), `${name}.json`);
   assertSafeLoginWrite(profilePath);
-  fs.writeFileSync(profilePath, JSON.stringify(credentials, null, 2));
+  writeLogin(profilePath, credentials);
   restrictToOwner(profilePath);
 }
 
@@ -513,7 +521,7 @@ function saveCredentials(token, refreshToken, email, userId, provider, extras = 
     saved_at: new Date().toISOString()
   };
 
-  fs.writeFileSync(credentialsPath, JSON.stringify(credentials, null, 2));
+  writeLogin(credentialsPath, credentials);
   restrictToOwner(credentialsPath);
 
   // Auto-save as named profile
@@ -1044,6 +1052,7 @@ module.exports = {
   readActiveCredentials: readCredentials,
   deleteCredentials,
   readStoredCredentialsFile,
+  writeLogin,
   preserveAgentClientLogin,
   openBrowser,
   promptUser,
