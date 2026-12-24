@@ -1280,6 +1280,15 @@ function isSpecFile(cmd) {
   return cmd === 'atris.md' || cmd.endsWith('/atris.md') || cmd.endsWith('\\atris.md');
 }
 
+// These need the project's own atris/ folder, so from a subfolder of the
+// project they act on it instead of asking for a second `atris init`.
+const WHOLE_PROJECT_COMMANDS = new Set(['activate', 'brainstorm', 'clean', 'do', 'later', 'launchpad',
+  'learn', 'lesson', 'log', 'logs', 'member', 'plan', 'review', 'search', 'status', 'update', 'wish']);
+if (isSpecFile(command) || !knownCommands.includes(command)
+  || (WHOLE_PROJECT_COMMANDS.has(command) && !(command === 'update' && commandArgs.includes('--all')))) {
+  require('../lib/workspace-root').enterProjectFromSubfolder();
+}
+
 if ((!command || isSpecFile(command)) && !helpRequested && !dryRunRequested && !jsonRequested) {
   const note = require('../lib/project-guide').refreshInstalledGuide(process.cwd(), { automatic: true });
   if (note) console.log(note);

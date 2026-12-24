@@ -81,6 +81,12 @@ test('atris log text captures a one-word idea locally', () => {
     const journal = fs.readFileSync(localJournal(dir), 'utf8');
     assert.match(journal, /## Inbox/);
     assert.match(journal, /- \*\*I1:\*\* friction/);
+
+    // From a subfolder of the repo the note still reaches the project's journal.
+    fs.mkdirSync(path.join(dir, '.git'));
+    fs.mkdirSync(path.join(dir, 'src'));
+    runCli(['log', 'from', 'src'], { cwd: path.join(dir, 'src'), env: { HOME: home } });
+    assert.match(fs.readFileSync(localJournal(dir), 'utf8'), /- \*\*I2:\*\* from src/);
   } finally {
     cleanupTempDir(dir);
     cleanupTempDir(home);
