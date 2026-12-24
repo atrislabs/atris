@@ -443,6 +443,9 @@ test('element tail emits NDJSON events and element curve computes sparkline, los
   const lines = tailed.stdout.trim().split('\n').filter(Boolean);
   assert.ok(lines.length >= 1);
   assert.doesNotThrow(() => JSON.parse(lines[0]));
+  const following = ops.tailEvents(ctx.root, { limit: 1, follow: true, timeoutMs: 200, intervalMs: 50 });
+  for (const text of ['one', 'two', 'three']) require('../lib/feed-team').recordEvent(ctx.root, { type: 'post', text }, {}, { board: false });
+  assert.equal((await following).events.length, 4, 'a burst between two looks is shown whole');
 
   const epFile = path.join(ctx.root, 'episodes.jsonl');
   const rows = [0.0, 0.2, 0.6, 0.8, 1.0, 1.0].map((v, i) => ({
