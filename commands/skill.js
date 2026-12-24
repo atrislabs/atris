@@ -47,12 +47,19 @@ function parseFrontmatter(content) {
         // Inline array: [a, b, "c d"]
         result[currentKey] = val.slice(1, -1).split(',').map(s => s.trim().replace(/^["']|["']$/g, ''));
       } else {
-        result[currentKey] = val.replace(/^["']|["']$/g, '');
+        result[currentKey] = unquote(val);
       }
     }
   }
 
   return result;
+}
+
+function unquote(val) {
+  if (/^".*"$/s.test(val)) {
+    try { return JSON.parse(val); } catch { /* not a plain quoted string */ }
+  }
+  return val.replace(/^["']|["']$/g, '');
 }
 
 function getFrontmatterRaw(content) {
@@ -324,6 +331,13 @@ function autoFix(skill, dryRun) {
   if (!rawFm) return fixes;
 
   let newFmLines = rawFm.split('\n');
+  // Where a key starts and where its value ends, counting the indented lines that carry it on.
+  const span = (key) => {
+    const start = newFmLines.findIndex(l => l.startsWith(`${key}:`));
+    let end = start + 1;
+    while (start !== -1 && end < newFmLines.length && /^(\s|$)/.test(newFmLines[end])) end++;
+    return [start, end];
+  };
 
   // Fix 1: name mismatch, replace name value with folder name
   if (fm.name && fm.name !== skill.leafFolder) {
@@ -335,28 +349,24 @@ function autoFix(skill, dryRun) {
   }
 
   // Fix 2: merge triggers into description, remove triggers field
-  if (fm.triggers) {
+  if (fm.triggers && fm.description) {
     const triggers = Array.isArray(fm.triggers) ? fm.triggers : [fm.triggers];
     const triggerText = triggers.map(t => `"${t}"`).join(', ');
 
     // Update description to include triggers
-    const descIdx = newFmLines.findIndex(l => l.match(/^description:\s/));
+    const [descIdx, descEnd] = span('description');
     if (descIdx !== -1) {
       let desc = fm.description || '';
       if (!/triggers? on/i.test(desc)) {
         desc = desc.replace(/\s*$/, '') + ` Triggers on ${triggerText}.`;
-        newFmLines[descIdx] = `description: ${desc}`;
+        // Quoted, because a bare ": " in the text would make the whole header unreadable.
+        newFmLines.splice(descIdx, descEnd - descIdx, `description: ${JSON.stringify(desc)}`);
       }
     }
 
     // Remove triggers field (could be inline or block list)
-    const trigIdx = newFmLines.findIndex(l => l.match(/^triggers:\s*/));
+    const [trigIdx, endIdx] = span('triggers');
     if (trigIdx !== -1) {
-      // Remove the triggers line and any following list items
-      let endIdx = trigIdx + 1;
-      while (endIdx < newFmLines.length && newFmLines[endIdx].match(/^\s+-\s/)) {
-        endIdx++;
-      }
       newFmLines.splice(trigIdx, endIdx - trigIdx);
       fixes.push(`Merged ${triggers.length} triggers into description, removed triggers field`);
     }
@@ -365,8 +375,8 @@ function autoFix(skill, dryRun) {
   // Fix 3: add version if missing
   if (!fm.version) {
     // Insert after description line
-    const descIdx = newFmLines.findIndex(l => l.match(/^description:\s/));
-    const insertAt = descIdx !== -1 ? descIdx + 1 : newFmLines.length;
+    const [descIdx, descEnd] = span('description');
+    const insertAt = descIdx !== -1 ? descEnd : newFmLines.length;
     newFmLines.splice(insertAt, 0, 'version: 1.0.0');
     fixes.push('Added version: 1.0.0');
   }
