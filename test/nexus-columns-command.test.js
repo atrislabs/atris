@@ -78,6 +78,7 @@ test('a number reads as a number, so it can be graphed', async () => {
   const server = backend([card(RAE, 'Rae Sample')]);
   await run(['set', 'Rae Sample', 'check_size', '250000', '--json'], server);
   assert.equal(writes(server)[0].body.extra.col_check_size.v, 250000);
+  assert.equal(require('../commands/nexus-columns').prepare('set', ['set', 'Rae Sample', 'zip', '02139'], {}, {}).args.value, '02139', 'a zip code keeps its zero');
 });
 
 test('a helper must say where it found the value', async () => {

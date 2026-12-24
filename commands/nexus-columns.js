@@ -63,7 +63,8 @@ function agentShell(env) {
 
 function asValue(text) {
   const t = String(text).trim();
-  return /^-?\d+(\.\d+)?$/.test(t) && t.length < 16 ? Number(t) : t;
+  // A leading zero is part of the value: a zip code, an account number.
+  return /^-?(0|[1-9]\d*)(\.\d+)?$/.test(t) && t.length < 16 ? Number(t) : t;
 }
 
 // Check the words before anything is sent. Returns { error } or { args }.
