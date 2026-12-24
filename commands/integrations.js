@@ -753,7 +753,9 @@ async function calendarRange(label, { timeMin, timeMax, days } = {}) {
   const events = [...(result.data?.events || (Array.isArray(result.data) ? result.data : []))].sort(compareCalendarEvents);
   for (const error of result.data?.errors || []) console.error(`calendar ${error.account_id || 'account'}: ${error.message || error.code || 'could not read events'}`);
   const meta = calendarReadMetadata(result.data);
-  if (!googleContext.getStore()?.calendarAccount && !googleContext.getStore()?.business) writeCalendarEventsCache(events, { source: 'calendarRange', days: days || null, ...meta });
+  // Search reads this copy for upcoming events when offline, so a day already over never replaces it.
+  const over = timeMax && Date.parse(timeMax) <= Date.now();
+  if (!over && !googleContext.getStore()?.calendarAccount && !googleContext.getStore()?.business) writeCalendarEventsCache(events, { source: 'calendarRange', days: days || null, ...meta });
   formatCalendarEvents(label.toLowerCase(), events);
 }
 

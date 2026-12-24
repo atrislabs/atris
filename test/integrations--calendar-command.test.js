@@ -305,7 +305,8 @@ test('calendarCommand search prints a readable list, joins query words, and hand
 test('calendarCommand search falls back to the cache only for --json, otherwise reports the failure', async () => {
   reset({ loggedIn: true, reply: { ok: true, data: { events: SEARCH_EVENTS } } });
   await run('search', 'review');
-  assert.ok(fs.existsSync(CACHE_PATH));
+  apiReply = { ok: true, data: { events: [{ id: 'old', summary: 'Old review' }] } };
+  await run('yesterday'); // a day already over leaves the copy alone
 
   apiReply = { ok: false, status: 0, error: 'Request timeout after 10s' };
   const cached = await run('search', 'review', '--json');
