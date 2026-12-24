@@ -37,12 +37,12 @@ const WORDS = {
   name: ['name', 'full name', 'fullname', 'contact name', 'person name', 'person', 'contact', 'display name'],
   first: ['first name', 'firstname', 'first', 'given name', 'forename'],
   last: ['last name', 'lastname', 'last', 'surname', 'family name'],
-  email: ['email', 'mail', 'e mail', 'email address', 'e mail address', 'work email', 'primary email', 'email 1'],
+  email: ['email', 'mail', 'e mail', 'email address', 'e mail address', 'work email', 'primary email', 'email 1', 'e mail 1 value'],
   linkedin: ['linkedin', 'linkedin url', 'linkedin profile', 'linkedin link', 'profile url', 'profile link', 'url', 'profile'],
-  company: ['company', 'company name', 'organization', 'organisation', 'org', 'employer', 'account', 'account name'],
+  company: ['company', 'company name', 'organization', 'organisation', 'org', 'employer', 'account', 'account name', 'organization name', 'organization 1 name'],
   title: ['position', 'title', 'job title', 'role', 'job', 'headline', 'occupation'],
   city: ['city', 'location', 'town', 'metro', 'locality', 'city state'],
-  website: ['website', 'web site', 'site', 'homepage', 'web'],
+  website: ['website', 'web site', 'site', 'homepage', 'web', 'website 1 value'],
 };
 const LOOSE = { email: 'email', linkedin: 'linkedin', company: 'company', title: 'title', city: 'city', website: 'website' };
 const ORDER = ['name', 'first', 'last', 'email', 'linkedin', 'company', 'title', 'city', 'website'];
@@ -128,7 +128,7 @@ function personFrom(row, map) {
   const title = at('title');
   const company = at('company');
   const city = at('city');
-  const email = at('email');
+  const email = at('email').split(' ::: ')[0]; // Google Contacts joins a second address this way
   if (title) node.title = title;
   if (company) node.co = company;
   if (city) node.city = city;

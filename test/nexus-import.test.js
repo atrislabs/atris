@@ -170,6 +170,7 @@ test('column guessing from header words, in any order, with one column never use
   const first = readPeople('first,surname,employer\nRae,Sample,Sample Co\n');
   assert.equal(first.people[0].n, 'Rae Sample');
   assert.equal(first.people[0].co, 'Sample Co');
+  assert.deepEqual(readPeople('First Name,Last Name,Organization Name,E-mail 1 - Label,E-mail 1 - Value\nRae,Sample,Sample Co,Work,rae@example.com ::: rae@home.example\n').people, [{ t: 'p', n: 'Rae Sample', co: 'Sample Co', email: 'rae@example.com' }], 'Google Contacts');
   const only = readPeople('Name\nRae Sample\n');
   assert.equal(only.people.length, 1);
 });
