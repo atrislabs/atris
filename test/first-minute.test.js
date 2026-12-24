@@ -3300,6 +3300,10 @@ test('atris test after init --minimal talks like first-minute, not bootstrap', (
     assert.equal(payload.next_action, nextLine(afterVerb.stdout));
     assert.notEqual(payload.next_action, 'atris do');
     assert.notEqual(payload.next_action, 'atris init --yes');
+
+    // The first want said after `atris init` is kept, not dropped for the map task.
+    const want = runCli(['add a login page'], { cwd: dir, env });
+    assert.match(want.stdout, /add a login page is started/);
   } finally {
     cleanupTempDir(dir);
   }

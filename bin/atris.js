@@ -108,12 +108,14 @@ const {
   renderPrompt: renderContextGathererPrompt,
 } = require('../lib/context-gatherer');
 const {
+  FIRST_USE_COMMAND,
   buildFirstMinute,
   firstTalkJson,
   folderName,
   freshMinuteJson,
   isBareAtrisFlag,
   isFirstTalkLine,
+  isHumanStarter,
   isLeftoverVerbLook,
   isWhatsNextLine,
   listUserVisibleWork,
@@ -1638,11 +1640,15 @@ async function interactiveEntry(userInput, options = {}) {
   // Placeholder or missing MAP is already a first-minute job. Do not send the
   // operator to a rewrite lobby, and do not treat `test` as a new first task.
   if (mapStatus !== 'ready') {
-    // A person who already shipped their first want here can say the next one.
-    // It becomes their new task, the same way the first one did.
+    // A person who has said no want here yet (they ran `atris init` first), or
+    // who already shipped the last one, can say it now. It becomes their new
+    // task, the same way it does in a fresh folder.
     const nextWant = String(userInput || '').trim();
-    const shipped = nextWant && !options.asJson ? shippedHumanStarter(loadLocalTasks(workspaceDir)) : null;
-    if (shipped && !isLeftoverVerbLook(nextWant) && !isFlagLikeAnswer(nextWant) && !isAtrisMetaQuestion(nextWant)) {
+    const starters = nextWant && !options.asJson ? loadLocalTasks(workspaceDir) : [];
+    const shipped = shippedHumanStarter(starters);
+    const firstWant = nextWant && !options.asJson && !starters.some(isHumanStarter)
+      && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant) && FIRST_USE_COMMAND !== `atris "${nextWant}"`;
+    if ((shipped || firstWant) && !isLeftoverVerbLook(nextWant) && !isFlagLikeAnswer(nextWant) && !isAtrisMetaQuestion(nextWant)) {
       const who = personName();
       const room = folderName(workspaceDir);
       console.log('');
