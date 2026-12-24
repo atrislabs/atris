@@ -96,6 +96,7 @@ test('a description written over several lines is read whole', () => {
     const fm = parseFrontmatter(`---\nname: a\ndescription: ${mark}Write it.\n  Use when asked: weekly.\ntags: [x]\n---\n`);
     assert.deepStrictEqual([fm.description.split(/\s/).join(' '), fm.tags], ['Write it. Use when asked: weekly.', ['x']]);
   }
+  assert.deepStrictEqual(parseFrontmatter('---\ndescription:\nversion:\ntags:\n- x\n---\n'), { tags: ['x'] });
 });
 
 test('fix keeps every line of the description it edits around', () => {

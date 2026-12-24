@@ -14,8 +14,8 @@ function parseFrontmatter(content) {
   const lines = yaml.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    // List item: "  - value"
-    const listMatch = line.match(/^\s+-\s+(.+)$/);
+    // List item: "  - value", or "- value" with no indent
+    const listMatch = line.match(/^\s*-\s+(.+)$/);
     if (listMatch && currentKey) {
       if (!Array.isArray(result[currentKey])) result[currentKey] = [];
       result[currentKey].push(listMatch[1].trim());
@@ -52,6 +52,10 @@ function parseFrontmatter(content) {
     }
   }
 
+  // A key left blank is a missing one, not an empty object.
+  for (const [key, val] of Object.entries(result)) {
+    if (!Array.isArray(val) && typeof val === 'object' && !Object.keys(val).length) delete result[key];
+  }
   return result;
 }
 
@@ -347,8 +351,12 @@ function autoFix(skill, dryRun) {
   const span = (key) => {
     const start = newFmLines.findIndex(l => l.startsWith(`${key}:`));
     let end = start + 1;
-    while (start !== -1 && end < newFmLines.length && /^(\s|$)/.test(newFmLines[end])) end++;
+    while (start !== -1 && end < newFmLines.length && /^(\s|$|-\s)/.test(newFmLines[end])) end++;
     return [start, end];
+  };
+  const drop = (key) => {
+    const [start, end] = span(key);
+    if (start !== -1) newFmLines.splice(start, end - start);
   };
 
   // Fix 1: name mismatch, replace name value with folder name
@@ -386,6 +394,7 @@ function autoFix(skill, dryRun) {
 
   // Fix 3: add version if missing
   if (!fm.version) {
+    drop('version');
     // Insert after description line
     const [descIdx, descEnd] = span('description');
     const insertAt = descIdx !== -1 ? descEnd : newFmLines.length;
@@ -396,6 +405,7 @@ function autoFix(skill, dryRun) {
   // Fix 4: add tags if missing
   const hasTags = Array.isArray(fm.tags) && fm.tags.length > 0;
   if (!hasTags) {
+    drop('tags');
     const tags = generateTags(skill.leafFolder, fm.description || '');
     const tagLines = ['tags:'].concat(tags.map(t => `  - ${t}`));
     newFmLines = newFmLines.concat(tagLines);
