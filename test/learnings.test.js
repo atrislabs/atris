@@ -258,6 +258,7 @@ describe('learnings', () => {
 
     it('does not flag entries with existing files', () => {
       fs.writeFileSync(path.join(tmpDir, 'real.js'), '');
+      addLearning({ type: 'tool', key: 'line', insight: 'x', confidence: 8, source: 'observed', files: ['real.js:12'] });
       addLearning({ type: 'pattern', key: 'ok', insight: 'x', confidence: 8, source: 'observed', files: ['real.js'] });
 
       const { stale } = findPruneTargets();
