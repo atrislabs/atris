@@ -45,15 +45,23 @@ function workspaceRoot() {
   return process.cwd();
 }
 
-function parseRuntimeFlag(args) {
-  const idx = args.findIndex((a) => a === '--runtime' || a === '-r');
-  if (idx === -1) return 'local';
-  const val = args[idx + 1];
-  if (!RUNTIMES.includes(val)) {
-    console.error(`✗ --runtime must be one of: ${RUNTIMES.join(', ')}`);
-    process.exit(1);
+// The slug and runtime, wherever they stand: init my-app --runtime=ec2
+function parseInitArgs(args) {
+  const parsed = { slug: null, runtime: 'local' };
+  for (let i = 0; i < args.length; i += 1) {
+    const [flag, inline] = args[i].split('=');
+    if (flag === '--runtime' || flag === '-r') {
+      parsed.runtime = inline ?? args[++i];
+      if (!RUNTIMES.includes(parsed.runtime)) {
+        console.error(`✗ --runtime must be one of: ${RUNTIMES.join(', ')}`);
+        process.exit(1);
+      }
+    } else if (args[i].startsWith('-') || parsed.slug) {
+      console.error(`✗ ${args[i].startsWith('-') ? 'unknown option' : 'one app at a time, not'}: ${args[i]}`);
+      process.exit(1);
+    } else parsed.slug = args[i];
   }
-  return val;
+  return parsed;
 }
 
 function templateFor(slug, runtime) {
@@ -63,7 +71,7 @@ function templateFor(slug, runtime) {
     `name: ${slug}`,
     `slug: ${slug}`,
     `description: One-line description of what ${slug} does.`,
-    'access: business',
+    `access: ${runtime === 'template' ? 'public' : 'business'}`,
     `runtime: ${runtime}`,
     'vault: atris-kms',
     'runtime_auth: jwt',
@@ -156,7 +164,6 @@ function templateFor(slug, runtime) {
     );
   } else if (runtime === 'template') {
     header.push(
-      'access: public',
       'secrets: []',
       'surfaces: [web]',
       'render: none',
@@ -288,7 +295,11 @@ async function appCommand(subcommand, ...args) {
   try {
     switch (subcommand) {
       case 'init':
-        await init(args[0], parseRuntimeFlag(args));
+        if (args.includes('--help') || args.includes('-h')) await help();
+        else {
+          const { slug, runtime } = parseInitArgs(args);
+          await init(slug, runtime);
+        }
         break;
       case 'list':
       case 'ls':
