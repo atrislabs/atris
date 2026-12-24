@@ -152,6 +152,13 @@ test('a mission that cannot start is vetoed so the queue moves on', async () => 
   assert.equal(getCampaign(store, 'cmp-loop').missions.find((m) => m.id.startsWith('m-')).status, 'vetoed');
 });
 
+test('work the money cannot hold right now waits its turn instead of being dropped', async () => {
+  const store = campaign(10);
+  const loop = makeLoop('/x', { parallel: 3 }, { store, ...fakeCli(store), log: () => {}, skipReconcile: true, judge: () => ({ passed: false }), ask: async () => ({ ok: true, text: proposals(3).replaceAll('"estimate_usd":1', '"estimate_usd":4') }) });
+  await loop.run('cmp-loop', 3);
+  assert.deepEqual(getCampaign(store, 'cmp-loop').missions.map((m) => m.status), ['ended', 'ended', 'claimed']);
+});
+
 test('a job that never ran ends as a fault with its reason, not as failed work', async () => {
   const store = campaign(10);
   const { cli, calls } = fakeCli(store, { neverRuns: 'error: engine codex not found on PATH' });
