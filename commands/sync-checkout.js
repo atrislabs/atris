@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { optionError } = require('../lib/arg-parser');
 const {
   runGit,
   trackedTreeIsClean,
@@ -215,6 +216,12 @@ function syncCheckoutCommand(args = [], cwd = process.cwd()) {
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     console.log('usage: atris sync-checkout [--backup | --vault [--grace-minutes <N>]].');
     return 0;
+  }
+
+  // --backup and --vault reset the checkout, so a --dry-run must not be ignored.
+  const badOption = optionError(args, { switches: ['--backup', '--vault'], values: ['--grace-minutes'] });
+  if (badOption && !badOption.startsWith('--grace-minutes')) {
+    return refuse(`${badOption}. this checkout was not touched.`);
   }
 
   const opts = parseSyncOptions(args);

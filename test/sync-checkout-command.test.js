@@ -239,6 +239,7 @@ test('--backup saves unstaged and staged edits as a patch, then syncs', () => {
     git(checkout, 'config', 'diff.noprefix', String(staged));
     pushSeedCommit(seed, 'second\n', 'second');
 
+    assert.strictEqual(runCommand(['--backup', '--dry-run'], checkout).code, 1, 'an unknown option changes nothing');
     const { code, lines } = runCommand(['--backup'], checkout);
     assert.strictEqual(code, 0, `staged=${staged}`);
 
