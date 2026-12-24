@@ -24,6 +24,7 @@ test('done selects the matching ID prefix rather than the first task with an ID'
       tasks: [
         { id: 'unrelated-task', display_id: 'T1', title: 'Unrelated work', status: 'blocked' },
         { id: 'target-task-full-id', display_id: 'T2', title: 'Requested work', status: 'blocked' },
+        { id: 'untouched-task', display_id: 'T3', title: 'Other work', status: 'blocked' },
       ],
     }));
 
@@ -38,6 +39,8 @@ test('done selects the matching ID prefix rather than the first task with an ID'
       next_action: 'atris task show T2',
     }]);
     assert.equal(code, 2);
+    doneAtris(['un', '--json'], { root, log: line => output.push(line) });
+    assert.equal(JSON.parse(output[1]).reason, 'nothing here is called un', 'two ids start with un');
   } finally {
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[key];

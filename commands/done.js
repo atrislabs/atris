@@ -130,10 +130,12 @@ function taskRefOf(task) {
 function findTask(tasks, ref) {
   const want = String(ref || '').trim().toLowerCase();
   if (!want) return null;
-  return tasks.find((task) => [task.display_id, task.legacy_ref, task.id]
-    .some((value) => value && String(value).toLowerCase() === want))
-    || tasks.find((task) => task.id && String(task.id).toLowerCase().startsWith(want))
-    || null;
+  const exact = tasks.find((task) => [task.display_id, task.legacy_ref, task.id]
+    .some((value) => value && String(value).toLowerCase() === want));
+  if (exact) return exact;
+  // Every id opens with the same digits, so the start of an id names a job only when one job has it.
+  const started = tasks.filter((task) => task.id && String(task.id).toLowerCase().startsWith(want));
+  return started.length === 1 ? started[0] : null;
 }
 
 function pickTask(tasks, person) {
