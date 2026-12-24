@@ -161,12 +161,13 @@ test('mission status surfaces the completion gate for completed missions', () =>
     const tick = tickMission(dir, mission.id, ['--verify']);
     const completed = runCli(['mission', 'complete', mission.id, '--proof', tick.receipt_path, '--json'], { cwd: dir });
     assert.equal(completed.status, 0, completed.stderr || completed.stdout);
+    runCli(['mission', 'stop', mission.id, '--pause'], { cwd: dir }); // finished work stays finished
 
     const status = runCli(['mission', 'list', '--json'], { cwd: dir });
     assert.equal(status.status, 0, status.stderr || status.stdout);
     const payload = JSON.parse(status.stdout);
     const saved = payload.missions.find((entry) => entry.id === mission.id);
-    assert.equal(saved.completion_gate.source, 'receipt');
+    assert.deepEqual([saved.status, saved.completion_gate.source], ['complete', 'receipt']);
 
     const nowMd = fs.readFileSync(path.join(dir, 'atris', 'status', 'now.md'), 'utf8');
     assert.match(nowMd, /gate: receipt/);

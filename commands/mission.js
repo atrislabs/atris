@@ -11239,6 +11239,11 @@ function stopMission(args) {
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
+  // Finished work stays finished: stopping it by mistake used to reopen it.
+  if (mission.status === 'complete' || (pause && mission.status === 'stopped')) {
+    printJsonOrText({ ok: true, action: 'stop_skipped', reason: mission.status, mission }, [`Nothing to ${pause ? 'pause' : 'stop'}: ${mission.objective} is already ${mission.status}.`], asJson);
+    return;
+  }
   const { saved, receiptPath, directGoalRequestCleared, logPath } = stopMissionRecord(mission, reason, process.cwd(), { pause });
   printJsonOrText(
     { ok: true, action: pause ? 'mission_paused' : 'mission_stopped', mission: saved, receipt_path: receiptPath, log_path: logPath, direct_goal_request_cleared: directGoalRequestCleared },
