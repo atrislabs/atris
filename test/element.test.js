@@ -540,6 +540,11 @@ test('element repeating message schedules fire on due clock ticks and never doub
   assert.equal(secondOut.count, 1);
   assert.equal(secondOut.fired[0].card_id, dueOut.fired[0].card_id);
   assert.equal(secondOut.fired[0].run_count, 2);
+
+  // A second schedule for the same teammate posts its own card instead of being refused as a copy.
+  await captureRun(['schedule', 'add', '--id', 'inbox', '--every', '1h', '--to', 'scout', '--now', tDue, 'Read the inbox'], { cwd: ctx.root, env: ctx.env });
+  const both = await captureRun(['schedule', 'tick', '--now', '2026-11-23T15:00:00Z', '--json'], { cwd: ctx.root, env: ctx.env });
+  assert.equal(JSON.parse(both.stdout).count, 2);
 });
 
 test('Element review pages by one or three and never acts on piped input', async t => {
