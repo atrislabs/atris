@@ -225,6 +225,11 @@ function bounded(value, min, max, fallback) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
 }
 
+// The person pastes this into a shell, where "$50" or a backtick would run.
+function shellQuote(value) {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
 // The argv for `atris campaign` for one tool call, or { error }.
 export function campaignArgs(name, args = {}) {
   const as = text(args.as) ? ['--as', text(args.as)] : [];
@@ -303,7 +308,7 @@ export async function handleCampaignTool(name, args = {}) {
   if (!data) return fail(`atris campaign gave no json (exit ${ran.code}): ${text(ran.stderr || ran.stdout).slice(-400)}`);
   if (name === 'campaign_answer' && data.campaign && data.campaign.asks.some((ask) => ask.id === text(args.ask_id))) {
     data.still_open = true;
-    data.person_command = `atris campaign answer ${text(args.id)} ${text(args.ask_id)} ${JSON.stringify(text(args.answer))}`;
+    data.person_command = `atris campaign answer ${text(args.id)} ${text(args.ask_id)} ${shellQuote(text(args.answer))}`;
   }
   const result = { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
   if (data.ok === false) result.isError = true;

@@ -64,9 +64,9 @@ test('an agent starts, asks, runs to the stop, and cannot answer for the person'
     assert.equal(ran.data.reason, 'needs you: 1 open ask');
     assert.equal(ran.data.steps, 0);
 
-    const answered = await call('campaign_answer', { id: 'cmp-try', ask_id: askId, answer: 'yes', cwd: dir }, db);
+    const answered = await call('campaign_answer', { id: 'cmp-try', ask_id: askId, answer: 'yes, up to $50', cwd: dir }, db);
     assert.equal(answered.data.still_open, true);
-    assert.equal(answered.data.person_command, `atris campaign answer cmp-try ${askId} "yes"`);
+    assert.equal(answered.data.person_command, `atris campaign answer cmp-try ${askId} 'yes, up to $50'`);
 
     const shown = await call('campaign_show', { id: 'cmp-try', cwd: dir }, db);
     assert.equal(shown.data.next.action, 'wait');
