@@ -19,7 +19,7 @@
 | local manifest | lib/manifest.js load/save/build 18-57 |
 | activate / brief | commands/activate.js:144, commands/brief.js:277 |
 | router | bin/atris.js (knownCommands) |
-| existing tests | test/push-delete-safety.test.js, test/sync-all.test.js, test/company-brain-sync.test.js |
+| existing tests | test/generated-line-regressions.test.js, test/sync-all.test.js, test/company-brain-sync.test.js |
 
 ## Slices (each = one commit + one new test file, run bare, never piped)
 

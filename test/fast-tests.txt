@@ -14,7 +14,6 @@ test/auto-accept-certified.test.js
 test/autopilot-glass-logging.test.js
 test/autopilot-plan-review.test.js
 test/autopilot-runner-model.test.js
-test/autopilot-shared-checkout.test.js
 test/autopilot-timeout-typing.test.js
 test/autopilot-verify-falsifiability.test.js
 test/autopilot-verify-vocabulary.test.js
@@ -111,7 +110,6 @@ test/pack-run.test.js
 test/pack-share.test.js
 test/publish-release.test.js
 test/pulse.test.js
-test/push-delete-safety.test.js
 test/radar.test.js
 test/recap.test.js
 test/reel.test.js
@@ -122,7 +120,6 @@ test/review-integrity.test.js
 test/run-glass-logs.test.js
 test/run-roadmap.test.js
 test/runner-command.test.js
-test/self-heal-prompt.test.js
 test/self-heal.test.js
 test/serve.test.js
 test/sessionstart-plant.test.js
@@ -173,7 +170,6 @@ test/task-not-needed.test.js
 test/roster-runs-held.test.js
 test/task-sweep-held.test.js
 test/brief-owner.test.js
-test/youtube-core.test.js
 test/first-minute--load-local-tasks.test.js
 test/first-minute--speak-keep-working-minute.test.js
 test/next-work-context.test.js
