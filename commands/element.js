@@ -85,7 +85,7 @@ const HELP = [
 ];
 
 function isCardId(token) {
-  return /^(task|post|ask|session|card|note|proposal|idea|result|work):/i.test(String(token || '').trim());
+  return /^(task|post|ask|session|card|note|proposal|idea|result|work):\S+$/i.test(String(token || '').trim()); // "idea: try blue" is words, not a card
 }
 
 function splitArgs(args = []) {

@@ -673,7 +673,7 @@ test('a finished result that asks something is answered on its own card and then
   assert.equal((await captureRun(['pass', note], opts)).stdout, 'passed 1.');
   const shown = await captureRun(['next'], opts);
   assert.match(shown.stdout, /asks: Open it to everyone\?[^]*element reply post:/);
-  assert.equal((await captureRun(['talk', 'Yes, open it'], opts)).code, 0);
+  assert.equal((await captureRun(['talk', 'note: yes, open it'], opts)).code, 0);
   assert.deepEqual([focus.needs_decision, element.focusPayload(ctx.root, { env: ctx.env }).focus.needs_decision, feed.readCard(ctx.root, focus.id).needs_decision], [true, false, false]);
   await captureRun(['pass'], opts);
   assert.equal(element.focusPayload(ctx.root, { env: ctx.env }).focus, null, 'passed notes do not come back');
