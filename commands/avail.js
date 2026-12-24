@@ -376,21 +376,13 @@ async function setAvail(argv) {
     return 1;
   }
 
-  let timezone;
+  let payload;
   try {
-    timezone = resolveTimezone(opts);
+    payload = buildSetPayload(opts, buildAvailableHours(dayIndexes, wakeDec, sleepDec));
   } catch (err) {
     console.error(err.message);
     return 1;
   }
-
-  const payload = {
-    timezone,
-    available_hours: buildAvailableHours(dayIndexes, wakeDec, sleepDec),
-  };
-  if (opts.slotMinutes) payload.slot_duration_minutes = opts.slotMinutes;
-  if (opts.windowDays) payload.booking_window_days = opts.windowDays;
-  Object.assign(payload, buildRulesPayload(opts));
 
   if (opts.json && !opts.apply) {
     console.log(JSON.stringify({ preview: true, payload }, null, 2));
@@ -398,7 +390,7 @@ async function setAvail(argv) {
   }
 
   console.log('📅 Availability preview\n');
-  console.log(`  timezone: ${timezone}`);
+  console.log(`  timezone: ${payload.timezone || 'the one you already saved'}`);
   console.log(`  awake: ${formatDecimalHour(wakeDec)} → ${formatDecimalHour(sleepDec)} (${opts.days})`);
   const rulesLine = describeRules(payload);
   if (rulesLine) console.log(rulesLine);
@@ -431,15 +423,20 @@ async function setAvail(argv) {
 }
 
 async function setRules(opts, deps = defaultHoldDeps) {
-  const payload = buildRulesPayload(opts);
-  if (opts.slotMinutes) payload.slot_duration_minutes = opts.slotMinutes;
-  if (opts.windowDays) payload.booking_window_days = opts.windowDays;
+  let payload;
+  try {
+    payload = buildSetPayload(opts);
+  } catch (err) {
+    console.error(err.message);
+    return 1;
+  }
   if (opts.json && !opts.apply) {
     console.log(JSON.stringify({ preview: true, payload }, null, 2));
     return 0;
   }
   console.log('Booking rules:');
   console.log(describeRules(payload));
+  if (payload.timezone) console.log(`  timezone: ${payload.timezone}`);
   if (!opts.apply) {
     console.log('Dry run, add --apply to save it.');
     return 0;
@@ -459,8 +456,12 @@ async function setRules(opts, deps = defaultHoldDeps) {
 }
 
 function buildOffPayload(opts) {
-  const payload = { available_hours: buildAvailableHours([], 0, 0) };
-  // Keep the stored timezone unless one is asked for: blocks are read in it.
+  return buildSetPayload(opts, buildAvailableHours([], 0, 0));
+}
+
+function buildSetPayload(opts, availableHours) {
+  const payload = availableHours ? { available_hours: availableHours } : {};
+  // Keep the stored timezone unless one is asked for: hours and blocks are read in it.
   if (opts.tz || opts.where) payload.timezone = resolveTimezone(opts);
   if (opts.slotMinutes) payload.slot_duration_minutes = opts.slotMinutes;
   if (opts.windowDays) payload.booking_window_days = opts.windowDays;
@@ -1046,7 +1047,7 @@ Set options:
   --wake TIME       Awake/start (2:30pm, 14:30, 9am)
   --sleep TIME      Sleep/end (9pm, 21:00)
   --where CITY      Shorthand timezone (Ibiza, LA, NYC, London, …)
-  --tz ZONE         IANA timezone (overrides --where)
+  --tz ZONE         IANA timezone (overrides --where; without either, yours stays as saved)
   --days DAYS       all | weekdays | mon-fri | mon,wed,fri (default: all)
   --slot-minutes N  15, 30, 45, or 60
   --window-days N   How far ahead to offer slots (1-90)

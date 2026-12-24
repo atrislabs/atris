@@ -119,9 +119,9 @@ test('set rules --apply sends only the rule keys', async () => {
 });
 
 test('set rules --json previews the payload', async () => {
-  const res = await capture(() => availCommand(['set', '--buffer', '10m', '--json']));
+  const res = await capture(() => availCommand(['set', '--buffer', '10m', '--where', 'ibiza', '--json']));
   assert.equal(res.code, 0);
-  assert.deepEqual(JSON.parse(res.stdout), { preview: true, payload: { buffer_minutes: 10 } });
+  assert.deepEqual(JSON.parse(res.stdout), { preview: true, payload: { timezone: 'Europe/Madrid', buffer_minutes: 10 } });
 });
 
 test('set with hours also carries rules', async () => {
@@ -130,6 +130,7 @@ test('set with hours also carries rules', async () => {
   const { payload } = JSON.parse(res.stdout);
   assert.equal(payload.min_notice_minutes, 60);
   assert.ok(payload.available_hours);
+  assert.ok(!('timezone' in payload), 'new hours keep the stored timezone');
 });
 
 test('types lists what the server has', async () => {
