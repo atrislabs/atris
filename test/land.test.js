@@ -654,6 +654,9 @@ test('automatic reap keeps edits and local data in place before bundling, includ
       }
       assert.equal(runGit(['show', ':README.md'], path.join(base, 'staged')).stdout, 'unfinished\n');
     }
+    const byHand = reap(repo, { activeCwds: [], remote: false });
+    assert.ok(byHand.keptWorktrees.some(line => line.includes('/ignored (git ignores .env.local, so no backup')), JSON.stringify(byHand));
+    assert.equal(fs.readFileSync(path.join(base, 'ignored', '.env.local'), 'utf8'), 'unfinished\n');
   } finally {
     cleanupTempDir(base);
   }

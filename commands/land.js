@@ -4,7 +4,7 @@ const gitSpawn = require('../lib/git-spawn');
 const { compactErrorPayload, printCliJson } = require('../lib/cli-json');
 const {
   listWorktrees, statusCounts, defaultMainlineBase, listActiveProcessPaths, worktreeHasActiveProcess,
-  automaticReapKeepReason, cleanWorktreeRemoveArgs, saveAtrisRecords, recordWorktreeRemoval,
+  automaticReapKeepReason, ignoredFilesToKeep, cleanWorktreeRemoveArgs, saveAtrisRecords, recordWorktreeRemoval,
 } = require('./worktree');
 
 const DEFAULT_TTL_DAYS = 7;
@@ -646,6 +646,16 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
         protectedWorktrees.push({ ...w, reason });
         continue;
       }
+    } else if (!force && fs.existsSync(w.path)) {
+      // The backup holds commits, edits and new files, never what git
+      // ignores. A .env or a local database would be gone without a word.
+      const ignored = ignoredFilesToKeep(w.path);
+      if (!ignored || ignored.length) {
+        protectedWorktrees.push({ ...w, reason: ignored
+          ? `git ignores ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}, so no backup would hold ${ignored.length === 1 ? 'it' : 'them'}; --force clears it anyway`
+          : 'could not check the files git ignores' });
+        continue;
+      }
     }
     worktreeTargets.push(w);
   }
@@ -758,7 +768,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
         if (w.branch) targetNames.delete(w.branch);
         continue;
       }
-    } else if (fs.existsSync(w.path) && !salvageWorktree(w, dir, receipt, board.base)) {
+    } else if (fs.existsSync(w.path) && !(salvageWorktree(w, dir, receipt, board.base) && (notes = saveAtrisRecords(root, w.path)))) {
       // could not fully back up what force-remove would destroy, keep it,
       // and say why: a bare path in the receipt reads as an unexplained
       // no-op (the exact silence BCK-1232 was about).
@@ -1067,6 +1077,7 @@ function showHelp() {
   console.log('  atris land --reap --dry-run    preview what would be cleared');
   console.log('  atris land --reap --force      also clear side copies holding');
   console.log('                                 commits that never landed (backs up first)');
+  console.log('                                 or files git ignores, like .env (no backup)');
   console.log('  atris land --auto              land one stale branch that merges clean and');
   console.log('                                 passes the full verify; a red one opens a flag');
   console.log('  atris land --auto --dry-run    show which branch would be tried and why');
