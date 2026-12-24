@@ -1199,6 +1199,12 @@ test('Audit 4: collidingFlights avoids suffix false positives, preserves local c
   assert.equal(shipRes.status, 3, `merge-tree must block conflict against resolved master instead of comparing HEAD vs HEAD:\n${shipRes.stdout}\n${shipRes.stderr}`);
   assert.match(shipRes.stderr, /blocked: branch does not merge cleanly into master/);
   assert.equal(git(repo2, ['status', '--porcelain']), '', 'primary checkout must remain clean when merge-tree blocks');
+
+  // Same when only the person's own master, not origin's, holds the clashing commit.
+  git(repo2, ['switch', '-q', 'master']);
+  git(repo2, ['update-ref', 'refs/remotes/origin/master', 'HEAD~1']);
+  assert.equal(runCli(['worktree', 'ship', '--local', '--merge', '--target', 'origin/master', '--keep-copy'], wtConflict).status, 3);
+  assert.equal(git(repo2, ['status', '--porcelain']), '');
 });
 
 // =========================================================================

@@ -58,6 +58,7 @@ const {
   reapShippedCopy,
   recordWorktreeRemoval,
   refreshMovedMapRefs,
+  refExists,
   refreshRemoteRef,
   repoRoot,
   restoreRegeneratedAdapterChurn,
@@ -430,15 +431,19 @@ function shipWorktree(args) {
     }
   }
 
+  // A local merge lands on the person's own branch, which can hold commits
+  // origin does not have. Check that one, or the merge stops halfway in it.
+  const localTarget = baseBranchName(resolvedTargetRef);
+  const mergeInto = localMode && refExists(root, `refs/heads/${localTarget}`) ? localTarget : resolvedTargetRef;
   const mergeCheck = dryRun
     ? { status: 0, stdout: 'dry-run' }
-    : runGit(['merge-tree', '--write-tree', resolvedTargetRef, 'HEAD'], { cwd: root, check: false });
+    : runGit(['merge-tree', '--write-tree', mergeInto, 'HEAD'], { cwd: root, check: false });
   if (mergeCheck.status !== 0) {
-    console.error(`blocked: branch does not merge cleanly into ${resolvedTargetRef}`);
+    console.error(`blocked: branch does not merge cleanly into ${mergeInto}`);
     console.error((mergeCheck.stderr || mergeCheck.stdout || '').trim());
     return 3;
   }
-  console.log(`merge_check: ${resolvedTargetRef} clean`);
+  console.log(`merge_check: ${mergeInto} clean`);
 
   let landedOn = '';
   if (localMode) {
@@ -464,7 +469,13 @@ function shipWorktree(args) {
             throw new Error((switched.stderr || switched.stdout || `git switch ${targetBranch} failed`).trim());
           }
         }
-        runGit(['merge', '--no-ff', branch, '-m', `Merge ${branch}`], { cwd: primary });
+        try {
+          runGit(['merge', '--no-ff', branch, '-m', `Merge ${branch}`], { cwd: primary });
+        } catch (error) {
+          // A refusing hook leaves the merge half done in the person's checkout.
+          runGit(['merge', '--abort'], { cwd: primary, check: false });
+          throw error;
+        }
         console.log('merge: merged (local mode)');
         landedOn = `refs/heads/${targetBranch}`;
       }
