@@ -1783,8 +1783,15 @@ test('scoreboard: a bet on it is scored from the first report on or after its ch
   const root = workspace();
   const ledgerFile = path.join(root, 'gm-bets.jsonl');
   const report = (value, at) => fs.appendFileSync(gmBet.scoreboardPath(root), `${JSON.stringify({ workspace: root, kind: 'report', value, at })}\n`);
-  writeBoard(root, root, { name: 'experiments that worked', up: true, source: 'reported' }, [3, 5, 4]);
+  const fresh = () => writeBoard(root, root, { name: 'experiments that worked', up: true, source: 'reported' }, [3, 5, 4]);
+  fresh();
   ledgerRow(ledgerFile, root, 'sb', { status: 'doing', bet: { ...goodBet({ title: 'Run the five pending experiments' }), target: { metric: 'scoreboard', baseline: 4, goal: 6, name: 'experiments that worked', up: true }, check_date: '2026-10-20' } });
+  const tz = process.env.TZ;
+  process.env.TZ = 'America/Los_Angeles';
+  report(9, '2026-10-20T03:00:00.000Z'); // the evening of the 19th there
+  assert.deepEqual(await gmBet.scoreBets(root, { ledgerFile, today: '2026-10-22' }), []);
+  if (tz === undefined) delete process.env.TZ; else process.env.TZ = tz;
+  fresh();
   // a report this week, but none since the check date: scoring waits, and the desk asks for the number
   report(5, '2026-10-18T09:00:00.000Z');
   assert.deepEqual(await gmBet.scoreBets(root, { ledgerFile, today: '2026-10-22' }), []);
