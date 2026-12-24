@@ -182,6 +182,7 @@ test('business operation helpers preserve the web room data contract', () => {
   assert.deepEqual(parseBusinessStoreArgs(['acme', 'on']), { action: 'on', slug: 'acme' });
   assert.deepEqual(parseBusinessStoreArgs(['status', 'acme']), { action: 'status', slug: 'acme' });
   assert.equal(readWalletNet({ config: { wallet_balance: 4200 } }), 4200);
+  assert.equal(readWalletNet({ config: { credits_balance: 489 } }), 4.89);
   assert.deepEqual(readStorefront({ config: { storefront: { enabled: true, products: [{ id: 'p' }] } } }), {
     enabled: true,
     products: [{ id: 'p' }],
