@@ -15,6 +15,8 @@ const VALUE_FLAGS = new Set([
   '--exec', '--max-repeat-errors', '--parallel', '--max-ticks',
 ]);
 
+const NUMBER_FLAGS = ['workers', 'max-cycles', 'max-ticks', 'max-repeat-errors', 'parallel', 'stale-minutes'];
+
 function parseArgs(args = []) {
   const positional = [];
   const flags = {};
@@ -193,6 +195,15 @@ async function swarmCommand(args = [], options = {}) {
     const code = typeof process.exitCode === 'number' ? process.exitCode : 0;
     process.exitCode = prevCode;
     return code;
+  }
+
+  // A limit that cannot be read is refused: it used to run with no limit at all.
+  const unread = NUMBER_FLAGS.find((name) => flags[name] !== undefined && !/^\d+$/.test(String(flags[name])));
+  const badEvery = flags.every !== undefined && !comms.parseDurationTokens([flags.every]);
+  if (unread || badEvery) {
+    const error = unread ? `--${unread} needs a whole number, like --${unread} 2` : '--every needs a time, like --every 5m';
+    log(asJson ? JSON.stringify({ ok: false, exitCode: 2, error }) : error);
+    return 2;
   }
 
   const root = options.root || workspaceRoot(process.cwd());

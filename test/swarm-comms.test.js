@@ -177,6 +177,7 @@ test('brief, route, escalate, timed swarm up, and dreaming trace join work end-t
   t.after(() => server.close());
   const url = `http://127.0.0.1:${server.address().port}`;
 
+  for (const bad of [['--max-cycles', 'two'], ['--workers', 'two'], ['--every', 'soon']]) assert.equal(await swarmCommand(['up', '1s', '--dry-run', ...bad], { root, home, log: () => {} }), 2, bad.join(' '));
   assert.equal(await swarmCommand(['start', 'Auth hardening', '--workers', '1', '--server', url, '--hub', 'h1', '--json'], { root, home, log: () => {} }), 0);
 
   const upOut = [];
