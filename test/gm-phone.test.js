@@ -984,6 +984,9 @@ test('lan address skips loopback and link-local, prefers en0', () => {
   };
   assert.equal(phone.lanAddress(ifaces), '192.168.1.23');
   assert.equal(phone.lanAddress({ lo0: ifaces.lo0 }), null);
+  // a container network sorts first by name, and no phone can reach it
+  const docker0 = [{ family: 'IPv4', address: '172.17.0.1', internal: false }];
+  assert.equal(phone.lanAddress({ docker0, wlan0: ifaces.en5 }), '10.0.0.9');
 });
 
 test('page: one accent, no em dashes, text goes in as text', () => {
