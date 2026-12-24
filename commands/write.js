@@ -71,12 +71,12 @@ function readPlan(slug, root = process.cwd()) {
   const text = fs.readFileSync(path.join(sessionDir(slug, root), 'plan.md'), 'utf8');
   const topic = (text.match(/^# plan: (.+)$/m) || [, slug])[1];
   const beats = [];
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^- \[([ ~x])\] (\d+)\. (.+)$/);
+    const m = lines[i].match(/^- \[([ ~x])\] (\d+)\. (.+)$/i);
     if (!m) continue;
     const qm = (lines[i + 1] || '').match(/^\s+\? (.+)$/);
-    beats.push({ state: m[1], n: +m[2], title: m[3].trim(), q: qm ? qm[1].trim() : null });
+    beats.push({ state: m[1].toLowerCase(), n: +m[2], title: m[3].trim(), q: qm ? qm[1].trim() : null });
   }
   return { topic, beats, text };
 }
@@ -85,7 +85,7 @@ function writePlanStates(slug, beats, root = process.cwd()) {
   const file = path.join(sessionDir(slug, root), 'plan.md');
   let text = fs.readFileSync(file, 'utf8');
   for (const b of beats) {
-    text = text.replace(new RegExp(`^- \\[[ ~x]\\] ${b.n}\\. `, 'm'), `- [${b.state}] ${b.n}. `);
+    text = text.replace(new RegExp(`^- \\[[ ~x]\\] ${b.n}\\. `, 'im'), `- [${b.state}] ${b.n}. `);
   }
   fs.writeFileSync(file, text);
 }
@@ -94,7 +94,7 @@ function writePlanStates(slug, beats, root = process.cwd()) {
 function draftWordCounts(slug, beats, root = process.cwd()) {
   let text = '';
   try { text = fs.readFileSync(path.join(sessionDir(slug, root), 'draft.md'), 'utf8'); } catch {}
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   const counts = new Map(beats.map((b) => [b.n, 0]));
   let current = null;
   for (const line of lines) {
@@ -185,7 +185,8 @@ function status(argv, root = process.cwd()) {
     console.log(`  ${STATE_ICON[b.state]} ${String(b.n).padStart(2)}. ${b.title.padEnd(24)} ${STATE_WORD[b.state].padEnd(8)} ${words ? `${words} words` : ''}`);
   }
   const next = beats.find((b) => b.state === ' ') || beats.find((b) => b.state === '~');
-  if (next) console.log(`\n  next: ${next.state === ' ' ? `answer "${beatQuestion(next)}"` : `review "${next.title}", then \`atris write pass ${next.n}\` if it holds`}\n`);
+  if (!beats.length) console.log(`  plan.md has no outline. add lines like "- [ ] 1. Hook" to it.\n`);
+  else if (next) console.log(`\n  next: ${next.state === ' ' ? `answer "${beatQuestion(next)}"` : `review "${next.title}", then \`atris write pass ${next.n}\` if it holds`}\n`);
   else console.log(`\n  all beats passed. run \`atris write review\` for the final gate.\n`);
   return 0;
 }
@@ -341,7 +342,7 @@ function coach(argv, root = process.cwd()) {
   const draftFile = path.join(sessionDir(slug, root), 'draft.md');
   let draftText = ''; try { draftText = fs.readFileSync(draftFile, 'utf8'); } catch {}
   const findings = scanFile(draftFile, RULES.concat(loadProjectRules(root)));
-  const current = beats.find((b) => b.state === ' ') || beats.find((b) => b.state === '~') || beats[beats.length - 1];
+  const current = beats.find((b) => b.state === ' ') || beats.find((b) => b.state === '~') || beats[beats.length - 1] || { title: topic };
   const done = beats.filter((b) => b.state === 'x').length;
   const totalWords = [...counts.values()].reduce((a, b) => a + b, 0);
 

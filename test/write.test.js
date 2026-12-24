@@ -61,6 +61,11 @@ test('syncStates promotes a beat to drafted when the human writes words', (t) =>
   assert.equal(beats[0].state, '~');
   assert.equal(counts.get(1), 6);
   assert.equal(beats[1].state, ' ');
+  const plan = file.replace('draft.md', 'plan.md');
+  fs.writeFileSync(plan, fs.readFileSync(plan, 'utf8').replace('[~] 1.', '[X] 1.').replace(/\n/g, '\r\n'));
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\n/g, '\r\n'));
+  const windows = syncStates('flow', root);
+  assert.deepEqual([windows.beats.length, windows.beats[0].state, windows.counts.get(1)], [5, 'x', 6]);
 });
 
 test('pass marks a drafted beat passed and refuses an empty one', (t) => {
