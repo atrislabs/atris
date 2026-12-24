@@ -2178,7 +2178,7 @@ function renderStreamingMarkdown(state, text, options = {}) {
         i += 1;
         continue;
       }
-      if (char === '*' && next === undefined) {
+      if (char === '*' && next === undefined && state.markdownCarry !== '*') {
         state.markdownCarry = '*';
         i += 1;
         continue;
@@ -2246,13 +2246,13 @@ function flushStreamingMarkdown(state, output) {
     }
     state.markdownLine = '';
   }
+  if (state.markdownMode === 'bold' && state.markdownBuffer) {
+    out += `**${state.markdownBuffer}`;
+  } else if (state.markdownMode === 'code' && state.markdownBuffer) {
+    out += `\`${state.markdownBuffer}`;
+  }
   if (state.markdownCarry) {
     out += state.markdownCarry;
-  }
-  if (state.markdownMode === 'bold' && state.markdownBuffer) {
-    out += paint(state.markdownBuffer, [ANSI.bold], output);
-  } else if (state.markdownMode === 'code' && state.markdownBuffer) {
-    out += paint(state.markdownBuffer, [ANSI.accent], output);
   }
   out += flushMarkdownTable(state, output);
   resetMarkdownState(state);

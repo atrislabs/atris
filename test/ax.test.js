@@ -1134,6 +1134,8 @@ function shownReply(...pieces) {
 test('ax shows the last line of a reply that ends in a bullet or a table', () => {
   assert.equal(shownReply('Do this:\n- one\n- two'), '● Do this:\n• one\n• two');
   assert.match(shownReply('| a | b |\n|---|---|\n| 1 | 2 |'), /^● +a │ b\n +1 │ 2/);
+  assert.equal(shownReply('Use 2 ** 3'), '● Use 2 ** 3');
+  assert.equal(shownReply('a **b', '*', '*', ' c'), '● a b c');
 });
 
 test('ax streaming markdown renders headers, tables, fences, and bullets', () => {
