@@ -17,7 +17,8 @@ async function run(argv) {
     return require('./site-deploy').run(argv.slice(1));
   }
 
-  const input = argv.find((a) => !a.startsWith('-'));
+  const takesValue = new Set(['--out', '--theme', '--title', '--brand', '--port']);
+  const input = argv.find((a, i) => !a.startsWith('-') && !takesValue.has(argv[i - 1]));
   if (!input || input === 'help' || hasFlag(argv, '--help')) {
     console.log(`
   atris site: build markdown sites or deploy web folders
@@ -52,7 +53,11 @@ async function run(argv) {
 
   if (hasFlag(argv, '--serve')) {
     const port = Number(flag(argv, '--port')) || 4321;
-    const { url } = await serveSite(res.outDir, port);
+    let url;
+    try { ({ url } = await serveSite(res.outDir, port)); } catch (e) {
+      console.error(e.code === 'EADDRINUSE' ? `  port ${port} is already in use. try --port ${port + 1}` : `  ${e.message}`);
+      return 1;
+    }
     console.log(`\n  serving at ${url} (ctrl-c to stop)\n`);
     await new Promise(() => {}); // keep alive until killed
   }

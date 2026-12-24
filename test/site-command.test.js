@@ -54,7 +54,7 @@ test('site builds real pages from a markdown dir into --out', async () => {
   fs.writeFileSync(path.join(src, 'index.md'), '# Welcome\n\nfront page body\n');
 
   const { code, out } = await capture(() =>
-    run([src, '--out', outDir, '--title', 'Test Site'])
+    run(['--out', outDir, '--title', 'Test Site', src])
   );
   assert.equal(code, 0);
   assert.match(out, /3 pages \+ index/);
