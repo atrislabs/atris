@@ -246,6 +246,11 @@ function printHelp() {
   console.log('       atris goal metric <name> --rm');
 }
 
+// `--json` is not part of the goal or a metric. A value like -5, or a sentence that opens with dashes, is.
+function notFlag(arg) {
+  return !/^--\S*$/.test(String(arg));
+}
+
 function run(args = [], context = {}) {
   const root = context.cwd || process.cwd();
   const now = context.now || new Date();
@@ -259,7 +264,7 @@ function run(args = [], context = {}) {
 
     if (command === 'set') {
       const noWish = args.includes('--no-wish');
-      const sentence = args.slice(1).filter((arg) => arg !== '--no-wish').join(' ');
+      const sentence = args.slice(1).filter(notFlag).join(' ');
       const goal = normalizeText(sentence);
       if (!goal) {
         console.error('error: goal sentence is required');
@@ -285,7 +290,7 @@ function run(args = [], context = {}) {
         console.log(`metric ${name} removed.`);
         return 0;
       }
-      const value = normalizeText(args.slice(2).join(' '));
+      const value = normalizeText(args.slice(2).filter(notFlag).join(' '));
       if (!value) {
         console.error('error: metric value is required');
         return 2;

@@ -47,7 +47,7 @@ test('help prints usage and exits zero', () => {
 test('set writes a normalized goal to the scoreboard and show renders it', () => {
   const dir = makeTempDir();
   try {
-    const set = capture(() => run(['set', 'Ship', '  The\tThing', '--no-wish'], { cwd: dir }));
+    const set = capture(() => run(['set', 'Ship', '  The\tThing', '--json', '--no-wish'], { cwd: dir }));
     assert.equal(set.status, 0, set.stderr);
     assert.equal(set.stdout, 'goal set.');
 
