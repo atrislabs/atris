@@ -25,4 +25,12 @@ test('a voice agent resumes one card until it explicitly confirms playback', asy
   assert.equal(listen(ctx.root, {}, ctx).resumed, true);
   assert.equal(JSON.parse(run('--heard', out.card.id, '--json')).caught_up, true);
   assert.equal(listen(ctx.root, { heard: out.card.id }, ctx).card, null);
+
+  // Cards handed out or read ahead that the person dismissed elsewhere are not played.
+  const feed = require('../lib/feed-core');
+  const ideas = ['Call the oldest leads', 'Rewrite the pricing headline'].map(title => feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Buyers ask', env: ctx.env }).card.id);
+  require('../lib/element-walk').walk(ctx.root, 'prefetch', [], {}, ctx);
+  assert.ok(ideas.includes(listen(ctx.root, {}, ctx).card.id));
+  feed.dismissCards(ctx.root, ideas, ctx);
+  assert.equal(listen(ctx.root, {}, ctx).card, null);
 });
