@@ -101,6 +101,9 @@ test('autoResolveLessons records a resolve entry with detector evidence', (t) =>
   assert.equal(ledger.length, 2, 'add + resolve');
   assert.equal(ledger[1].action, 'resolve');
   assert.match(ledger[1].evidence, /detector passed: exit 0/);
+
+  addLesson(dir, 'bug-z', 'fail', 'It prints $$ again.');
+  assert.equal(loadLessonMetadata(dir)['bug-z'].status, 'open', 'a bug that came back is open again');
 });
 
 test('revertLessonResolution reopens the lesson and logs the revert', (t) => {

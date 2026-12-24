@@ -272,8 +272,14 @@ function addLesson(cwd, slug, status, explanation, opts = {}) {
 
   writeLesson(cwd, slug, status, explanation);
 
-  if (opts.detector !== undefined || opts.scope !== undefined) {
-    const metadata = loadLessonMetadata(cwd);
+  const metadata = loadLessonMetadata(cwd);
+  // A bug that came back is open again, or resolve and the self-heal loop would never look at it.
+  const cameBack = status === 'fail' && metadata[slug] && metadata[slug].status === 'resolved';
+  if (cameBack) {
+    metadata[slug].status = 'open';
+    delete metadata[slug].resolved_at;
+  }
+  if (cameBack || opts.detector !== undefined || opts.scope !== undefined) {
     metadata[slug] = {
       ...(metadata[slug] || {}),
       ...(opts.detector !== undefined ? { detector: opts.detector } : {}),
