@@ -1047,12 +1047,14 @@ function computerModel(rest, ctx) {
 
 const startedRuns = new Set();
 
-// Start a paid run. When the answer is lost the run may still have begun, so look
-// for it under its session before anyone starts, and pays for, a second one.
-async function startBusinessChat(token, ctx, body) {
-  let result = await apiRequestJson(`/business/${ctx.businessId}/chat`, { method: 'POST', token, body, timeoutMs: 40000, retries: 0 });
-  if (!result.ok && [0, 502, 504].includes(result.status)) {
-    const audit = await fetchBusinessChatAudit(token, ctx, 5);
+// Send a request that starts a paid run. When the answer is lost the run may
+// still have begun, so look for it under its session before anyone starts, and
+// pays for, a second one.
+async function startBusinessChat(token, ctx, body, request = apiRequestJson) {
+  const base = `/business/${ctx.businessId}/chat`;
+  let result = await request(base, { method: 'POST', token, body, timeoutMs: 40000, retries: 0 });
+  if (!result.ok && [0, 502, 504].includes(result.status) && !/\bbusy\b/i.test(JSON.stringify(result))) {
+    const audit = await request(`${base}/audit?workspace_id=${encodeURIComponent(ctx.workspaceId)}&limit=5`, { method: 'GET', token, timeoutMs: 15000, retries: 0 });
     const run = (audit.ok && audit.data?.rows || []).find((row) => row.session_id === body.session_id && row.execution_id && !startedRuns.has(row.execution_id));
     if (run) result = { ok: true, status: 200, data: { execution_id: run.execution_id, session_id: run.session_id } };
   }
@@ -1470,23 +1472,17 @@ async function computerPr(token, args = [], ctx = null, options = {}, deps = {})
   // One round on the computer: start it (waiting out a busy runner), stream
   // its words through the redacting writer, and hand back what it said.
   const runRound = async ({ prompt: message, model, sessionId, builder = false }) => {
-    const startOptions = {
-      method: 'POST',
-      token,
-      body: {
-        message,
-        workspace_id: ctx.workspaceId,
-        session_id: sessionId,
-        reset_context: true,
-        worker,
-        ...(model ? { model } : {}),
-      },
-      timeoutMs: 40000,
-      retries: 0,
+    const startBody = {
+      message,
+      workspace_id: ctx.workspaceId,
+      session_id: sessionId,
+      reset_context: true,
+      worker,
+      ...(model ? { model } : {}),
     };
     let started;
     for (let attempt = 1; attempt <= 15; attempt++) {
-      started = await request(`/business/${ctx.businessId}/chat`, startOptions);
+      started = await startBusinessChat(token, ctx, startBody, request);
       const busy = !started.ok && [409, 502].includes(started.status)
         && /\bbusy\b/i.test(JSON.stringify([started.error, started.errorMessage, started.data, started.text]));
       if (!busy || attempt === 15) break;
