@@ -322,6 +322,8 @@ test('element: a person\'s task for an outside helper is ready to claim, and a h
   const held = JSON.parse(fs.readFileSync(leases, 'utf8'));
   held[open.card_id].expires_at_ms = Date.now() - 1000;
   fs.writeFileSync(leases, JSON.stringify(held));
+  const own = JSON.parse((await captureRun(['task', 'Count the unread letters', '--as', 'devin', '--to', 'devin', '--json'], agent)).stdout);
+  assert.equal((await captureRun(['claim', own.card_id, '--as', 'devin', '--json'], agent)).code, 0); // forgets nobody else's hold
   const taken = JSON.parse((await captureRun(['claim', open.card_id, '--as', 'devin', '--json'], agent)).stdout);
   assert.equal(taken.owner, 'devin');
   const late = await captureRun(['complete', open.card_id, '--as', 'codex', '--proof', 'ran it', '--json'], agent);
