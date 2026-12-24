@@ -1601,6 +1601,8 @@ test('member wake treats member-generated goals and logs as non-blocking bookkee
     assert.equal(blockedPayload.reason, 'workspace_dirty_in_member_scope');
     assert.equal(blockedPayload.workspace.clean_for_member, false);
     assert.match(blockedPayload.workspace.dirty_in_scope_sample.join('\n'), /operator-note\.md/);
+    runCli(['member', 'create', 'newcomer', '--description=New'], { cwd: dir });
+    assert.deepEqual(JSON.parse(runCli(['member', 'wake', 'newcomer', '--json'], { cwd: dir }).stdout).workspace.dirty_in_scope_sample, []);
   } finally {
     cleanupTempDir(dir);
   }
