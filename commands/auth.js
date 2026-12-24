@@ -689,14 +689,21 @@ function readPipedLoginInput(timeoutMs = 1500) {
   });
 }
 
-// A new login goes to the shared file, which this terminal's own pick would
-// hide. Drop the pick, and say so when ATRIS_PROFILE still hides it.
+// Say so when a variable, or this terminal's own pick, hides the account that
+// was just chosen. Same order as readCredentials.
+function warnIfNotInUse(name) {
+  const current = loadCredentials();
+  const inUse = activeProfileName(current);
+  if (inUse === name) return;
+  const variable = ['ATRIS_TOKEN', 'ATRIS_CLIENT_ID', 'ATRIS_PROFILE'].find((key) => envValue(process.env, key));
+  const fix = variable ? `unset ${variable}` : (current?.source_profile ? `atris switch ${name}` : '');
+  console.error(`This terminal still uses ${inUse || 'another login'}.${fix ? ` To use ${name || 'the new login'} here, run: ${fix}` : ''}`);
+}
+
+// A new login goes to the shared file, which this terminal's own pick would hide.
 function startUsingNewLogin() {
   clearSessionProfile();
-  const pinned = process.env.ATRIS_PROFILE && loadCredentials()?.source_profile;
-  if (pinned && pinned !== activeProfileName(readStoredCredentialsFile())) {
-    console.error(`ATRIS_PROFILE keeps this terminal on ${pinned}, so the new login is not used here. Run: unset ATRIS_PROFILE`);
-  }
+  warnIfNotInUse(activeProfileName(readStoredCredentialsFile()));
 }
 
 async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet = false } = {}) {
@@ -1115,6 +1122,7 @@ function activateProfile(name, currentName, { global = false } = {}) {
     setSessionProfile(name);
     console.log(`Switched to ${profileLabel(profile, name)}`);
   }
+  warnIfNotInUse(name);
 }
 
 function useAccount() {

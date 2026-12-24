@@ -149,6 +149,8 @@ test('switchAccount --global copies the chosen profile into credentials.json', a
       const mode = fs.statSync(atrisPath(home, 'credentials.json')).mode & 0o777;
       assert.strictEqual(mode, 0o600);
     }
+    process.env.ATRIS_PROFILE = 'bob';
+    assert.deepStrictEqual((await runSwitch(['alice'])).err, ['This terminal still uses bob. To use alice here, run: unset ATRIS_PROFILE']);
   });
 });
 
