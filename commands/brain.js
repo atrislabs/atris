@@ -787,7 +787,8 @@ function taskCommand(root, command) {
 function memberNextMove(member, state = null) {
   if (!member) return null;
   const identity = `${member.slug}\n${member.name}`;
-  const context = `${member.startHere}\n${member.goals}`;
+  // Comments in these files are ours (goals.md opens with one that says review), not the member's job.
+  const context = `${member.startHere}\n${member.goals}`.replace(/<!--[\s\S]*?-->/g, '');
   const review = state?.taskProjection?.agentNeededReviewTasks?.[0];
   const certified = state?.taskProjection?.certifiedReviewTasks?.[0];
   const reviewMove = review ? `review ${review.ref} using ${taskCommand(state.root, `atris task review-chat ${review.ref} --as codex-review`)}. run the check named in the review notes, then pass it or send it back. do not accept it yourself; a person does that.` : null;
@@ -805,9 +806,9 @@ function memberNextMove(member, state = null) {
   if (/launcher|closer/i.test(identity)) return reviewMove || handoff || ((state?.todo?.done || 0) === 0 ? 'wait for a checked task or ask the reviewer for a decision.' : 'prepare one checked task for release, record what changed and the lesson, update the map or journal if needed and name the next step.');
   if (/brainstormer|idea shaper|reality shaper/i.test(identity)) return 'turn one idea into a clear goal, the current situation, one or two options, limits, success criteria and a next step for the planner.';
   if (/researcher|research/i.test(identity)) return 'answer one research question with original sources, supported findings, what remains uncertain and a short handoff.';
-  if (/gtm|forward deployed/i.test(identity) || /gtm|forward deployed|customer-moving|customer move/i.test(context)) return 'take one step toward a customer, update the relevant notes within 10 minutes and record what happened.';
-  if (/ceo|lab/i.test(identity) || /ceo|lab|synthesis loop|decision queue|building|closing|investor/i.test(context)) return 'make one important decision or product improvement and record the result.';
-  if (/rl-exp2|zero-spend|zero spend|tick-prefixed|1%/i.test(context)) return 'run the next rl-exp2 experiment without spending money. finish one result, describe the improvement and record what happened.';
+  if (/gtm|forward deployed|customer[- ]lead/i.test(identity) || /gtm|forward deployed|customer-moving|customer move/i.test(context)) return 'take one step toward a customer, update the relevant notes within 10 minutes and record what happened.';
+  if (/\b(?:ceo|labs?)\b/i.test(identity) || /\b(?:ceo|labs?)\b|synthesis loop|decision queue|building|closing|investor/i.test(context)) return 'make one important decision or product improvement and record the result.';
+  if (/rl-exp2|zero-spend|zero spend|tick-prefixed|(?<!\d)1%/i.test(context)) return 'run the next rl-exp2 experiment without spending money. finish one result, describe the improvement and record what happened.';
   if (/validation checklist|signoff|reject|falsifiable|residual risk|anti-slop|review/i.test(context)) return 'review the riskiest open or recently finished task, run its check and record any remaining risks. pass it or send it back. do not accept it yourself; a person does that.';
   if (/bounded mission|mission step|proof target|verifier/i.test(context)) return 'choose or create one step, run its check, record the result and what comes next.';
   return 'follow your starting notes, finish the first task and record how it went.';
