@@ -695,6 +695,7 @@ test('revise: only the proposing member, only while it waits', (t) => {
   assert.equal(out.card.title, 'Call the five oldest leads');
   assert.equal(out.card.why, 'They answer most');
   assert.ok(out.card.revised_at);
+  assert.equal(tasks.getTask(ctx.db, card.source.id).metadata.objective, 'Call the five oldest leads', 'the work is the revised idea');
   feed.decide(ctx.root, card.id, 'dismiss', { env: ctx.env, deps: ctx.deps });
   assert.throws(() => feed.revise(ctx.root, card.id, { as: 'scout', title: 'Again', env: ctx.env }), (e) => e.status === 409);
 });
