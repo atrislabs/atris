@@ -784,6 +784,12 @@ test('gold upgrades: quoted duration, dry-run zero writes, full MAP+wiki+descrip
   assert.equal(deadRes.loop.stop_reason, 'queue_drained');
   assert.equal(deadRes.loop.executed_count, 1);
 
+  // A step that runs out of time takes what its shell started with it.
+  const cut = path.dirname(dead.home);
+  await comms.runSwarmUpLoop(cut, { once: true, exec: '(sleep 1.5; touch late) & wait', stepTimeoutMs: 1000, server: 'http://127.0.0.1:1', home: dead.home, json: true });
+  await new Promise((resolve) => setTimeout(resolve, 900));
+  assert.equal(fs.existsSync(path.join(cut, 'late')), false);
+
   // Ctrl-c in the middle of a step leaves it open for the next run.
   const { updateSwarmState } = require('../lib/swarm');
   updateSwarmState(dead.root, (s) => ({ ...s, queue: [{ task_key: 'cut', content: 'cut short', status: 'open' }] }));
