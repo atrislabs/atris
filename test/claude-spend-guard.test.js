@@ -156,7 +156,8 @@ test('the model a run carries is the last --model, spelled with a space or an eq
 test('install keeps existing hooks, puts the guard first, and is idempotent', () => {
   const home = tempHome({
     model: 'opus[1m]',
-    hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node voice-card.js' }] }],
+    // someone's own hook beside an older guard, in one group
+    hooks: { UserPromptSubmit: [{ hooks: [{ type: 'command', command: 'node /old/claude-spend-guard.js' }, { type: 'command', command: 'node voice-card.js' }] }],
       Stop: [{ hooks: [{ type: 'command', command: 'node voice-gate.js' }] }] },
   });
   const env = { HOME: home };
