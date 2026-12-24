@@ -3,7 +3,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 const fs = require('fs');
 const path = require('path');
 const { loadManifest, saveManifest } = require('../lib/manifest');
-const { changedRange, safeLineMerge, removeBaseContents, writeBaseContents } = require('../lib/company-brain-sync');
+const { changedRange, safeLineMerge, removeBaseContents, removeConflictPackets, writeBaseContents } = require('../lib/company-brain-sync');
 const { collectCloudOrphans } = require('../commands/cloud');
 const { optionError } = require('../lib/arg-parser');
 const { readJson: readJsonFile } = require('../lib/json-file');
@@ -655,6 +655,7 @@ function finalizeResolvedConflictPacket(cwd, packetDir) {
   if (Array.isArray(pending.deletedRemote)) {
     removeBaseContents(cwd, pending.deletedRemote);
   }
+  if (!pending.scoped) removeConflictPackets(cwd, { before: path.basename(packetDir) });
   return slug;
 }
 

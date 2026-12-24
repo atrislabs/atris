@@ -18,6 +18,7 @@ const {
   readBaseContent,
   safeLineMerge,
   removeBaseContents,
+  removeConflictPackets,
   writeBaseContents,
   writeConflictReviewPacket,
 } = require('../lib/company-brain-sync');
@@ -926,6 +927,7 @@ async function pullBusiness(slug) {
       const manifestFiles = mergePulledManifestFiles(remoteFiles, onlyPrefixes, manifest);
       packet.files[`.atris/sync/conflicts/${timestamp}/manifest.json`] = `${JSON.stringify({
         slug: resolvedSlug || slug,
+        scoped: Boolean(onlyPrefixes),
         manifest: buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir, binaryFiles: knownBinaryFiles }),
         baseContents: remoteContent,
         deletedRemote: diff.deletedRemote,
@@ -975,6 +977,10 @@ async function pullBusiness(slug) {
     saveManifest(resolvedSlug || slug, newManifest);
     writeBaseContents(outputDir, remoteContent);
     removeBaseContents(outputDir, diff.deletedRemote);
+    // The sync record is current again, so waiting packets are out of date. An
+    // overwriting pull keeps them: they may hold the only copy of the local
+    // text it replaced.
+    if (!force && !onlyPrefixes) removeConflictPackets(outputDir);
   }
 
   // Save business config in the output dir so push/status work without args.

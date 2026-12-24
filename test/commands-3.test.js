@@ -155,6 +155,9 @@ test('business sync final resolve records pending pull manifest', () => {
       },
       deletedRemote: ['/atris/wiki/old.md'],
     }, null, 2)}\n`, 'utf8');
+    const olderPacket = path.join(path.dirname(conflictRoot), '2026-04-30T12-00-00Z');
+    fs.mkdirSync(olderPacket);
+    fs.writeFileSync(path.join(olderPacket, 'summary.md'), '# Stale\n', 'utf8');
     const oldBase = path.join(dir, '.atris', 'sync', 'base', 'atris', 'wiki', 'old.md');
     fs.mkdirSync(path.dirname(oldBase), { recursive: true });
     fs.writeFileSync(oldBase, 'old base\n', 'utf8');
@@ -174,6 +177,7 @@ test('business sync final resolve records pending pull manifest', () => {
     assert.equal(fs.readFileSync(path.join(dir, '.atris', 'sync', 'base', 'atris', 'wiki', 'a.md'), 'utf8'), 'a cloud\n');
     assert.equal(fs.readFileSync(path.join(dir, '.atris', 'sync', 'base', 'atris', 'wiki', 'b.md'), 'utf8'), 'b cloud\n');
     assert.equal(fs.existsSync(oldBase), false);
+    assert.equal(fs.existsSync(olderPacket), false, 'an older packet must not come back as the next conflict');
   } finally {
     cleanupTempDir(dir);
   }
