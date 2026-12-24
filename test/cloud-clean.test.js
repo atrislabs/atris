@@ -83,15 +83,17 @@ test('collectCloudOrphans returns cloud paths not present locally', async () => 
       cloudFiles: [
         { path: '/atris/now.md', hash: 'a' },
         { path: '/atris/wiki/orphan.md', hash: 'b' },
+        { path: '/latin1.txt', hash: 'c' },
       ],
       computeLocalHashes: () => ({
         '/atris/now.md': { hash: 'a', size: 1 },
       }),
     });
+    fs.writeFileSync(path.join(dir, 'latin1.txt'), Buffer.from([0xe9]));
     const result = await collectCloudOrphans(dir, 'example-co', deps);
     assert.deepEqual(result.orphanPaths, ['/atris/wiki/orphan.md']);
     assert.equal(result.localCount, 1);
-    assert.equal(result.cloudCount, 2);
+    assert.equal(result.cloudCount, 3);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

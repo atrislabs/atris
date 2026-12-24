@@ -116,7 +116,8 @@ async function collectCloudOrphans(cwd, slug, deps = {}) {
   }
   const orphanPaths = [];
   for (const p of cloudPaths) {
-    if (!localFiles[p]) {
+    // The local scan skips files that are not plain UTF-8 text. They are still here.
+    if (!localFiles[p] && !fs.existsSync(path.join(cwd, p))) {
       orphanPaths.push(p);
     }
   }
