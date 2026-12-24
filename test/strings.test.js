@@ -76,6 +76,11 @@ test('scan -> variants -> term -> check round trip (path mode)', () => {
     assert.equal(check(['.']), 1, 'banned term present -> exit 1');
     fs.writeFileSync(path.join(dir, 'b.tsx'), '<button>Add to blocklist</button>\n');
     assert.equal(check(['.']), 0, 'after fix -> clean');
+    term(['--ban', 'café', '--prefer', 'coffee bar']);
+    fs.writeFileSync(path.join(dir, 'c.md'), 'cafés\n');
+    assert.equal(check(['.']), 0, 'another word');
+    fs.writeFileSync(path.join(dir, 'c.md'), 'the Café is open\n');
+    assert.equal(check(['.']), 1, 'a term that ends in an accent is found');
     assert.deepEqual([check(['srcc']), scan(['srcc']), loadRegistry().strings.length > 0], [2, 2, true], 'a typo is not clean and wipes nothing');
   } finally {
     console.log = log;

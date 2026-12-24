@@ -234,7 +234,8 @@ function check(argv) {
   }
   const regAbs = path.resolve(process.cwd(), REGISTRY_FILE);
 
-  const matchers = reg.terms.map((t) => ({ ...t, re: new RegExp(`\\b${escapeRegExp(t.ban)}\\b`, 'i') }));
+  // Not \b: it knows a to z only, so "café" or "c++" would never match.
+  const matchers = reg.terms.map((t) => ({ ...t, re: new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(t.ban)}(?![\\p{L}\\p{N}_])`, 'iu') }));
   const findings = [];
   for (const file of files) {
     if (path.resolve(file) === regAbs) continue; // never flag the registry itself
