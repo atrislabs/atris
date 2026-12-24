@@ -212,6 +212,9 @@ test('agents: mcp servers from unpinned packages or plain http', () => {
     f: { command: 'uvx', args: ['mcp-server-git==0.6.2'] },
   } }, null, 2));
   assert.deepStrictEqual(rulesIn(clean), []);
+  const commented = tmp('sa-mcp-');
+  write(commented, '.vscode/mcp.json', '\ufeff{ // ours\n "servers": { "a": { "command": "npx", "args": ["-y", "some-mcp"] }, },\n}');
+  assert.deepStrictEqual(rulesIn(commented), ['mcp-unpinned']);
 });
 
 test('agents: hidden instructions in instruction and skill text', () => {
