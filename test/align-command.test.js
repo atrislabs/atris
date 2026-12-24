@@ -175,6 +175,12 @@ test('--from cloud deletes nothing here when the cloud listing fails', async () 
   cloud = { snapshot: { ok: true, data: { files: [{ path: '/default/a.md' }, { path: '/b.md' }] } } };
   await runAlign(['node', 'atris', 'align', '--fix', '--from', 'cloud'], withBiz);
   assert.deepEqual(fs.readdirSync(withBiz), ['.atris', 'CLAUDE.md']);
+
+  // The local scan skips dot folders, so a cloud one is not a cloud-only extra.
+  writes = [];
+  cloud = { snapshot: { ok: true, data: { files: [{ path: '/CLAUDE.md' }, { path: '/.github/ci.yml' }] } } };
+  await runAlign(['node', 'atris', 'align', '--fix'], withBiz);
+  assert.deepEqual(writes, []);
 });
 
 test.after(() => {

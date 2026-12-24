@@ -37,6 +37,10 @@ const SKIP_DIRS = new Set([
 // this too), so its absence from a listing is no reason to delete it here.
 const isUnlistedByCloud = (p) => path.basename(p) === 'CLAUDE.md';
 
+// Folders and files align leaves alone, on both sides. Skipping one side only
+// makes the other side's copy look like an extra to delete.
+const isSkippedName = (name) => name.startsWith('.') || SKIP_DIRS.has(name);
+
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 /**
@@ -72,8 +76,7 @@ function walkLocal(rootDir) {
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
     catch { return; }
     for (const e of entries) {
-      if (e.name.startsWith('.') && e.name !== '.atris' && e.name !== '.claude') continue;
-      if (SKIP_DIRS.has(e.name)) continue;
+      if (isSkippedName(e.name)) continue;
       if (SKIP_FILES.has(e.name)) continue;
       if (e.name.endsWith('.remote')) continue;
       const full = path.join(dir, e.name);
@@ -119,7 +122,7 @@ async function walkCloud(token, businessId, workspaceId) {
       if (p.endsWith('.remote')) continue;
       // Check skip dirs
       const parts = p.split('/');
-      if (parts.some((part) => SKIP_DIRS.has(part))) continue;
+      if (parts.some(isSkippedName)) continue;
       out[p] = { hash: f.hash || null, size: f.size || 0 };
     }
     // CRITICAL: only return if snapshot actually had files. Empty snapshot is
@@ -159,12 +162,12 @@ async function walkCloud(token, businessId, workspaceId) {
     for (const entry of entries) {
       const name = entry.name || '';
       const fullPath = dirPath ? `${dirPath}/${name}` : name;
+      if (isSkippedName(name)) continue;
       if (entry.type === 'file') {
         if (SKIP_FILES.has(name)) continue;
         if (name.endsWith('.remote')) continue;
         out[fullPath] = { hash: entry.hash || null, size: entry.size || 0 };
       } else if (entry.type === 'dir') {
-        if (SKIP_DIRS.has(name)) continue;
         await walk(fullPath, depth + 1);
       }
     }
