@@ -382,6 +382,10 @@ test('vaultAndCleanCheckout creates sliced refs, quarantines secrets/fat, resets
     assert.deepEqual(envRestored.quarantinedRestored, ['.env']);
     assert.equal(fs.readFileSync(path.join(root, '.env'), 'utf8'), 'SECRET=12345\n');
 
+    // Once ignored, git no longer reports it. It still must not be overwritten.
+    fs.appendFileSync(path.join(root, '.git/info/exclude'), '.env\n');
+    assert.deepEqual(restoreFromVault(root, { vaultId: out.vaultId, paths: ['.env'], dryRun: true, quarantineRoot }).conflicts, ['.env']);
+
     // Restore into isolated worktree (with injected createWorktree)
     const wtTarget = path.join(worktreeBase, 'wt-1');
     const wtRestore = restoreFromVault(root, {
