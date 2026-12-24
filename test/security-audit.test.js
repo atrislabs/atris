@@ -291,6 +291,18 @@ test('needs_validation carries no severity and lands in its own report', () => w
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
 
+test('a lead that waits on the owner outlives a quick run and a run of another folder', () => withHome(async () => {
+  const root = makeRepo();
+  const run = async (o) => {
+    const { dir, meta } = await audit.runAudit({ root, profile: 'standard', runJobs: fakeEngines([], { verdict: 'needs_validation' }), ...o });
+    return [meta.counts.needs_validation, JSON.parse(fs.readFileSync(path.join(dir, 'carried-pending.json'), 'utf8')).length];
+  };
+  assert.deepStrictEqual(await run({}), [1, 0]);
+  assert.deepStrictEqual(await run({ profile: 'quick', runJobs: async (jobs) => jobs.map(() => ({ ok: false })) }), [1, 0]);
+  assert.deepStrictEqual(await run({ scope: ['lib/files.js'] }), [0, 1]);
+  assert.deepStrictEqual(await run({}), [1, 0]);
+}));
+
 test('second run skips unchanged covered areas and keeps the unchanged old finding without a call', () => withHome(async () => {
   const root = makeRepo();
   try {
