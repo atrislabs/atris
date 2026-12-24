@@ -125,11 +125,16 @@ test('the loop stops for money, for asks, and when nothing usable is proposed', 
   asking.append({ campaign_id: 'cmp-loop', type: 'mission_proposed', actor: 'builder', data: { mission_id: 'm-email', member: 'builder', objective: 'Email the customer' } });
   asking.append({ campaign_id: 'cmp-loop', type: 'mission_claimed', actor: 'builder', data: { mission_id: 'm-email', claim_key: 'email the customer' } });
   asking.append({ campaign_id: 'cmp-loop', type: 'ask_opened', actor: 'builder', data: { ask_id: 'a1', question: 'Email the customer?', mission_id: 'm-email' } });
-  const loopAsk = makeLoop('/x', {}, { store: asking, cli: async () => ({ code: 0 }), log: () => {}, skipReconcile: true, judge: () => ({ passed: false }), ask: async () => ({ ok: true, text: '[]' }) });
+  const sent = [];
+  const loopAsk = makeLoop('/x', {}, { store: asking, cli: async (args) => { sent.push(args[2]); return { code: 0 }; }, log: () => {}, skipReconcile: true, judge: () => ({ passed: false }), ask: async () => ({ ok: true, text: '[]' }) });
   assert.equal((await loopAsk.run('cmp-loop')).reason, 'needs you: 1 open ask');
   for (const [type, data] of [['mission_proposed', { objective: 'Write docs' }], ['mission_claimed', { claim_key: 'docs' }]]) asking.append({ campaign_id: 'cmp-loop', type, actor: 'builder', data: { mission_id: 'm-docs', ...data } });
   for (let i = 0; i < 2; i++) await loopAsk.step('cmp-loop');
   assert.deepEqual(getCampaign(asking, 'cmp-loop').missions.map((m) => m.status), ['claimed', 'ended'], 'a held mission stays put while other work runs');
+  asking.append({ campaign_id: 'cmp-loop', type: 'ask_answered', actor: 'human:keshav', data: { ask_id: 'a1', answer: 'no, wait until Friday' } });
+  for (let i = 0; i < 2; i++) await loopAsk.step('cmp-loop');
+  assert.ok(sent.some((objective) => /^Email the customer .*answered "no, wait until Friday"/.test(objective)), 'the mission is told the answer');
+  assert.match(require('../lib/campaign-feed').wordsForPlanning(asking, 'cmp-loop'), /Email the customer\? Answer: no, wait until Friday/);
 
   const empty = campaign(10);
   const loopEmpty = makeLoop('/x', {}, { store: empty, cli: async () => ({ code: 0 }), log: () => {}, skipReconcile: true, judge: () => ({ passed: false, summary: 'no' }), ask: async () => ({ ok: true, text: 'I am not sure.' }) });
