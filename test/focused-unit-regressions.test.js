@@ -18287,3 +18287,350 @@ test('does not change the task it is given', () => {
   assert.deepStrictEqual(task, copy);
 });
 }
+
+// ---- test/mission-round-limit-says-so.test.js ----
+{
+// Seen 2026-11-17: three 3-hour runs stopped at 36 rounds after about 1.5 hours, still read
+// "running", and nothing said why. A run ended by its round limit with time left says so.
+const { roundLimitEnding } = require('../commands/mission');
+
+test('a run the round limit ends with time left says how many rounds and minutes', () => {
+  const early = roundLimitEnding('max-ticks-reached', 10800, 5580, 36);
+  assert.deepEqual({ rounds: early.rounds, minutes_left: early.minutes_left }, { rounds: 36, minutes_left: 87 });
+  assert.equal(early.line, 'Stopped early: the round limit (36) was reached with 87 minutes of the time left.');
+});
+
+test('a run that used its time, or ended for another reason, adds nothing', () => {
+  assert.equal(roundLimitEnding('max-ticks-reached', 10800, 10770, 36), null, 'under a minute left is the time running out');
+  assert.equal(roundLimitEnding('paused', 10800, 600, 3), null);
+  assert.equal(roundLimitEnding('max-ticks-reached', null, 600, 1), null, 'a run with no time limit');
+});
+}
+
+// ---- test/activate-wiki-line.test.js ----
+{
+const { wikiHealthSentence } = require('../commands/activate');
+
+test('says nothing when there is no wiki', () => {
+  assert.strictEqual(wikiHealthSentence(null), null);
+});
+
+test('says nothing when the wiki is healthy', () => {
+  assert.strictEqual(wikiHealthSentence({ bullets: ['- 26 pages compiled'] }), null);
+});
+
+test('surfaces one plain sentence when pages are stale, quoting no paths', () => {
+  const line = wikiHealthSentence({ bullets: ['- 3 stale pages: atris/wiki/systems/atris-cli.md'] });
+  assert.ok(line && /wiki/.test(line) && /loop wiki/.test(line));
+  assert.ok(!line.includes('.md'), 'must not leak paths to the operator');
+});
+
+test('orphan pages also count as needing attention', () => {
+  const line = wikiHealthSentence({ bullets: ['- 1 orphan page'] });
+  assert.ok(line && /loop wiki/.test(line));
+});
+}
+
+// ---- test/fleet-ship-module-not-found.test.js ----
+{
+const { shipWithRetry, shipFailureDetail } = require('../lib/fleet');
+
+const LOADER_STACK = [
+  "node:internal/modules/cjs/loader:1899",
+  "Error: Cannot find module '/Users/x/arena/atris-cli/lib/voice-gate.js'",
+  "    at Module._resolveFilename (node:internal/modules/cjs/loader:1899:10)",
+  "    at Module.load (node:internal/modules/cjs/loader:1469:32)",
+].join('\n');
+
+test('a transient module-not-found ship is retried once and can succeed', () => {
+  const calls = [];
+  const cli = () => {
+    calls.push(1);
+    return calls.length === 1
+      ? { status: 1, stdout: '', stderr: LOADER_STACK }
+      : { status: 0, stdout: 'done: worktree shipped', stderr: '' };
+  };
+  const shipped = shipWithRetry(cli, ['worktree', 'ship'], '/tmp');
+  assert.strictEqual(calls.length, 2, 'retried exactly once');
+  assert.strictEqual(shipped.status, 0);
+});
+
+test('a normal ship failure is not retried', () => {
+  const calls = [];
+  const cli = () => { calls.push(1); return { status: 1, stdout: '', stderr: 'rebase conflict' }; };
+  shipWithRetry(cli, ['worktree', 'ship'], '/tmp');
+  assert.strictEqual(calls.length, 1);
+});
+
+test('failure detail always names the missing module, even when clipping would drop it', () => {
+  const padding = 'x'.repeat(2000);
+  const shipped = { status: 1, stderr: `${LOADER_STACK}\n${padding}`, stdout: '', retried_module_not_found: true };
+  const detail = shipFailureDetail(shipped, { head: 40, tail: 40 });
+  assert.match(detail, /Cannot find module '\/Users\/x\/arena\/atris-cli\/lib\/voice-gate\.js'/);
+  assert.match(detail, /persisted after one retry/);
+});
+}
+
+// ---- test/fleet-denied-tags.test.js ----
+{
+const { DENIED_TAGS, isSafeLane, protectedLaneOfTask, staffFlight } = require('../lib/fleet');
+
+test('money and payments tags are denied lanes, same as billing', () => {
+  for (const tag of ['money', 'payments', 'billing']) {
+    assert.ok(DENIED_TAGS.includes(tag), `${tag} must be a denied lane`);
+  }
+});
+
+// Landing and the ship gate ask protectedLaneOfTask, which also reads the tags a
+// task was imported with from TODO.md (metadata.todo_tags). Staffing has to ask the
+// same function, or the fleet builds a task it can then never merge.
+test('a task protected only through metadata.todo_tags is not a safe lane', () => {
+  const base = {
+    display_id: 'CLI-902',
+    status: 'open',
+    title: 'Wire up the widget in commands/widget.js. Done: it renders. Check: node --test test/widget.test.js.',
+  };
+  // Control: with no tags the task is a safe lane and gets staffed.
+  assert.equal(isSafeLane(base), true);
+  assert.equal(staffFlight([base], { slots: 3 }).length, 1);
+
+  // The lane lives only in todo_tags, none of the task's own tag fields.
+  for (const [todoTags, lane] of [
+    [['security'], 'security'],
+    [['Deploy'], 'deploy'],
+    [[' billing '], 'billing'],
+    [['docs', 'payments'], 'payments'],
+  ]) {
+    const task = { ...base, tag: 'code', metadata: { todo_tags: todoTags } };
+    assert.equal(protectedLaneOfTask(task), lane, `landing protects ${JSON.stringify(todoTags)}`);
+    assert.equal(isSafeLane(task), false, `${JSON.stringify(todoTags)} must not be a safe lane`);
+    assert.equal(staffFlight([task], { slots: 3 }).length, 0, `${JSON.stringify(todoTags)} must not be staffed`);
+  }
+
+  // todo_tags that name no protected lane leave the task staffable.
+  const docs = { ...base, tag: 'code', metadata: { todo_tags: ['docs', 'cleanup'] } };
+  assert.equal(protectedLaneOfTask(docs), null);
+  assert.equal(isSafeLane(docs), true);
+  assert.equal(staffFlight([docs], { slots: 3 }).length, 1);
+
+  // Empty or missing todo_tags change nothing and never crash the pick.
+  for (const todoTags of [[], null, undefined]) {
+    const task = { ...base, metadata: { todo_tags: todoTags } };
+    assert.equal(protectedLaneOfTask(task), null, `todo_tags ${JSON.stringify(todoTags)} is not a lane`);
+    assert.equal(isSafeLane(task), true);
+  }
+  assert.equal(isSafeLane({ ...base, metadata: {} }), true);
+
+  // The human-hold rule still applies on top, whatever the lane.
+  assert.equal(isSafeLane({ ...base, metadata: { tags: ['needs-human'], todo_tags: ['docs'] } }), false);
+});
+}
+
+// ---- test/autopilot-shared-checkout.test.js ----
+{
+const { buildPrompt } = require('../commands/autopilot');
+
+// T35a (endgame loop-self-repair): lesson 39 — a concurrent tick's `git reset`
+// destroyed a sibling repo's uncommitted work. The do-phase prompt must carry
+// the shared-checkout git-safety contract (COORDINATION.md Rule 4): sibling-repo
+// edits ride per-tick worktrees, destructive git on the shared checkout is
+// forbidden. The benchmark do prompt never commits, so it stays contract-free.
+
+const WORKTREE_INSTRUCTION = /atris worktree start[\s\S]*atris worktree ship/;
+const FORBIDDEN_COMMANDS = ['git reset', 'git checkout --', 'git clean', 'stash'];
+
+function assertContract(prompt, variant) {
+  assert.match(prompt, /Read in place for questions.*Reuse your own assigned copy/);
+  assert.match(
+    prompt,
+    WORKTREE_INSTRUCTION,
+    `${variant} do prompt must route sibling-repo edits through atris worktree start/ship`
+  );
+  assert.match(
+    prompt,
+    /COORDINATION\.md Rule 4/,
+    `${variant} do prompt must cite COORDINATION.md Rule 4`
+  );
+  for (const cmd of FORBIDDEN_COMMANDS) {
+    assert.ok(
+      prompt.includes(cmd),
+      `${variant} do prompt must forbid "${cmd}" on the shared checkout`
+    );
+  }
+}
+
+test('default executor do prompt carries the shared-checkout git contract', () => {
+  const prompt = buildPrompt('do', { task: 'fixture task', kind: 'endgame' });
+  assertContract(prompt, 'default executor');
+});
+
+test('self-heal do prompt carries the shared-checkout git contract', () => {
+  const prompt = buildPrompt(
+    'do',
+    { task: 'fixture self-heal', kind: 'self-heal' },
+    {}
+  );
+  assertContract(prompt, 'self-heal');
+});
+
+test('benchmark do prompt stays contract-free (it never commits)', () => {
+  const prompt = buildPrompt(
+    'do',
+    { task: 'fixture benchmark', kind: 'benchmark' },
+    { benchmarkStrategy: 'single' }
+  );
+  assert.doesNotMatch(
+    prompt,
+    WORKTREE_INSTRUCTION,
+    'benchmark do prompt must not instruct worktree usage — it never commits'
+  );
+  assert.ok(
+    !prompt.includes('git reset'),
+    'benchmark do prompt must not carry the destructive-git rule'
+  );
+});
+}
+
+// ---- test/journal-lib.test.js ----
+{
+const journal = require('../lib/journal');
+
+test('timestamps match only when valid and less than five milliseconds apart', () => {
+  const base = '2026-10-23T12:00:00.000Z';
+  assert.strictEqual(journal.isSameTimestamp(base, base), true);
+  assert.strictEqual(journal.isSameTimestamp(base, '2026-10-23T12:00:00.004Z'), true);
+  assert.strictEqual(journal.isSameTimestamp('2026-10-23T12:00:00.004Z', base), true);
+  assert.strictEqual(journal.isSameTimestamp(base, '2026-10-23T12:00:00.005Z'), false);
+  assert.strictEqual(journal.isSameTimestamp(base, 'invalid'), false);
+  assert.strictEqual(journal.isSameTimestamp('', base), false);
+  assert.strictEqual(journal.isSameTimestamp(base, null), false);
+});
+
+test('content hashing uses SHA-256 and normalizes CRLF line endings', () => {
+  assert.strictEqual(journal.computeContentHash('abc'),
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  assert.strictEqual(journal.computeContentHash('one\r\ntwo\r\n'),
+    journal.computeContentHash('one\ntwo\n'));
+  assert.notStrictEqual(journal.computeContentHash('one\ntwo'),
+    journal.computeContentHash('one\ntwo\n'));
+  for (const value of [undefined, null, 42, {}, []]) {
+    assert.strictEqual(journal.computeContentHash(value), null);
+  }
+});
+
+test('journal parsing retains headings, preamble, and nested headings', () => {
+  assert.deepStrictEqual(journal.parseJournalSections(
+    '# Daily log\n\n## Notes\nA note\n### Detail\nMore\n## Inbox\nAn idea\n'
+  ), {
+    __header__: '# Daily log\n\n',
+    Notes: '## Notes\nA note\n### Detail\nMore\n',
+    Inbox: '## Inbox\nAn idea\n',
+  });
+  assert.deepStrictEqual(journal.parseJournalSections(''), { __header__: '' });
+});
+
+test('reconstruction puts standard sections before custom sections', () => {
+  assert.strictEqual(journal.reconstructJournal({
+    Custom: 'custom\n',
+    Inbox: 'inbox\n',
+    Notes: 'notes\n',
+    __header__: 'header\n',
+    Handoff: 'handoff\n',
+  }), 'header\nhandoff\nnotes\ninbox\ncustom\n');
+  assert.strictEqual(journal.reconstructJournal({}), '');
+});
+
+test('merge keeps unique sections and flags differing shared sections', () => {
+  const local = { Notes: 'local note', Backlog: 'local task', Inbox: 'same' };
+  const remote = { Notes: 'remote note', Handoff: 'remote handoff', Inbox: 'same' };
+  const localBefore = { ...local };
+  const remoteBefore = { ...remote };
+  assert.deepStrictEqual(journal.mergeSections(local, remote), {
+    merged: {
+      Notes: 'local note', Backlog: 'local task', Inbox: 'same', Handoff: 'remote handoff',
+    },
+    conflicts: ['Notes'],
+  });
+  assert.deepStrictEqual(local, localBefore);
+  assert.deepStrictEqual(remote, remoteBefore);
+});
+
+test('merge prefers local edits without conflict when the known remote hash matches', () => {
+  const local = { Notes: 'local edit' };
+  const remote = { Notes: 'previous note' };
+  const knownHash = journal.computeContentHash(journal.reconstructJournal(remote));
+  assert.deepStrictEqual(journal.mergeSections(local, remote, knownHash), {
+    merged: { Notes: 'local edit' }, conflicts: [],
+  });
+  assert.deepStrictEqual(journal.mergeSections(local, remote, 'stale hash'), {
+    merged: { Notes: 'local edit' }, conflicts: ['Notes'],
+  });
+});
+}
+
+// ---- test/task-projection-missions.test.js ----
+{
+const { projectionMissions, projectionWishes } = require('../commands/task');
+
+function tempWorkspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'projection-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('empty or missing stores yield empty arrays, never a throw', (t) => {
+  const root = tempWorkspace(t);
+  assert.deepStrictEqual(projectionMissions(root), []);
+  assert.deepStrictEqual(projectionWishes(root), []);
+});
+
+test('an active mission reaches the projection with dashboard fields', (t) => {
+  const root = tempWorkspace(t);
+  const dir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'missions.jsonl'), JSON.stringify({
+    schema: 'atris.mission.v1',
+    id: 'mission-test-abc',
+    objective: 'prove the dashboard sees live work',
+    status: 'ready',
+    owner: 'task-planner',
+    runner: 'claude',
+    cadence: 'manual',
+    lane: 'workspace',
+    next_action: 'first tick',
+    last_tick_at: null,
+    created_at: '2026-07-25T00:00:00.000Z',
+    updated_at: '2026-07-25T00:00:00.000Z',
+  }) + '\n');
+  const missions = projectionMissions(root);
+  assert.strictEqual(missions.length, 1);
+  const m = missions[0];
+  assert.strictEqual(m.id, 'mission-test-abc');
+  assert.strictEqual(m.status, 'ready');
+  assert.strictEqual(m.owner, 'task-planner');
+  assert.strictEqual(m.runner, 'claude');
+  assert.strictEqual(m.next_action, 'first tick');
+});
+
+test('stale completed missions are excluded, open wishes included and closed ones dropped', (t) => {
+  const root = tempWorkspace(t);
+  const dir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'missions.jsonl'), JSON.stringify({
+    schema: 'atris.mission.v1', id: 'mission-old-done', objective: 'ancient history',
+    status: 'complete', updated_at: '2026-01-01T00:00:00.000Z', created_at: '2026-01-01T00:00:00.000Z',
+  }) + '\n');
+  assert.deepStrictEqual(projectionMissions(root), []);
+
+  const events = [
+    { id: 'wish-open-1', n: 1, ts: '2026-07-25T00:00:00.000Z', text: 'an open wish', status: 'captured' },
+    { id: 'wish-closed-1', n: 2, ts: '2026-07-25T00:00:00.000Z', text: 'a closed wish', status: 'captured' },
+    { id: 'wish-closed-1', n: 2, ts: '2026-07-25T01:00:00.000Z', text: 'a closed wish', status: 'closed' },
+  ];
+  fs.writeFileSync(path.join(dir, 'wishes.jsonl'), events.map(e => JSON.stringify(e)).join('\n') + '\n');
+  const wishes = projectionWishes(root);
+  const ids = wishes.map(w => w.id);
+  assert.ok(ids.includes('wish-open-1'), 'open wish present');
+  assert.ok(!ids.includes('wish-closed-1'), 'closed wish dropped');
+});
+}

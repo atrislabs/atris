@@ -19172,3 +19172,335 @@ test('approving a waiting wish preserves its unanswered question', (t) => {
   assert.match(lines.join('\n'), /\baudience\b/);
 });
 }
+
+// ---- test/push-delete-safety.test.js ----
+{
+const { isMassDeletePlan, parsePushTimeoutSec } = require('../commands/push');
+
+test('mass delete safety allows small explicit deletes', () => {
+  assert.equal(isMassDeletePlan({
+    deletedPaths: ['/wiki/old.md'],
+    filesToPush: [],
+    unchangedCount: 20,
+  }), false);
+});
+
+test('mass delete safety blocks local-folder-wipe-shaped plans', () => {
+  assert.equal(isMassDeletePlan({
+    deletedPaths: Array.from({ length: 12 }, (_, i) => `/wiki/page-${i}.md`),
+    filesToPush: [],
+    unchangedCount: 0,
+  }), true);
+});
+
+test('mass delete safety blocks large cleanup even with surviving files', () => {
+  assert.equal(isMassDeletePlan({
+    deletedPaths: Array.from({ length: 25 }, (_, i) => `/wiki/page-${i}.md`),
+    filesToPush: [{ path: '/wiki/new.md', content: '' }],
+    unchangedCount: 40,
+  }), true);
+});
+
+test('push timeout parser supports equals and space forms', () => {
+  assert.equal(parsePushTimeoutSec(['node', 'atris', 'push', 'example-co', '--timeout=240']), 240);
+  assert.equal(parsePushTimeoutSec(['node', 'atris', 'push', 'example-co', '--timeout', '180']), 180);
+});
+
+test('push timeout parser clamps unsafe values', () => {
+  assert.equal(parsePushTimeoutSec(['node', 'atris', 'push', 'example-co', '--timeout=1']), 5);
+  assert.equal(parsePushTimeoutSec(['node', 'atris', 'push', 'example-co', '--timeout=999']), 300);
+  assert.equal(parsePushTimeoutSec(['node', 'atris', 'push', 'example-co', '--timeout=bad'], 120), 120);
+});
+}
+
+// ---- test/youtube-core.test.js ----
+{
+const youtubeCore = require('../lib/youtube-core');
+const youtubeCmd = require('../commands/youtube');
+
+test('youtube-core exports shared youtube helpers and re-exports match commands/youtube', () => {
+  assert.equal(typeof youtubeCore.videoIdFromUrl, 'function');
+  assert.equal(typeof youtubeCore.looksLikeYoutubeUrl, 'function');
+  assert.equal(typeof youtubeCore.parseNotesArgs, 'function');
+  assert.equal(typeof youtubeCore.parseTeachArgs, 'function');
+  assert.equal(typeof youtubeCore.parseSearchArgs, 'function');
+  assert.equal(typeof youtubeCore.extractTeachNumbers, 'function');
+  assert.equal(typeof youtubeCore.extractTeachMechanisms, 'function');
+  assert.equal(typeof youtubeCore.fileTeachExperiment, 'function');
+  assert.equal(youtubeCmd.parseNotesArgs, youtubeCore.parseNotesArgs);
+  assert.equal(youtubeCmd.parseTeachArgs, youtubeCore.parseTeachArgs);
+  assert.equal(youtubeCmd.parseSearchArgs, youtubeCore.parseSearchArgs);
+});
+
+test('youtube-core videoIdFromUrl and looksLikeYoutubeUrl handle standard and embed URLs', () => {
+  assert.equal(youtubeCore.videoIdFromUrl('https://www.youtube.com/watch?v=dQw4w9WgXcQ#t=10s'), 'dQw4w9WgXcQ');
+  assert.equal(youtubeCore.videoIdFromUrl('https://youtu.be/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(youtubeCore.videoIdFromUrl('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'), 'dQw4w9WgXcQ');
+  assert.equal(youtubeCore.looksLikeYoutubeUrl('https://youtu.be/dQw4w9WgXcQ'), true);
+  assert.equal(youtubeCore.looksLikeYoutubeUrl('claude'), false);
+});
+
+test('youtube-core parseNotesArgs and parseSearchArgs normalize flags cleanly', () => {
+  const notes = youtubeCore.parseNotesArgs(['https://youtu.be/dQw4w9WgXcQ', '--save', '--json']);
+  assert.equal(notes.save, true);
+  assert.equal(notes.json, true);
+  assert.deepEqual(notes.urls, ['https://youtu.be/dQw4w9WgXcQ']);
+
+  const search = youtubeCore.parseSearchArgs(['context window', '--limit', '3', '--paid']);
+  assert.equal(search.query, 'context window');
+  assert.equal(search.limit, 3);
+  assert.equal(search.paid, true);
+});
+}
+
+// ---- test/verify-map-prefix-coverage.test.js ----
+{
+const { mapCoverage, isPathCovered, normalizeMapPath } = require('../commands/verify');
+
+const COMPACT_MAP = `
+# MAP
+
+| Area | Where |
+|------|-------|
+| Routers | \`backend/routers/\` |
+| Services | \`backend/services\` |
+| Entry point | \`backend/main.py\` |
+
+Frontend work lives in web/src/components/.
+`;
+
+// The map names backend/services without a slash, so the repo decides it is a directory.
+const isDirectory = (p) => p === 'backend/services' || p === 'web/src/components';
+const compactCoverage = mapCoverage(COMPACT_MAP, isDirectory);
+
+test('exact file paths in the map count as documented', () => {
+  assert.equal(isPathCovered('backend/main.py', compactCoverage), true);
+});
+
+test('a directory named in the map covers the files under it', () => {
+  assert.equal(isPathCovered('backend/routers/event_tickets_router.py', compactCoverage), true);
+});
+
+test('coverage reaches nested subdirectories too', () => {
+  assert.equal(isPathCovered('backend/routers/admin/billing_router.py', compactCoverage), true);
+});
+
+test('files in an unmapped area are still flagged', () => {
+  assert.equal(isPathCovered('workers/queue_drain.py', compactCoverage), false);
+  assert.equal(isPathCovered('backend_extras/thing.py', compactCoverage), false);
+});
+
+test('directory entries work with or without a trailing slash', () => {
+  // backend/routers/ carries the slash; backend/services relies on the repo check.
+  assert.equal(isPathCovered('backend/routers/tickets.py', compactCoverage), true);
+  assert.equal(isPathCovered('backend/services/billing.py', compactCoverage), true);
+  // Plain prose paths are picked up as well.
+  assert.equal(isPathCovered('web/src/components/Button.tsx', compactCoverage), true);
+});
+
+test('a mapped file never acts as a directory prefix', () => {
+  assert.equal(isPathCovered('backend/main_extra.py', compactCoverage), false);
+  assert.equal(isPathCovered('backend/main.pyc', compactCoverage), false);
+});
+
+test('a directory only covers what is beneath it, not itself as a file', () => {
+  const coverage = mapCoverage('`backend/routers/`', () => false);
+  assert.equal(isPathCovered('backend/routers/', coverage), false);
+  assert.equal(isPathCovered('backend/routers', coverage), false);
+});
+
+test('non-path noise in the map is ignored', () => {
+  const coverage = mapCoverage('run `atris task claim <id>` and see https://example.com/docs/x.py', () => false);
+  assert.equal(coverage.dirs.length, 0);
+  assert.equal(isPathCovered('docs/x.py', coverage), false);
+});
+
+test('leading ./ and trailing prose punctuation are trimmed', () => {
+  assert.equal(normalizeMapPath('./backend/routers/'), 'backend/routers/');
+  assert.equal(normalizeMapPath('atris/MAP.md.'), 'atris/MAP.md');
+  assert.equal(normalizeMapPath('  '), null);
+  assert.equal(normalizeMapPath('two words'), null);
+});
+}
+
+// ---- test/self-heal-prompt.test.js ----
+{
+const { buildPrompt } = require('../commands/autopilot');
+
+const LESSON = '- **[2026-03-05] inbox-parser-eats-hr-separator** — fail — `commands/autopilot.js:116` filters inbox bullets with `startsWith(\'-\')`, treats `---` as a bullet.';
+
+test('self-heal plan prompt carries the lesson line', () => {
+  const prompt = buildPrompt(
+    'plan',
+    {
+      task: 'Fix unresolved fail lesson: inbox-parser-eats-hr-separator',
+      kind: 'self-heal',
+      lessonLine: LESSON,
+      lessonSlug: 'inbox-parser-eats-hr-separator'
+    }
+  );
+
+  assert.match(prompt, /Unresolved fail lesson:/, 'should include lesson header');
+  assert.match(prompt, /inbox-parser-eats-hr-separator/, 'should include lesson slug');
+  assert.match(prompt, /commands\/autopilot\.js:116/, 'should preserve file:line ref from lesson');
+  assert.match(prompt, /Self-heal task:/, 'should label as self-heal');
+  assert.match(prompt, /planner only/i, 'should tell planner not to fix in this phase');
+});
+
+test('self-heal do prompt carries the lesson and commit slug', () => {
+  const prompt = buildPrompt(
+    'do',
+    {
+      task: 'Fix unresolved fail lesson: inbox-parser-eats-hr-separator',
+      kind: 'self-heal',
+      lessonLine: LESSON,
+      lessonSlug: 'inbox-parser-eats-hr-separator'
+    }
+  );
+
+  assert.match(prompt, /Unresolved fail lesson:/);
+  assert.match(prompt, /commands\/autopilot\.js:116/);
+  assert.match(prompt, /fix: inbox-parser-eats-hr-separator/, 'commit message should carry slug');
+  assert.match(prompt, /smallest change/i);
+  assert.match(prompt, /Verify command/i);
+});
+
+test('self-heal prompts degrade gracefully without lessonLine', () => {
+  const plan = buildPrompt('plan', { task: 'Fix something', kind: 'self-heal' });
+  const doP = buildPrompt('do', { task: 'Fix something', kind: 'self-heal' });
+
+  assert.doesNotMatch(plan, /Unresolved fail lesson:/, 'omits header when no lessonLine');
+  assert.doesNotMatch(doP, /Unresolved fail lesson:/);
+  assert.match(plan, /Self-heal task:/);
+  assert.match(doP, /fix: self-heal/, 'fallback commit slug when no lessonSlug');
+});
+
+test('non-self-heal kind does not get self-heal language', () => {
+  const prompt = buildPrompt(
+    'plan',
+    { task: 'Do something generic', kind: 'backlog' }
+  );
+  assert.doesNotMatch(prompt, /Self-heal task:/);
+  assert.doesNotMatch(prompt, /Unresolved fail lesson:/);
+});
+}
+
+// ---- test/worktree-start-duplicate-guard.test.js ----
+{
+const {
+  collidingFlights,
+  describeFlightAge,
+  flightStampMs,
+  parseAgentFlightName,
+  taskTokens,
+} = require('../commands/worktree');
+
+test('flight names split into owner, task slug, and stamp', () => {
+  const flight = parseAgentFlightName('codex/cursor-map-shrink-freshness-20260809-175253');
+  assert.equal(flight.owner, 'cursor');
+  assert.equal(flight.taskSlug, 'map-shrink-freshness');
+  assert.equal(flight.stamp, '20260809-175253');
+  assert.equal(flight.stampMs, Date.UTC(2026, 7, 9, 17, 52, 53));
+  assert.deepEqual(flight.tokens, ['map', 'shrink', 'freshness']);
+});
+
+test('non-agent and malformed names are not flights', () => {
+  assert.equal(parseAgentFlightName('master'), null);
+  assert.equal(parseAgentFlightName('feature/map-rewrite-20260809-175253'), null);
+  assert.equal(parseAgentFlightName('codex/cursor-map-rewrite'), null);
+  assert.equal(parseAgentFlightName('codex/cursor-map-rewrite-20261399-175253'), null);
+  // Owner but no task words left to compare.
+  assert.equal(parseAgentFlightName('codex/cursor-20260809-175253'), null);
+});
+
+test('stamps parse as UTC and reject junk', () => {
+  assert.equal(flightStampMs('20260101-000000'), Date.UTC(2026, 0, 1, 0, 0, 0));
+  assert.equal(flightStampMs('2026-08-09'), null);
+  assert.equal(flightStampMs(''), null);
+});
+
+test('stopwords drop out of task tokens', () => {
+  assert.deepEqual(taskTokens('fix the atris cli map rewrite'), ['map', 'rewrite']);
+  assert.deepEqual(taskTokens('Add a new task for the repo'), []);
+  assert.deepEqual(taskTokens('billing-refund-bug'), ['billing', 'refund', 'bug']);
+});
+
+test('only the same task slug is a collision', () => {
+  const flights = [
+    parseAgentFlightName('codex/cursor-map-shrink-freshness-20260809-175253'),
+    parseAgentFlightName('codex/claude-billing-refund-bug-20260809-180000'),
+    parseAgentFlightName('codex/cursor-dispatch-cli-900-20260809-181000'),
+  ];
+  assert.deepEqual(
+    collidingFlights(flights, 'dispatch-cli-900').map((f) => f.taskSlug),
+    ['dispatch-cli-900']
+  );
+  assert.deepEqual(collidingFlights(flights, 'dispatch-cli-901'), []);
+  assert.deepEqual(collidingFlights(flights, 'map-rewrite'), []);
+  assert.deepEqual(
+    collidingFlights(flights, 'map-shrink-freshness').map((f) => f.taskSlug),
+    ['map-shrink-freshness']
+  );
+});
+
+test('age reads from the embedded stamp', () => {
+  const flight = parseAgentFlightName('codex/cursor-map-rewrite-20260809-120000');
+  assert.equal(describeFlightAge(flight, Date.UTC(2026, 7, 9, 12, 44, 0)), '44m old');
+  assert.equal(describeFlightAge(flight, Date.UTC(2026, 7, 9, 15, 5, 0)), '3h5m old');
+});
+}
+
+// ---- test/default-verifier.test.js ----
+{
+const { resolveDefaultVerifier } = require('../lib/default-verifier');
+
+function tmpRepo() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-default-verifier-'));
+}
+
+// Proven footgun (2026-07-16): a broad suite auto-selected as a mission's
+// default verifier (`npm test`, which here runs backend/scripts/test_fast.sh)
+// fails without its env and killed missions after two ticks. Callers that
+// FREEZE a mission default must opt out of broad-suite detection.
+test('mission-lane default (allowBroadSuite:false) never freezes a broad suite', () => {
+  const root = tmpRepo();
+  try {
+    fs.writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ scripts: { test: 'bash scripts/test_fast.sh' } }),
+    );
+    fs.mkdirSync(path.join(root, 'test'));
+    // With broad suites allowed (fleet/wish default) it would pick npm test...
+    assert.equal(resolveDefaultVerifier(root), 'npm test');
+    // ...but the mission lane must fall back to the always-safe check.
+    assert.equal(resolveDefaultVerifier(root, { allowBroadSuite: false }), 'git diff --check');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Default behavior (no opts) is unchanged so fleet/wish keep the suite.
+test('default behavior still prefers a declared test suite', () => {
+  const root = tmpRepo();
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } }));
+    assert.equal(resolveDefaultVerifier(root), 'npm test');
+    fs.rmSync(path.join(root, 'package.json'));
+    fs.mkdirSync(path.join(root, 'test'));
+    assert.equal(resolveDefaultVerifier(root), 'node --test');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// A repo with no suite always lands on the safe baseline, both modes.
+test('no suite present yields git diff --check in both modes', () => {
+  const root = tmpRepo();
+  try {
+    assert.equal(resolveDefaultVerifier(root), 'git diff --check');
+    assert.equal(resolveDefaultVerifier(root, { allowBroadSuite: false }), 'git diff --check');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
