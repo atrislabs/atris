@@ -357,7 +357,7 @@ async function runStore(ctx) {
       log(`${S.plural(total, 'person matches', 'people match')} "${query}"${which ? ` (${which})` : ''}.`);
       if (people.length) for (const line of ctx.view.tableLines(tableRows(people))) log(line);
       else log(`No one past ${args.offset}. Try a smaller --offset.`);
-      if (args.offset === 0 && total > people.length) log(`Showing ${people.length} of ${total}.${flags.all ? '' : ' Add --all for every match.'}`);
+      if (args.offset === 0 && total > people.length && !flags.all) log(`Showing ${people.length} of ${total}. Add --all for every match.`);
       else pageFoot(total, people.length, args.offset);
     }
     if (hint) err(hint);

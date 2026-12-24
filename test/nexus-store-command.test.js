@@ -264,6 +264,8 @@ test('find uses the q filter, 25 at a time, and 200 with --all', async () => {
   assert.match(out, /Bo Example\s+Example Inc\s+One intro$/m, 'Found is where every card starts, so it is left blank');
   await run(['find', 'example', '--all'], server);
   assert.equal(server.state.calls[1].body.limit, 200);
+  const past = await run(['find', 'example', '--all'], { request: async () => ({ ok: true, data: { total: 201, people: Array.from({ length: 200 }, () => ({ name: 'Bo' })) } }) });
+  assert.match(past.out, /Add --offset 200 for the next page\.$/, 'more than one page of matches says how to see the rest');
 });
 
 test('note adds a touch of kind note, then updates the note keeping what was there', async () => {
