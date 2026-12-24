@@ -350,10 +350,15 @@ test('flow sessions persist to disk, support beats/undo/review and export Writte
   assert.deepEqual(rev.notes, ['Give one concrete example.']);
   assert.match(rev.nextMove, /exact moment/);
 
+  const draftFile = path.join(root, 'atris', 'writing', 'why-neon-matters', 'draft.md');
+  fs.writeFileSync(draftFile, 'typed by hand\n');
   const locked = await writer1.runFlowTurn('lock it', flow, { cwd: root, persist: true, stageRunner: runner });
   assert.equal(locked.ok, true);
-  assert.ok(fs.existsSync(path.join(root, 'atris', 'writing', 'why-neon-matters', 'flow.json')));
-  assert.ok(fs.existsSync(path.join(root, 'atris', 'writing', 'why-neon-matters', 'draft.md')));
+  assert.equal(fs.readFileSync(draftFile, 'utf8'), 'typed by hand\n');
+  assert.equal(fs.readFileSync(draftFile.replace('draft.md', 'flow-draft.md'), 'utf8').trim(), locked.output);
+  const same = writer1.createFlowSession('Why Neon Matters');
+  await writer1.runFlowTurn('Neon keeps your voice alive.', same, { cwd: root, persist: true, stageRunner: runner });
+  assert.equal(same.slug, 'why-neon-matters-2');
   assert.ok(fs.existsSync(path.join(root, 'atris', 'writing', 'why-neon-matters', 'record.md')));
 
   const recordText = fs.readFileSync(path.join(root, 'atris', 'writing', 'why-neon-matters', 'record.md'), 'utf8');
