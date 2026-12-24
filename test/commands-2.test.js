@@ -2165,6 +2165,9 @@ test('live dry-run prints doctor pull push plan without credentials', () => {
     assert.match(res.stdout, /dry-run: atris business doctor --fix/);
     assert.match(res.stdout, /dry-run: atris push acme --from/);
     assert.match(res.stdout, /dry-run: atris pull acme --keep-local --fail-on-conflict --timeout 600 --only atris\/MAP\.md/);
+    fs.mkdirSync(path.join(dir, '.atris'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.atris', 'business.json'), JSON.stringify({ slug: 'other' }), 'utf8');
+    assert.equal(runCli(['live', 'acme', '--dry-run', '--once'], { cwd: dir }).status, 1);
   } finally {
     cleanupTempDir(dir);
   }

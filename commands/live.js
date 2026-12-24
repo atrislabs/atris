@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { folderIsForAnotherBusiness } = require('../lib/business-core');
 
 const DEFAULT_INTERVAL_SEC = 120;
 const DEFAULT_DEBOUNCE_SEC = 30;
@@ -224,6 +225,11 @@ async function liveCommand(args = process.argv.slice(3)) {
   if (!options.slug) {
     console.error('Usage: atris live [business]');
     console.error('Run inside a business workspace or pass a business slug.');
+    process.exit(1);
+  }
+
+  if (folderIsForAnotherBusiness(options.cwd, options.slug)) {
+    console.error(`This folder belongs to another business, not "${options.slug}". Run this from the ${options.slug} folder.`);
     process.exit(1);
   }
 
