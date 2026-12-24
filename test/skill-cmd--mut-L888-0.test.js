@@ -27,6 +27,14 @@ test('link reports already linked when targets are already linked', () => {
     output.length = 0;
 
     skillCommand('link', 'demo');
+    const link = path.join(root, '.claude', 'skills', 'demo');
+    for (const elsewhere of [root, path.join(root, 'moved')]) { // someone else's skill, then a dead link
+      fs.unlinkSync(link);
+      fs.symlinkSync(elsewhere, link);
+      skillCommand('link', 'demo');
+    }
+    assert.equal(fs.realpathSync(link), fs.realpathSync(skillDir));
+    assert.match(output.join('\n'), /already linked[^\n]*\n• demo: Claude already has another skill[^\n]*\n✓ demo → Claude/);
   } finally {
     console.log = previousLog;
     process.chdir(previousCwd);

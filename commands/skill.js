@@ -731,6 +731,11 @@ curl -s "https://api.atris.ai/api/integrations/YOUR_INTEGRATION/items" \\
 `;
 }
 
+// A link whose skill was moved or deleted only blocks the name, so it goes.
+function clearDeadLink(linkPath) {
+  if (!fs.existsSync(linkPath) && fs.lstatSync(linkPath, { throwIfNoEntry: false })) fs.unlinkSync(linkPath);
+}
+
 // --- CREATE subcommand ---
 
 function skillCreate(nameArg, ...flags) {
@@ -794,6 +799,7 @@ function skillCreate(nameArg, ...flags) {
   if (fs.existsSync(path.join(process.cwd(), '.claude'))) {
     fs.mkdirSync(projectClaudeSkills, { recursive: true });
     const projectLink = path.join(projectClaudeSkills, skillName);
+    clearDeadLink(projectLink);
     if (!fs.existsSync(projectLink)) {
       try {
         const relTarget = path.relative(projectClaudeSkills, skillDir);
@@ -821,6 +827,7 @@ function skillCreate(nameArg, ...flags) {
     for (const { dir, label } of toolDirs) {
       fs.mkdirSync(dir, { recursive: true });
       const linkPath = path.join(dir, skillName);
+      clearDeadLink(linkPath);
       if (!fs.existsSync(linkPath)) {
         try {
           fs.symlinkSync(skillDir, linkPath);
@@ -888,13 +895,16 @@ function skillLink(name, ...flags) {
   }
 
   let linked = 0;
+  let blocked = 0;
   for (const skill of targets) {
     const srcDir = path.dirname(skill.path);
     const linkName = skill.leafFolder;
     const toolsLinked = [];
+    const taken = [];
 
     for (const { dir, label } of toolDirs) {
       const linkPath = path.join(dir, linkName);
+      clearDeadLink(linkPath);
 
       if (fs.existsSync(linkPath)) {
         try {
@@ -902,9 +912,9 @@ function skillLink(name, ...flags) {
           if (existing === srcDir || path.resolve(linkPath, '..', existing) === srcDir) {
             continue; // Already linked correctly
           }
-        } catch (e) {
-          continue; // Not a symlink, skip
-        }
+        } catch (e) { /* a real folder, not a link */ }
+        taken.push(label);
+        continue;
       }
 
       try {
@@ -919,10 +929,14 @@ function skillLink(name, ...flags) {
       console.log(`✓ ${linkName} → ${toolsLinked.join(', ')}`);
       linked++;
     }
+    if (taken.length > 0) {
+      console.log(`• ${linkName}: ${taken.join(', ')} already has another skill by that name, left as is`);
+      blocked++;
+    }
   }
 
   if (linked === 0) {
-    console.log('All skills already linked at system level.');
+    if (!blocked) console.log('All skills already linked at system level.');
   } else {
     console.log(`\n${linked} skill(s) linked to ~/.claude/skills/ (available in all tools).`);
   }
