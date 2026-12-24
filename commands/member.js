@@ -3888,20 +3888,9 @@ async function memberCreate(name, ...flags) {
     process.exit(1);
   }
 
-  // Parse flags
-  let role = name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' ');
-  let description = '';
-  let shouldPush = false;
-
-  for (const flag of flags) {
-    if (flag === '--push') { shouldPush = true; continue; }
-
-    const roleMatch = flag.match(/^--role=["']?(.+?)["']?$/);
-    if (roleMatch) role = roleMatch[1];
-
-    const descMatch = flag.match(/^--description=["']?(.+?)["']?$/);
-    if (descMatch) description = descMatch[1];
-  }
+  const role = readFlag(flags, '--role') || name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' ');
+  const description = readFlag(flags, '--description');
+  const shouldPush = hasFlag(flags, '--push');
 
   const teamDir = path.join(process.cwd(), 'atris', 'team');
   const memberDir = path.join(teamDir, name);

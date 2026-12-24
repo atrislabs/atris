@@ -31,7 +31,7 @@ test('member create initializes MEMBER.md and dated logs', () => {
   const dir = makeTempDir();
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    const res = runCli(['member', 'create', 'member-trainer', '--role="Member Trainer"', '--description="Trains teammates before autonomy"'], { cwd: dir });
+    const res = runCli(['member', 'create', 'member-trainer', '--role', 'Member Trainer', '--description="Trains teammates before autonomy"'], { cwd: dir });
     assert.equal(res.status, 0, res.stderr || res.stdout);
     const memberPath = path.join(dir, 'atris', 'team', 'member-trainer', 'MEMBER.md');
     const missionPath = path.join(dir, 'atris', 'team', 'member-trainer', 'MISSION.md');
