@@ -1355,7 +1355,10 @@ async function computerPr(token, args = [], ctx = null, options = {}, deps = {})
     })();
     return finishing;
   };
-  const onSigint = () => { stopped = true; };
+  // Ctrl-C while a run is live is passed on by the stream, which cancels it.
+  // With nothing running there is nothing to cancel, so leave at once.
+  let live = false;
+  const onSigint = () => { stopped = true; if (!live) void finishFeed().then(() => process.exit(130)); };
   const onSigterm = () => { stopped = true; void finishFeed().then(() => process.exit(143)); };
   process.on('SIGINT', onSigint);
   process.once('SIGTERM', onSigterm);
@@ -1459,16 +1462,25 @@ async function computerPr(token, args = [], ctx = null, options = {}, deps = {})
       retries: 0,
     };
     let started;
+    if (stopped) return { startError: 'Stopped, so nothing more was started.' };
+    live = true;
     for (let attempt = 1; attempt <= 15; attempt++) {
       started = await request(`/business/${ctx.businessId}/chat`, startOptions);
       const busy = !started.ok && [409, 502].includes(started.status)
         && /\bbusy\b/i.test(JSON.stringify([started.error, started.errorMessage, started.data, started.text]));
       if (!busy || attempt === 15) break;
       log('  The runner is busy. Waiting 20 seconds before trying again.');
+      live = false;
       await (deps.sleep || sleep)(20000);
+      live = true;
     }
     if (!started.ok || !started.data?.execution_id) {
+      live = false;
       return { startError: prLib.describeStartError(started) };
+    }
+    if (stopped) {
+      const cancelled = await cancelBusinessChat(token, ctx, started.data.execution_id);
+      return { startError: cancelled.ok ? 'Stopped, and the run was cancelled.' : 'Stopped, but the run could not be cancelled and may still finish.' };
     }
     const out = prLib.createRedactingWriter((chunk) => write(chunk));
     const streamed = await stream(token, ctx, started.data.execution_id, null, {
@@ -1476,6 +1488,7 @@ async function computerPr(token, args = [], ctx = null, options = {}, deps = {})
       writeError: (s) => { out.flush(); logError(prLib.redactSecrets(s)); },
     });
     out.flush();
+    live = false;
     return { streamed, text: [streamed?.text, streamed?.resultText].filter(Boolean).join('\n') };
   };
 
@@ -1554,7 +1567,7 @@ async function computerPr(token, args = [], ctx = null, options = {}, deps = {})
     thinkerUsed = true;
     const advice = await askThinker('');
     if (advice.ok) log('Proposal ready. The builder is working with it.');
-    else log(prLib.redactSecrets(`The thinker found no cause (${advice.error}). The builder is trying once without a proposal.`));
+    else if (!stopped) log(prLib.redactSecrets(`The thinker found no cause (${advice.error}). The builder is trying once without a proposal.`));
     const proposal = advice.ok ? advice.proposal : null;
     const only = await runBuilder(branch, sessionFor(branch), proposal);
     if (only.result?.ok) return succeed(only.result, branch);

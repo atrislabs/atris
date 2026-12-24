@@ -617,6 +617,13 @@ test('--think asks the thinker first, then one builder round on the normal branc
   assert.match(bodies(ok.calls)[1].message, /python3, not python/);
   assert.ok(!/PROPOSAL START\nCause/.test(bodies(ok.calls)[1].message));
   assert.ok(ok.calls.out.some((l) => /thinker found no cause \(nothing stands out\)\. The builder is trying once without a proposal/.test(l)));
+
+  // Ctrl-C while the thinker runs ends it there: no builder run is paid for.
+  const cut = harness({ rounds: [PROPOSAL, PR_OK()] });
+  const play = cut.deps.streamBusinessChatResult;
+  cut.deps.streamBusinessChatResult = (...a) => { process.emit('SIGINT'); return play(...a); };
+  assert.equal((await runPr(cut, ['--think'])).code, 1);
+  assert.equal(cut.calls.requests.length, 1);
 });
 
 test('a thinker with no proposal after a stuck builder ends the run and names both attempts', async () => {
