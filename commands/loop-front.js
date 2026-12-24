@@ -178,9 +178,10 @@ function loopStatusJson(root = process.cwd()) {
   const out = { ok: true, action: 'loop_status', pulse: null, local_runs: { count: 0, latest: null }, next_moves: [] };
   try {
     const lp = require('../lib/pulse');
-    const { cronInstalled } = require('./pulse');
     const summary = lp.summarizePulse(lp.readPulseReceipts(root));
-    out.pulse = { cron_installed: cronInstalled(), ...summary };
+    // The same answer `atris loop status` prints: this project's job, on a Mac or in cron.
+    const shown = require('./pulse').statusCommand([], root, { writeOutput() {} });
+    out.pulse = { cron_installed: shown.cron_installed, ...summary };
   } catch { /* pulse optional */ }
   try {
     out.local_runs = localRunSummary(require('./run').getRunLogDir());
