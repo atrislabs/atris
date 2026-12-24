@@ -9942,7 +9942,7 @@ function extractMemberNorthStar(memberDir, fallbackDescription = '') {
   if (fs.existsSync(missionPath)) {
     try {
       const raw = fs.readFileSync(missionPath, 'utf8');
-      const northStarMatch = raw.match(/##\s+North Star\s+([^\n#]+)/i);
+      const northStarMatch = raw.match(/##\s+North Star\s+((?!#{1,6}\s)[^\n]+)/i);
       if (northStarMatch && northStarMatch[1].trim()) {
         return compactSentence(northStarMatch[1].trim(), 160);
       }

@@ -69,7 +69,7 @@ test('member room shows real roster engines, all 5 members (busy first, rest one
     );
 
     // 5 members: 2 in the legacy core list (validator, architect) and 3 project members.
-    writeMember(root, 'validator', 'Review Desk', 'Keep every landing honest.');
+    writeMember(root, 'validator', 'Review Desk', 'Keep our #1 promise: honest landings.');
     writeMember(root, 'architect', 'Architecture Runner', 'Keep the system design coherent.');
     writeMember(root, 'browser-dev', 'Browser Surface Developer', 'Make browser tabs reliable.');
     writeMember(root, 'health-sentinel', 'App Health', 'Keep morning health checks green.');
@@ -160,6 +160,8 @@ test('member room shows real roster engines, all 5 members (busy first, rest one
     assert.match(out, /Evidence committed and pushed\./);
     assert.doesNotMatch(out, /Reading additional input from stdin/i);
     assert.match(out, /Recovered the release-handoff proposal; patch and context checks passed\. Pushed\./);
+
+    assert.match(out, /our #1 promise: honest landings/);
 
     // Plain-word headings replace the old jargon headings.
     assert.match(out, /Who is handing work to whom/);
