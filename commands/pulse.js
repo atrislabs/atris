@@ -183,7 +183,8 @@ function gitChangedFiles(root) {
     return String(r.stdout || '')
       .split('\n')
       .map((l) => l.slice(3).trim())
-      .filter(Boolean);
+      // Atris's own state changes on every tick; a tick earns nothing for it.
+      .filter((f) => f && !f.replace(/^"/, '').startsWith('.atris/'));
   } catch {
     return [];
   }
