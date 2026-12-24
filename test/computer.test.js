@@ -331,3 +331,21 @@ test('computer card renders locally with no login and no side effects', () => {
     cleanupTempDir(home);
   }
 });
+
+test('ctrl-c in cloud chat cancels the run that is going', () => {
+  const script = `
+    const input = Object.assign(new (require('stream').PassThrough)(), { isTTY: true, setRawMode() {} });
+    Object.defineProperty(process, 'stdin', { value: input });
+    process.stdout.isTTY = true;
+    const core = require('./lib/computer-core');
+    Object.assign(core, { resolveComputerCommandContext: async () => ({ businessId: 'b', workspaceId: 'w' }), ensureBusinessAwake: async () => true, describeBillingMode: async () => '', chooseCloudLane: async () => ({ worker: 'openai' }) });
+    core.cancelBusinessChat = async () => { console.log('CANCELLED'); return { ok: true }; };
+    require('./utils/api').apiRequestJson = async (url) => {
+      if (url.includes('/events')) setTimeout(() => input.write('\\x03'), 100);
+      return { ok: true, data: { execution_id: 'x', events: [], status: url.includes('from_index=0') && !process.polled ? (process.polled = true, 'running') : 'completed' } };
+    };
+    require('./commands/computer').runComputer(['--cloud']);
+    input.write('hello\\r');`;
+  const result = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 20000, env: { ...process.env, ATRIS_TOKEN: 't' } });
+  assert.match(result.stdout, /CANCELLED/, result.stderr);
+});

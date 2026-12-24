@@ -1812,7 +1812,7 @@ async function sendBusinessChat(token, ctx, message, sessionId, resetContext = f
 
   const data = result.data || {};
   const nextSessionId = data.session_id || sessionId;
-  if (rl) rl.pause();
+  // The prompt stays open: a paused one cannot hear the Ctrl-C that stops a run.
   try {
     await streamBusinessChatResult(token, ctx, data.execution_id, rl, { quiet: Boolean(options.quiet) });
   } finally {
