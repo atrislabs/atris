@@ -245,7 +245,10 @@ function check(argv) {
     for (let i = 0; i < lines.length; i++) {
       if (diffMode && changed && !(changed.get(path.resolve(file)) && changed.get(path.resolve(file)).has(i + 1))) continue;
       for (const t of matchers) {
-        if (t.re.test(lines[i])) findings.push({ file: path.relative(process.cwd(), file), line: i + 1, ban: t.ban, prefer: t.prefer, why: t.why });
+        // "Sign In" -> "Sign in" and "log in" -> "log in here": the preferred words hold the banned
+        // ones, so a line that already uses them is right.
+        const line = t.re.test(t.prefer) ? lines[i].split(t.prefer).join(' ') : lines[i];
+        if (t.re.test(line)) findings.push({ file: path.relative(process.cwd(), file), line: i + 1, ban: t.ban, prefer: t.prefer, why: t.why });
       }
     }
   }

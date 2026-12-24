@@ -81,6 +81,8 @@ test('scan -> variants -> term -> check round trip (path mode)', () => {
     assert.equal(check(['.']), 0, 'another word');
     fs.writeFileSync(path.join(dir, 'c.md'), 'the Café is open\n');
     assert.equal(check(['.']), 1, 'a term that ends in an accent is found');
+    term(['--ban', 'Sign In', '--prefer', 'Sign in']);
+    assert.deepEqual(['Sign in', 'Sign In'].map((text) => { fs.writeFileSync(path.join(dir, 'c.md'), text); return check(['.']); }), [0, 1]);
     assert.deepEqual([check(['srcc']), scan(['srcc']), loadRegistry().strings.length > 0], [2, 2, true], 'a typo is not clean and wipes nothing');
   } finally {
     console.log = log;
