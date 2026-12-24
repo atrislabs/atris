@@ -38,6 +38,13 @@ const {
 function apiRequestJson(...args) {
   return api.apiRequestJson(...args);
 }
+
+// For commands that are over when the server refuses: a script must see it.
+async function requestOrFail(...args) {
+  const result = await apiRequestJson(...args);
+  if (!result.ok) process.exitCode = 1;
+  return result;
+}
 const {
   VALID_CLOUD_WORKERS,
   VALID_COMPUTER_TYPES,
@@ -220,7 +227,7 @@ async function computerSetup(deps = {}) {
 
 async function computerStatus(token, ctx = null) {
   if (ctx) {
-    const result = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/status`, {
+    const result = await requestOrFail(`/business/${ctx.businessId}/ai-computer/status`, {
       method: 'GET',
       token,
     });
@@ -272,7 +279,7 @@ async function computerStatus(token, ctx = null) {
     return;
   }
 
-  const result = await apiRequestJson('/ai-computer/user/status', {
+  const result = await requestOrFail('/ai-computer/user/status', {
     method: 'GET',
     token,
   });
@@ -305,7 +312,7 @@ async function computerStatus(token, ctx = null) {
 async function computerWake(token, ctx = null) {
   if (ctx) {
     console.log(`Waking computer for ${ctx.businessName}...`);
-    const result = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/wake`, {
+    const result = await requestOrFail(`/business/${ctx.businessId}/ai-computer/wake`, {
       method: 'POST', retries: 1,
       token,
       body: {},
@@ -322,7 +329,7 @@ async function computerWake(token, ctx = null) {
   }
 
   console.log('Waking computer...');
-  const result = await apiRequestJson('/ai-computer/user/wake', {
+  const result = await requestOrFail('/ai-computer/user/wake', {
     method: 'POST', retries: 1,
     token,
     body: {},
@@ -492,7 +499,7 @@ async function computerActivate(token, ctx = null, options = {}) {
 async function computerSleep(token, ctx = null) {
   if (ctx) {
     console.log(`Sleeping computer for ${ctx.businessName}...`);
-    const result = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/sleep`, {
+    const result = await requestOrFail(`/business/${ctx.businessId}/ai-computer/sleep`, {
       method: 'POST', retries: 1,
       token,
       body: {},
@@ -507,7 +514,7 @@ async function computerSleep(token, ctx = null) {
   }
 
   console.log('Sleeping computer...');
-  const result = await apiRequestJson('/ai-computer/user/sleep', {
+  const result = await requestOrFail('/ai-computer/user/sleep', {
     method: 'POST', retries: 1,
     token,
     body: {},
@@ -626,6 +633,15 @@ async function computerDelete(token, ctx, options = {}, args = []) {
   console.log('  Cost gate: sleeping before delete completed.');
 }
 
+// End with the code the remote command ended with, so && and scripts work.
+function reportExit(d) {
+  if (d.timed_out === true) console.error('timed out before the command finished.');
+  const code = d.exit_code || (d.timed_out === true ? 124 : 0);
+  if (!code) return;
+  if (d.exit_code) console.error(`Exit: ${d.exit_code}`);
+  process.exitCode = code;
+}
+
 async function computerRun(token, command, ctx = null) {
   if (!command) {
     console.error('Usage: atris computer run <command>');
@@ -636,9 +652,10 @@ async function computerRun(token, command, ctx = null) {
     const awake = await ensureBusinessAwake(token, ctx);
     if (!awake) {
       console.error('  Computer did not become ready in time.');
+      process.exitCode = 1;
       return;
     }
-    const result = await apiRequestJson(
+    const result = await requestOrFail(
       `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/terminal`,
       {
         method: 'POST',
@@ -654,13 +671,11 @@ async function computerRun(token, command, ctx = null) {
     const d = result.data || {};
     if (d.stdout) process.stdout.write(d.stdout);
     if (d.stderr) process.stderr.write(d.stderr);
-    if (d.exit_code && d.exit_code !== 0) {
-      console.error(`Exit: ${d.exit_code}`);
-    }
+    reportExit(d);
     return;
   }
 
-  const result = await apiRequestJson('/ai-computer/terminal', {
+  const result = await requestOrFail('/ai-computer/terminal', {
     method: 'POST',
     token,
     body: { command },
@@ -672,9 +687,7 @@ async function computerRun(token, command, ctx = null) {
   const d = result.data;
   if (d.stdout) process.stdout.write(d.stdout);
   if (d.stderr) process.stderr.write(d.stderr);
-  if (d.exit_code && d.exit_code !== 0) {
-    console.error(`Exit: ${d.exit_code}`);
-  }
+  reportExit(d);
 }
 
 async function computerGrep(token, pattern, ctx = null) {
@@ -689,7 +702,7 @@ async function computerLs(token, remotePath, ctx = null) {
   const path = remotePath || '/';
 
   if (ctx) {
-    const result = await apiRequestJson(
+    const result = await requestOrFail(
       `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/files?path=${encodeURIComponent(path)}`,
       {
         method: 'GET',
@@ -707,7 +720,7 @@ async function computerLs(token, remotePath, ctx = null) {
     return;
   }
 
-  const result = await apiRequestJson(`/ai-computer/files?path=${encodeURIComponent(path)}`, {
+  const result = await requestOrFail(`/ai-computer/files?path=${encodeURIComponent(path)}`, {
     method: 'GET',
     token,
   });
@@ -728,7 +741,7 @@ async function computerCat(token, remotePath, ctx = null) {
   }
 
   if (ctx) {
-    const result = await apiRequestJson(
+    const result = await requestOrFail(
       `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/file?path=${encodeURIComponent(remotePath)}`,
       {
         method: 'GET',
@@ -743,7 +756,7 @@ async function computerCat(token, remotePath, ctx = null) {
     return;
   }
 
-  const result = await apiRequestJson(`/ai-computer/file?path=${encodeURIComponent(remotePath)}`, {
+  const result = await requestOrFail(`/ai-computer/file?path=${encodeURIComponent(remotePath)}`, {
     method: 'GET',
     token,
   });
@@ -761,7 +774,7 @@ async function computerDiff(token, remotePath, ctx = null) {
   const listPath = ctx
     ? `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/files?path=${encodeURIComponent(rPath)}`
     : `/ai-computer/files?path=${encodeURIComponent(rPath)}`;
-  const listResult = await apiRequestJson(listPath, { method: 'GET', token });
+  const listResult = await requestOrFail(listPath, { method: 'GET', token });
   if (!listResult.ok) {
     console.error(`Failed: ${listResult.errorMessage || listResult.status}`);
     return;
@@ -810,7 +823,7 @@ async function computerPull(token, remotePath, localDir, ctx = null) {
   const listPath = ctx
     ? `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/files?path=${encodeURIComponent(rPath)}`
     : `/ai-computer/files?path=${encodeURIComponent(rPath)}`;
-  const listResult = await apiRequestJson(listPath, { method: 'GET', token });
+  const listResult = await requestOrFail(listPath, { method: 'GET', token });
   if (!listResult.ok) {
     console.error(`Failed to list: ${listResult.errorMessage || listResult.status}`);
     return;
@@ -946,7 +959,7 @@ async function computerLearn(token, ctx = null) {
     `Write your finding to soul/learning-${next}.md. Be specific and actionable. ` +
     `Then run: bash tools/rebuild_index.sh`;
 
-  const result = await apiRequestJson('/ai-computer/execute', {
+  const result = await requestOrFail('/ai-computer/execute', {
     method: 'POST', token,
     body: { prompt },
   });

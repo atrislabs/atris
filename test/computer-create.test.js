@@ -1308,7 +1308,7 @@ test('computer run prints workspace mismatch detail instead of saying off', asyn
       },
     });
 
-    assert.equal(res.status, 0, res.stderr || res.stdout);
+    assert.equal(res.status, 1, res.stderr || res.stdout);
     assert.match(res.stderr, /AI computer is attached to workspace ws-old/);
     assert.match(res.stderr, /atris computer activate --business acme --workspace ws-mismatch/);
     assert.doesNotMatch(res.stderr, /Computer is off/);

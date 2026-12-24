@@ -5,12 +5,15 @@ const path = require('node:path');
 
 const root = path.resolve(__dirname, '..');
 
-for (const [scenario, messages] of [
+for (const [scenario, messages, argv = ['exec', 'hello']] of [
   ['not-ready', ['Computer did not become ready in time.']],
   ['fallback-fails', ['Failed: chat failed', 'Fallback failed: proxy failed']],
   ['no-business', ['Failed: request failed']],
+  ['no-business', ['Failed: request failed'], ['sleep']],
+  ['not-ready', ['Computer did not become ready in time.'], ['run', 'ls']],
+  ['remote-exit-1', ['Exit: 1'], ['run', 'npm test']],
 ]) {
-  test(`computer exec exits nonzero when ${scenario}`, () => {
+  test(`computer ${argv[0]} exits nonzero when ${scenario}`, () => {
     const script = `
       const scenario = process.argv[1];
       require('./utils/auth').loadCredentials = () => ({ token: 'test' });
@@ -20,10 +23,10 @@ for (const [scenario, messages] of [
       core.runBusinessPromptViaRunnerProxy = async () => ({ ok: false, error: 'proxy failed' });
       require('./utils/api').apiRequestJson = async () => scenario === 'no-business'
         ? { ok: false, errorMessage: 'request failed' }
-        : { ok: false, error: 'chat failed' };
-      require('./commands/computer').runComputer(['exec', 'hello']).catch(err => { console.error(err); process.exitCode = 2; });
+        : scenario === 'remote-exit-1' ? { ok: true, data: { exit_code: 1 } } : { ok: false, error: 'chat failed' };
+      require('./commands/computer').runComputer(process.argv.slice(2)).catch(err => { console.error(err); process.exitCode = 2; });
     `;
-    const result = spawnSync(process.execPath, ['-e', script, scenario], { cwd: root, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, ['-e', script, scenario, ...argv], { cwd: root, encoding: 'utf8' });
     assert.equal(result.signal, null);
     for (const message of messages) assert.ok(result.stderr.includes(message), result.stderr);
     assert.equal(result.status, 1, `${scenario} should exit with status 1`);
