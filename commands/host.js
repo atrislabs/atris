@@ -118,7 +118,8 @@ function hostCommand(argv = process.argv.slice(3), root = process.cwd(), deps = 
     }
     const { options, positionals } = parse(rest);
     jsonOutput = options.json;
-    if (options.help || rest.includes('--help') || rest.includes('-h') || rest.includes('help')) {
+    // Only the bare word asks for help: someone's message can be just "help" (receive --text help).
+    if (options.help || positionals.includes('help')) {
       const usage = SUBCOMMAND_USAGE[command] || HOST_USAGE;
       console.log(jsonOutput ? JSON.stringify({ usage }) : usage);
       return;

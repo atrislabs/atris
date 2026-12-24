@@ -103,6 +103,8 @@ test('host subcommand help cleanly prints usage and exits 0 for --help and -h', 
   assert.match(run(root, 'host', 'import', '--help'), /usage: atris host import <file>/);
   assert.match(run(root, 'host', 'room', '--help'), /usage: atris host room/);
   assert.match(run(root, 'host', 'room', '-h'), /usage: atris host room/);
+  run(root, 'host', 'join', '--id', 'maya', '--name', 'Maya');
+  assert.match(run(root, 'host', 'receive', '--from', 'maya', '--text', 'help', '--event-id', 'e1'), /recorded for maya/, 'a message that says help is a message');
   assert.deepEqual(JSON.parse(run(root, 'host', 'setup', '--help', '--json')), {
     usage: 'usage: atris host setup [--room group|personal] [--slack-business <id>]',
   });
