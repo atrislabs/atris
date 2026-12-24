@@ -10134,11 +10134,12 @@ function buildMemberCard(name, root = process.cwd()) {
   const activeGoalNextPush = goalPlane.goal?.next_push || null;
   const latestItem = recentWork[0] || null;
   const isVerified = doingNow?.state === 'verified and ready' || Boolean(latestItem?.verified);
+  const nextJob = mission.latest?.last_next_push || activeGoalNextPush || activeGoalTitle || null;
   const impactChain = buildMemberImpactChain({
     summary: doingNow?.summary || latestItem?.summary || activeGoalTitle || northStar,
     verified: isVerified,
     goalWhy: activeGoalWhy || northStar,
-    nextPush: mission.latest?.last_next_push || activeGoalNextPush || activeGoalTitle,
+    nextPush: nextJob,
     skills,
   });
 
@@ -10167,6 +10168,7 @@ function buildMemberCard(name, root = process.cwd()) {
     skills,
     impact_chain: impactChain,
     next_push: impactChain.compounding,
+    next_job: nextJob,
     subagent_shell: subagentShell,
     roadmap: {
       active_goal: activeGoalTitle,
@@ -11332,6 +11334,7 @@ function buildMemberRoom(root = process.cwd()) {
       latest_update: compactSentence(latestUpdate, 92),
       consequence: c.impact_chain.consequence,
       next_push: compactSentence(c.next_push, 84),
+      next_job: c.next_job,
       subagent_shell: c.subagent_shell,
       one_on_one: `atris member 1on1 ${c.member}`,
     };
@@ -11418,7 +11421,8 @@ async function memberStandupWalk(room, args = []) {
         results.push({ member: s.member, decision: 'skip', engine: s.engine, next_push: s.next_push });
         if (!asJson) console.log(`  -> NO: skipped ${s.member} for this cycle.`);
       } else if (lower === 'y' || lower === 'yes' || lower === '') {
-        autoQueueMemberNextPush(s.member, s.next_push, s.latest_update, process.cwd(), { promote: true });
+        // next_push is cut to fit the screen; the goal gets the whole job
+        if (s.next_job) autoQueueMemberNextPush(s.member, s.next_job, s.latest_update, process.cwd(), { promote: true });
         results.push({ member: s.member, decision: 'approved', engine: s.engine, next_push: s.next_push, command: `atris member go ${s.member}`, subagent_shell: s.subagent_shell });
         if (!asJson) console.log(`  -> YES: approved "${s.next_push}" on ${s.engine} (run: atris member go ${s.member})`);
       } else {

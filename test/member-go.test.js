@@ -106,6 +106,16 @@ test('member go --dry-run uses the member real next job when a goal exists', () 
   }
 });
 
+test('a standup yes keeps the member whole job', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-standup-'));
+  const title = `Move the invoice exporter ${'and every total '.repeat(8)}to the new ledger`;
+  writeMember(root, 'executor');
+  writeGoal(root, 'executor', { title });
+  assert.equal(runCli(['member', 'standup', '--walk', '--decisions', 'y', '--json'], root).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'atris/team/executor/goals.json'), 'utf8')).goals[0].title, title);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 // A temp project with its own task list. Tasks get spaced creation times so
 // "oldest" is unambiguous.
 function withTaskProject(fn) {
