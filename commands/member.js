@@ -10407,6 +10407,9 @@ function memberGoFailStreak(taskDb, db, taskId) {
   return streak;
 }
 
+// Flags whose next word is their value, never the member or the direction.
+const MEMBER_STEER_VALUE_FLAGS = new Set([...MEMBER_RUN_START_VALUE_FLAGS, '--from']);
+
 async function memberSteerOrDispatch(...rawArgs) {
   return memberSteerOrDispatchWith({}, rawArgs);
 }
@@ -10433,7 +10436,6 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
   // Set by `member up`: run only a claimed task with a runnable check, never
   // the member's own goal text.
   const needsCheck = pullTask && hasFlag(optionArgs, '--needs-check');
-  const valueFlags = new Set(['--engine', '--model', '--verify', '--referee-engine', '--minutes', '--hours', '--max-ticks', '--from']);
   const positionals = [];
   const flagArgs = [];
   for (let i = 0; i < optionArgs.length; i++) {
@@ -10442,7 +10444,7 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
     if (token.startsWith('-')) {
       if (token === '--needs-check' || token === '--no-ignite' || token === '--detach') continue;
       flagArgs.push(token);
-      if (valueFlags.has(token) && i + 1 < optionArgs.length) {
+      if (MEMBER_STEER_VALUE_FLAGS.has(token) && i + 1 < optionArgs.length) {
         flagArgs.push(optionArgs[i + 1]);
         i++;
       }
@@ -10677,7 +10679,7 @@ async function memberGo(...rawArgs) {
     console.log('Wakes the highest-leverage member on their next_push, or routes a prompt to the right specialist.');
     return;
   }
-  const nonFlags = rawArgs.filter((a) => a && !String(a).startsWith('-'));
+  const nonFlags = rawArgs.filter((a, i) => a && !String(a).startsWith('-') && !MEMBER_STEER_VALUE_FLAGS.has(rawArgs[i - 1]));
   if (nonFlags.length > 0) {
     return memberSteerOrDispatchWith({ pullTask: true, wakeIfAsleep: true }, rawArgs);
   }
