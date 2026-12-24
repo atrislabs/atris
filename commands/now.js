@@ -666,12 +666,13 @@ function nowAtris(args = process.argv.slice(3), root = process.cwd()) {
     let result;
     if (all) {
       const workspaces = findChildWorkspaces(root);
-      for (const workspace of workspaces) {
-        refreshNowFile(workspace.root);
-      }
-      result = refreshNowFile(root);
+      // One command for many folders: a now.md someone wrote by hand is left alone.
+      const kept = workspaces.filter((workspace) => refreshNowFile(workspace.root, { preserveCustom: true }).preserved);
+      result = refreshNowFile(root, { preserveCustom: true });
       if (!pathOnly && !asJson) {
-        console.log(`Refreshed ${workspaces.length} child workspace${workspaces.length === 1 ? '' : 's'}.`);
+        const done = workspaces.length - kept.length;
+        console.log(`Refreshed ${done} child workspace${done === 1 ? '' : 's'}.`);
+        if (kept.length) console.log(`Kept the hand-written now.md in: ${kept.map((workspace) => workspace.slug).join(', ')}.`);
         console.log('');
       }
     } else if (refresh) {

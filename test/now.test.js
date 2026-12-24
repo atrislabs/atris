@@ -580,9 +580,13 @@ test('now --all refreshes the parent portfolio and every child workspace', () =>
     fs.writeFileSync(path.join(dir, 'parked', 'atris', 'MAP.md'), '# Parked Map\n', 'utf8');
     fs.writeFileSync(path.join(dir, 'parked', 'atris', 'TODO.md'), '# TODO\n', 'utf8');
 
+    fs.mkdirSync(path.join(dir, 'typed', 'atris'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'typed', 'atris', 'MAP.md'), '# Typed Map\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'typed', 'atris', 'now.md'), 'call Bob', 'utf8');
     const output = captureLogs(() => nowAtris(['--all'], dir));
 
-    assert.match(output, /Refreshed 2 child workspaces/);
+    assert.match(output, /Refreshed 2 child workspaces\.\nKept the hand-written now\.md in: typed\./);
+    assert.equal(fs.readFileSync(path.join(dir, 'typed', 'atris', 'now.md'), 'utf8'), 'call Bob');
     assert.match(fs.readFileSync(path.join(dir, 'atris', 'now.md'), 'utf8'), /portfolio of Atris workspaces/);
     assert.match(fs.readFileSync(path.join(dir, 'example-co', 'atris', 'now.md'), 'utf8'), /ExampleCo Map/);
     assert.match(fs.readFileSync(path.join(dir, 'parked', 'atris', 'now.md'), 'utf8'), /Parked Map/);
