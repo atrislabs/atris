@@ -8299,18 +8299,21 @@ async function memberLoopAll(kind, ...args) {
   const rows = collectFleetActivationRows();
   const activated = [];
   const skipped = [];
+  // A goal ends but its installed loop does not: turning loops off, or asking
+  // about them, reaches every member.
+  const control = ['--uninstall', '--stop', '--status'].some((flag) => hasFlag(args, flag));
   if (!asJson) console.log(`Member fleet ${kind}`);
   for (const row of rows) {
-    if (row.skipped) {
+    if (row.skipped && !(control && row.skip_reason !== 'not_ai')) {
       skipped.push(row);
       if (!asJson) console.log(`Skip ${row.member}: ${row.skip_reason === 'not_ai' ? 'not an AI member.' : 'no goal and no active mission.'}`);
       continue;
     }
-    if (!asJson) console.log(`Activate ${row.member}: ${row.goal ? 'goal' : `mission ${row.active_mission?.id || 'active'}`}`);
+    if (!asJson && !control) console.log(`Activate ${row.member}: ${row.goal ? 'goal' : `mission ${row.active_mission?.id || 'active'}`}`);
     const result = await callMemberLoopForFleet(kind, row.member, args, asJson);
     activated.push({
       member: row.member,
-      reason: row.goal ? 'has_goal' : 'has_active_mission',
+      reason: row.goal ? 'has_goal' : row.active_mission ? 'has_active_mission' : 'asked_for_all',
       mission_id: row.active_mission?.id || null,
       result: asJson ? result?.result || null : null,
       output: asJson ? result?.output || [] : undefined,
@@ -8335,7 +8338,7 @@ async function memberLoopAll(kind, ...args) {
     })),
   };
   printJsonOrText(payload, [
-    `Summary: ${activated.length} activated, ${skipped.length} skipped (${Object.entries(reasonCounts).map(([reason, count]) => `${reason} x${count}`).join(', ') || 'none'}).`,
+    `Summary: ${activated.length} ${control ? 'reached' : 'activated'}, ${skipped.length} skipped (${Object.entries(reasonCounts).map(([reason, count]) => `${reason} x${count}`).join(', ') || 'none'}).`,
   ], asJson);
   return payload;
 }

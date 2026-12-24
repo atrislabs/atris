@@ -178,6 +178,7 @@ test('member alive --all skips members with no goal and no active mission while 
     assert.match(result.stdout, /Cron: .*ATRIS_MEMBER_ALIVE_GOAL_MEMBER/);
     assert.match(result.stdout, /Cron: .*ATRIS_MEMBER_ALIVE_LIVE_EMPTY_GOAL/);
     assert.match(result.stdout, /Summary: 2 activated, 2 skipped \(no_goal_and_no_active_mission x2\)\./);
+    assert.match(runCli(['member', 'alive', '--all', '--status'], root).stdout, /Loop status: idle-member[\s\S]*Summary: 4 reached, 0 skipped/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
