@@ -1850,6 +1850,7 @@ test('local ingest stages a source pack and refreshes wiki bookkeeping', () => {
 
     const status = fs.readFileSync(path.join(dir, 'atris', 'wiki', 'STATUS.md'), 'utf8');
     assert.match(status, /Last ingest: \d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+    assert.match(status, /Last loop: never/, 'an ingest is not a loop');
     assert.match(status, /Health: ingest staged from atris\/context\/_ingest\//);
     assert.match(status, /Next move: compile atris\/context\/_ingest\//);
 
