@@ -2575,7 +2575,8 @@ function buildMemberAliveCronScript(name, args = [], paths = memberLoopPaths(nam
       `[ -e ${shellSingleQuote(paths.stopPath)} ] && exit 0`,
       'export ATRIS_SKIP_UPDATE_CHECK=1',
       `${renderedCommand} >> "$LOG_DIR/$stamp.log" 2>&1`,
-      'echo "done: $(date -Iseconds) exit=$?" >> "$LOG_DIR/$stamp.log"',
+      'code=$?',
+      'echo "done: $(date -Iseconds) exit=$code" >> "$LOG_DIR/$stamp.log"',
       '',
     ].join('\n'),
   };
