@@ -87,8 +87,8 @@ function findAllSkills(skillsDir) {
     const entries = fs.readdirSync(dir);
     for (const entry of entries) {
       const fullPath = path.join(dir, entry);
-      const stat = fs.statSync(fullPath);
-      if (!stat.isDirectory()) continue;
+      const stat = fs.statSync(fullPath, { throwIfNoEntry: false }); // nothing behind a dead link
+      if (!stat?.isDirectory()) continue;
 
       const skillFile = path.join(fullPath, 'SKILL.md');
       if (fs.existsSync(skillFile)) {

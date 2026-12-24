@@ -15705,6 +15705,7 @@ test('findAllSkills ignores loose files and does not walk inside a skill folder'
     fs.mkdirSync(skillsDir);
     fs.writeFileSync(path.join(skillsDir, 'SKILL.md'), '---\nname: root-skill\n---\n');
     fs.writeFileSync(path.join(skillsDir, 'readme.txt'), 'not a skill\n');
+    fs.symlinkSync(path.join(root, 'deleted'), path.join(skillsDir, 'dead-link'));
     writeSkill(path.join(skillsDir, 'parent'), parentBody);
     writeSkill(path.join(skillsDir, 'parent', 'child'), '---\nname: child\n---\n');
     fs.mkdirSync(path.join(skillsDir, 'empty-group', 'still-empty'), { recursive: true });
