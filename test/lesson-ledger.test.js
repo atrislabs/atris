@@ -57,6 +57,8 @@ test('addLesson with detector writes md + sidecar + ledger in one step', (t) => 
   const dir = makeTempRepo(t);
   const res = addLesson(dir, 'bug-x', 'fail', 'Broke in `lib/foo.js:1`.', { detector: 'exit 1', scope: 'lib' });
   assert.equal(res.ok, true);
+  const md = path.join(dir, 'atris', 'lessons.md');
+  fs.writeFileSync(md, fs.readFileSync(md, 'utf8').replace(/\n/g, '\r\n')); // a Windows checkout
 
   const meta = loadLessonMetadata(dir);
   assert.equal(meta['bug-x'].detector, 'exit 1');

@@ -3035,10 +3035,10 @@ function parseLessons(cwd) {
   const metadata = loadLessonMetadata(cwd);
 
   const out = [];
-  for (const rawLine of content.split('\n')) {
+  for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine;
     if (!line.trim().startsWith('- **[')) continue;
-    const m = line.match(/\*\*\[(\d{4}-\d{2}-\d{2})\]\s+([\w-]+)\*\*\s*[-\u2014]\s*(pass|fail)?\s*[-\u2014]?\s*(.*)$/);
+    const m = line.match(/\*\*\[(\d{4}-\d{2}-\d{2})\]\s+([\w-]+)\*\*\s*[-\u2014]\s*(?:(pass|fail)\b)?\s*[-\u2014]?\s*(.*)$/);
     if (!m) continue;
     const [, date, id, verdict, rest] = m;
     const resolvedTag = /\[resolved\]/.test(rest);

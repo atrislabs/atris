@@ -28,6 +28,8 @@ test('parseLessons reads the lessons.md line format (date, id, status, text)', (
   assert.equal(ls[0].id, 'git-first-check');
   assert.equal(ls[0].status, 'pass');
   assert.match(ls[0].text, /git diff/);
+  const [windows, plain] = parseLessons('- **[2026-06-18] a** - fail - broke\r\n- **[2026-06-18] b** - Failing fast is good\r\n');
+  assert.deepEqual([windows.status, plain.status, plain.text], ['fail', '', 'Failing fast is good']);
 });
 
 test('parseLearnings reads JSONL notes', () => {
