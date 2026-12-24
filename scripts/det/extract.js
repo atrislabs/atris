@@ -16,7 +16,7 @@
 'use strict';
 
 const EXTRACTORS = {
-  urls: (t) => match(t, /\bhttps?:\/\/[^\s<>"')\]]+/g).map(stripTrailingPunct),
+  urls: (t) => match(t, /\bhttps?:\/\/(?:\([^\s<>"'()]*\)|[^\s<>"')\]])+/g).map(stripTrailingPunct),
   emails: (t) => match(t, /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g),
   ipv4: (t) => match(t, /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g),
   hashtags: (t) => match(t, /(?:^|\s)(#[A-Za-z0-9_]+)/g).map((m) => m.trim()),

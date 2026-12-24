@@ -25,8 +25,8 @@ function check(name, actual, expected) {
 // urls: strip trailing punctuation, dedupe, keep order
 check(
   'urls',
-  extract('urls', 'see https://a.com/x. and http://b.io, then https://a.com/x again'),
-  ['https://a.com/x', 'http://b.io']
+  extract('urls', 'see https://a.com/x. and (http://b.io), then https://a.com/x again, https://c.org/Mercury_(planet).'),
+  ['https://a.com/x', 'http://b.io', 'https://c.org/Mercury_(planet)']
 );
 
 check('emails', extract('emails', 'a@b.com and c@d.co and a@b.com'), ['a@b.com', 'c@d.co']);
