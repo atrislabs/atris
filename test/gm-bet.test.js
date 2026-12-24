@@ -715,6 +715,7 @@ test('validate: vague title, bad date, all-you steps, uncited why_now, and a pos
   assert.match(check({ steps: [step, step, step, step, step, step] }), /steps must have 2 to 5 items/);
   assert.match(check({ steps: [{ ...step, text: 'draft the getting started page and a matching readme section with screenshots' }, goodBet().steps[2]] }), /step 1 is 77 characters, over the 70 that fit one line/);
   assert.match(check({ steps: [{ ...step, text: 'rerun scripts/det/bakeoff.sh on both engines' }, goodBet().steps[2]] }), /step 1 has a file path or a command in it/);
+  assert.doesNotMatch(check({ steps: [{ ...step, text: 'draft an a/b test for the next.js page' }, goodBet().steps[2]] }), /step 1 has/);
   assert.match(check({ steps: [{ ...step, text: 'update package.json keywords' }, goodBet().steps[2]] }), /step 1 has a file path or a command/);
   assert.match(check({ steps: [{ ...step, text: 'run npm publish after review' }, goodBet().steps[2]] }), /step 1 has a file path or a command/);
   assert.match(check({ steps: [{ ...step, text: 'ship with the --demo flag on' }, goodBet().steps[2]] }), /step 1 has a file path or a command/);
@@ -3874,6 +3875,8 @@ test('card contract: every served card speaks lowercase: an idea or job title wr
   const titleOf = t => gmCard.enforce(gmCard.idea({ id: 'b3', title: t, body: 'installs last week were 1,400.' })).title;
   for (const t of ['OpenAI integration for new users', 'GitHub app for the phone page', 'YouTube demo of the orb', 'iPhone home screen icon', 'McKinsey style one pager', 'API docs for the phone page', 'CRM import for small teams']) assert.equal(titleOf(t), t);
   assert.equal(titleOf('Email ten recent installers'), 'email ten recent installers');
+  // words that only look like a path or a file stay whole
+  for (const t of ['answer messages 24/7, then run an a/b test', 'publish a next.js starter']) assert.equal(titleOf(t), t);
   // a name in a choice keeps its capitals too
   const named = gmCard.enforce(gmCard.choice({ id: 'c2', items: [{ id: 'b1', title: 'GitHub app for the phone page', why: 'more people try it.' }, { id: 'b2', title: 'Write the readme', why: 'more people try it.' }] }));
   assert.deepEqual(named.options.filter(o => o.style === 'option').map(o => o.label), ['GitHub app for the phone page', 'write the readme']);
