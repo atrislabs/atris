@@ -184,6 +184,7 @@ describe('learnings', () => {
       const results = searchLearnings('api');
       assert.strictEqual(results.length, 1);
       assert.strictEqual(results[0].key, 'api-envelope');
+      assert.strictEqual(searchLearnings('wrapped api envelope').length, 1);
     });
 
     it('searches by insight text', () => {

@@ -3,6 +3,7 @@ const path = require('path');
 const { hasFlag } = require('../lib/arg-parser');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
+const { normalizeText } = require('./search');
 const { loadBusinesses, saveBusinesses } = require('./business');
 const {
   PRIVATE_WIKI_ROOT,
@@ -432,10 +433,10 @@ function wikiSearch(mode, slug, query) {
     process.exit(1);
   }
 
-  const lowered = query.toLowerCase();
+  const words = normalizeText(query).split(/\s+/);
   const matches = fs.readFileSync(indexPath, 'utf8')
     .split('\n')
-    .filter((line) => line.trim().startsWith('-') && line.toLowerCase().includes(lowered));
+    .filter((line) => /^\s*[-*+]\s/.test(line) && words.every((word) => normalizeText(line).includes(word)));
 
   if (matches.length === 0) {
     console.log(`No matches for "${query}".`);

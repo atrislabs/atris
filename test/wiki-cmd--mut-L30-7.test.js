@@ -23,13 +23,13 @@ test('search uses the saved business slug to find its wiki', async () => {
     }));
     const wikiDir = path.join(root, 'atris', 'garden-team', 'wiki');
     fs.mkdirSync(wikiDir, { recursive: true });
-    fs.writeFileSync(path.join(wikiDir, 'index.md'), '- irrigation guide\n');
+    fs.writeFileSync(path.join(wikiDir, 'index.md'), '* irrigation guide\n');
     console.log = (...args) => lines.push(args.join(' '));
     console.error = () => {};
     process.exit = () => { throw exitSignal; };
     const { wikiCommand } = require('../commands/wiki');
     try {
-      await wikiCommand('search', 'irrigation');
+      await wikiCommand('search', 'guide', 'irrigation');
     } catch (error) {
       if (error !== exitSignal) throw error;
     }

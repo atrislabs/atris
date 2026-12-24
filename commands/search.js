@@ -461,4 +461,5 @@ module.exports = {
   searchCommand,
   showSearchHelp,
   collectSearchResults,
+  normalizeText,
 };
