@@ -528,6 +528,7 @@ test('desk next command uses first-minute verbs without ready templates', () => 
   assert.equal(taskNextCommand([{ status: 'done', display_id: 'CLI-0' }], 'keshav'), 'atris task new');
   assert.equal(taskNextCommand([], 'keshav'), 'atris task new');
   assert.equal(taskCommand({ status: 'claimed', display_id: 'LDY-1' }, 'keshav'), keepWorkingNext('LDY-1'));
+  assert.equal(taskCommand({ status: 'claimed', display_id: 'LDY-1', metadata: { verify: 'node -e "it(\'x\')"' } }), `atris task ready LDY-1 --verify 'node -e "it('\\''x'\\'')"'`);
   assert.equal(pickNext({
     tasks: [
       { status: 'open', display_id: 'UNW-1', updated_at: 10 },
