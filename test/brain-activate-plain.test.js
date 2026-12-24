@@ -62,6 +62,8 @@ test('start-up cards are useful and read-only until saved', () => {
     fs.mkdirSync(path.join(root, 'atris', 'team', 'dana'));
     for (const [file, text] of [['MEMBER.md', '# Dana\n'], ['START_HERE.md', 'Say when a refund is available. Aim for 21%.\n'], ['goals.md', '<!-- atris member goal/tick/review -->\n']]) fs.writeFileSync(path.join(root, 'atris', 'team', 'dana', file), text);
     assert.match(run('brain', 'activate', '--member', 'dana').stdout, /next: follow your starting notes/);
+    run('brain', 'yes');
+    assert.match(fs.readFileSync(path.join(root, '.atris', 'state', 'scorecards.jsonl'), 'utf8'), /"recommendation":"follow your starting notes/);
     assert.match(run('brain').stdout, /is ready/);
     assert.match(run('brain', 'status').stdout, /is ready/);
     assert.match(run('brain', '--help').stdout, /notes every agent reads/);

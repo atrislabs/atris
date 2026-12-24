@@ -659,8 +659,12 @@ function rewardForRating(rating) {
   throw new Error('rating must be approve, edit, or reject');
 }
 
+// The suggestion a person is answering: the next step on the last role card they were shown,
+// unless the notes were saved again since, which prints a newer one.
 function latestRecommendation(root) {
   const brainState = readJson(path.join(root, 'atris', 'brain', 'state.json'));
+  const shown = readJson(operatorStatePath(root));
+  if (shown?.next && !(Date.parse(brainState?.generatedAt) > Date.parse(shown.remembered_at))) return shown.next;
   if (brainState) return nextMove(brainState);
   return nextMove(collectState(root));
 }
@@ -752,13 +756,14 @@ function readRememberedOperator(root) {
   return normalizeMemberSlug(state?.member) || null;
 }
 
-function rememberOperator(root, member) {
+function rememberOperator(root, member, next) {
   if (!member?.slug) return;
   const filePath = operatorStatePath(root);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, JSON.stringify({
     member: member.slug,
     name: member.name,
+    next,
     remembered_at: new Date().toISOString(),
   }, null, 2) + '\n', 'utf8');
 }
@@ -878,11 +883,12 @@ function buildActivationCard(state, options = {}) {
   else if (memberProfileIssues(member).length) { reason = `the team member details still contain placeholders: ${memberProfileIssues(member).join('; ')}`; fix = `fill in atris/team/${slug}/MEMBER.md`; }
   else if (!member.startHere.trim()) { reason = 'the starting instructions are missing'; fix = `create atris/team/${slug}/START_HERE.md with the first task, a way to check it and the expected result`;  }
   if (reason) return { ready: false, reason, member: slug, text: `${shownName(state)} is not ready for ${slug}: ${reason}.\n\nnext: ${fix}`, readFirst, notes, summary };
-  if (options.remember) rememberOperator(state.root, member);
   const mode = modeNextMove(member, options.mode);
+  const next = mode?.move || memberNextMove(member, state) || nextMove(state);
+  if (options.remember) rememberOperator(state.root, member, next);
   const score = memberScoreContext(state.root, member);
   const proof = mode?.proof || score?.proofNeeded || score?.nextRep || 'the task is finished and its result is recorded.';
-  const lines = [`${shownName(state)} is ready for ${slug}.`, '', `next: ${mode?.move || memberNextMove(member, state) || nextMove(state)}`, 'why: it is the next piece of work for this role, picked from the current notes, the task list and past feedback.', `done when: ${proof}`];
+  const lines = [`${shownName(state)} is ready for ${slug}.`, '', `next: ${next}`, 'why: it is the next piece of work for this role, picked from the current notes, the task list and past feedback.', `done when: ${proof}`];
   if (mode?.label) lines.push(`mode: ${mode.label}`);
   if (score?.score) lines.push(`score: ${score.score}`);
   if (score?.nextRep && score.nextRep !== proof) lines.push(`next rep: ${score.nextRep}`);
