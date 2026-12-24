@@ -38,3 +38,8 @@ for (const [scenario, messages, argv = ['exec', 'hello']] of [
     assert.equal(result.status, 1, `${scenario} should exit with status 1`);
   });
 }
+
+test('a refused wake is told apart from a slow one', () => {
+  const { wakeRefusal } = require('../lib/computer-core');
+  assert.deepEqual([402, 504].map((status) => wakeRefusal({ ok: false, status, error: 'not paid' })), ['not paid', '']);
+});

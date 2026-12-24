@@ -23,9 +23,9 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { BACKEND_ROOT_HINT, resolveBackendRoot: resolveConfiguredBackendRoot } = require('../utils/backend-root');
-const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
+const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
-const { loadBusinesses, saveBusinesses } = require('./business');
+const { ensureAwake, resolveBusiness } = require('./terminal');
 
 function resolveAeoRoot() {
   const explicit = process.env.ATRIS_AEO_ROOT;
@@ -86,57 +86,6 @@ function readArg(args, ...keys) {
     }
     args.splice(i, 2);
     return v;
-  }
-  return null;
-}
-
-function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
-
-async function ensureAwake(token, businessId, maxWaitSec = 90) {
-  const status = await apiRequestJson(`/business/${businessId}/ai-computer/status`, { method: 'GET', token });
-  abortOnAuthFailure(status);
-  if (status.ok && status.data && status.data.status === 'running' && status.data.endpoint) return true;
-  process.stdout.write('  Waking EC2 computer... ');
-  const wake = await apiRequestJson(`/business/${businessId}/ai-computer/wake`, { method: 'POST', token });
-  abortOnAuthFailure(wake, true);
-  const start = Date.now();
-  while (Date.now() - start < maxWaitSec * 1000) {
-    await sleep(3000);
-    const s = await apiRequestJson(`/business/${businessId}/ai-computer/status`, { method: 'GET', token });
-    abortOnAuthFailure(s, true);
-    if (s.ok && s.data && s.data.status === 'running' && s.data.endpoint) {
-      console.log(`awake (${Math.floor((Date.now() - start) / 1000)}s)`);
-      return true;
-    }
-  }
-  console.log('timeout');
-  return false;
-}
-
-async function resolveBusiness(token, slug) {
-  const businesses = loadBusinesses();
-  const list = await apiRequestJson('/business/', { method: 'GET', token });
-  if (list.ok) {
-    const match = (list.data || []).find(
-      (b) => b.slug === slug || b.name.toLowerCase() === slug.toLowerCase()
-    );
-    if (!match) return null;
-    businesses[slug] = {
-      business_id: match.id,
-      workspace_id: match.workspace_id,
-      name: match.name,
-      slug: match.slug,
-      added_at: new Date().toISOString(),
-    };
-    saveBusinesses(businesses);
-    return { businessId: match.id, workspaceId: match.workspace_id, businessName: match.name };
-  }
-  if (businesses[slug]) {
-    return {
-      businessId: businesses[slug].business_id,
-      workspaceId: businesses[slug].workspace_id,
-      businessName: businesses[slug].name || slug,
-    };
   }
   return null;
 }

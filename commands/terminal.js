@@ -29,6 +29,7 @@ const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
 const { looksLikeBusinessSlug, requireAccountBound, refuseAccountGlobal } = require('../lib/account-bound');
 const { argsWantHelp, wantsJson } = require('../lib/noninteractive');
+const { wakeRefusal } = require('../lib/computer-core');
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -43,6 +44,12 @@ async function ensureAwake(token, businessId, maxWaitSec = 90) {
   process.stdout.write('  Waking EC2 computer... ');
   const wake = await apiRequestJson(`/business/${businessId}/ai-computer/wake`, { method: 'POST', token });
   abortOnAuthFailure(wake, true);
+  const refused = wakeRefusal(wake);
+  if (refused) {
+    console.log('no');
+    console.error(`  The cloud computer could not start, so nothing ran: ${refused}`);
+    process.exit(1);
+  }
   const start = Date.now();
   while (Date.now() - start < maxWaitSec * 1000) {
     await sleep(3000);
