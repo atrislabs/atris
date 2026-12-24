@@ -128,3 +128,13 @@ test('remove leaves other hook lines, and sign reports help, status, and off', (
     assert.ok(nothing.out.includes('nothing to remove, atris co-author is not installed'));
   });
 });
+
+test('the hook goes where git will run it, and never outside the repo', (t) => {
+  const root = tempRepo(t);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
+  git('init', '-q');
+  git('config', 'core.hooksPath', '.husky');
+  assert.strictEqual(installSignHook(root).hookPath, path.join(root, '.husky', 'prepare-commit-msg'));
+  git('config', 'core.hooksPath', path.join(root, '..', 'shared-hooks'));
+  assert.throws(() => installSignHook(root), /outside this repo/);
+});

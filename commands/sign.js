@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 // atris sign: co-author trailer on every commit in an atris workspace.
 // Installs a prepare-commit-msg hook that appends "Co-authored-by: Atris"
@@ -48,8 +49,15 @@ if [ -d "$(git rev-parse --show-toplevel 2>/dev/null)/atris" ] && [ "$2" != "mer
 ${PERSON_BLOCK}fi
 `;
 
+// Ask git: a worktree's .git is a file, and core.hooksPath (husky) moves hooks.
 function hookPathFor(root) {
-  return path.join(root, '.git', 'hooks', 'prepare-commit-msg');
+  const asked = spawnSync('git', ['rev-parse', '--show-toplevel', '--git-common-dir', '--git-path', 'hooks/prepare-commit-msg'], { cwd: root, encoding: 'utf8' });
+  if (asked.status !== 0) return path.join(root, '.git', 'hooks', 'prepare-commit-msg');
+  const [top, gitDir, hook] = asked.stdout.trim().split('\n').map((line) => path.resolve(root, line));
+  if (![path.resolve(root), top, gitDir].some((dir) => hook.startsWith(dir + path.sep))) {
+    throw new Error(`git takes hooks from ${path.dirname(hook)}, outside this repo, so nothing was changed there`);
+  }
+  return hook;
 }
 
 // Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already }.
