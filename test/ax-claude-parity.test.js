@@ -163,13 +163,18 @@ test('sessions persist as JSONL, resume by prefix or latest cwd and export markd
   assert.match(md, /Explain auth middleware/);
 });
 
-test('@file mentions expand line ranges, Tab completion works for @path and project memory loads', () => {
+test('@file mentions expand line ranges, Tab completion works for @path and project memory loads', async () => {
   const dir = makeTempDir('ax-ctx-');
   fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'src', 'index.js'), 'line1\nline2\nline3\nline4\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'AGENTS.md'), '# Project Rules\nKeep diffs small.\n', 'utf8');
 
   const expanded = axContext.expandAtMentions('Review @src/index.js:2-3 and @src/', dir);
+  fs.writeFileSync(path.join(dir, 'long.txt'), Array.from({ length: 20000 }, (_, i) => `row ${i + 1}`).join('\n'));
+  assert.match(axContext.expandAtMentions('@long.txt:19000-19001', dir).prompt, /\n19000: row 19000\n19001: row 19001$/);
+  assert.match(axContext.expandAtMentions('@long.txt', dir).prompt, /cut here: lines 1 to \d+ of 20000/);
+  const far = await axLocalTools.executeLocalFileOp({ type: 'read', path: 'long.txt', start_line: 19000, limit: 1 }, { cwd: dir });
+  assert.deepEqual([far.total_lines, far.content], [20000, '19000: row 19000']);
   assert.equal(expanded.attachments.length, 2);
   assert.match(expanded.prompt, /2: line2\n3: line3/);
   assert.doesNotMatch(expanded.prompt, /4: line4/);
