@@ -156,7 +156,7 @@ function cmdFinish(args) {
     const result = taskDb.reviewTask(db, {
       id: taskId,
       actor,
-      reward: flag(args, '--reward') || 1,
+      reward: flag(args, '--reward') || (failed ? 0 : 1),
       lesson: typeof flag(args, '--lesson') === 'string' ? flag(args, '--lesson') : '',
       nextTask: typeof flag(args, '--next') === 'string' ? flag(args, '--next') : '',
       proof,

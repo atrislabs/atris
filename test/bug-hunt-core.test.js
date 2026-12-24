@@ -531,9 +531,10 @@ test('audit fix 5: flag/positional keep dashed prose values, honor --, support -
   const added2 = runCli(['task', 'add', 'Fail via finish flag first', '--json'], { cwd: dir, env });
   assert.equal(added2.status, 0, added2.stderr || added2.stdout);
   const ref2 = JSON.parse(added2.stdout).task.display_id;
-  const finishFailed = runCli(['task', 'finish', '--failed', ref2, '--json'], { cwd: dir, env });
+  const finishFailed = runCli(['task', 'finish', '--failed', ref2, '--proof', 'node --test test/login.test.js failed 3 of 12 tests', '--json'], { cwd: dir, env });
   assert.equal(finishFailed.status, 0, finishFailed.stderr || finishFailed.stdout);
   assert.equal(JSON.parse(finishFailed.stdout).task.status, 'failed');
+  assert.equal(JSON.parse(finishFailed.stdout).reward, 0);
 
   // Defense-in-depth: script-embedded planTags escapes `<` and renderHeartbeat/renderActivity escape XSS + encodeURIComponent(task.id).
   const templated = taskBoardTemplate({ planTags: ['</script><script>alert(1)</script>'] });
