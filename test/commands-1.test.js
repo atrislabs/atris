@@ -923,14 +923,15 @@ test('member purge archived requires confirmation and age gate', () => {
     const refused = runCli(['member', 'purge-archived', '--days=60'], { cwd: dir });
     assert.notEqual(refused.status, 0);
     assert.ok(fs.existsSync(archivedPath));
+    // Archived today, last touched long ago: still counts as archived today.
+    fs.utimesSync(archivedPath, new Date(0), new Date(0));
     const recent = runCli(['member', 'purge-archived', '--days=60', '--confirm', 'delete archived members'], { cwd: dir });
     assert.equal(recent.status, 0, recent.stderr || recent.stdout);
     assert.ok(fs.existsSync(archivedPath));
-    const old = new Date(Date.now() - 61 * 24 * 60 * 60 * 1000);
-    fs.utimesSync(archivedPath, old, old);
+    fs.renameSync(archivedPath, path.join(archiveRoot, 'stale-coach-2020-01-02'));
     const purged = runCli(['member', 'purge-archived', '--days=60', '--confirm', 'delete archived members'], { cwd: dir });
     assert.equal(purged.status, 0, purged.stderr || purged.stdout);
-    assert.equal(fs.existsSync(archivedPath), false);
+    assert.deepEqual(fs.readdirSync(archiveRoot), []);
   } finally {
     cleanupTempDir(dir);
   }

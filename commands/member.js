@@ -4464,7 +4464,11 @@ function memberPurgeArchived(...flags) {
     .filter((entry) => entry.isDirectory())
     .map((entry) => {
       const fullPath = path.join(archiveRoot, entry.name);
-      return { name: entry.name, path: fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+      // A move keeps the folder's old mtime, so the date in the archive name
+      // says when it was archived; mtime only speaks for a folder without one.
+      const day = /-(\d{4})-(\d{2})-(\d{2})(?:-\d+)?$/.exec(entry.name);
+      const mtimeMs = fs.statSync(fullPath).mtimeMs;
+      return { name: entry.name, path: fullPath, mtimeMs: day ? new Date(day[1], day[2] - 1, day[3]).getTime() : mtimeMs };
     })
     .filter((entry) => entry.mtimeMs <= cutoff);
   for (const entry of entries) {
