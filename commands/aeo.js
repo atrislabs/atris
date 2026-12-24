@@ -424,29 +424,26 @@ async function aeoStatus(args) {
   const pending = attempts.filter((a) => a.status === 'pending').length;
   const failed = attempts.filter((a) => a.status === 'failed').length;
 
+  const proofEntries = fs.existsSync(proofRoot) ? fs.readdirSync(proofRoot) : [];
   const packets = [];
-  if (fs.existsSync(proofRoot)) {
-    for (const entry of fs.readdirSync(proofRoot)) {
-      if (!entry.endsWith('-buyer-packet')) continue;
-      const p = path.join(proofRoot, entry, 'packet.json');
-      const data = readJsonSafe(p);
-      if (!data) continue;
-      packets.push({
-        slug: entry.replace(/-buyer-packet$/, ''),
-        surface: data.surface || entry,
-        target_url: data.target_url || '',
-        baseline: data?.agent_usability?.baseline_score ?? null,
-        proposed: data?.agent_usability?.proposed_score ?? null,
-        claim_status: data.claim_status || '',
-      });
-    }
+  for (const entry of proofEntries) {
+    if (!entry.endsWith('-buyer-packet')) continue;
+    const p = path.join(proofRoot, entry, 'packet.json');
+    const data = readJsonSafe(p);
+    if (!data) continue;
+    packets.push({
+      slug: entry.replace(/-buyer-packet$/, ''),
+      surface: data.surface || entry,
+      target_url: data.target_url || '',
+      baseline: data?.agent_usability?.baseline_score ?? null,
+      proposed: data?.agent_usability?.proposed_score ?? null,
+      claim_status: data.claim_status || '',
+    });
   }
 
   const operator = readJsonSafe(path.join(proofRoot, 'live-citation-operator', 'live-citation-operator.json'));
 
-  const proofDirs = fs.existsSync(proofRoot)
-    ? fs.readdirSync(proofRoot).filter((e) => fs.statSync(path.join(proofRoot, e)).isDirectory()).length
-    : 0;
+  const proofDirs = proofEntries.filter((e) => fs.statSync(path.join(proofRoot, e)).isDirectory()).length;
 
   if (wantJson) {
     console.log(JSON.stringify({
