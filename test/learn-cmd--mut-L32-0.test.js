@@ -22,6 +22,9 @@ test('recent view explains an empty learning collection', () => {
     process.exit = (code) => { throw new Error(`unexpected exit ${code}`); };
     learn();
     assert.ok(lines.some(line => /no learnings yet/i.test(line)));
+    fs.writeFileSync('atris/learnings.jsonl', Array.from({ length: 23 }, (_, i) => `{"type":"tool","key":"k${i}","insight":"i","source":"review"}\n`).join(''));
+    learn();
+    assert.ok(lines.some(line => /Learnings: 23 active, 20 shown/.test(line)));
   } finally {
     process.chdir(previousCwd);
     if (previousHome === undefined) delete process.env.HOME;

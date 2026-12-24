@@ -24,9 +24,9 @@ const {
 const KEEP_RULE = 'keep only if measure.py moves 0→1. scores 1 only when the fixture contains the check tokens.';
 
 function showRecent(limit = 20) {
-  const learnings = loadLearnings()
-    .filter(e => e._effectiveConfidence > 0 && e.insight !== '[REMOVED]')
-    .slice(0, limit);
+  const active = loadLearnings()
+    .filter(e => e._effectiveConfidence > 0 && e.insight !== '[REMOVED]');
+  const learnings = active.slice(0, limit);
 
   if (learnings.length === 0) {
     console.log('');
@@ -46,7 +46,8 @@ function showRecent(limit = 20) {
 
   console.log('');
   console.log('┌─────────────────────────────────────────────────────────────┐');
-  console.log(`│ Learnings: ${learnings.length} active${' '.repeat(Math.max(0, 44 - String(learnings.length).length))}│`);
+  const count = `${active.length} active${active.length > limit ? `, ${limit} shown` : ''}`;
+  console.log(`│ Learnings: ${count.padEnd(49)}│`);
   console.log('└─────────────────────────────────────────────────────────────┘');
   console.log('');
 
