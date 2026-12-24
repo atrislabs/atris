@@ -283,6 +283,14 @@ test('pollOnce reports a hub that cannot be read once, then stays quiet', async 
   assert.equal(keptSince, first.state.testhub.builder.since);
 });
 
+test('a hub that accepts and never answers counts as down', async (t) => {
+  const silent = http.createServer(() => {}).listen(0, '127.0.0.1');
+  await new Promise((resolve) => silent.once('listening', resolve));
+  process.env.ATRIS_FLEET_HTTP_TIMEOUT_MS = '50';
+  t.after(() => { delete process.env.ATRIS_FLEET_HTTP_TIMEOUT_MS; silent.close(); });
+  assert.equal((await swarlo.hubHealth(`http://127.0.0.1:${silent.address().port}`)).ok, false);
+});
+
 // ── command level: fleet watch --once against a stub hub ──
 
 test('fleet watch --once registers the watcher, posts an @mention nudge, and dedups the next pass', async () => {
