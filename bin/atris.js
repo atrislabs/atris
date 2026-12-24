@@ -4012,7 +4012,7 @@ async function agentAtris() {
 
   // Check if logged in (with token refresh)
   const ensured = await ensureValidCredentials();
-  if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+  if (ensured.error === 'not_logged_in') {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
     process.exit(1);
   }
@@ -4185,7 +4185,7 @@ async function chatAtris() {
 
   // Check credentials (with token refresh)
   const ensured = await ensureValidCredentials();
-  if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+  if (ensured.error === 'not_logged_in') {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
     process.exit(1);
   }
@@ -4393,7 +4393,7 @@ async function atrisFastChat() {
   printAtrisGoalBanner(process.cwd());
 
   const ensured = await ensureValidCredentials();
-  if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+  if (ensured.error === 'not_logged_in') {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
     process.exit(1);
   }

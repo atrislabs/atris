@@ -435,7 +435,7 @@ async function runAtris2Local(userInput, atris2Mode) {
     const { apiRequestJson } = require('../utils/api');
     const { resolveBusiness, ensureAwake } = require('./terminal');
     const ensured = await ensureValidCredentials(apiRequestJson);
-    if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+    if (ensured.error === 'not_logged_in') {
       console.error('Not logged in. Run: atris login');
       process.exit(1);
     }
@@ -769,7 +769,7 @@ async function planAtris(userInput = null) {
       throw new Error('No agent selected. Run "atris agent" first.');
     }
     const ensured = await ensureValidCredentials(apiRequestJson);
-    if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+    if (ensured.error === 'not_logged_in') {
       throw new Error('Not logged in. Run "atris login" first.');
     }
     if (ensured.error) {
@@ -1250,7 +1250,7 @@ async function doAtris() {
       throw new Error('No agent selected. Run "atris agent" first.');
     }
     const ensured = await ensureValidCredentials(apiRequestJson);
-    if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+    if (ensured.error === 'not_logged_in') {
       throw new Error('Not logged in. Run "atris login" first.');
     }
     if (ensured.error) {
@@ -1623,7 +1623,7 @@ async function reviewAtris() {
       throw new Error('No agent selected. Run "atris agent" first.');
     }
     const ensured = await ensureValidCredentials(apiRequestJson);
-    if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+    if (ensured.error === 'not_logged_in') {
       throw new Error('Not logged in. Run "atris login" first.');
     }
     if (ensured.error) {

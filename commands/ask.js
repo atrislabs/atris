@@ -278,7 +278,7 @@ async function askOnce(token, message, { spinner, interactive = false, wait = {}
 
 async function askAtris(args, options = {}) {
   const ensured = await auth.ensureValidCredentials(apiRequestJson);
-  if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
+  if (ensured.error === 'not_logged_in') {
     console.error('✗ Not logged in. Run "atris login" first.');
     process.exit(1);
   }
