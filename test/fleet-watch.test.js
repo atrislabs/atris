@@ -240,6 +240,13 @@ test('pollOnce nudges once per new work set and stays silent while it is unchang
     now: new Date(Date.parse('2026-01-01T00:00:30.000Z') + watch.NUDGE_REMIND_MS + 1000).toISOString(),
   });
   assert.equal(third.events.filter((e) => e.type === 'nudge').length, 1);
+
+  // A ring the hub refused is rung on the next poll, not forgotten.
+  const at = (seconds) => new Date(Date.now() + seconds * 1000).toISOString();
+  const refusing = async (method, url) => (method === 'POST' ? { status: 500, data: {} } : request(method, url));
+  const refused = await watch.pollOnce({ launched, state: {}, home, request: refusing, now: at(30) });
+  const retried = await watch.pollOnce({ launched, state: refused.state, home, request, now: at(60) });
+  assert.equal(retried.events.filter((e) => e.type === 'nudge').length, 1);
 });
 
 test('pollOnce drops a member that left the launched list', async () => {
