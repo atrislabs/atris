@@ -61,6 +61,7 @@ check(
   run('csv', '[{"name":"a, b","n":1},{"name":"c\\"d","n":2}]'),
   { text: 'name,n\n"a, b",1\n"c""d",2' }
 );
+for (const [mode, out] of [['min', '[{"id":1234567890123456789}]'], ['csv', 'id\n1234567890123456789']]) check(`json.${mode}.longId`, run(mode, '[{"id":1234567890123456789}]'), { text: out });
 check('json.csv.notArray', run('csv', '{"a":1}').error !== undefined, true);
 check('json.badMode', run('nope', '{}').error !== undefined, true);
 

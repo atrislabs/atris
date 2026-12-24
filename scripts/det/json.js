@@ -14,12 +14,19 @@
 
 'use strict';
 
+// Numbers keep the digits they were written with: a long id does not survive a
+// JavaScript number (1234567890123456789 comes back as ...800).
 function parse(text) {
   try {
-    return { ok: true, value: JSON.parse(text) };
+    const exact = (key, v, ctx) => (typeof v === 'number' && String(v) !== ctx.source ? JSON.rawJSON(ctx.source) : v);
+    return { ok: true, value: JSON.parse(text, exact) };
   } catch (e) {
     return { ok: false, error: e.message };
   }
+}
+
+function isObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v) && !JSON.isRawJSON(v);
 }
 
 // RFC-4180: quote a field if it holds comma, quote, CR or LF; double inner quotes.
@@ -39,7 +46,7 @@ function toCsv(arr) {
   const cols = [];
   const seen = new Set();
   for (const row of arr) {
-    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+    if (!isObject(row)) {
       throw new Error('csv mode needs each item to be an object');
     }
     for (const k of Object.keys(row)) {
@@ -71,7 +78,7 @@ function run(mode, input) {
     case 'min':
       return { text: JSON.stringify(v) };
     case 'keys':
-      if (v === null || typeof v !== 'object' || Array.isArray(v)) {
+      if (!isObject(v)) {
         return { error: 'keys mode needs a JSON object' };
       }
       return { text: Object.keys(v).join('\n') };
