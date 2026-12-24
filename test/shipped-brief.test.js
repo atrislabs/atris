@@ -35,6 +35,7 @@ test('cli reports and safely reverts a real change', () => {
     result = command(root, 'shipped', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).landed[0].title, 'improve the file');
     result = command(root, 'undo', '1', '--dry-run', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).dry_run, true);
     fs.writeFileSync(path.join(root, 'file'), 'dirty\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 1); assert.match(result.stderr, /uncommitted changes/);
+    fs.mkdirSync(path.join(root, '.atris/state/feed'), { recursive: true }); fs.writeFileSync(path.join(root, '.atris/state/feed/posts.jsonl'), '');
     fs.writeFileSync(path.join(root, 'file'), 'after\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(path.join(root, 'file'), 'utf8'), 'before\n'); assert.match(run(root, ['log', '-1', '--format=%s']), /^Revert /);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
