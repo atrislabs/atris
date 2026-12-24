@@ -103,6 +103,12 @@ test('worktree missions allocate from the canonical index and legacy duplicate h
     const byLoserHandle = runCli(['mission', 'show', listedLoser.display_handle, '--json'], repo);
     assert.equal(byLoserHandle.status, 0, byLoserHandle.stderr || byLoserHandle.stdout);
     assert.equal(JSON.parse(byLoserHandle.stdout).missions[0].id, mainMission.id);
+
+    // Changed from the main folder, the change lands where the worktree run reads it.
+    runCli(['mission', 'ping', worktreeMission.id, 'use bcrypt'], repo);
+    assert.equal(runCli(['mission', 'stop', worktreeMission.id], repo).status, 0);
+    const own = listMissions(worktreeMission.worktree.path).find((mission) => mission.id === worktreeMission.id);
+    assert.deepEqual([own.status, own.pings[0].text], ['stopped', 'use bcrypt']);
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

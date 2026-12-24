@@ -752,6 +752,25 @@ function resolveMission(ref, root = process.cwd()) {
   return null;
 }
 
+// Where a mission's own record lives: a worktree mission is only listed here,
+// and a change saved to this folder is a copy its run never reads.
+function missionHome(mission, root = process.cwd()) {
+  const home = mission?.worktree_root;
+  return home && !loadMissionMap(root).has(mission.id) ? home : root;
+}
+
+// For commands that change a mission: resolve it, then work from its own folder.
+// A tick checks the work where it is, so it moves only for a mission with its own
+// worktree: an agent in some worktree ticking a main-folder mission checks its own files.
+function enterMission(ref, { tick = false } = {}) {
+  const mission = resolveMission(ref);
+  const home = missionHome(mission);
+  if (home === process.cwd() || (tick && !mission.worktree?.path)) return mission;
+  process.chdir(home);
+  console.error(`[mission] ${mission.id} lives in ${home}; paths below are from there.`);
+  return resolveMission(mission.id);
+}
+
 // Operator halts (stop, pause, complete) land while a long tick or run is in
 // flight. A writer that read the mission before the halt must not save its
 // stale status over it. Returns the latest row when it halted since
@@ -3970,7 +3989,7 @@ function attachMissionTask(args) {
     exitMissionError('Usage: atris mission attach-task <id> [--task <task-id>] [--json]', 1, asJson);
   }
   const explicitTaskIds = readRepeatedFlag(args, '--task');
-  let mission = resolveMission(ref);
+  let mission = enterMission(ref);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
@@ -4119,7 +4138,7 @@ function setMissionRunner(args) {
 
   const selection = resolveMissionRunnerSelection(runnerArg, { asJson, label: 'runner' });
   const model = readFlag(args, '--model', '');
-  let mission = resolveMission(ref);
+  let mission = enterMission(ref);
   if (!mission) exitMissingMission(ref, 1, asJson);
 
   const lock = acquireMissionLock(mission.id);
@@ -4199,7 +4218,7 @@ function setMissionVerifier(args) {
   }
   const verifier = String(positionals[1]).trim();
   assertMissionVerifier(verifier, asJson);
-  let mission = resolveMission(ref);
+  let mission = enterMission(ref);
   if (!mission) exitMissingMission(ref, 1, asJson);
 
   const lock = acquireMissionLock(mission.id);
@@ -10733,7 +10752,7 @@ function tickMission(args) {
   const nativeGoalOptions = codexNativeGoalOptionsFromArgs(args);
   const operatorSummaryWarning = warnIfSummaryNeedsOperatorWhy(summary);
   const ref = stripKnownFlags(args, ['--summary', '--verify', '--native-goal-status', '--native-goal-objective', '--visible-goal-status', '--visible-goal-objective'], ['--json', '--complete-on-pass', '--self-drive', '--manual-ack', '--allow-native-goal-supersede', '--supersede-paused-native-goal'])[0] || '';
-  let mission = resolveMission(ref);
+  let mission = enterMission(ref, { tick: true });
   if (!mission) {
     if (ref) exitMissingMission(ref, 1, asJson);
     exitMissionError('No mission found. Run: atris mission start "..."', 1, asJson);
@@ -11110,17 +11129,17 @@ function completeMission(args) {
   const force = hasFlag(args, '--force');
   const proof = readFlag(args, '--proof', '');
   const ref = stripKnownFlags(args, ['--proof'], ['--json', '--force'])[0] || '';
-  const root = process.cwd();
   if (!ref || !proof) {
     exitMissionError('Usage: atris mission complete <id> --proof "..."', 1, asJson);
   }
   if (force && Boolean(workerEnvMarker())) {
     exitMissionError('only a person can override completion gates with --force', 2, asJson);
   }
-  const mission = resolveMission(ref);
+  const mission = enterMission(ref);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
+  const root = process.cwd();
   const gate = missionCompletionGate(mission, proof, root);
   if (!gate.ok && !force) {
     const fix = gate.source === 'linked_task'
@@ -11240,7 +11259,7 @@ function stopMission(args) {
   if (!ref) {
     exitMissionError('Usage: atris mission stop <id> [--pause] [--reason "..."]', 1, asJson);
   }
-  const mission = resolveMission(ref);
+  const mission = enterMission(ref);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
@@ -11936,15 +11955,10 @@ function pruneRunsMission(args) {
 // missions keep their jsonl there). Returns the mission plus the root whose
 // state file owns it, so writes land where the runner reads.
 function findMissionAcrossWorktrees(ref, root = process.cwd()) {
-  const local = resolveMission(ref, root);
-  if (local) return { mission: local, root };
-  for (const rolled of listWorktreeRollupMissions(root)) {
-    if (rolled.id === ref || rolled.id.startsWith(ref) || rolled.slug === ref) {
-      const { worktree_root, worktree_branch, ...mission } = rolled;
-      return { mission, root: worktree_root };
-    }
-  }
-  return null;
+  const found = resolveMission(ref, root);
+  if (!found) return null;
+  const home = missionHome(found, root);
+  return { mission: home === root ? found : resolveMission(found.id, home), root: home };
 }
 
 // atris mission ping <id> "<message>", leave a note the mission's next tick
