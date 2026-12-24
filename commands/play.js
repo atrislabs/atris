@@ -103,7 +103,7 @@ function explicitPlayer(args) {
 function activePlayerCounts(tasks) {
   const counts = new Map();
   for (const task of tasks || []) {
-    if (!task || ['done', 'failed'].includes(task.status)) continue;
+    if (!task || ['done', 'failed', 'archived'].includes(task.status)) continue;
     const owner = slugify(taskAssignee(task));
     if (!owner) continue;
     counts.set(owner, (counts.get(owner) || 0) + 1);
@@ -234,7 +234,7 @@ function taskMatchesPlayer(task, player) {
 
 function selectMission(tasks, player) {
   const active = (tasks || [])
-    .filter(task => !['done', 'failed'].includes(task.status))
+    .filter(task => !['done', 'failed', 'archived'].includes(task.status))
     .filter(task => taskMatchesPlayer(task, player));
   if (!active.length) return null;
   return [...active].sort((a, b) => {

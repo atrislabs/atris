@@ -240,7 +240,7 @@ function inferManager(workspaceRoot, args = []) {
 }
 
 function activeTasks(tasks) {
-  return (tasks || []).filter(task => !['done', 'failed'].includes(task.status));
+  return (tasks || []).filter(task => !['done', 'failed', 'archived'].includes(task.status));
 }
 
 function activeAgentXpTasks(tasks) {

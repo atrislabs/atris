@@ -111,6 +111,8 @@ test('second run reuses the existing mission instead of seeding another', async 
     assert.ok(first.seeded);
     assert.equal(second.seeded, null);
     assert.equal(second.mission.id, first.mission.id);
+    taskDb.archiveTask(taskDb.open(), { id: first.mission.id, actor: 'tester', reason: 'not this one' });
+    assert.ok(JSON.parse((await run('--as', 'tester', '--workspace', sb.workspace, '--json')).join('\n')).seeded);
   } finally {
     sb.restore();
   }
