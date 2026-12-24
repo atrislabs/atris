@@ -105,6 +105,7 @@ test('retry puts a failed build back in line', () => {
 test('the oldest waiting idea goes first', () => {
   const repo = tempRepo();
   const first = addIdea(repo, 'speed up the test runner');
+  fs.appendFileSync(path.join(repo, '.atris', 'state', 'ideas.jsonl'), '{"id":"cut sho'); // a crash mid-write
   const second = addIdea(repo, 'make the inbox search faster');
   assert.equal(nextWaitingIdea(readIdeas(repo)).id, first.id);
   updateIdea(repo, first.id, { status: 'building' });
