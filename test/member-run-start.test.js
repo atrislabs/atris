@@ -276,6 +276,7 @@ test('ignited member run says where to watch, and json or quiet skip it', (t) =>
   assert.doesNotMatch(json.stdout + json.stderr, /watch: tail -f|board: atris member board/);
 
   const quiet = run(root, [...base, '--quiet'], bin);
+  assert.doesNotMatch(fs.readFileSync(path.join(root, '.atris/state/missions.jsonl'), 'utf8'), /bounded work --quiet/);
   assert.doesNotMatch(quiet.stdout + quiet.stderr, /watch: tail -f|board: atris member board/);
 });
 

@@ -169,6 +169,7 @@ const MEMBER_RUN_START_VALUE_FLAGS = [
 
 const MEMBER_RUN_START_BOOLEAN_FLAGS = [
   '--json',
+  '--quiet',
   '--no-verify',
   '--referee',
   '--referee-if-check-edited',
