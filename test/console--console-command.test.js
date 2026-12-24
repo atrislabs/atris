@@ -1,5 +1,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { consoleCommand } = require('../commands/console');
 
 // These early-exit paths never inspect the workspace, home, or installed engines.
@@ -61,4 +65,20 @@ test('an unknown backend reports the offending value and exits with failure', ()
     '✗ Unknown backend: unknown-backend',
     '  Usage: atris console [claude|codex]',
   ]);
+});
+
+test('codex gives the person their own instructions back, even after a run that was killed', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'console-codex-'));
+  const file = path.join(home, '.codex', 'instructions.md');
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(path.join(home, 'codex'), '#!/bin/sh\ncp .codex/instructions.md seen.md\n', { mode: 0o755 });
+  fs.writeFileSync(file, 'my own rules\n');
+  const run = () => spawnSync(process.execPath, ['-e', 'process.argv = ["node", "atris", "console", "codex"]; require(process.env.CONSOLE).consoleCommand()'], {
+    cwd: home, env: { HOME: home, PATH: `${home}:${process.env.PATH}`, OPENAI_API_KEY: 'x', CONSOLE: path.join(__dirname, '..', 'commands', 'console.js') },
+  });
+  run();
+  fs.copyFileSync(path.join(home, 'seen.md'), file); // what a killed run leaves behind
+  run();
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'my own rules\n');
+  fs.rmSync(home, { recursive: true, force: true });
 });

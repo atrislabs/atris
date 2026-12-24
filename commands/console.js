@@ -350,6 +350,8 @@ function launchClaude(systemPrompt, extraArgs, options = {}) {
   process.exit(child.status ?? 0);
 }
 
+const CODEX_BLOCK_END = '\n\n--- end of atris console context ---\n\n';
+
 function launchCodex(systemPrompt, extraArgs) {
   // Codex uses ~/.codex/instructions.md for system instructions
   // Write a temporary instructions file and point to it
@@ -360,10 +362,13 @@ function launchCodex(systemPrompt, extraArgs) {
   let existingInstructions = '';
   if (fs.existsSync(instructionsPath)) {
     existingInstructions = fs.readFileSync(instructionsPath, 'utf8');
+    // Another console still open, or one that was killed, leaves its block here. Only what follows it is the person's.
+    const at = existingInstructions.lastIndexOf(CODEX_BLOCK_END);
+    if (at !== -1) existingInstructions = existingInstructions.slice(at + CODEX_BLOCK_END.length);
   }
 
   // Prepend Atris context
-  const combined = systemPrompt + '\n\n---\n\n' + existingInstructions;
+  const combined = systemPrompt + CODEX_BLOCK_END + existingInstructions;
 
   // Write combined, launch, restore
   if (!fs.existsSync(codexDir)) fs.mkdirSync(codexDir, { recursive: true });
