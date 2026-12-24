@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { apiRequestJson } = require('../utils/api');
+const { apiRequestJson, httpRequest } = require('../utils/api');
 const { refreshAccessToken } = require('../utils/auth');
 const { requestClientToken } = require('../utils/agent-client');
 const { designRequest } = require('../lib/design-api');
@@ -121,4 +121,12 @@ test('cross-origin redirects name the host and never send credentials to it', as
     }
   }
   assert.ok(f.requests.every((request) => !request.final));
+});
+
+test('an answer cut off halfway is an error, not a silent exit', async (t) => {
+  const url = await listen(t, (req, res) => {
+    res.writeHead(200, { 'Content-Length': 9 });
+    res.write('{', () => setTimeout(() => req.socket.destroy(), 20));
+  });
+  await assert.rejects(httpRequest(url, {}), /closed before the whole answer/);
 });

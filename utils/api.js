@@ -97,6 +97,9 @@ function httpRequest(urlString, options) {
 
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
+      // A connection cut mid-answer only shows up here. Left unheard, the
+      // request never settles and the command ends silently with exit 0.
+      res.on('error', () => reject(new Error('the connection closed before the whole answer arrived')));
       res.on('end', () => {
         resolve({
           status: res.statusCode || 0,
