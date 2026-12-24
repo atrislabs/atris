@@ -48,6 +48,8 @@ test('create writes a standard local skill with its supplied description', () =>
 test('new alias creates a customer integration skill with a default description', () => {
   inSandbox((root, output) => {
     skillCommand('new', 'example-co/inbox-reader', '--integration', '--local');
+    skillCommand('new', 'x', '--integration', '--local', '--description=Inbox: read "new" mail');
+    assert.match(fs.readFileSync(path.join(root, 'atris/skills/x/SKILL.md'), 'utf8'), /description: "Inbox: read \\"new\\" mail"\n/);
 
     const skillPath = path.join(root, 'atris', 'customers', 'example-co', 'skills', 'inbox-reader', 'SKILL.md');
     const content = fs.readFileSync(skillPath, 'utf8');
@@ -59,7 +61,7 @@ test('new alias creates a customer integration skill with a default description'
     assert.match(content, /## Error Handling/);
     assert.ok(output.includes('✓ Created atris/customers/example-co/skills/inbox-reader/SKILL.md'));
     assert.ok(output.includes('  Template: integration (bootstrap + API reference + error handling)'));
-    assert.strictEqual(fs.existsSync(path.join(root, 'atris', 'skills')), false);
+    assert.strictEqual(fs.existsSync(path.join(root, 'atris', 'skills', 'inbox-reader')), false);
   });
 });
 

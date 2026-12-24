@@ -655,7 +655,7 @@ Describe what this skill does in 2-3 sentences.
 function generateIntegrationSkillTemplate(name, description) {
   return `---
 name: ${name}
-description: ${description || `Integration skill for ${name}. Use when user asks about ${name}-related tasks.`}
+description: ${description ? JSON.stringify(description) : `Integration skill for ${name}. Use when user asks about ${name}-related tasks.`}
 version: 1.0.0
 tags:
   - ${name}
