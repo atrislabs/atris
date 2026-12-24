@@ -213,9 +213,10 @@ test('standing yes: an idea the owner scrolled past or talked on does not start'
   const talked = backedIdea(ctx, 'Raise the starter price to fifty');
   assert.equal(feed.passCards(ctx.root, [passed.id], { env: ctx.env, now: Date.now() + 60000 }).passed, 1);
   await feed.talk(ctx.root, talked.id, 'What would this cost us', { env: ctx.env, deps: ctx.deps });
+  require('../lib/feed-room').reply(ctx.root, backedIdea(ctx, 'Close the old support inbox').id, 'Hold off for now', { env: ctx.env, deps: ctx.deps });
   const out = apply(ctx);
   assert.equal(out.started.length, 0);
-  assert.deepEqual(out.skipped.map((s) => s.reason).sort(), ['the person scrolled past it', 'the person talked on it']);
+  assert.deepEqual(out.skipped.map((s) => s.reason).sort(), ['the person scrolled past it', 'the person talked on it', 'the person talked on it']);
   assert.equal(ctx.spawned.length, 0);
 });
 
