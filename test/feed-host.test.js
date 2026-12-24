@@ -506,6 +506,10 @@ test('several names: each named member answers once, in turn; an unknown name st
   const plain = room.reply(ctx.root, card.id, 'Mail me at a@writer.com or ask @nobody.', { env: ctx.env, deps: ctx.deps });
   assert.deepEqual(plain.tagged, []);
   assert.equal(runs.length, 1);
+  for (const text of ['@writer and the price?', 'Also think about refills.']) room.reply(ctx.root, card.id, text, { env: ctx.env, deps: ctx.deps });
+  assert.equal((await discuss(ctx, card.id)).out.queued, true);
+  await host.runTagged(ctx.root, ...runs[1], { env: ctx.env, deps: ctx.deps });
+  assert.equal(hostTurns(ctx).length, 1, 'words written while a named member answers get their turn after it');
 });
 
 test('a named member who only asks a question back: nothing is saved, the card says so, and --retry asks the same member again', async (t) => {
