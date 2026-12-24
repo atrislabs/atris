@@ -579,7 +579,12 @@ async function businessHealth(slug) {
       : Promise.resolve({ ok: false }),
   ]);
 
-  const dashboard = dashResult.ok ? dashResult.data : null;
+  // A part that did not load is unknown. Never report it as empty or clean.
+  if (!dashResult.ok) {
+    businessOperationError(`Could not load business health: ${dashResult.error || `HTTP ${dashResult.status}`}`);
+    return;
+  }
+  const dashboard = dashResult.data;
   const workspace = wsResult.ok ? wsResult.data : null;
 
   const name = dashboard?.business?.name || biz.name || slug;
@@ -593,7 +598,12 @@ async function businessHealth(slug) {
   const files = workspace?.files || [];
   const totalSize = files.reduce((sum, f) => sum + (f.size || 0), 0);
   const fileSizeStr = totalSize > 1024 ? `${Math.round(totalSize / 1024)}KB` : `${totalSize}B`;
-  console.log(`  Workspace:  ${files.length} files, ${fileSizeStr}`);
+  if (!wsId) console.log('  Workspace:  none');
+  else if (workspace) console.log(`  Workspace:  ${files.length} files, ${fileSizeStr}`);
+  else {
+    console.log(`  Workspace:  could not be read (${wsResult.error || `HTTP ${wsResult.status}`})`);
+    process.exitCode = 1;
+  }
 
   // Members
   const members = dashboard?.roster?.members || dashboard?.members || dashboard?.business?.members || [];
@@ -671,7 +681,7 @@ async function businessHealth(slug) {
     hasIssues = true;
   }
   if (!hasIssues) {
-    console.log('    \u2713 Workspace clean (no bloat detected)');
+    console.log(workspace || !wsId ? '    \u2713 Workspace clean (no bloat detected)' : '    workspace not checked');
   }
 
   console.log('');
