@@ -19,6 +19,10 @@ process.on('unhandledRejection', (err) => {
 
 // Boot hooks must answer before general startup loads or prints anything.
 if (process.argv[2] === 'boot') {
+  if (process.argv.slice(3).some((arg) => arg === '--help' || arg === '-h')) {
+    console.log('Usage: atris boot\n\nPrints the start-up card an agent reads at the beginning of a session.');
+    return;
+  }
   require('../lib/boot-hook').runBootCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });
   return;
 }
@@ -2261,7 +2265,10 @@ if (command === 'guide') {
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'mcp') {
   // MCP: stdio Model Context Protocol server exposing the design tools.
-  {
+  // Started from a terminal for help, the server would wait on stdin for good.
+  if (process.argv.slice(3).some((arg) => arg === '--help' || arg === '-h')) {
+    console.log('Usage: atris mcp\n\nRuns the Atris MCP server over stdin and stdout, for an MCP client to start.\nPoint the client at the command: atris mcp');
+  } else {
     const serverPath = require('path').join(__dirname, '..', 'mcp', 'atris-mcp', 'index.mjs');
     const child = require('child_process').spawn(process.execPath, [serverPath, ...process.argv.slice(3)], { stdio: 'inherit' });
     for (const signal of ['SIGTERM', 'SIGINT']) {

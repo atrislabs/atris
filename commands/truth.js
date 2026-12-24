@@ -220,6 +220,10 @@ function loadWorkspaceLoops(cwd) {
 }
 
 function truthCommand(args = []) {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('Usage: atris truth [--summary] [--all] [--global] [--json]\n\nOne table of what is proven, blocked or stale in this workspace.');
+    return 0;
+  }
   const cwd = process.cwd();
   const scopeFlag = parseScopeFlag(args);
   const rest = scopeFlag.args;

@@ -31,3 +31,10 @@ for (const sub of ['lint', 'build']) {
     assert.equal(await exitCode([sub]), 2);
   });
 }
+
+test('asking for help never starts the command', () => {
+  for (const command of ['boot', 'truth', 'mcp', 'game']) {
+    const out = require('node:child_process').execFileSync(process.execPath, ['bin/atris.js', command, '--help'], { cwd: `${__dirname}/..`, encoding: 'utf8', timeout: 10000 });
+    assert.match(out, new RegExp(`^Usage: atris ${command}\\b`));
+  }
+});
