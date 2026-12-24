@@ -132,6 +132,10 @@ test('natural swarm front door uses LLM planner for plain English, solo empty-te
   const soloRes = JSON.parse(soloOut.join('\n'));
   assert.equal(soloRes.plan.solo, true);
   assert.equal(soloRes.swarm.lead, 'atris');
+
+  // --exec with no time in the request still runs the step.
+  await swarmCommand(['clean dead code', '--offline', '--exec', 'echo ran > ran.txt', '--server', 'http://127.0.0.1:1', '--json'], { root: empty.root, home: empty.home, log: () => {} });
+  assert.ok(fs.existsSync(path.join(empty.root, 'ran.txt')));
 });
 
 test('brief, route, escalate, timed swarm up, and dreaming trace join work end-to-end', async (t) => {
