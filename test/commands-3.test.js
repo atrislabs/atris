@@ -2449,6 +2449,7 @@ test('task import preserves markdown Review rows as review tasks', () => {
     assert.equal(payload.tasks[0].claimed_by, 'codex');
     assert.equal(payload.tasks[0].metadata.verify, 'npm test');
 
+    assert.equal(runCli(['task', 'show', '???'], { cwd: dir, env }).status, 2);
     const revise = runCli(['task', 'revise', payload.tasks[0].display_id, '--note', 'tighten proof', '--json'], { cwd: dir, env });
     assert.equal(revise.status, 0, revise.stderr);
     assert.equal(JSON.parse(revise.stdout).task.status, 'claimed');

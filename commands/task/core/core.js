@@ -19,6 +19,8 @@ function resolveTaskRef(taskDb, db, ref) {
   const exact = db ? taskDb.getTask(db, token) : null;
   if (exact) return { ok: true, id: exact.id, row: exact };
   const normalized = taskDb.normalizeTaskRef ? taskDb.normalizeTaskRef(token) : token.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+  // "???" has nothing left to match on, and every id starts with nothing.
+  if (!normalized) return { ok: false, reason: 'not_found' };
   const wsRoot = taskDb.workspaceRoot ? taskDb.workspaceRoot() : process.cwd();
 
   const proj = readProjectionFile(wsRoot);
