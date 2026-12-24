@@ -243,6 +243,11 @@ rl.on('line', (line) => {
   assert.match(blocked.reason, /blocked by policy/);
   const allowed = await axExt.runLifecycleHooks('PreToolUse', { op: 'read', tool: 'local_file_op' }, { cwd: dir });
   assert.equal(allowed.blocked, false);
+  // Neither command below reads its input. More than a pipe holds must not take ax down.
+  fs.writeFileSync(path.join(dir, '.atris', 'hooks.json'), '{"hooks":{"PreToolUse":["true"]}}');
+  const big = 'x'.repeat(300000);
+  assert.equal((await axExt.runLifecycleHooks('PreToolUse', { args: big }, { cwd: dir })).blocked, false);
+  await assert.rejects(axExt.callMcpServerTool({ name: 'gone', command: 'true' }, 't', { big }), /exited/);
 });
 
 test('ax postTurn relays local_file_op over real HTTP SSE and runStreamJsonTurn emits normalized NDJSON', async () => {
