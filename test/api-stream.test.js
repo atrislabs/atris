@@ -1,7 +1,7 @@
 const assert = require('assert');
 const http = require('http');
 const test = require('node:test');
-const { streamProChat } = require('../utils/api');
+const { apiRequestJson, streamProChat } = require('../utils/api');
 
 function listen(server) {
   return new Promise((resolve) => {
@@ -50,4 +50,13 @@ test('streamProChat emits text_delta and suppresses duplicate result output', as
 
   assert.equal(requestBody, '{"message":"what now?"}');
   assert.equal((output.match(/hello/g) || []).length, 1);
+});
+
+test('a lost answer never sends a POST twice, unless a repeat is safe', async () => {
+  const hits = {};
+  const server = http.createServer((req, res) => { hits[req.url] = (hits[req.url] || 0) + 1; res.writeHead(504).end(); });
+  process.env.ATRIS_API_URL = `http://127.0.0.1:${await listen(server)}`;
+  await Promise.all([apiRequestJson('/post', { method: 'POST', body: {} }), apiRequestJson('/get', {}), apiRequestJson('/keyed', { method: 'POST', body: { idempotency_key: 'k' } })]);
+  await close(server);
+  assert.deepEqual(hits, { '/post': 1, '/get': 2, '/keyed': 2 });
 });

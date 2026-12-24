@@ -20,6 +20,13 @@ try {
 const DEFAULT_CLIENT_ID = `AtrisCLI/${CLI_VERSION}`;
 const DEFAULT_USER_AGENT = `${DEFAULT_CLIENT_ID} (node ${process.version}; ${os.platform()} ${os.release()} ${os.arch()})`;
 
+// The connection was never made, so the server cannot have acted on it.
+const NEVER_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH']);
+
+function unsure(reason) {
+  return typeof reason === 'string' ? `${reason.replace(/\.$/, '')}. it may have worked anyway, so check before you run it again` : reason;
+}
+
 /**
  * Get the base URL for the Atris API.
  * @returns {string} API base URL
@@ -168,6 +175,11 @@ async function apiRequestJson(pathname, options = {}) {
 
   const maxRetries = options.retries != null ? options.retries : 1;
   const retryableStatus = new Set([0, 502, 503, 504]);
+  // A POST or PATCH whose answer was lost may still have worked, so sending it
+  // again could post, pay or run something twice. Unless a repeat is safe (the
+  // caller passes retries or a key), only send again what never arrived.
+  const repeatIsSafe = options.retries != null || !['POST', 'PATCH'].includes(options.method)
+    || Boolean(headers['Idempotency-Key'] || options.body?.idempotency_key);
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -199,7 +211,8 @@ async function apiRequestJson(pathname, options = {}) {
       }
 
       // Retry on transient server errors
-      if (!ok && retryableStatus.has(result.status) && attempt < maxRetries) {
+      if (!ok && retryableStatus.has(result.status) && attempt < maxRetries
+        && (repeatIsSafe || result.status === 503)) {
         await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
@@ -208,14 +221,16 @@ async function apiRequestJson(pathname, options = {}) {
         ? (data && typeof data === 'object' && (data.detail || data.error || data.message)) || text || 'Request failed'
         : undefined;
 
-      return { ok, status: result.status, data, text, error: errorMessage };
+      const lost = !repeatIsSafe && (result.status === 502 || result.status === 504);
+      return { ok, status: result.status, data, text, error: lost ? unsure(errorMessage) : errorMessage };
     } catch (error) {
       // Retry on network errors (timeout, connection reset)
-      if (attempt < maxRetries) {
+      if (attempt < maxRetries && (repeatIsSafe || NEVER_SENT.has(error.code))) {
         await new Promise(r => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
-      return { ok: false, status: 0, data: null, text: '', error: error.message || 'Network error' };
+      const reason = error.message || 'Network error';
+      return { ok: false, status: 0, data: null, text: '', error: repeatIsSafe || NEVER_SENT.has(error.code) ? reason : unsure(reason) };
     }
   }
 }

@@ -810,7 +810,7 @@ async function pushAtris() {
   const syncFiles = (files) => apiRequestJson(
     `/business/${businessId}/workspaces/${workspaceId}/${syncRoute}?timeout=${timeoutSec}`,
     {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token: creds.token,
       body: { files: wireFiles(files) },
       headers: { 'X-Atris-Actor-Source': 'cli' },

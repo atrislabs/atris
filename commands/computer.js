@@ -306,7 +306,7 @@ async function computerWake(token, ctx = null) {
   if (ctx) {
     console.log(`Waking computer for ${ctx.businessName}...`);
     const result = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/wake`, {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token,
       body: {},
     });
@@ -323,7 +323,7 @@ async function computerWake(token, ctx = null) {
 
   console.log('Waking computer...');
   const result = await apiRequestJson('/ai-computer/user/wake', {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token,
     body: {},
   });
@@ -407,7 +407,7 @@ async function computerCreate(token, args = [], defaults = {}) {
   }
 
   const wake = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/wake`, {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token,
     body: {},
   });
@@ -493,7 +493,7 @@ async function computerSleep(token, ctx = null) {
   if (ctx) {
     console.log(`Sleeping computer for ${ctx.businessName}...`);
     const result = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/sleep`, {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token,
       body: {},
     });
@@ -508,7 +508,7 @@ async function computerSleep(token, ctx = null) {
 
   console.log('Sleeping computer...');
   const result = await apiRequestJson('/ai-computer/user/sleep', {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token,
     body: {},
   });
@@ -598,7 +598,7 @@ async function computerDelete(token, ctx, options = {}, args = []) {
 
   console.log(`Sleeping computer for ${ctx.businessName}...`);
   const slept = await apiRequestJson(`/business/${ctx.businessId}/ai-computer/sleep`, {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token,
     body: {},
   });

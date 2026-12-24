@@ -223,7 +223,7 @@ test('normal user token still uses the user-token validation preflight', async (
     assert.deepEqual(calls, [{
       pathname: '/auth/validate',
       options: {
-        method: 'POST',
+        method: 'POST', retries: 1,
         body: { token },
         token,
       },

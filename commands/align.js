@@ -238,7 +238,7 @@ async function pushFiles(token, businessId, workspaceId, fileObjs, timeoutMs = 1
   const result = await apiRequestJson(
     `/business/${businessId}/workspaces/${workspaceId}/sync`,
     {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token,
       body: { files: fileObjs },
       headers: { 'X-Atris-Actor-Source': 'cli-align' },

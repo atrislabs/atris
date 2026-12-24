@@ -685,6 +685,7 @@ async function validateAccessToken(token, apiRequestJson) {
     method: 'POST',
     body: { token },
     token,
+    retries: 1,
   });
 }
 

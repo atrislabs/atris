@@ -148,7 +148,7 @@ async function pull({ ref, flags, cwd, env, call, log, err }) {
   let after = '';
   let gone = [];
   for (let answers = 1; ; answers += 1) {
-    const res = await call(homeRoute(agent.id, 'bundle'), { method: 'POST', body: { have, after } });
+    const res = await call(homeRoute(agent.id, 'bundle'), { method: 'POST', body: { have, after }, retries: 1 });
     if (!res || !res.ok) {
       if (answers > 1) home.saveState(rootReal, state);
       else if (made) fs.rmSync(rootReal, { recursive: true, force: true });

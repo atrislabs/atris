@@ -454,7 +454,7 @@ async function pullBusiness(slug) {
         // Try batch file read first (fast, only changed files)
         const batchUrl = `/business/${businessId}/workspaces/${workspaceId}/files/batch`;
         const batchResult = await apiRequestJson(batchUrl, {
-          method: 'POST',
+          method: 'POST', retries: 1,
           token: creds.token,
           body: { paths: changedPaths },
           timeoutMs,

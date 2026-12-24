@@ -99,7 +99,7 @@ async function resolveBusiness(token, slug) {
 async function activateBusinessWorkspace(token, business) {
   if (!business?.business_id || !business?.workspace_id) return;
   const result = await apiRequestJson(`/business/${business.business_id}/workspaces/${business.workspace_id}/activate`, {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token,
     body: {},
   });
@@ -149,7 +149,7 @@ async function sleepAtris() {
   const business = await resolveBusiness(creds.token, slug);
   if (business?.business_id) {
     const result = await apiRequestJson(`/business/${business.business_id}/ai-computer/sleep`, {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token: creds.token,
       body: {},
     });
@@ -164,7 +164,7 @@ async function sleepAtris() {
   }
 
   const result = await apiRequestJson(`/workspace/${slug}/sleep`, {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token: creds.token,
   });
 
@@ -205,7 +205,7 @@ async function wakeAtris() {
     }
 
     const result = await apiRequestJson(`/business/${business.business_id}/ai-computer/wake`, {
-      method: 'POST',
+      method: 'POST', retries: 1,
       token: creds.token,
       body: {},
     });
@@ -233,7 +233,7 @@ async function wakeAtris() {
   }
 
   const result = await apiRequestJson(`/workspace/${slug}/wake`, {
-    method: 'POST',
+    method: 'POST', retries: 1,
     token: creds.token,
   });
 
