@@ -1,7 +1,7 @@
 'use strict';
 
 const { isPlanAwaitingApproval } = require('../../../lib/member-task-pick');
-const { workerEnvMarker } = require('../../../lib/task-core');
+const { agentProofOnlyMode, workerEnvMarker } = require('../../../lib/task-core');
 
 // commands/task/api/api.js: The local task API server behind atris task serve: its routes, reads
 // and writes.
@@ -440,7 +440,15 @@ function postTaskApiReviewChat({ res, taskDb, db, taskId, body }) {
   }
 }
 
+// The board run by an agent holds the same line as the command: only a person closes or rewards work.
+function refuseAgentAccept(res, detail) {
+  if (!agentProofOnlyMode()) return false;
+  sendJson(res, 403, { ok: false, reason: 'agent_proof_only_human_accept_blocked', detail });
+  return true;
+}
+
 function postTaskApiFinish({ res, taskDb, db, taskId, body }) {
+  if (refuseAgentAccept(res, 'only a person can finish a task')) return;
   const currentTask = taskDb.getTask(db, taskId);
   const failed = Boolean(body.failed);
   const proof = String(body.proof || '').trim();
@@ -558,6 +566,7 @@ function postTaskApiReady({ res, taskDb, db, taskId, body }) {
 }
 
 function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
+  if (refuseAgentAccept(res, 'only a person can accept a task or award xp')) return;
   const currentTask = enrichTaskProjection(taskDb.taskProjection(db, { taskId })).tasks[0] || null;
   const hasExplicitProof = Object.prototype.hasOwnProperty.call(body, 'proof');
   const proof = String(hasExplicitProof ? body.proof : currentTask?.metadata?.latest_agent_proof || '').trim();
@@ -600,6 +609,7 @@ function postTaskApiRevise({ res, taskDb, db, taskId, body }) {
 function postTaskApiReview({ res, taskDb, db, taskId, body }) {
   const currentTask = taskDb.getTask(db, taskId);
   const rewardValue = body.reward === undefined ? 0 : body.reward;
+  if (Number(rewardValue) > 0 && refuseAgentAccept(res, 'only a person can award xp')) return;
   const proof = String(body.proof || '').trim();
   const hasExplicitLesson = Object.prototype.hasOwnProperty.call(body, 'lesson');
   const hasExplicitNext = Object.prototype.hasOwnProperty.call(body, 'next')

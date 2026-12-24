@@ -119,6 +119,9 @@ test('capabilities route is read-only and cannot accept human proof', async () =
   assert.equal(payload.action, 'capabilities');
   assert.equal(payload.safety.read_only, true);
   assert.equal(payload.safety.human_accept, false);
+  process.env.ATRIS_AGENT_PROOF_ONLY = '1';
+  const post = (op) => boardFetch(`${baseUrl}/api/tasks/${seededTaskId}/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"proof":"ran npm test, exit 0","reward":5}' });
+  try { for (const op of ['accept', 'finish', 'review']) assert.equal((await post(op)).status, 403, op); } finally { delete process.env.ATRIS_AGENT_PROOF_ONLY; }
 });
 
 test('capability check passes and keeps the human-accept lane denied', async () => {
