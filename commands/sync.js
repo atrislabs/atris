@@ -533,28 +533,10 @@ function syncAtris(options = {}) {
     console.log('');
     console.log('📦 Migrating agent_team/ → team/ (v2.1.0 update)');
 
-    // Create team/ if it doesn't exist
-    if (!dryRun && !fs.existsSync(teamDir)) {
-      fs.mkdirSync(teamDir, { recursive: true });
-    }
-
-    // Copy any custom files from agent_team/ to team/
-    const legacyFiles = fs.readdirSync(legacyAgentTeamDir);
-    for (const file of legacyFiles) {
-      const srcPath = path.join(legacyAgentTeamDir, file);
-      const destPath = path.join(teamDir, file);
-
-      // Only copy if destination doesn't exist (preserve any customizations)
-      if (!fs.existsSync(destPath)) {
-        if (fs.statSync(srcPath).isFile()) {
-          if (!dryRun) fs.copyFileSync(srcPath, destPath);
-          console.log(`  ${dryRun ? 'Would migrate' : '✓ Migrated'} ${file}`);
-        }
-      }
-    }
-
-    // Remove old agent_team/ folder
-    if (!dryRun) fs.rmSync(legacyAgentTeamDir, { recursive: true, force: true });
+    const { migrateAgentTeam } = require('../lib/workspace-scaffold');
+    const { moved, setAside } = migrateAgentTeam(targetDir, { dryRun });
+    for (const file of moved) console.log(`  ${dryRun ? 'Would migrate' : '✓ Migrated'} ${file}`);
+    if (setAside.length) console.log(`  ${dryRun ? 'Would keep' : 'Kept'} in atris/agent_team_old/, team/ already has a different one: ${setAside.join(', ')}`);
     console.log(`  ${dryRun ? 'Would remove' : '✓ Removed'} old agent_team/ folder`);
     console.log('');
   }

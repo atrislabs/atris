@@ -78,6 +78,13 @@ test('syncAtris previews legacy migration while preserving existing destinations
   assert.ok(lines.includes('  Would remove old agent_team/ folder'));
   assert.ok(lines.includes('Would migrate TASK_CONTEXTS.md to TODO.md'));
   assert.deepStrictEqual(snapshot(root), before);
+
+  // For real: member folders move too, and a clashing file is set aside, not deleted.
+  fs.mkdirSync(path.join(legacy, 'scout'));
+  fs.writeFileSync(path.join(legacy, 'scout', 'MEMBER.md'), 'my scout\n');
+  assert.deepEqual(require('../lib/workspace-scaffold').migrateAgentTeam(path.join(root, 'atris')), { moved: ['custom.md', 'scout'], setAside: ['kept.md'] });
+  assert.equal(fs.readFileSync(path.join(team, 'scout', 'MEMBER.md'), 'utf8'), 'my scout\n');
+  assert.equal(fs.readFileSync(path.join(root, 'atris', 'agent_team_old', 'kept.md'), 'utf8'), 'old member\n');
 });
 
 test('syncAtris rejects a legacy team path that is a file without changing it', (t) => {
