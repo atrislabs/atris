@@ -29,7 +29,7 @@ test('publish copies skill files and nested assets while excluding metadata', (t
   const commands = [];
   t.mock.method(childProcess, 'execSync', (command) => {
     commands.push(command);
-    assert.ok(command === 'git add -A' || command === 'git status --porcelain');
+    assert.match(command, /^git (add -A|status --porcelain) -- plugins\/atris-workspace$/);
     return '';
   });
   t.mock.method(console, 'log', () => {});
@@ -42,5 +42,5 @@ test('publish copies skill files and nested assets while excluding metadata', (t
   assert.equal(fs.readFileSync(path.join(copied, 'SKILL.md'), 'utf8'), markdown);
   assert.deepEqual(fs.readdirSync(path.join(copied, 'assets')), ['example.txt']);
   assert.equal(fs.readFileSync(path.join(copied, 'assets', 'example.txt'), 'utf8'), 'copied asset\n');
-  assert.deepEqual(commands, ['git add -A', 'git status --porcelain']);
+  assert.equal(commands.length, 2);
 });

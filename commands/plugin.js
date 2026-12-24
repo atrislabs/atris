@@ -432,13 +432,15 @@ function publishPlugin(...args) {
   console.log('');
   const version = pkg.version || 'latest';
   try {
-    execSync('git add -A', { cwd: marketplaceDir, stdio: 'pipe' });
-    const status = execSync('git status --porcelain', { cwd: marketplaceDir, encoding: 'utf8' }).trim();
+    // Only what publish wrote. Other unfinished work in that repo stays there.
+    const own = ['plugins/atris-workspace', '.claude-plugin'].filter((p) => fs.existsSync(path.join(marketplaceDir, p))).join(' ');
+    execSync(`git add -A -- ${own}`, { cwd: marketplaceDir, stdio: 'pipe' });
+    const status = execSync(`git status --porcelain -- ${own}`, { cwd: marketplaceDir, encoding: 'utf8' }).trim();
     if (!status) {
       console.log('✓ No changes, marketplace already up to date.');
       return;
     }
-    execSync(`git commit -m "chore: Update atris-workspace plugin to v${version}"`, {
+    execSync(`git commit -m "chore: Update atris-workspace plugin to v${version}" -- ${own}`, {
       cwd: marketplaceDir, stdio: 'pipe'
     });
     execSync('git push', { cwd: marketplaceDir, stdio: 'pipe' });
