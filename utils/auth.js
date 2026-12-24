@@ -1035,6 +1035,7 @@ module.exports = {
   loadCredentials,
   readActiveCredentials: readCredentials,
   deleteCredentials,
+  readStoredCredentialsFile,
   preserveAgentClientLogin,
   openBrowser,
   promptUser,

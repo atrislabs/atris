@@ -248,6 +248,8 @@ test('switchAccount without --global only writes this terminal\'s session file',
     const session = JSON.parse(fs.readFileSync(atrisPath(home, 'sessions', `${TERMINAL_ID}.json`), 'utf8'));
     assert.strictEqual(session.profile, 'bob');
     assert.strictEqual(fs.existsSync(atrisPath(home, 'credentials.json')), false);
+    await runSwitch(['bob', '--global']); // this terminal's pick is not the shared login
+    assert.strictEqual(readGlobalCredentials(home).email, 'bob@example.com');
   });
 });
 
