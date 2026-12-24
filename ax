@@ -3177,12 +3177,15 @@ function writeAuxLine(state, output, line) {
 // a digest that rides as the first previous message, so long chats keep the
 // thread of the whole conversation. AX_NO_COMPACT=1 restores the bare window.
 const HISTORY_DIGEST_MAX_CHARS = 2400;
+// What /compact and a model switch leave behind stands for many turns, newest last, so the cap for one turn would drop the newest.
+const isConversationDigest = (text) => /^\[(?:Compacted conversation summary\]|Clean swap handoff:)/.test(text);
 
 function compactedHistoryDigest(evicted) {
   const lines = [];
   for (const turn of evicted) {
     const who = turn && turn.role === 'assistant' ? 'atris' : 'user';
-    const text = String((turn && turn.content) || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    const full = String((turn && turn.content) || '');
+    const text = isConversationDigest(full) ? full.slice(-HISTORY_DIGEST_MAX_CHARS) : full.replace(/\s+/g, ' ').trim().slice(0, 160);
     if (text) lines.push(`${who}: ${text}`);
   }
   let digest = lines.join('\n');
@@ -3198,9 +3201,10 @@ function structuredHistory(history, limit = 8) {
   const recent = rows
     .slice(-limit)
     .map(turn => {
+      const content = String((turn && turn.content) || '');
       const message = {
         role: turn && turn.role === 'assistant' ? 'assistant' : 'user',
-        content: String((turn && turn.content) || '').slice(0, 1200)
+        content: isConversationDigest(content) ? content : content.slice(0, 1200)
       };
       if (message.role === 'assistant' && turn && turn.task_preview) {
         message.task_preview = turn.task_preview;

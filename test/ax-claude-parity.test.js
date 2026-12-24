@@ -192,6 +192,14 @@ test('@file mentions expand line ranges, Tab completion works for @path and proj
   assert.deepEqual(mem.files, ['AGENTS.md']);
   assert.match(mem.summary, /Keep diffs small/);
 
+  // The newest answer in a long /compact summary still reaches the model, on the next turn and five exchanges later.
+  const talk = Array.from({ length: 20 }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', content: `line ${n} ${'word '.repeat(50)}` }));
+  const { nextHistory } = axContext.compactConversationHistory(talk);
+  const later = Array.from({ length: 10 }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', content: `new ${n}` }));
+  for (const history of [nextHistory, [...nextHistory, ...later]]) {
+    assert.match(ax.buildPayload('go on', { route: 'cloud', history }).previous_messages[0].content, /line 19/);
+  }
+
   const compacted = axContext.compactConversationHistory([
     { role: 'user', content: 'First long question about routing' },
     { role: 'assistant', content: 'Detailed routing explanation' },
