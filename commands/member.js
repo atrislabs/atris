@@ -11397,7 +11397,7 @@ async function memberStandupWalk(room, args = []) {
     rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   }
   const askLine = (promptText) => new Promise((resolve) => {
-    if (!rl) return resolve('y');
+    if (!rl) return resolve('n'); // nobody answered for this member
     rl.question(promptText, (ans) => resolve(String(ans || '').trim()));
   });
 

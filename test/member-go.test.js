@@ -101,19 +101,13 @@ test('member go --dry-run uses the member real next job when a goal exists', () 
     assert.equal(payload.ok, true);
     assert.equal(payload.member, 'navigator');
     assert.equal(payload.prompt, 'Trace the export call chain');
+    writeGoal(root, 'executor', { title: `whole ${'job '.repeat(50)}end` });
+    const walk = JSON.parse(runCli(['member', 'standup', '--walk', '--decisions', 'n|y', '--json'], root).stdout);
+    assert.deepEqual(walk.results.map((r) => `${r.member} ${r.decision}`), ['navigator skip', 'executor approved', 'improver skip']);
+    assert.match(fs.readFileSync(path.join(root, 'atris/team/executor/goals.json'), 'utf8'), /"title": "whole (job ){50}end"/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('a standup yes keeps the member whole job', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-standup-'));
-  const title = `Move the invoice exporter ${'and every total '.repeat(8)}to the new ledger`;
-  writeMember(root, 'executor');
-  writeGoal(root, 'executor', { title });
-  assert.equal(runCli(['member', 'standup', '--walk', '--decisions', 'y', '--json'], root).status, 0);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'atris/team/executor/goals.json'), 'utf8')).goals[0].title, title);
-  fs.rmSync(root, { recursive: true, force: true });
 });
 
 // A temp project with its own task list. Tasks get spaced creation times so
