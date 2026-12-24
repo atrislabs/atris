@@ -93,6 +93,7 @@ function writeMissions(root, missions) {
 
 test('member status --all merges goal, mission, and activity planes', () => {
   const root = makeTempWorkspace();
+  assert.match(runCli(['member', 'go'], root).stdout, /nobody is on this team yet/);
   try {
     writeMember(root, 'live-empty-goal');
     writeMember(root, 'goal-recent');

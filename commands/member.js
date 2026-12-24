@@ -10473,6 +10473,12 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
   } else {
     prompt = positionals.join(' ').trim();
     const picked = pickMemberForIdea(prompt, root);
+    if (!picked) {
+      const error = 'nobody is on this team yet. add someone first: atris member create <name>';
+      printJsonOrText({ ok: false, action: 'member_steer', error }, [error], asJson);
+      process.exitCode = 1;
+      return undefined;
+    }
     targetMember = picked.member;
     whyPicked = picked.reason || picked.why || `fits ${picked.member} responsibilities`;
   }
