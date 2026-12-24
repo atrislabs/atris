@@ -57,6 +57,12 @@ function resolveTaskRef(taskDb, db, ref) {
     });
     if (matches.length === 1) return { ok: true, id: matches[0].id, row: matches[0] };
     if (matches.length > 1) return { ok: false, reason: 'ambiguous', matches };
+    // TODO.md prints an imported job under the id it was written with ("T3"), so that id works too.
+    const written = rows.filter(r => taskDb.normalizeTaskRef(r.metadata && r.metadata.todo_id) === normalized);
+    const unfinished = written.filter(r => ['open', 'claimed', 'review'].includes(r.status));
+    const named = unfinished.length ? unfinished : written;
+    if (named.length === 1) return { ok: true, id: named[0].id, row: named[0] };
+    if (named.length > 1) return { ok: false, reason: 'ambiguous', matches: named };
   }
   return { ok: false, reason: 'not_found' };
 }
