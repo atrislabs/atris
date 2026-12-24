@@ -258,7 +258,8 @@ function runAuditChecks(skill) {
   const proseContent = stripMarkdownCode(skill.content);
   const xmlMatches = proseContent.match(/<[a-zA-Z][^>]*>/g) || [];
   // Single-letter tags like <X>/<N> are prose placeholders, not real XML.
-  const placeholders = /^<(name|keyword|placeholder|value|type|path|file|dir|id|url|tag|description|your-|user-|project-|skill-|[a-zA-Z]>)/i;
+  // <https://example.com> and <me@example.com> are how markdown writes a bare link.
+  const placeholders = /^<(https?:|mailto:|[\w.+-]+@|name|keyword|placeholder|value|type|path|file|dir|id|url|tag|description|your-|user-|project-|skill-|[a-zA-Z]>)/i;
   const realXml = xmlMatches.filter(t =>
     !t.startsWith('<!--') && !t.startsWith('<!') && !placeholders.test(t)
   );

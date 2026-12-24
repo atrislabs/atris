@@ -10692,7 +10692,7 @@ test('known placeholder words in prose stay allowed', () => {
   const check = xmlCheck(makeSkill([
     '# Fixture',
     '',
-    '1. Replace <name> with the member and <path> with the target file.',
+    '1. Replace <name> with the member and <path> with the target file. See <https://example.com/a>.',
   ].join('\n')));
   assert.equal(check.pass, true, check.message);
 });
