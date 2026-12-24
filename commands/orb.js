@@ -195,6 +195,10 @@ async function runOrb(args = []) {
 
   const asJson = args.includes('--json');
   const pick = parsePick(args);
+  if (pick == null && args.some((arg) => arg === '--pick' || String(arg).startsWith('--pick='))) {
+    console.error('orb: --pick needs a move number, 1 or more.');
+    return 2;
+  }
   const engineCommand = engineInvocation(engine, '').command;
   if (!asJson && !findExecutableOnPath(engineCommand)) {
     console.error(`orb warning: engine binary "${engineCommand}" is missing from PATH; picks will fail until it is installed.`);
