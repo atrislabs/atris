@@ -130,3 +130,8 @@ test('an answer cut off halfway is an error, not a silent exit', async (t) => {
   });
   await assert.rejects(httpRequest(url, {}), /closed before the whole answer/);
 });
+
+test('a redirect loop ends with an error', async (t) => {
+  const url = await listen(t, (req, res) => res.writeHead(302, { Location: '/again' }).end());
+  await assert.rejects(httpRequest(url, {}), /too many redirects/);
+});

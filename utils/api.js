@@ -18,6 +18,7 @@ try {
 }
 
 const DEFAULT_CLIENT_ID = `AtrisCLI/${CLI_VERSION}`;
+const MAX_REDIRECTS = 20; // same as fetch; past this the server is looping
 const DEFAULT_USER_AGENT = `${DEFAULT_CLIENT_ID} (node ${process.version}; ${os.platform()} ${os.release()} ${os.arch()})`;
 
 /**
@@ -91,7 +92,12 @@ function httpRequest(urlString, options) {
           reject(new Error(`refusing cross-origin redirect to ${redirectUrl.host || redirectUrl.protocol}`));
           return;
         }
-        resolve(httpRequest(redirectUrl.toString(), options));
+        const redirects = (options.redirects || 0) + 1;
+        if (redirects > MAX_REDIRECTS) {
+          reject(new Error(`too many redirects at ${redirectUrl.host}${redirectUrl.pathname}`));
+          return;
+        }
+        resolve(httpRequest(redirectUrl.toString(), { ...options, redirects }));
         return;
       }
 
