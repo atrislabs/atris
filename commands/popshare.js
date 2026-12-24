@@ -1393,9 +1393,11 @@ async function popshareCommand(args = [], deps = {}) {
   let businessId = null;
   const clean = [];
   for (let i = 0; i < args.length; i += 1) {
-    if (args[i] === '--business') {
-      businessId = args[i + 1];
-      i += 1;
+    const arg = String(args[i]);
+    if (arg === '--business' || arg.startsWith('--business=')) {
+      businessId = arg === '--business' ? String(args[i += 1] || '') : arg.slice('--business='.length);
+      // Never fall back to the person's own calendar when a workspace was asked for.
+      if (!businessId || businessId.startsWith('--')) return fail('--business needs the workspace, like --business acme');
       continue;
     }
     if (args[i] !== '--json') clean.push(args[i]);

@@ -417,6 +417,8 @@ test('workspace scope rides along as business_id', async () => {
     result: { ok: true, status: 200, data: { units: [] } },
   });
   assert.ok(calls[0].path.includes('business_id=acme'));
+  assert.ok((await run(['today', '--business=acme'], { result: { ok: true, status: 200, data: {} } })).calls[0].path.includes('business_id=acme'));
+  assert.strictEqual((await run(['rm', 'abcdef12', '--business'])).calls.length, 0, 'no workspace named, so nothing is touched');
 });
 
 test('install posts the business id', async () => {
