@@ -79,7 +79,7 @@ function readFlags(args, names) {
     if (names.includes(arg)) {
       flags[arg.slice(2)] = args[i + 1];
       i += 1;
-    } else if (arg !== '--json' && arg !== '--doc') {
+    } else if (!['--json', '--doc', '--people'].includes(arg)) {
       rest.push(arg);
     }
   }

@@ -13432,6 +13432,7 @@ test('add sends an event unit, a people unit, or a formula unit', async () => {
   assert.match(ev.out, /counts every signup/);
   const people = await run(['sunset-ink', 'add', 'Signers', '--event', 'signup', '--people'], { result: { ok: true, status: 201, data: { id: 'signers', label: 'Signers', event: 'signup', measure: 'people' } } });
   assert.strictEqual(people.calls[0].options.body.measure, 'people');
+  assert.strictEqual(people.calls[0].options.body.label, 'Signers');
   const formula = await run(['sunset-ink', 'add', 'Revenue per lead', '--kind', 'money', '--formula', 'revenue / leads'], { result: { ok: true, status: 201, data: { id: 'revenue_per_lead', label: 'Revenue per lead', formula: 'revenue / leads' } } });
   assert.strictEqual(formula.calls[0].options.body.formula, 'revenue / leads');
   assert.match(formula.out, /it is revenue \/ leads/);
