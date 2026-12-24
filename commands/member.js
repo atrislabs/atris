@@ -9736,7 +9736,16 @@ function memberDispatch(...args) {
   if (hasFlag(args, '--ignite') || hasFlag(args, '--wait') || hasFlag(args, '--sync')) {
     return memberRun(picked.member, ...forwardedArgs);
   }
-  return startMemberRunMission(picked.member, ideaText, forwardedArgs);
+  const start = startMemberRunMission(picked.member, ideaText, forwardedArgs);
+  const mission = start.payload?.mission;
+  if (start.status !== 0 || !mission) {
+    return printMemberRunResult({ started: false, state: null, mission_id: mission?.id || null,
+      error: start.payload?.detail || start.payload?.error || start.stderr || 'mission creation failed' }, asJson);
+  }
+  const next = `atris member run ${picked.member} --mission ${mission.id} --ignite`;
+  printJsonOrText({ ok: true, action: 'member_dispatch', dry_run: false, idea: ideaText, ...picked, mission_id: mission.id, mission, next_command: next },
+    [`opened ${mission.id}; nothing has run yet. start the work: ${next}`], asJson);
+  return start;
 }
 
 function scrubFeedJargon(text) {
