@@ -437,6 +437,9 @@ test('bug 7: listTasks/listTaskEvents bind validated LIMIT ? and task events rej
   assert.equal(taskDb.listTasks(db, { workspaceRoot: ws, limit: 1.9 }).length, 1);
   assert.equal(taskDb.listTaskEvents(db, { workspaceRoot: ws, limit: 2 }).length, 2);
   assert.equal(taskDb.listTaskEvents(db, { workspaceRoot: ws, limit: 1.9 }).length, 1);
+  for (const title of ['Task three', 'Task one']) taskDb.doneTask(db, { id: taskDb.findUnfinishedTaskByTitle(db, { workspaceRoot: ws, title }).id });
+  db.exec("UPDATE tasks SET done_at = done_at + 5 WHERE title = 'Task one'");
+  assert.equal(taskDb.listTasks(db, { workspaceRoot: ws, status: 'done' })[0].title, 'Task one', 'last finished comes first');
 
   // CLI task events --limit must fail cleanly with JSON on invalid values.
   for (const bad of ['1.5', 'Infinity', '-1', 'abc', '0']) {
