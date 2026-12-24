@@ -734,6 +734,12 @@ async function pullBusiness(slug) {
         conflictCount++;
         continue;
       }
+    } else if (!force && !localFiles[p] && fs.existsSync(localPath) && !fs.readFileSync(localPath).equals(Buffer.from(content))) {
+      // Here all along, but not plain UTF-8 text, so the local scan skipped it.
+      fs.writeFileSync(`${localPath}.remote`, content);
+      console.log(`  \u26A0 ${p.replace(/^\//, '')}: kept yours, cloud version saved as ${p.replace(/^\//, '')}.remote`);
+      conflictCount++;
+      continue;
     } else {
       fs.writeFileSync(localPath, content);
     }

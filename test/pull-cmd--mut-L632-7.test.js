@@ -33,6 +33,14 @@ test('first scoped pull previews a remote file without a saved manifest', async 
     const { pullAtris } = require('../commands/pull');
     await pullAtris();
     assert.equal(lines.some(line => line.includes('team/MEMBER.md') && line.includes('dry run')), true);
+
+    // A local file the scan skips (Latin-1) is still the person's file.
+    const mine = path.join(root, 'example-co', 'team', 'MEMBER.md');
+    fs.mkdirSync(path.dirname(mine));
+    fs.writeFileSync(mine, Buffer.from([0xe9]));
+    process.argv = ['node', 'atris', 'pull', 'example-co', '--keep-local'];
+    await pullAtris();
+    assert.deepEqual(fs.readFileSync(mine), Buffer.from([0xe9]));
   } finally {
     console.log = log;
     api.apiRequestJson = request;
