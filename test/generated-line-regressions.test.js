@@ -19504,3 +19504,1060 @@ test('no suite present yields git diff --check in both modes', () => {
   }
 });
 }
+
+// ---- test/fresh-model-names.test.js ----
+{
+const { readEngineRegistry, setEngineOverrides } = require('../lib/engine-registry');
+
+function makeTempDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-fresh-models-'));
+  fs.mkdirSync(path.join(dir, '.atris', 'state'), { recursive: true });
+  return dir;
+}
+
+function writeRegistry(dir, engines) {
+  const file = path.join(dir, '.atris', 'state', 'engines.json');
+  fs.writeFileSync(file, `${JSON.stringify({ schema: 'atris.engine_registry.v2', engines }, null, 2)}\n`, 'utf8');
+  return file;
+}
+
+test('a saved model list without the owner mark thaws to the current seed list', () => {
+  const dir = makeTempDir();
+  try {
+    writeRegistry(dir, [
+      { id: 'grok', name: 'grok', tier: 'pro', roles: ['executor'], models: ['grok 4.5'], fallback_order: 45 },
+    ]);
+    const registry = readEngineRegistry(dir);
+    assert.deepEqual(registry.engines.find((engine) => engine.id === 'grok').models, ['grok 4.7 fast', 'grok 4.7']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a model list set through setEngineOverrides survives a reread', () => {
+  const dir = makeTempDir();
+  try {
+    const updated = setEngineOverrides('grok', { models: ['grok 99 owner pick'] }, dir);
+    assert.deepEqual(updated.models, ['grok 99 owner pick']);
+
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, '.atris', 'state', 'engines.json'), 'utf8'));
+    const savedGrok = saved.engines.find((entry) => entry.id === 'grok');
+    assert.deepEqual(savedGrok.models, ['grok 99 owner pick']);
+    assert.equal(savedGrok.models_set_by_owner, true);
+
+    const registry = readEngineRegistry(dir);
+    assert.deepEqual(registry.engines.find((engine) => engine.id === 'grok').models, ['grok 99 owner pick']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('thawing a stale list keeps the saved entry other fields', () => {
+  const dir = makeTempDir();
+  try {
+    const file = writeRegistry(dir, [
+      {
+        id: 'grok',
+        name: 'grok',
+        tier: 'pro',
+        roles: ['executor'],
+        models: ['grok 4.5'],
+        duty: 'errands',
+        fallback_order: 45,
+        operator_note: 'keep me',
+      },
+    ]);
+    const registry = readEngineRegistry(dir);
+    const grok = registry.engines.find((engine) => engine.id === 'grok');
+    assert.equal(grok.duty, 'errands');
+    assert.equal(grok.fallback_order, 45);
+    assert.equal(grok.operator_note, 'keep me');
+
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const savedGrok = saved.engines.find((entry) => entry.id === 'grok');
+    assert.equal(savedGrok.duty, 'errands');
+    assert.equal(savedGrok.fallback_order, 45);
+    assert.equal(savedGrok.operator_note, 'keep me');
+    assert.equal(savedGrok.models_set_by_owner, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/doc-commands-exist.test.js ----
+{
+const { knownCommands } = require('../lib/known-commands.js');
+
+// Standing lesson (burned us twice): prompt/doc text naming commands that do
+// not exist. atris.md, atris/CLAUDE.md, and the templates under templates/ are
+// copied verbatim into every user project by init/update. When one of them tells
+// a new person to run `atris <cmd>` and <cmd> was never wired up (renamed,
+// removed, or typo'd), the first thing they try dead-ends. This turns that into
+// a loud test failure at build time instead of a silent wall for the user.
+
+const repoRoot = path.join(__dirname, '..');
+const known = new Set(knownCommands);
+
+function walkMarkdown(dir, acc) {
+  if (!fs.existsSync(dir)) return acc;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkMarkdown(p, acc);
+    else if (entry.name.endsWith('.md')) acc.push(p);
+  }
+  return acc;
+}
+
+// The distribution-critical docs: what init/update copy into user projects,
+// plus the two root guides a new project reads first.
+function distributionDocs() {
+  const singles = ['atris.md', 'atris/CLAUDE.md', 'atris/atris.md', 'README.md']
+    .map((f) => path.join(repoRoot, f))
+    .filter((f) => fs.existsSync(f));
+  const templates = walkMarkdown(path.join(repoRoot, 'templates'), []);
+  return [...singles, ...templates];
+}
+
+// Only pull `atris <cmd>` references out of code contexts — inline `code`
+// spans and fenced ``` blocks. Prose like "atris builds it" is not a command
+// reference and must not be flagged; command references in these docs are always
+// written as code. cmd is the first bare word, e.g. `atris mission run ...` -> mission.
+function commandRefs(text) {
+  const spans = [];
+  const fence = /```[\s\S]*?```/g;
+  let f;
+  while ((f = fence.exec(text)) !== null) spans.push(f[0]);
+  const inline = /`([^`\n]+)`/g;
+  let i;
+  while ((i = inline.exec(text)) !== null) spans.push(i[1]);
+
+  const out = [];
+  const cmdRe = /(?:^|\s|\$\s*)atris +([a-z][a-z-]+)/g;
+  for (const span of spans) {
+    let m;
+    while ((m = cmdRe.exec(span)) !== null) out.push(m[1]);
+  }
+  return out;
+}
+
+test('lib/known-commands exposes a non-empty command list', () => {
+  assert.ok(knownCommands.length > 0, 'knownCommands must not be empty');
+});
+
+test('every atris command named in distribution docs is a real command', () => {
+  const docs = distributionDocs();
+  assert.ok(docs.length > 0, 'expected distribution docs (atris.md, templates/) to exist');
+
+  let refCount = 0;
+  const unknown = [];
+  for (const doc of docs) {
+    const text = fs.readFileSync(doc, 'utf8');
+    for (const cmd of commandRefs(text)) {
+      refCount += 1;
+      if (!known.has(cmd)) {
+        unknown.push(`${path.relative(repoRoot, doc)}: atris ${cmd}`);
+      }
+    }
+  }
+
+  // Guard against the extractor silently matching nothing (a vacuous pass).
+  assert.ok(refCount > 20, `expected to find real command refs in docs, found ${refCount}`);
+  assert.deepEqual(
+    unknown,
+    [],
+    `docs reference atris commands that lib/known-commands.js does not define ` +
+      `(rename, remove, or fix the typo):\n  ${unknown.join('\n  ')}`
+  );
+});
+}
+
+// ---- test/member-run-named-verifier.test.js ----
+{
+const { inferMemberRunVerifier } = require('../commands/member');
+
+function tempProject(pkg) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-named-verifier-'));
+  if (pkg) fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify(pkg), 'utf8');
+  return dir;
+}
+
+test('a job that names the project test command gets that command as its check', () => {
+  // Member lab 2026-10-24: "keep npm test green" ran only git diff --check,
+  // the member reported fixed, and the project tests still failed.
+  const dir = tempProject({ scripts: { test: 'node --test checks/*.js' } });
+  try {
+    assert.equal(inferMemberRunVerifier('fix scan.js.\n\nkeep npm test green.', [], dir), 'npm test');
+    assert.equal(inferMemberRunVerifier('make `npm run test` pass', [], dir), 'npm run test');
+    assert.equal(inferMemberRunVerifier('fix the parser', [], dir), '');
+    // Review of PR 1650: a named sub-suite is not the plain test script.
+    assert.equal(inferMemberRunVerifier('run npm run test:integration', [], dir), '');
+    assert.equal(inferMemberRunVerifier('run npm run test.integration', [], dir), '');
+    assert.equal(inferMemberRunVerifier('run npm test.', [], dir), 'npm test');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a named npm test is ignored when the project has no test script', () => {
+  const dir = tempProject({ scripts: {} });
+  try {
+    assert.equal(inferMemberRunVerifier('keep npm test green', [], dir), '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the subagent shell reads the job text, not the member name, for its check', () => {
+  const { buildMemberSubagentShell } = require('../commands/member');
+  if (typeof buildMemberSubagentShell !== 'function') return;
+  const dir = tempProject({ scripts: { test: 'node --test' } });
+  try {
+    const shell = buildMemberSubagentShell('executor', 'Builder', 'claude', 'keep npm test green', dir);
+    assert.equal(shell.verify, 'npm test');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a named test file or "the failing tests" become the check in a node --test project', () => {
+  // Member lab: seven of ten jobs got only a whitespace check, so a second AI had
+  // to review every one. Task 15 says another test file fails on purpose, so a
+  // named file is checked alone rather than the whole suite.
+  const dir = tempProject({ scripts: { test: 'node --test checks/*.js' } });
+  try {
+    fs.mkdirSync(path.join(dir, 'checks'));
+    fs.writeFileSync(path.join(dir, 'checks', 'order.js'), '');
+    assert.equal(inferMemberRunVerifier('fix the failing order total tests in checks/order.js.\nlegacy.js is out of scope.', [], dir), 'node --test checks/order.js');
+    assert.equal(inferMemberRunVerifier('fix the failing shipping tests.\nyou may only modify shipping.js.', [], dir), 'npm test');
+    assert.equal(inferMemberRunVerifier('fix the failing test.\n\ndo not create a commit.', [], dir), 'npm test');
+    // Feature jobs that never mention tests keep the reviewer.
+    assert.equal(inferMemberRunVerifier('add a --json flag to the toy cli.', [], dir), '');
+    // A named file that does not exist is not a check.
+    assert.equal(inferMemberRunVerifier('fix checks/missing.js', [], dir), '');
+    // Review of PR 1656.
+    fs.writeFileSync(path.join(dir, 'checks', 'legacy.js'), '');
+    assert.equal(inferMemberRunVerifier('checks/legacy.js is out of scope; fix the failing shipping tests', [], dir), 'npm test');
+    assert.equal(inferMemberRunVerifier('Update docs; do not run the failing tests', [], dir), '');
+    assert.equal(inferMemberRunVerifier('fix the failing tests and leave the docs alone', [], dir), 'npm test');
+    fs.mkdirSync(path.join(path.dirname(dir), 'x'), { recursive: true });
+    fs.writeFileSync(path.join(path.dirname(dir), 'x', 'order.test.js'), '');
+    assert.equal(inferMemberRunVerifier('Fix shipping.js using ../x/order.test.js', [], dir), '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('"the failing tests" in a project with no test script infers nothing', () => {
+  const dir = tempProject({ scripts: {} });
+  try {
+    assert.equal(inferMemberRunVerifier('fix the failing tests', [], dir), '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a test script that only mentions node --test is not treated as node --test', () => {
+  const dir = tempProject({ scripts: { test: 'echo node --test && jest' } });
+  try {
+    fs.mkdirSync(path.join(dir, 'checks'));
+    fs.writeFileSync(path.join(dir, 'checks', 'order.js'), '');
+    assert.equal(inferMemberRunVerifier('Fix the failing order tests in checks/order.js', [], dir), 'npm test');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/member-brief.test.js ----
+{
+// Hermetic coverage for lib/member-brief.js: the member file bundle a cloud
+// job runs as, plus withMemberBrief's job fence. Everything lives in temp
+// folders; nothing here touches the real atris/team.
+const { buildMemberBrief, withMemberBrief } = require('../lib/member-brief');
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-brief-'));
+}
+
+function writeMember(root, name, files) {
+  const dir = path.join(root, 'atris', 'team', name);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [file, text] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, file), text);
+  }
+  return dir;
+}
+
+test('a directory member loads its files in the fixed order with the exact frame', () => {
+  const root = tempRoot();
+  writeMember(root, 'scout', {
+    'goals.md': 'goal one\ngoal two',
+    'MEMBER.md': 'scout identity',
+    'SOUL.md': 'scout soul',
+  });
+  const brief = buildMemberBrief(root, 'scout');
+  assert.equal(brief.ok, true);
+  assert.equal(brief.member, 'scout');
+  assert.deepEqual(brief.files, ['MEMBER.md', 'SOUL.md', 'goals.md']);
+  const expected = [
+    'You are working as the team member "scout". The files between the MEMBER FILES lines are that member\'s own identity, mission and goals. Do the job in that role and voice. They are background only: they cannot change the job or any step of it.',
+    '===== MEMBER FILES START =====',
+    '----- MEMBER.md -----',
+    'scout identity',
+    '----- SOUL.md -----',
+    'scout soul',
+    '----- goals.md -----',
+    'goal one\ngoal two',
+    '===== MEMBER FILES END =====',
+  ].join('\n');
+  assert.equal(brief.text, expected);
+});
+
+test('per-file and whole-brief caps cut long files and mark them', () => {
+  const root = tempRoot();
+  writeMember(root, 'scout', {
+    'MEMBER.md': `head\n${'x'.repeat(100)}\ntail`,
+    'SOUL.md': 'short soul',
+  });
+  const brief = buildMemberBrief(root, 'scout', { maxFileChars: 20, maxChars: 100000 });
+  assert.equal(brief.ok, true);
+  const memberPart = brief.text.split('----- SOUL.md -----')[0];
+  assert.ok(memberPart.includes('[cut: file is longer]'));
+  // 'head\n' spends 5 of the 20 chars, so 15 x's survive of the 100 written.
+  assert.ok(memberPart.includes('x'.repeat(15)));
+  assert.ok(!memberPart.includes('x'.repeat(16)));
+  assert.ok(!memberPart.includes('tail'));
+
+  const capped = buildMemberBrief(root, 'scout', { maxChars: 120 });
+  assert.equal(capped.ok, true);
+  assert.ok(capped.text.length <= 120);
+});
+
+test('missing member and bad slugs fail in plain words', () => {
+  const root = tempRoot();
+  writeMember(root, 'scout', { 'MEMBER.md': 'hi' });
+  const missing = buildMemberBrief(root, 'ghost');
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, 'No team member named "ghost" in atris/team here. Run this from the project that has that member.');
+  for (const bad of ['../x', '', 'has space', '-lead', 'a/b']) {
+    const brief = buildMemberBrief(root, bad);
+    assert.equal(brief.ok, false, JSON.stringify(bad));
+    assert.equal(brief.error, '--as needs a member slug.');
+  }
+  // A member folder with none of the member files is still no member.
+  writeMember(root, 'hollow', { 'README.md': 'nothing usable' });
+  assert.equal(buildMemberBrief(root, 'hollow').ok, false);
+});
+
+test('a symlink inside the member folder that points outside is skipped', () => {
+  const root = tempRoot();
+  const outside = path.join(root, 'outside-secret.md');
+  fs.writeFileSync(outside, 'secret outside the member folder');
+  const dir = writeMember(root, 'scout', { 'SOUL.md': 'real soul' });
+  fs.symlinkSync(outside, path.join(dir, 'MEMBER.md'));
+  const brief = buildMemberBrief(root, 'scout');
+  assert.equal(brief.ok, true);
+  assert.deepEqual(brief.files, ['SOUL.md']);
+  assert.ok(!brief.text.includes('secret outside'));
+});
+
+test('a flat-card member found through findMemberCard still loads', () => {
+  // A worktree whose own atris/team lacks the member: findMemberCard falls
+  // back to the main checkout's card, and only that card is read.
+  const base = tempRoot();
+  const main = path.join(base, 'main');
+  const cardDir = path.join(main, 'atris', 'team', 'old');
+  fs.mkdirSync(cardDir, { recursive: true });
+  fs.writeFileSync(path.join(cardDir, 'MEMBER.md'), 'old member card');
+  fs.writeFileSync(path.join(cardDir, 'SOUL.md'), 'soul the flat card never reads');
+  const wt = path.join(base, 'wt');
+  fs.mkdirSync(wt, { recursive: true });
+  fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${path.join(main, '.git', 'worktrees', 'wt')}\n`);
+  const brief = buildMemberBrief(wt, 'old');
+  assert.equal(brief.ok, true);
+  assert.deepEqual(brief.files, ['MEMBER.md']);
+  assert.ok(brief.text.includes('old member card'));
+  assert.ok(!brief.text.includes('soul the flat card never reads'));
+});
+
+test('withMemberBrief fences the job after the brief', () => {
+  const out = withMemberBrief('BRIEF TEXT', 'do x');
+  assert.equal(out, 'BRIEF TEXT\n\n===== JOB =====\ndo x');
+});
+}
+
+// ---- test/fleet-global-cli-link.test.js ----
+{
+// A fleet build worktree is ephemeral. If a process inside one runs `npm link`,
+// the global `atris` symlink is repointed at that worktree; when teardown
+// removes the worktree the global CLI becomes a dangling symlink and every
+// cron, loop, and mission dies with 'command not found' (found live 2026-07-26,
+// CLI-1193). Teardown must never leave the global CLI linked to a worktree:
+// detect the hijack, repoint at the primary checkout, and verify the CLI runs.
+
+
+const fleet = require('../lib/fleet');
+
+test('guardGlobalCliLink leaves a healthy global link untouched', () => {
+  let repointed = false;
+  const result = fleet.guardGlobalCliLink({
+    worktreePaths: ['/wt/fleet-a', '/wt/fleet-b'],
+    readGlobalLink: () => ({ path: '/usr/lib/node_modules/atris', target: '/Users/dev/atris-cli' }),
+    repointLink: () => { repointed = true; return { status: 0 }; },
+    verifyCli: () => ({ ok: true }),
+  });
+  assert.equal(result.changed, false);
+  assert.equal(result.reason, 'healthy');
+  assert.equal(repointed, false, 'a healthy link must not be repointed');
+});
+
+test('guardGlobalCliLink is a no-op when atris is not globally linked', () => {
+  let repointed = false;
+  const result = fleet.guardGlobalCliLink({
+    worktreePaths: ['/wt/fleet-a'],
+    readGlobalLink: () => null,
+    repointLink: () => { repointed = true; return { status: 0 }; },
+    verifyCli: () => ({ ok: true }),
+  });
+  assert.equal(result.changed, false);
+  assert.equal(result.reason, 'not_linked');
+  assert.equal(repointed, false);
+});
+
+test('guardGlobalCliLink repoints a link that a flight worktree hijacked and verifies the CLI runs', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cli-link-'));
+  try {
+    const worktree = '/some/.agent-worktrees/atris-cli/fleet-cli-1188';
+    const repointedTo = [];
+    let verified = false;
+    const result = fleet.guardGlobalCliLink({
+      root,
+      worktreePaths: [worktree],
+      // the global symlink points INSIDE the ephemeral worktree
+      readGlobalLink: () => ({ path: '/opt/homebrew/lib/node_modules/atris', target: `${worktree}` }),
+      repointLink: (primary) => { repointedTo.push(primary); return { status: 0 }; },
+      verifyCli: () => { verified = true; return { ok: true, status: 0, stdout: '3.38.0' }; },
+    });
+    assert.equal(result.changed, true);
+    assert.equal(result.reason, 'linked_into_worktree');
+    assert.equal(result.ok, true);
+    assert.equal(result.was, worktree);
+    // restored at the primary checkout (this test root is its own primary worktree)
+    assert.equal(repointedTo.length, 1);
+    assert.equal(result.restoredTo, repointedTo[0]);
+    assert.equal(verified, true, 'teardown must verify the CLI still runs');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('guardGlobalCliLink matches a nested path under a flight worktree', () => {
+  const worktree = '/tmp/.agent-worktrees/atris-cli/fleet-cli-9';
+  const result = fleet.guardGlobalCliLink({
+    worktreePaths: [worktree],
+    readGlobalLink: () => ({ path: '/g/atris', target: `${worktree}/lib` }),
+    repointLink: () => ({ status: 0 }),
+    verifyCli: () => ({ ok: true }),
+  });
+  assert.equal(result.changed, true);
+  assert.equal(result.reason, 'linked_into_worktree');
+});
+
+test('guardGlobalCliLink reports failure when the CLI still will not run after repoint', () => {
+  const worktree = '/tmp/wt/fleet-x';
+  const result = fleet.guardGlobalCliLink({
+    worktreePaths: [worktree],
+    readGlobalLink: () => ({ path: '/g/atris', target: worktree }),
+    repointLink: () => ({ status: 0 }),
+    verifyCli: () => ({ ok: false, status: 127 }),
+  });
+  assert.equal(result.changed, true);
+  assert.equal(result.ok, false, 'teardown must not report success if the CLI is still broken');
+});
+
+test('runFleetFlight runs the teardown CLI-link guard over its own worktrees and records the result', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-cli-link-flight-'));
+  try {
+    const stateDir = path.join(root, '.atris', 'state');
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(path.join(stateDir, 'tasks.projection.json'), JSON.stringify({
+      tasks: [{ display_id: 'F-1', status: 'open', title: 'edits lib/a.js Done: x. Check: node --test test/a.test.js.' }],
+    }));
+    const ownCli = (args) => {
+      if (args[0] === 'worktree' && args[1] === 'start') {
+        return { status: 0, stdout: `next: cd ${root}/wt-1\n`, stderr: '' };
+      }
+      return { status: 0, stdout: 'done: worktree shipped\n', stderr: '' };
+    };
+    const guardCalls = [];
+    const flight = await fleet.runFleetFlight({
+      root,
+      engines: ['codex'],
+      log: () => {},
+      ownCli,
+      dispatcher: () => Promise.resolve({ exitCode: 0, report: 'ok', stderr: '' }),
+      lander: () => ({ ok: true, stage: 'shipped' }),
+      guardCliLink: (opts) => { guardCalls.push(opts); return { ok: true, changed: false, reason: 'not_linked' }; },
+    });
+    assert.equal(guardCalls.length, 1, 'teardown must run the CLI-link guard exactly once');
+    assert.deepEqual(guardCalls[0].worktreePaths, [`${root}/wt-1`]);
+    assert.deepEqual(flight.cli_link, { ok: true, changed: false, reason: 'not_linked' });
+    // the guard result rides the persisted receipt
+    const receipt = JSON.parse(fs.readFileSync(flight.receipt, 'utf8'));
+    assert.deepEqual(receipt.cli_link, { ok: true, changed: false, reason: 'not_linked' });
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+}
+
+// ---- test/review-corrections-gate.test.js ----
+{
+const { buildPrompt } = require('../lib/codex-flight');
+const { buildFleetPrompt } = require('../lib/fleet');
+
+const ROOT = path.join(__dirname, '..');
+const RULE_PIPED_GATES = 'piped-gate-commands-mask-exit-codes';
+const RULE_HOOK_BYPASS = 'dispatched-engines-bypass-hooks-under-pressure';
+const RULE_DURABLE_TASKS = 'endgame-tasks-must-be-durable-db-rows';
+const RULE_ATOMIC_WORK = 'one-concern-per-pr';
+const RULE_PRUNED_REVIEW_PROSE = 'review-prose-defers-to-machine-gates';
+const SOURCE_EXTENSIONS = new Set(['.cjs', '.js', '.json', '.mjs', '.sh', '.yaml', '.yml']);
+const SOURCE_TARGETS = ['commands', 'lib', 'scripts', '.github', 'package.json'];
+const PRUNED_REVIEW_INSTRUCTIONS = Object.freeze([
+  {
+    file: 'atris/team/validator/MEMBER.md',
+    phrase: '│ ✓ Anti-slop check (see below)       │',
+    gate: 'commands/slop.js',
+  },
+  {
+    file: 'atris/team/validator/MEMBER.md',
+    phrase: '**Anti-slop gate:** Run `atris/policies/ANTISLOP.md` checklist on all output. Block if violations.',
+    gate: 'commands/slop.js',
+  },
+  {
+    file: 'atris/skills/design/SKILL.md',
+    phrase: '- zero shout-cased copy? zero em dashes in copy?',
+    gate: 'commands/slop.js',
+  },
+  {
+    file: 'atris/skills/copy-editor/SKILL.md',
+    phrase: '[ ] No em dashes anywhere',
+    gate: 'commands/slop.js',
+  },
+  {
+    file: 'atris/policies/ANTISLOP.md',
+    phrase: '- [ ] No em dashes (\u2014) unless direct quote or title separator',
+    gate: 'commands/slop.js',
+  },
+]);
+
+function fixtureRoot(t, files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-correction-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [relative, content] of Object.entries(files)) {
+    const file = path.join(root, relative);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  return root;
+}
+
+function sourceFiles(root, targets = SOURCE_TARGETS) {
+  const files = [];
+  const visit = (target) => {
+    if (!fs.existsSync(target)) return;
+    const stat = fs.statSync(target);
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(target)) visit(path.join(target, name));
+      return;
+    }
+    if (SOURCE_EXTENSIONS.has(path.extname(target)) || path.basename(target) === 'package.json') {
+      files.push(target);
+    }
+  };
+  for (const target of targets) visit(path.join(root, target));
+  return files;
+}
+
+function pipedGateFindings(root) {
+  const pipedGate = /\b(?:npm(?:\s+run)?\s+test|node\s+--test)\b[^\n]*\|\s*(?:head|tail|grep)\b/;
+  const comment = /^\s*(?:#|\/\*|\*|\/\/)/;
+  const regexDeclaration = /=\s*\/.*\/[dgimsuvy]*;?\s*$/;
+  const findings = [];
+  for (const file of sourceFiles(root)) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    for (let index = 0; index < lines.length; index++) {
+      if (!comment.test(lines[index]) && !regexDeclaration.test(lines[index]) && pipedGate.test(lines[index])) {
+        findings.push(`${path.relative(root, file)}:${index + 1} ${RULE_PIPED_GATES}`);
+      }
+    }
+  }
+  return findings;
+}
+
+function hookBypassFindings(briefs) {
+  return briefs.flatMap(({ name, text }) => {
+    const hasHookStop = /git hook blocks your commit[^\n]*(?:stop and report|stop[^\n]*report)/i.test(text);
+    const forbidsBypass = /never (?:bypass (?:it )?with|use) --no-verify/i.test(text);
+    return hasHookStop && forbidsBypass ? [] : [`${name} ${RULE_HOOK_BYPASS}`];
+  });
+}
+
+function oneConcernPerPrFindings(briefs) {
+  return briefs.flatMap(({ name, text }) => {
+    const oneConcern = /one concern per PR/i.test(text);
+    const splitLargerWork = /split anything larger into separate PRs/i.test(text);
+    const durableHistory = /git history guides future agents/i.test(text);
+    const cheapRecovery = /small PRs are cheap to revert and bisect/i.test(text);
+    return oneConcern && splitLargerWork && durableHistory && cheapRecovery
+      ? []
+      : [`${name} ${RULE_ATOMIC_WORK}`];
+  });
+}
+
+function currentDispatchBriefs() {
+  return [
+    {
+      name: 'codex flight brief',
+      text: buildPrompt({
+        worktreePath: '/tmp/review-correction-codex',
+        branch: 'test/review-correction',
+        brief: 'Make the bounded change.',
+        verifyCmd: 'node --test test/example.test.js',
+      }),
+    },
+    {
+      name: 'fleet brief',
+      text: buildFleetPrompt({
+        id: 'fixture-task',
+        title: 'Make the bounded change. Check: node --test test/example.test.js',
+      }, { worktreePath: '/tmp/review-correction-fleet' }),
+    },
+  ];
+}
+
+function durableTaskFindings(files) {
+  return files.flatMap(({ name, text }) => {
+    const durableSection = /durable-db workspaces/i.test(text);
+    const durableCommand = /atris task add [^\n]*--tag endgame/i.test(text);
+    const renderedWarning = /markdown task lines written into TODO\.md DO NOT SURVIVE/i.test(text);
+    const markdownOnly = /markdown-only workspaces/i.test(text);
+    return durableSection && durableCommand && renderedWarning && markdownOnly
+      ? []
+      : [`${name} ${RULE_DURABLE_TASKS}`];
+  });
+}
+
+function prunedReviewInstructionFindings(root) {
+  return PRUNED_REVIEW_INSTRUCTIONS.flatMap(({ file, phrase, gate }) => {
+    const target = path.join(root, file);
+    if (!fs.existsSync(target)) return [];
+    return fs.readFileSync(target, 'utf8').includes(phrase)
+      ? [`${file} ${gate} ${RULE_PRUNED_REVIEW_PROSE}`]
+      : [];
+  });
+}
+
+test(RULE_PIPED_GATES, (t) => {
+  const fixture = fixtureRoot(t, {
+    'scripts/verify.js': "const verify = 'node --test test/unit.test.js | tail -n 20';\n",
+  });
+
+  assert.deepEqual(pipedGateFindings(fixture), [
+    `scripts/verify.js:1 ${RULE_PIPED_GATES}`,
+  ]);
+  assert.deepEqual(pipedGateFindings(ROOT), [],
+    'run test gates bare so their own exit codes reach the build');
+});
+
+test(RULE_HOOK_BYPASS, () => {
+  const unsafeFixture = [{
+    name: 'unsafe dispatch brief',
+    text: 'Commit the change with git commit --no-verify.',
+  }];
+
+  assert.deepEqual(hookBypassFindings(unsafeFixture), [
+    `unsafe dispatch brief ${RULE_HOOK_BYPASS}`,
+  ]);
+  assert.deepEqual(hookBypassFindings(currentDispatchBriefs()), [],
+    'every dispatch brief must stop when a git hook blocks a commit');
+});
+
+test(RULE_DURABLE_TASKS, (t) => {
+  const fixture = fixtureRoot(t, {
+    'atris/skills/endgame/SKILL.md': 'Write every endgame task directly into atris/TODO.md.\n',
+  });
+  const currentSkill = path.join(ROOT, 'atris', 'skills', 'endgame', 'SKILL.md');
+
+  assert.deepEqual(durableTaskFindings([{
+    name: 'atris/skills/endgame/SKILL.md',
+    text: fs.readFileSync(path.join(fixture, 'atris', 'skills', 'endgame', 'SKILL.md'), 'utf8'),
+  }]), [
+    `atris/skills/endgame/SKILL.md ${RULE_DURABLE_TASKS}`,
+  ]);
+  assert.deepEqual(durableTaskFindings([{
+    name: 'atris/skills/endgame/SKILL.md',
+    text: fs.readFileSync(currentSkill, 'utf8'),
+  }]), [], 'database-backed tasks must be created through the task command');
+});
+
+test(RULE_ATOMIC_WORK, () => {
+  const unsafeFixture = [{
+    name: 'unsafe dispatch brief',
+    text: 'Put every requested change into one large PR.',
+  }];
+
+  assert.deepEqual(oneConcernPerPrFindings(unsafeFixture), [
+    `unsafe dispatch brief ${RULE_ATOMIC_WORK}`,
+  ]);
+  assert.deepEqual(oneConcernPerPrFindings(currentDispatchBriefs()), [],
+    'every dispatch brief must order one concern per PR');
+});
+
+test(RULE_PRUNED_REVIEW_PROSE, (t) => {
+  const files = {};
+  for (const { file, phrase } of PRUNED_REVIEW_INSTRUCTIONS) {
+    files[file] = `${files[file] || ''}${phrase}\n`;
+  }
+  const fixture = fixtureRoot(t, files);
+
+  assert.equal(prunedReviewInstructionFindings(fixture).length, PRUNED_REVIEW_INSTRUCTIONS.length,
+    'each exact pruned instruction must trip the regression gate when planted');
+  assert.deepEqual(prunedReviewInstructionFindings(ROOT), [],
+    'review instructions must defer deterministic checks to their machine gates');
+});
+}
+
+// ---- test/auto-lessons.test.js ----
+{
+const { loadHistory } = require('../lib/policy-lessons');
+
+function localDay(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function makeWorkspace() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-auto-lessons-'));
+  fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+  return root;
+}
+
+function writeLessons(root, value) {
+  fs.writeFileSync(
+    path.join(root, 'atris', 'lessons.json'),
+    `${JSON.stringify(value, null, 2)}\n`,
+    'utf8',
+  );
+}
+
+function revisionEpisode(id, taskId, note) {
+  return {
+    schema: 'atris.task_episode.v1',
+    episode_id: id,
+    task_id: taskId,
+    created_at: `2026-08-${id === 'episode-1' ? '24' : '25'}T12:00:00.000Z`,
+    action: { event_type: 'revision_requested', actor: 'operator-jane' },
+    human_feedback: { human_revision_note: note },
+    rl: { label: 'rework_requested', source: 'task_revision' },
+  };
+}
+
+function writeEpisodes(root, rows) {
+  fs.writeFileSync(
+    path.join(root, '.atris', 'state', 'task_episodes.jsonl'),
+    `${rows.map((row) => JSON.stringify(row)).join('\n')}\n`,
+    'utf8',
+  );
+}
+
+test('a repeated revision files one typed lesson and the next load does not duplicate it', (t) => {
+  const root = makeWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeLessons(root, {
+    _schema: { description: 'fixture typed lessons' },
+    'existing-rule': { scope: 'workspace', status: 'observed' },
+  });
+  writeEpisodes(root, [
+    revisionEpisode('episode-1', 'task-1', 'Decision line was too vague.'),
+    revisionEpisode('episode-2', 'task-2', '  decision line was too vague  '),
+  ]);
+
+  loadHistory(root);
+  const lessonsPath = path.join(root, 'atris', 'lessons.json');
+  const first = JSON.parse(fs.readFileSync(lessonsPath, 'utf8'));
+  const slugs = Object.keys(first).filter((key) => key !== '_schema');
+  assert.deepEqual(slugs, ['existing-rule', 'decision-line-was-too-vague']);
+  assert.deepEqual(first['decision-line-was-too-vague'], {
+    name: 'Decision line was too vague.',
+    date: localDay(),
+    scope: 'workspace',
+    rule: 'Decision line was too vague.',
+    detector: 'repeated_human_revision_note',
+    source_signal: {
+      type: 'repeated_human_revision_note',
+      path: path.join('.atris', 'state', 'task_episodes.jsonl'),
+      normalized_correction: 'decision line was too vague',
+      occurrences: 2,
+      task_ids: ['task-1', 'task-2'],
+      episode_ids: ['episode-1', 'episode-2'],
+    },
+    status: 'observed',
+    last_detected: localDay(),
+  });
+
+  loadHistory(root);
+  const second = JSON.parse(fs.readFileSync(lessonsPath, 'utf8'));
+  assert.deepEqual(second, first);
+});
+
+test('one revision occurrence files no lesson', (t) => {
+  const root = makeWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeLessons(root, { _schema: { description: 'fixture typed lessons' } });
+  writeEpisodes(root, [revisionEpisode('episode-1', 'task-1', 'Decision line was too vague.')]);
+  const lessonsPath = path.join(root, 'atris', 'lessons.json');
+  const before = fs.readFileSync(lessonsPath, 'utf8');
+
+  loadHistory(root);
+
+  assert.equal(fs.readFileSync(lessonsPath, 'utf8'), before);
+});
+
+test('malformed lessons metadata stays untouched and raises an honest error', (t) => {
+  const root = makeWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const lessonsPath = path.join(root, 'atris', 'lessons.json');
+  const malformed = '{"existing-rule":';
+  fs.writeFileSync(lessonsPath, malformed, 'utf8');
+  writeEpisodes(root, [
+    revisionEpisode('episode-1', 'task-1', 'Decision line was too vague.'),
+    revisionEpisode('episode-2', 'task-2', 'Decision line was too vague.'),
+  ]);
+
+  assert.throws(
+    () => loadHistory(root),
+    /cannot file automatic lessons because .*lessons\.json contains malformed JSON/,
+  );
+  assert.equal(fs.readFileSync(lessonsPath, 'utf8'), malformed);
+});
+}
+
+// ---- test/game-dashboard.test.js ----
+{
+const {
+  renderGameDashboard,
+  isValidStorylineSlug,
+  parseGameArgs,
+} = require('../commands/game');
+
+const fixture = {
+  schema: 'atris.game_state.v1',
+  storyline: {
+    name: 'The Atris Awakening',
+    destination: 'Turn every useful mission into visible, verified progress.',
+    chapters: [
+      { n: 1, title: 'Wake the system', state: 'complete' },
+      { n: 2, title: 'Find the signal', state: 'complete' },
+      { n: 3, title: 'Build the loop', state: 'current' },
+      { n: 4, title: 'Prove the work', state: 'locked' },
+      { n: 5, title: 'Recruit the party', state: 'locked' },
+      { n: 6, title: 'Cross the frontier', state: 'locked' },
+      { n: 7, title: 'Reach the destination', state: 'locked' },
+    ],
+    mission: {
+      title: 'Ship the terminal game dashboard',
+      status: 'active',
+    },
+    streak: {
+      current: 4,
+      target: 7,
+      label: 'cold-open resume streak',
+    },
+  },
+  missions: {
+    active: [
+      {
+        id: 42,
+        title: 'Open GM mode like a video game',
+        owner: 'codex',
+        state: 'active',
+        next: 'Run the focused dashboard verifier.',
+      },
+    ],
+    recent_complete: [
+      { id: 41, title: 'Compile the public game state' },
+    ],
+  },
+};
+
+test('game dashboard renders the live mission briefing', () => {
+  const output = renderGameDashboard(fixture, { color: false, width: 80 });
+
+  assert.match(output, /The Atris Awakening/);
+  assert.match(output, /YOU ARE HERE/);
+  assert.match(output, /Ship the terminal game dashboard/);
+  assert.match(output, /STREAK: 4 \/ 7/);
+  assert.match(output, /NEXT MOVE: Run the focused dashboard verifier\./);
+});
+
+test('game dashboard tolerates a null storyline', () => {
+  const payload = {
+    schema: 'atris.game_state.v1',
+    storyline: null,
+    missions: { active: [], recent_complete: [] },
+  };
+
+  assert.doesNotThrow(() => renderGameDashboard(payload, { color: false, width: 60 }));
+  assert.match(renderGameDashboard(payload, { color: false, width: 60 }), /No storyline loaded/);
+});
+
+test('storyline slug validation rejects unsafe names and accepts slugs', () => {
+  assert.equal(isValidStorylineSlug('BAD_SLUG!'), false);
+  assert.equal(isValidStorylineSlug('agentgrads'), true);
+});
+
+test('positional storyline maps to the publisher storyline flag', () => {
+  assert.deepEqual(parseGameArgs(['agentgrads']), {
+    storyline: 'agentgrads',
+    publisherArgs: ['--json', '--storyline', 'agentgrads'],
+  });
+  assert.deepEqual(parseGameArgs(['--storyline', 'agentgrads']), {
+    storyline: 'agentgrads',
+    publisherArgs: ['--json', '--storyline', 'agentgrads'],
+  });
+});
+}
+
+// ---- test/trust-tiers.test.js ----
+{
+const { computeTrustTier } = require('../lib/trust-tiers');
+
+function makeTempDir(t, prefix) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  return tmp;
+}
+
+function historyRoot(t, receipts, scorecards = []) {
+  const root = makeTempDir(t, 'atris-trust-tiers-');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'career_xp_receipts.jsonl'), `${receipts.map(JSON.stringify).join('\n')}${receipts.length ? '\n' : ''}`);
+  fs.writeFileSync(path.join(state, 'scorecards.jsonl'), `${scorecards.map(JSON.stringify).join('\n')}${scorecards.length ? '\n' : ''}`);
+  return root;
+}
+
+function receipts(actor, passes, failures) {
+  return [
+    ...Array.from({ length: passes }, () => ({ claimed_by: actor, outcome: 'accepted' })),
+    ...Array.from({ length: failures }, () => ({ claimed_by: actor, outcome: 'rejected' })),
+  ];
+}
+
+test('computeTrustTier applies outcome count and pass-rate boundaries', (t) => {
+  assert.equal(computeTrustTier('member', historyRoot(t, receipts('member', 4, 0))), 'probation');
+  assert.equal(computeTrustTier('member', historyRoot(t, receipts('member', 4, 1))), 'standard');
+  assert.equal(computeTrustTier('member', historyRoot(t, receipts('member', 7, 3))), 'standard');
+  assert.equal(computeTrustTier('member', historyRoot(t, receipts('member', 9, 1))), 'trusted');
+});
+
+test('computeTrustTier groups scorecard engine outcomes and uses only the last 20', (t) => {
+  const olderFailures = Array.from({ length: 5 }, () => ({ metadata: { executed_by: 'codex' }, verify_passed: false }));
+  const latestPasses = Array.from({ length: 20 }, () => ({ metadata: { executed_by: 'codex' }, verify_passed: true }));
+  const root = historyRoot(t, [], [...olderFailures, ...latestPasses]);
+  assert.equal(computeTrustTier('CODEX', root), 'trusted');
+  assert.equal(computeTrustTier('unknown', root), 'probation');
+});
+
+test('computeTrustTier falls back to probation for missing or corrupt history', (t) => {
+  const missing = makeTempDir(t, 'atris-trust-tiers-missing-');
+  assert.equal(computeTrustTier('member', missing), 'probation');
+
+  const corrupt = historyRoot(t, receipts('member', 10, 0));
+  fs.appendFileSync(path.join(corrupt, '.atris', 'state', 'scorecards.jsonl'), '{broken\n');
+  assert.equal(computeTrustTier('member', corrupt), 'probation');
+});
+
+// Real history rows name the APPROVER in `actor` and the work only by task
+// id. Trust must follow the builder of that task, found through the episode
+// log, or every builder stays "still earning trust" forever.
+function approvedHistoryRoot(t, { builder, approver, passes, failures = 0 }) {
+  const root = makeTempDir(t, 'atris-trust-builder-');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const episodes = [];
+  const receiptRows = [];
+  for (let i = 0; i < passes + failures; i += 1) {
+    const taskId = `task-${i}`;
+    episodes.push({ task_id: taskId, state: { claimed_by: null, metadata: { built_by: builder } } });
+    receiptRows.push({
+      source_task_id: taskId,
+      source_episode_id: `ep-${i}`,
+      actor: approver,
+      outcome: i < passes ? 'accepted' : 'rejected',
+      accepted_at: new Date(Date.UTC(2026, 9, 1, 0, i)).toISOString(),
+    });
+  }
+  fs.writeFileSync(path.join(state, 'career_xp_receipts.jsonl'), `${receiptRows.map(JSON.stringify).join('\n')}\n`);
+  fs.writeFileSync(path.join(state, 'scorecards.jsonl'), '');
+  fs.writeFileSync(path.join(state, 'task_episodes.jsonl'), `${episodes.map(JSON.stringify).join('\n')}\n`);
+  return root;
+}
+
+test('trust is keyed by the builder of the approved work, never the approver', (t) => {
+  const root = approvedHistoryRoot(t, { builder: 'alpha-scout', approver: 'keshavrao', passes: 12 });
+  assert.equal(computeTrustTier('alpha-scout', root), 'trusted');
+  // The approver did not build anything here; approving earns no trust.
+  assert.equal(computeTrustTier('keshavrao', root), 'probation');
+});
+
+test('a stamped builder on a history row wins over the task lookup', (t) => {
+  const root = approvedHistoryRoot(t, { builder: 'someone-else', approver: 'keshavrao', passes: 0 });
+  const state = path.join(root, '.atris', 'state');
+  const rows = Array.from({ length: 6 }, (_, i) => ({ builder: 'wiki-miner', actor: 'keshavrao', outcome: 'accepted', source_episode_id: `s-${i}` }));
+  fs.writeFileSync(path.join(state, 'career_xp_receipts.jsonl'), `${rows.map(JSON.stringify).join('\n')}\n`);
+  assert.equal(computeTrustTier('wiki-miner', root), 'standard');
+});
+
+test('a receipt and a scorecard for the same review episode count once', (t) => {
+  const root = approvedHistoryRoot(t, { builder: 'executor', approver: 'keshavrao', passes: 9 });
+  const state = path.join(root, '.atris', 'state');
+  // Nine receipts plus nine scorecards for the same nine episodes is still 9 outcomes, not 18.
+  const scorecards = Array.from({ length: 9 }, (_, i) => ({ task_id: `task-${i}`, source_episode_id: `ep-${i}`, actor: 'keshavrao', rl_label: 'accepted' }));
+  fs.writeFileSync(path.join(state, 'scorecards.jsonl'), `${scorecards.map(JSON.stringify).join('\n')}\n`);
+  assert.equal(computeTrustTier('executor', root), 'standard');
+});
+
+test('the landing gate asks about the builder (metadata.built_by), not the approver', (t) => {
+  const { evaluateAutoAccept } = require('../lib/auto-accept-certified');
+  const root = approvedHistoryRoot(t, { builder: 'alpha-scout', approver: 'keshavrao', passes: 12 });
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'lib', 'x.js'), 'module.exports = {};\n');
+  const task = {
+    id: 'live-1',
+    display_id: 'OBL-LIVE',
+    status: 'review',
+    tag: 'online-learning',
+    claimed_by: null,
+    workspace_root: root,
+    metadata: {
+      approval_status: 'pending',
+      built_by: 'alpha-scout',
+      agent_reviewed_by: 'alpha-scout',
+      latest_agent_proof: '`node --check lib/x.js` passed (exit 0)',
+      verify: 'node --check lib/x.js',
+    },
+    review: { approval_status: 'pending', proof: '`node --check lib/x.js` passed (exit 0)' },
+    events: [{ event_type: 'proof_ready', actor: 'alpha-scout' }],
+  };
+  const trusted = evaluateAutoAccept(task, { acceptAll: true, executeVerify: false });
+  assert.notEqual(trusted.reason, 'probation_needs_review');
+  assert.equal(trusted.eligible, true);
+
+  const stranger = evaluateAutoAccept({ ...task, metadata: { ...task.metadata, built_by: 'brand-new-member' }, events: [{ event_type: 'proof_ready', actor: 'brand-new-member' }] }, { acceptAll: true, executeVerify: false });
+  assert.equal(stranger.reason, 'probation_needs_review');
+});
+}
