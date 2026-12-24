@@ -15,8 +15,8 @@ const SOURCE_DIRS = ['bin', 'commands', 'lib', 'utils', 'scripts'];
 const SOURCE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.sh', '.md']);
 
 const STOPWORDS = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'for', 'from', 'in', 'is', 'it',
-  'of', 'on', 'or', 'the', 'to', 'where', 'who',
+  'a', 'an', 'and', 'are', 'as', 'at', 'did', 'do', 'does', 'for', 'from', 'how', 'in', 'is', 'it',
+  'of', 'on', 'or', 'our', 'that', 'the', 'this', 'to', 'was', 'we', 'what', 'when', 'where', 'which', 'who', 'why', 'with', 'you',
 ]);
 
 const SYNONYM_MAP = {
@@ -61,10 +61,11 @@ function queryTerms(query) {
   const normalized = normalizeText(query);
   if (normalized) terms.add(normalized);
 
+  // Terms match inside words, so a lone letter or a dash ("what's", "sales - march") would match every line.
   const tokens = normalized
-    .split(/[^a-z0-9._/-]+/)
-    .map(token => token.trim())
-    .filter(token => token && !STOPWORDS.has(token));
+    .split(/[^\p{L}\p{M}\p{N}'’._/-]+/u)
+    .map(token => token.replace(/^['’]+|['’]s$|['’._/-]+$/g, ''))
+    .filter(token => /[\p{L}\p{N}]/u.test(token) && !/^[a-z0-9]$/.test(token) && !STOPWORDS.has(token));
 
   for (const token of tokens) {
     terms.add(token);
