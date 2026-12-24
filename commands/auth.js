@@ -724,6 +724,16 @@ async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet
   return 0;
 }
 
+// A pasted token can belong to anyone. Keep the current login's name on it only
+// when the token says it is the same person. Otherwise validation fills it in,
+// so the other account's saved profile never ends up holding this token.
+function saveGivenToken(token, existing, keepRefresh = false) {
+  const trimmed = String(token).trim();
+  const owner = decodeJwtClaims(trimmed)?.sub;
+  const same = existing?.user_id && String(owner) === String(existing.user_id) ? existing : null;
+  saveCredentials(trimmed, (keepRefresh && same?.refresh_token) || null, same?.email, same?.user_id, same?.provider || 'manual');
+}
+
 async function loginAtris(options = {}) {
   // Support: atris login --token <token> --force
   const args = process.argv.slice(3);
@@ -752,13 +762,7 @@ async function loginAtris(options = {}) {
         const exchanged = await exchangeCliCodeAndSave(directToken, { asJson, note: CODE_NOT_TOKEN_NOTE, quiet: true });
         if (exchanged !== 0) process.exit(exchanged);
       } else if (directToken) {
-        saveCredentials(
-          String(directToken).trim(),
-          existing?.refresh_token || null,
-          existing?.email || null,
-          existing?.user_id || null,
-          existing?.provider || 'manual',
-        );
+        saveGivenToken(directToken, existing, true);
       }
       const code = await mintAgentToken(args);
       process.exit(code);
@@ -785,8 +789,7 @@ async function loginAtris(options = {}) {
       process.exit(await exchangeCliCodeAndSave(directToken, { asJson, note: CODE_NOT_TOKEN_NOTE }));
     }
     if (directToken) {
-      const trimmed = directToken.trim();
-      saveCredentials(trimmed, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
+      saveGivenToken(directToken, existing);
       if (asJson) {
         return printWhoamiPayload(true);
       }
@@ -895,8 +898,7 @@ async function loginAtris(options = {}) {
         process.exit(1);
       }
 
-      const trimmed = tokenInput.trim();
-      saveCredentials(trimmed, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
+      saveGivenToken(tokenInput, existing);
       console.log('\nValidating…\n');
 
       const summary = await displayAccountSummary(apiRequestJson);

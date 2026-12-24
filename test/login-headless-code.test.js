@@ -159,6 +159,14 @@ test('a code that starts with a dash still works, in both flag forms', async (t)
   }
 });
 
+test('a token for another person never lands in the current person\'s saved account', async (t) => {
+  const { url } = await fakeBackend(t);
+  const home = makeHome(t);
+  await run(t, ['--code', CODE], { api: url, home });
+  await run(t, ['--token', OTHER_JWT], { api: url, home });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.atris/profiles/person.json'), 'utf8')).token, JWT);
+});
+
 test('a code piped in while signed in switches to that account', async (t) => {
   const { url } = await fakeBackend(t);
   const home = makeHome(t);
