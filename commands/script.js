@@ -458,7 +458,7 @@ function helpLines() {
 
 function listCommand(ctx) {
   const scripts = loadScripts(ctx.scriptsDir);
-  if (scripts.length === 0) {
+  if (scripts.length === 0 && !ctx.flags.json) {
     ctx.log('No scripts here yet.');
     return 0;
   }
@@ -653,6 +653,10 @@ function pickRun(ctx, code, again = (name) => `atris script ${ctx.positional[0]}
     return { run: null, runs, code: 1 };
   }
   if (runs.length === 1) return { run: runs[0], runs };
+  if (ctx.flags.json) {
+    ctx.log(JSON.stringify({ run: null, runs: runs.map((item) => item.code_name) }, null, 2));
+    return { run: null, runs, code: 0 };
+  }
   if (runs.length === 0) {
     ctx.log('No runs here yet.');
     const first = loadScripts(ctx.scriptsDir)[0];

@@ -260,6 +260,7 @@ test('status with zero, one and several runs', async (t) => {
   const zero = await run(dir, ['status']);
   assert.equal(zero.code, 0);
   assert.match(zero.out, /No runs here yet\.\nStart one: atris script start newsletter/);
+  assert.deepEqual(JSON.parse((await run(dir, ['card', '--json'])).out), { run: null, runs: [] });
 
   const answers = writeAnswers(dir);
   await run(dir, ['start', 'newsletter', '--name', 'blue fox', '--yes', '--answers', answers]);
