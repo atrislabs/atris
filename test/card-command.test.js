@@ -137,3 +137,8 @@ test('an unknown theme falls back to the default theme instead of crashing', () 
   assert.match(r.out, /theme atris/);
   assert.match(readHtml('fallback'), /<h1 class="headline">Fallback<\/h1>/);
 });
+
+test('a Chrome that writes nothing is not reported as a picture', () => {
+  process.env.CHROME_PATH = '/bin/true';
+  try { assert.match(runCard(['hi', '--out', 'new/dir/a.html']).out, /png render failed[^]*new\/dir\/a\.html\n/); } finally { delete process.env.CHROME_PATH; }
+});

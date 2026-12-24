@@ -50,17 +50,19 @@ function renderPng(chrome, html, width, height, outPng) {
   const profile = makeProfileDir('atris-card-chrome-');
   try {
     const htmlFile = path.join(tmp, 'card.html');
+    const shot = path.join(tmp, 'card.png'); // Chrome can end well and write nothing, so look for a new file
     fs.writeFileSync(htmlFile, html);
     const args = headlessArgs(profile, [
       '--disable-gpu', '--hide-scrollbars',
       '--force-device-scale-factor=2',
       `--window-size=${width},${height}`,
       '--virtual-time-budget=4000',
-      `--screenshot=${outPng}`,
+      `--screenshot=${shot}`,
       `file://${htmlFile}`,
     ]);
     execFileSync(chrome, args, { stdio: 'ignore', timeout: 60000 });
-    return fs.existsSync(outPng);
+    if (!fs.existsSync(shot)) throw new Error('Chrome wrote no picture');
+    fs.copyFileSync(shot, outPng);
   } finally {
     removeProfileDir(profile);
     removeProfileDir(tmp);
@@ -100,9 +102,10 @@ function run(argv) {
   try { card = buildCard(spec); }
   catch (e) { console.error(`  could not build card: ${e.message}`); return 1; }
 
-  const base = (flags.out ? String(flags.out).replace(/\.png$/i, '') : `card-${kind}-${card.theme}-${card.size}`);
+  const base = (flags.out ? String(flags.out).replace(/\.(?:png|html)$/i, '') : `card-${kind}-${card.theme}-${card.size}`);
   const outPng = path.resolve(`${base}.png`);
   const outHtml = path.resolve(`${base}.html`);
+  fs.mkdirSync(path.dirname(outHtml), { recursive: true });
   fs.writeFileSync(outHtml, card.html);
 
   if (flags.htmlOnly) {
