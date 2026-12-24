@@ -94,14 +94,15 @@ test('--diff scopes findings to changed lines only', (t) => {
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
   git('init', '-q');
   git('config', 'user.email', 't@t.t'); git('config', 'user.name', 't');
-  const f = path.join(dir, 'doc.md');
+  const f = path.join(dir, 'sub', 'my dóc.md');
+  fs.mkdirSync(path.dirname(f));
   // committed line already has an em dash; it must NOT be reported by --diff
   fs.writeFileSync(f, 'old line with an em dash —\nsecond line clean\n');
   git('add', '.'); git('commit', '-qm', 'base');
   // add a NEW line with an em dash
   fs.writeFileSync(f, 'old line with an em dash —\nsecond line clean\nnew line also — slop\n');
-  const changed = gitChangedLines(false, dir);
-  const abs = path.resolve(dir, 'doc.md');
+  const changed = gitChangedLines(false, path.dirname(f));
+  const abs = path.resolve(f);
   assert.ok(changed.has(abs));
   assert.ok(changed.get(abs).has(3), 'line 3 is the changed line');
   assert.ok(!changed.get(abs).has(1), 'line 1 was not changed');

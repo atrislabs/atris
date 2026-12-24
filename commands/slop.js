@@ -146,14 +146,18 @@ function addProjectRule(rule, root = process.cwd()) {
 function gitChangedLines(staged, cwd = process.cwd(), range = null, env = process.env) {
   const map = new Map();
   let out;
+  let up;
   try {
-    out = execFileSync('git', ['diff', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd, env });
+    // Names in a diff start at the top of the repo, also in a subfolder.
+    up = execFileSync('git', ['rev-parse', '--show-cdup'], { encoding: 'utf8', cwd, env, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd, env });
   }
   catch { return map; }
   let cur = null;
   for (const line of out.split('\n')) {
-    const f = line.match(/^\+\+\+ b\/(.+)$/);
-    if (f) { cur = path.resolve(cwd, f[1]); map.set(cur, map.get(cur) || new Set()); continue; }
+    if (line.startsWith('diff --git ')) { cur = null; continue; }
+    const f = line.match(/^\+\+\+ b\/(.+?)\t?$/); // git ends a name that holds a space with a tab
+    if (f) { cur = path.resolve(cwd, up, f[1]); map.set(cur, map.get(cur) || new Set()); continue; }
     const h = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
     if (h && cur) { const start = +h[1], count = h[2] != null ? +h[2] : 1; for (let i = 0; i < count; i++) map.get(cur).add(start + i); }
   }
