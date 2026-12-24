@@ -125,6 +125,7 @@ test('claims stuck over a day are counted at the moment a week ends', () => {
     ['stale', [{ event_type: 'claimed', actor: 'a', created_at: end - 3 * DAY }]],
     ['fresh', [{ event_type: 'claimed', actor: 'b', created_at: end - 3 * DAY }, { event_type: 'message', actor: 'b', created_at: end - 2 * HOUR }]],
     ['released', [{ event_type: 'claimed', actor: 'c', created_at: end - 3 * DAY }, { event_type: 'claim_released', actor: 'c', created_at: end - 2 * DAY }]],
+    ['expired', [{ event_type: 'claimed', actor: 'e', created_at: end - 3 * DAY }, { event_type: 'claim_expired', actor: 'e', created_at: end - 2 * DAY }]],
     ['later', [{ event_type: 'claimed', actor: 'd', created_at: end - 3 * DAY }, { event_type: 'completed', actor: 'x', created_at: end + HOUR }]],
   ]);
   assert.equal(target.stuckOverDayAt(byTask, end), 2);
