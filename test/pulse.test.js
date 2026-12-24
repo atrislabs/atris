@@ -12,6 +12,7 @@ const {
   installCommand,
   pulseCommand,
   pulseExpiryBreadcrumbPath,
+  runCommand,
   statusCommand,
 } = require('../commands/pulse');
 
@@ -619,4 +620,9 @@ test('pulse <sub> --help shows usage instead of running the subcommand', () => {
   const { value, out } = captureStdout(() => pulseCommand(['status', '--help']));
   assert.equal(value.action, 'pulse_help');
   assert.ok(/Usage: atris pulse/.test(out), 'must print the pulse usage banner');
+});
+
+test('pulse run --json prints one object for the whole run', () => {
+  const { out } = captureStdout(() => runCommand(['--no-claude', '--no-verify', '--json'], tmpRoot()));
+  assert.equal(JSON.parse(out).results[0].action, 'pulse_tick');
 });

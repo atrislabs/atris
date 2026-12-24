@@ -242,7 +242,9 @@ function refreshOrbPolicyLessons(root, ingestion, now = new Date()) {
 // --- atris pulse tick ---
 
 function tickCommand(args, root = process.cwd()) {
-  const asJson = wantsJson(args);
+  // `pulse run --json` prints one object for the whole run, so its ticks print nothing.
+  const silent = hasFlag(args, '--json-silent');
+  const asJson = silent || wantsJson(args);
   const noClaude = hasFlag(args, '--no-claude');
   const noVerify = hasFlag(args, '--no-verify');
   const verifyCmd = noVerify ? null : readFollowingFlag(args, '--verify', pulse.defaultVerifyCmd(root));
@@ -256,7 +258,7 @@ function tickCommand(args, root = process.cwd()) {
   if (!lock.acquired) {
     const out = { ok: false, action: 'pulse_tick', skipped: true, reason: 'locked', age_ms: lock.ageMs };
     if (!asJson) process.stdout.write('pulse: previous tick still running; skipped.\n');
-    return emit(out, asJson);
+    return emit(out, asJson && !silent);
   }
 
   const tickIndex = pulse.nextTickIndex(root);
@@ -455,7 +457,7 @@ function tickCommand(args, root = process.cwd()) {
         process.stdout.write(`closure: ${closure.overdue} open loop${closure.overdue === 1 ? '' : 's'} overdue, run: atris close sweep\n`);
       }
     }
-    return emit(out, asJson);
+    return emit(out, asJson && !silent);
   } catch (err) {
     // Surface the death instead of leaving a silent orphan 'started' receipt.
     pulse.appendPulseReceipt(root, pulse.buildPulseReceipt({
@@ -490,7 +492,7 @@ function tickCommand(args, root = process.cwd()) {
       reason: String(err && err.message ? err.message : err).slice(-200),
     };
     if (!asJson) process.stdout.write(`pulse tick #${tickIndex} crashed: ${out.error}\n`);
-    return emit(out, asJson);
+    return emit(out, asJson && !silent);
   } finally {
     process.removeListener('SIGINT', finishInterrupted);
     process.removeListener('SIGTERM', finishInterrupted);
@@ -871,7 +873,7 @@ function runCommand(args, root = process.cwd()) {
   const passthrough = args.filter((a) => a !== '--max-ticks' && a !== String(maxTicks));
   const results = [];
   for (let i = 0; i < maxTicks; i++) {
-    results.push(tickCommand(passthrough.concat(['--json-silent']).filter((a) => a !== '--json'), root));
+    results.push(tickCommand(passthrough.filter((a) => a !== '--json').concat(asJson ? ['--json-silent'] : []), root));
   }
   const out = { ok: true, action: 'pulse_run', ticks: results.length, results };
   return emit(out, asJson);
