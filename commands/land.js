@@ -534,16 +534,27 @@ function remoteHeads(root) {
   return heads;
 }
 
-// Everything a force-remove would destroy: staged + unstaged tracked changes
-// (git diff HEAD) and untracked files (copied verbatim). Returns false if any
-// piece could not be saved, the caller then keeps the worktree.
-function salvageWorktree(w, dir, receipt) {
+// Everything a force-remove would destroy: commits only a detached copy holds
+// (a bundle), staged + unstaged tracked changes (git diff HEAD) and untracked
+// files (copied verbatim). Returns false if any piece could not be saved, the
+// caller then keeps the worktree.
+function salvageWorktree(w, dir, receipt, base) {
   try {
+    // Two copies can share a folder name, and one day shares a backup folder.
+    const stem = path.join(dir, path.basename(w.path));
+    let saved = stem;
+    for (let n = 2; ['.bundle', '.dirty.patch', '.untracked'].some((end) => fs.existsSync(saved + end)); n += 1) saved = `${stem}-${n}`;
+    if (!w.branch && w.ahead > 0) {
+      if (runGit(['bundle', 'create', `${saved}.bundle`, 'HEAD', '--not', base], { cwd: w.path, check: false }).status !== 0) return false;
+      receipt.bundles.push(`${saved}.bundle`);
+    }
     // git writes the patch file itself: routing the diff through spawnSync
     // stdout hits Node's 1MB default maxBuffer, so any worktree more than
     // ~1MB dirty read as "salvage failed" and was kept on every reap pass.
-    const patchPath = path.join(dir, `${path.basename(w.path)}.dirty.patch`);
-    const diff = runGit(['diff', 'HEAD', `--output=${patchPath}`], { cwd: w.path, check: false });
+    // The patch has to apply again: binary files whole, and none of the
+    // person's own diff settings (prefixes, colors, external viewers).
+    const patchPath = `${saved}.dirty.patch`;
+    const diff = runGit(['diff', '--binary', '--no-color', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', 'HEAD', `--output=${patchPath}`], { cwd: w.path, check: false });
     if (diff.status !== 0) {
       fs.rmSync(patchPath, { force: true });
       return false;
@@ -554,7 +565,7 @@ function salvageWorktree(w, dir, receipt) {
     if (untracked.status !== 0) return false;
     const files = untracked.stdout.split('\0').filter(Boolean);
     if (files.length > 0) {
-      const destRoot = path.join(dir, `${path.basename(w.path)}.untracked`);
+      const destRoot = `${saved}.untracked`;
       for (const rel of files) {
         const dest = path.join(destRoot, rel);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -651,6 +662,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
     dryRun,
     bundle: null,
     bundleError: null,
+    bundles: [],
     patches: [],
     untracked: [],
     keptWorktrees: protectedWorktrees.map((w) => `${w.path} (${w.reason})`),
@@ -746,7 +758,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
         if (w.branch) targetNames.delete(w.branch);
         continue;
       }
-    } else if (w.dirty > 0 && !salvageWorktree(w, dir, receipt)) {
+    } else if (fs.existsSync(w.path) && !salvageWorktree(w, dir, receipt, board.base)) {
       // could not fully back up what force-remove would destroy, keep it,
       // and say why: a bare path in the receipt reads as an unexplained
       // no-op (the exact silence BCK-1232 was about).
@@ -977,6 +989,7 @@ function printReceipt(receipt) {
     console.log(`landing cleanup done: ${receipt.deletedBranches.length} pieces cleared, ${receipt.removedWorktrees.length} side copies removed`);
     if (receipt.bundle) console.log(`  backed up first, nothing lost: ${receipt.bundle}`);
     if (receipt.bundleError) console.log(`  backup failed: unlanded work left in place: ${receipt.bundleError}`);
+    for (const b of receipt.bundles || []) console.log(`  commits no branch holds saved: ${b}`);
     for (const p of receipt.patches) console.log(`  unsaved edits saved: ${p}`);
     for (const u of receipt.untracked || []) console.log(`  new files saved: ${u}`);
     // fresh-grace keeps are healthy active work, not a call to action, 

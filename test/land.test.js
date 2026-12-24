@@ -293,18 +293,28 @@ test('reap salvages staged and untracked files before removing a worktree', () =
     fs.writeFileSync(path.join(wt, 'sub', 'nested.txt'), 'nested new file\n');
     fs.writeFileSync(path.join(wt, 'README.md'), '# staged edit\n');
     runGit(['add', 'README.md'], wt);
-    // age the worktree past the fresh-worktree grace window
+    // a second copy with the same folder name: a commit on no branch and an edited binary file
+    const twin = path.join(base, 'twin', 'wip-wt');
+    runGit(['worktree', 'add', '--detach', twin], repo);
+    fs.writeFileSync(path.join(twin, 'pic.png'), Buffer.from([0, 1, 2]));
+    runGit(['add', '.'], twin);
+    runGit(['commit', '-qm', 'on no branch'], twin);
+    fs.writeFileSync(path.join(twin, 'pic.png'), Buffer.from([0, 9, 9, 9]));
+    // age the worktrees past the fresh-worktree grace window
     const graceStamp = new Date(Date.now() - 61 * 60 * 1000);
-    fs.utimesSync(wt, graceStamp, graceStamp);
+    for (const dir of [wt, twin]) fs.utimesSync(dir, graceStamp, graceStamp);
 
     const { reap } = require('../commands/land');
-    const receipt = reap(repo, {});
+    const receipt = reap(repo, { force: true });
     // macOS tmpdir is a symlink (/var → /private/var): match by basename
     assert.ok(receipt.removedWorktrees.some((p) => path.basename(p) === 'wip-wt'), JSON.stringify(receipt));
     assert.ok(receipt.deletedBranches.includes('wip-branch'));
     // staged tracked change survives as a patch
-    assert.equal(receipt.patches.length, 1);
-    assert.match(fs.readFileSync(receipt.patches[0], 'utf8'), /staged edit/);
+    assert.equal(new Set(receipt.patches).size, 2);
+    const saved = receipt.patches.map((file) => fs.readFileSync(file, 'utf8')).join('');
+    assert.match(saved, /staged edit/);
+    assert.match(saved, /GIT binary patch/);
+    assert.match(runGit(['bundle', 'list-heads', receipt.bundles[0]], repo).stdout, / HEAD/);
     // untracked files survive as verbatim copies, tree shape kept
     assert.equal(receipt.untracked.length, 1);
     assert.equal(fs.readFileSync(path.join(receipt.untracked[0], 'brand-new.md'), 'utf8'), 'never committed\n');
