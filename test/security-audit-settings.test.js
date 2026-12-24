@@ -68,6 +68,12 @@ test('firestore scanner: signed-in only, test mode and open writes are seeded; d
   assert.deepStrictEqual(lines('match /m/{id} { allow read: if request.auth.token.admin == true; }'), []);
 });
 
+test('realtime database: test mode, "true" as text and any signed-in user are seeded', () => {
+  const why = (rule) => settings.scanAccessRules(rule, 'database.rules.json').map((h) => h.text.replace(/.*\[|\]/g, ''));
+  assert.deepStrictEqual(['".read": "now < 1712345678000"', '".read": "true"', '".write": "auth.uid != null"', '".read": "auth.uid === $uid"'].map(why),
+    [['test mode: open until a date'], ['open to anyone'], ['any signed-in user'], []]);
+});
+
 test('supabase: a table without row level security is seeded, a later migration that turns it on counts', () => {
   withRepo({
     'supabase/migrations/001_profiles.sql': 'create table public.profiles (\n  id uuid primary key,\n  address text\n);\n',
