@@ -379,7 +379,9 @@ function recapAtris(args = []) {
   }
   const visibleBefore = listUserVisibleWork(root);
   const daysIdx = args.indexOf('--days');
-  const days = daysIdx !== -1 ? Number(args[daysIdx + 1]) : DEFAULT_DAYS;
+  const daysInline = args.find((arg) => String(arg).startsWith('--days='));
+  const days = daysInline ? Number(daysInline.slice('--days='.length))
+    : daysIdx !== -1 ? Number(args[daysIdx + 1]) : DEFAULT_DAYS;
   const data = buildRecapData(root, { days });
   // Before any setup, or when the board has nothing to say, the useful
   // first minute is what your ai agent already did in this folder today.

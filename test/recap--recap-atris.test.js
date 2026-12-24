@@ -183,7 +183,7 @@ test('recapAtris treats a broken or empty projection file as no history', () => 
 test('recapAtris --days sets the window label and ignores bad values', () => {
   const tasks = mixedBoard();
   assert.match(recap(['--verbose', '--days', '1'], { tasks }), /^RECAP: ws, last 1 day$/m);
-  assert.match(recap(['--verbose', '--days', '30'], { tasks }), /^RECAP: ws, last 30 days$/m);
+  assert.match(recap(['--verbose', '--days=30'], { tasks }), /^RECAP: ws, last 30 days$/m);
 
   for (const bad of [['--days', 'abc'], ['--days', '0'], ['--days', '-3'], ['--days']]) {
     const out = recap(['--verbose', ...bad], { tasks });
