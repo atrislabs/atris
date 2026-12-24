@@ -161,7 +161,13 @@ test('install keeps existing hooks, puts the guard first, and is idempotent', ()
       Stop: [{ hooks: [{ type: 'command', command: 'node voice-gate.js' }] }] },
   });
   const env = { HOME: home };
+  const file = path.join(home, '.claude', 'settings.json');
+  fs.renameSync(file, path.join(home, 'dotfile.json'));
+  fs.chmodSync(path.join(home, 'dotfile.json'), 0o600);
+  fs.symlinkSync(path.join(home, 'dotfile.json'), file);
   guard.installGuard({ env });
+  assert.ok(fs.lstatSync(file).isSymbolicLink(), 'a linked settings file stays a link');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'and stays private');
   const status = guard.installGuard({ env });
   assert.equal(status.installed, true);
   const settings = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf8'));
