@@ -39,6 +39,7 @@ test('parseBlocks tokenizes headings, bullets, quotes, and paragraphs', () => {
   assert.ok(blocks.some((b) => b.kind === 'quote'));
   assert.ok(blocks.some((b) => b.kind === 'p'));
   assert.deepEqual(parseBlocks('- one\n  wrapped\n- two\n> said\n> twice'), [{ kind: 'ul', items: ['one wrapped', 'two'] }, { kind: 'quote', text: 'said twice' }]);
+  assert.deepEqual(parseBlocks('---\ntitle: x\n---\nhi\n\n---\n\n* * *'), [{ kind: 'p', text: 'hi' }]);
 });
 
 test('toItem splits "Term: detail" into text + sub', () => {
