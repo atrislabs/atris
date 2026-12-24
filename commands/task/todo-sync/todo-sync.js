@@ -127,8 +127,7 @@ function cmdImport(args) {
   const db = taskDb.open();
   const result = importTodoFile(taskDb, db, target);
   if (!result.ok) {
-    console.error(`atris task import: file not found: ${result.filePath}`);
-    process.exit(2);
+    failTask('atris task import', 'not_found', `atris task import: file not found: ${result.filePath}`);
   }
   const journalResult = importJournalFile(taskDb, db, todayJournalPath(), result.knownTitles);
   const inserted = result.inserted + (journalResult.ok ? journalResult.inserted : 0);
@@ -242,8 +241,7 @@ function cmdLineage(args) {
   for (const t of enriched.tasks) byId.set(t.id, t);
   const target = byId.get(taskId);
   if (!target) {
-    console.error(`task not found: ${id}`);
-    process.exit(1);
+    failTask('atris task lineage', 'not_found', `task not found: ${id}`, 1);
   }
 
   const parents = [];
@@ -353,8 +351,7 @@ function cmdSetup(args) {
   if (hasFlag(args, '--import-todo')) {
     importResult = importTodoFile(taskDb, db, flag(args, '--todo') || 'atris/TODO.md');
     if (!importResult.ok && flag(args, '--todo')) {
-      console.error(`atris task setup: TODO file not found: ${importResult.filePath}`);
-      process.exit(2);
+      failTask('atris task setup', 'not_found', `atris task setup: TODO file not found: ${importResult.filePath}`);
     }
     if (importResult.ok) {
       journalResult = importJournalFile(taskDb, db, todayJournalPath(), importResult.knownTitles);
@@ -678,8 +675,7 @@ function cmdSync(args) {
   const dryRun = hasFlag(args, '--dry-run');
   const businessIdFlag = flag(args, '--business-id');
   if (!dryRun) {
-    console.error('atris task sync: only --dry-run is supported right now');
-    process.exit(2);
+    failTask('atris task sync', 'dry_run_only', 'atris task sync: only --dry-run is supported right now');
   }
 
   const taskDb = getTaskDb();
@@ -692,12 +688,7 @@ function cmdSync(args) {
   ).trim();
   if (!businessId) {
     const detail = 'business id required: run inside a business workspace or pass --business-id <id>';
-    if (wantsJson(args)) {
-      printJson({ ok: false, action: 'sync_plan', reason: 'missing_business_id', detail });
-      return;
-    }
-    console.error(`atris task sync: ${detail}`);
-    process.exit(2);
+    failTask('atris task sync', 'missing_business_id', `atris task sync: ${detail}`);
   }
 
   const { projection, outPath } = writeDefaultProjection(taskDb, db);

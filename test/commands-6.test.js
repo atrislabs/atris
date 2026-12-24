@@ -440,7 +440,7 @@ test('task revise sends ready work back to claimed with revision count', () => {
 
     const staleAccept = runCli(['task', 'accept', ref, '--as', 'keshavrao', '--json'], { cwd: dir, env });
     assert.equal(staleAccept.status, 2);
-    assert.match(staleAccept.stderr, /fresh proof_ready proof/);
+    assert.match(staleAccept.stdout, /fresh proof_ready proof/);
 
     const revisedReady = runCli(['task', 'ready', ref, '--proof', 'revised validation passed', '--as', 'codex', '--json'], { cwd: dir, env });
     assert.equal(revisedReady.status, 0, revisedReady.stderr);
@@ -499,7 +499,7 @@ test('task revise refuses accepted tasks so XP is not stale', () => {
 
     const revise = runCli(['task', 'revise', ref, '--note', 'needs more work', '--as', 'keshavrao', '--json'], { cwd: dir, env });
     assert.equal(revise.status, 1);
-    assert.match(revise.stderr, /not_reviewable_done/);
+    assert.match(revise.stdout, /not_reviewable_done/);
 
     const status = runCli(['xp', 'status', '--local', '--json'], { cwd: dir, env });
     assert.equal(status.status, 0, status.stderr);
@@ -775,6 +775,7 @@ test('task headless JSON contract supports create, claim, note, finish, and even
     assert.equal(missingPayload.ok, false);
     assert.equal(missingPayload.command, 'atris task show');
     assert.equal(missingPayload.reason, 'not_found');
+    assert.equal(JSON.parse(runCli(['task', 'import', 'nope.md', '--json'], { cwd: dir, env }).stdout).reason, 'not_found');
   } finally {
     cleanupTempDir(dir);
   }

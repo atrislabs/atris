@@ -65,8 +65,7 @@ function cmdAudit(args) {
   const limitRaw = flag(args, '--limit');
   const limit = limitRaw === null ? 20 : Number(limitRaw);
   if (!Number.isInteger(limit) || limit < 1) {
-    console.error('atris task audit: --limit must be a positive integer');
-    process.exit(2);
+    failTask('atris task audit', 'invalid_limit', 'atris task audit: --limit must be a positive integer');
   }
 
   const revise = hasFlag(args, '--revise');
@@ -225,12 +224,9 @@ function cmdReview(args) {
     clearedFields,
   });
   if (!result.reviewed) {
-    if (result.reason === 'judge_equals_worker') {
-      console.error(`review failed: judge_equals_worker: ${result.builder} built this task and cannot judge it. Hand off: atris task review ${id} --reward 1 --as <another member>`);
-    } else {
-      console.error(`review failed: ${result.reason}`);
-    }
-    process.exit(1);
+    failTask('atris task review', result.reason, result.reason === 'judge_equals_worker'
+      ? `review failed: judge_equals_worker: ${result.builder} built this task and cannot judge it. Hand off: atris task review ${id} --reward 1 --as <another member>`
+      : `review failed: ${result.reason}`, 1);
   }
   const nextCreated = createNextTaskIfRequested(taskDb, db, args, currentTask, result.episode.next_task_suggestion);
   const xpProjection = refreshCareerXpAfterReview(result);

@@ -66,8 +66,7 @@ function cmdAcceptGroup(args) {
   const pos = positional(args);
   const spec = pos[0];
   if (!spec || !spec.includes('=')) {
-    console.error('atris task accept-group: <key>=<value> required (key = tag|owner|source, e.g. tag=self-improve)');
-    process.exit(2);
+    failTask('atris task accept-group', 'missing_group', 'atris task accept-group: <key>=<value> required (key = tag|owner|source, e.g. tag=self-improve)');
   }
   const eq = spec.indexOf('=');
   const key = reviewGroupKey(spec.slice(0, eq));
@@ -86,8 +85,7 @@ function cmdAcceptGroup(args) {
   const { projection } = writeDefaultProjection(taskDb, db);
   const group = certifiedPendingReviewTasks(projection).filter(task => reviewGroupValue(task, key) === value);
   if (!group.length) {
-    console.error(`accept-group: no certified-pending tasks in ${key}=${value}`);
-    process.exit(1);
+    failTask('atris task accept-group', 'empty_group', `accept-group: no certified-pending tasks in ${key}=${value}`, 1);
   }
   // Deterministic sample, weakest evidence first: missing/failing receipts beat
   // prose-only proofs beat validated green evidence; id tie-break keeps the same
@@ -135,8 +133,7 @@ function cmdAcceptGroup(args) {
   }
 
   if (!actor) {
-    console.error('accept-group: --as <human> required to accept');
-    process.exit(2);
+    failTask('atris task accept-group', 'missing_actor', 'accept-group: --as <human> required to accept');
   }
   const verifiedInput = typeof verifiedRaw === 'string' ? verifiedRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
   const groupIds = new Set(group.map(task => task.id));
@@ -583,13 +580,11 @@ function cmdTaskReceipt(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task receipt: id required');
-    process.exit(2);
+    failTask('atris task receipt', 'missing_id', 'atris task receipt: id required');
   }
   const verifyFlag = flag(args, '--verify');
   if (typeof verifyFlag !== 'string' || !verifyFlag.trim()) {
-    console.error('atris task receipt: --verify "<cmd>" required');
-    process.exit(2);
+    failTask('atris task receipt', 'missing_verify', 'atris task receipt: --verify "<cmd>" required');
   }
   const taskDb = getTaskDb();
   const db = taskDb.open();
@@ -626,8 +621,7 @@ async function cmdAccept(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task accept: id required');
-    process.exit(2);
+    failTask('atris task accept', 'missing_id', 'atris task accept: id required');
   }
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   const reward = flag(args, '--reward');
@@ -650,8 +644,7 @@ async function cmdAccept(args) {
     ? proofFlag
     : String(beforeTask?.metadata?.latest_agent_proof || '').trim();
   if (!proof) {
-    console.error('atris task accept: proof required or task must already have fresh proof_ready proof');
-    process.exit(2);
+    failTask('atris task accept', 'missing_proof', 'atris task accept: proof required or task must already have fresh proof_ready proof');
   }
   requireMeaningfulTaskProof('atris task accept', proof);
   const missionXpIssue = missionXpEndToEndProofIssue(beforeTask, proof, taskDb.workspaceRoot());
@@ -698,8 +691,7 @@ async function cmdAccept(args) {
   if (clearNextTask || (typeof nextTaskFlag === 'string' && !String(nextTaskFlag).trim())) clearedFields.push('next_task');
   const parsedReward = parseAcceptReward(reward);
   if (!parsedReward.ok) {
-    console.error('atris task accept: reward must be a positive number');
-    process.exit(2);
+    failTask('atris task accept', parsedReward.reason, 'atris task accept: reward must be a positive number');
   }
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
   const done = taskDb.acceptTask(db, {
@@ -713,8 +705,7 @@ async function cmdAccept(args) {
     clearedFields,
   });
   if (!done.updated) {
-    console.error(`accept failed: ${taskId} not open|claimed|review`);
-    process.exit(1);
+    failTask('atris task accept', 'not_open_claimed_or_review', `accept failed: ${taskId} not open|claimed|review`, 1);
   }
   const reviewed = done.reviewed;
   const xpProjection = refreshCareerXpAfterReview(reviewed);

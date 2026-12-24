@@ -459,7 +459,7 @@ test('task review does not mint AgentXP before the task is done', () => {
 
     const accept = runCli(['task', 'accept', ref, '--as', 'keshavrao', '--json'], { cwd: dir, env });
     assert.equal(accept.status, 2);
-    assert.match(accept.stderr, /fresh proof_ready proof/);
+    assert.match(accept.stdout, /fresh proof_ready proof/);
   } finally {
     cleanupTempDir(dir);
   }
@@ -1925,7 +1925,7 @@ test('task accept rejects non-positive rewards before marking done', () => {
 
     const accept = runCli(['task', 'accept', ref, '--reward', '0', '--as', 'keshavrao', '--json'], { cwd: dir, env });
     assert.equal(accept.status, 2);
-    assert.match(accept.stderr, /reward must be a positive number/);
+    assert.match(accept.stdout, /reward must be a positive number/);
 
     const show = runCli(['task', 'show', ref, '--json'], { cwd: dir, env });
     assert.equal(show.status, 0, show.stderr);

@@ -516,13 +516,11 @@ function cmdRevise(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task revise: id required');
-    process.exit(2);
+    failTask('atris task revise', 'missing_id', 'atris task revise: id required');
   }
   const note = flag(args, '--note') || flag(args, '--reason') || pos.slice(1).join(' ');
   if (!note || note === true) {
-    console.error('atris task revise: --note required');
-    process.exit(2);
+    failTask('atris task revise', 'missing_note', 'atris task revise: --note required');
   }
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   const taskDb = getTaskDb();
@@ -530,8 +528,7 @@ function cmdRevise(args) {
   const taskId = requireTaskId(taskDb, db, id, 'atris task revise');
   const result = taskDb.reviseTask(db, { id: taskId, actor, note: String(note) });
   if (!result.revised) {
-    console.error(`revise failed: ${result.reason}`);
-    process.exit(1);
+    failTask('atris task revise', result.reason, `revise failed: ${result.reason}`, 1);
   }
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
   if (wantsJson(args)) {
