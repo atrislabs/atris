@@ -72,6 +72,16 @@ test('stageWikiIngest reuses a file already in private context without copying i
   assertManifest(root, result);
 });
 
+test('stageWikiIngest keeps two sources of one name, and a source called manifest.json', (t) => {
+  const root = fixture(t);
+  const texts = ['a/README.md', 'b/README.md', 'a/manifest.json'].map((file) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), file);
+    return [file, stageWikiIngest(root, file).promptSource];
+  });
+  for (const [file, staged] of texts) assert.strictEqual(fs.readFileSync(path.join(root, staged), 'utf8'), file);
+});
+
 test('stageWikiIngest records a URL as a local link without fetching it', (t) => {
   const root = fixture(t);
   const url = 'https://example.invalid/source';
