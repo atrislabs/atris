@@ -699,10 +699,11 @@ function runTaskAccept(root, id) {
   const argv = fs.existsSync(bin)
     ? [process.execPath, [bin, 'task', 'accept', id]]
     : ['atris', ['task', 'accept', id]];
-  const result = spawnSync(argv[0], argv[1], { cwd: root, encoding: 'utf8', timeout: 30000 });
+  // Accepting runs the job's own check again, which can take minutes. The feed gives it the same time.
+  const result = spawnSync(argv[0], argv[1], { cwd: root, encoding: 'utf8', timeout: 15 * 60 * 1000 });
   return {
     ok: result.status === 0,
-    output: inlineText(result.stdout || result.stderr || ''),
+    output: inlineText(result.stdout || result.stderr || '', ''),
   };
 }
 

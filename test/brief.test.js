@@ -264,6 +264,9 @@ test('non-tty branch does not prompt and one-shot answer handling is factored', 
       acceptTask: (id) => ({ ok: true, output: `accepted ${id}` }),
     });
     assert.deepEqual(accepted, { ok: true, message: 'accepted CLI-5' });
+    fs.mkdirSync(path.join(dir, 'bin'));
+    fs.writeFileSync(path.join(dir, 'bin', 'atris.js'), 'process.exit(1);');
+    assert.equal(handleBriefAnswer(dir, data, 'a 1').message, 'could not accept CLI-5', 'a silent refusal still says so');
 
     const moved = handleBriefAnswer(dir, data, 'm 1', {
       approveMove: () => ({ alreadyPresent: false }),
