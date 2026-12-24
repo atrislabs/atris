@@ -340,8 +340,10 @@ async function fundCommand(args = [], deps = {}) {
   const asJson = args.includes('--json');
   const { flags, positionals } = parseFlags(args, ['--request-id'], ['--json']);
   const slug = String((positionals && positionals[0]) || '').trim();
-  const amount = Number.parseInt(String((positionals && positionals[1]) || ''), 10);
-  if (!slug || !Number.isFinite(amount) || amount <= 0) {
+  const typed = String((positionals && positionals[1]) || '').trim();
+  const amount = /^\d{1,9}$/.test(typed) ? Number(typed) : 0;
+  if (!slug || amount <= 0) {
+    if (typed) err(`"${typed}" is not an amount. use a whole number of credits, like 1000 (100 credits = $1).`);
     err('usage: atris fund <slug> <credits> [--request-id <id>]');
     return 1;
   }
@@ -360,10 +362,13 @@ async function fundCommand(args = [], deps = {}) {
     method: 'POST',
     token,
     body: { amount_credits: amount, request_id: requestId },
-    retries: 0,
+    retries: 1, // the request id makes a repeat safe
   });
   if (!res || !res.ok) {
     err(`Could not fund "${slug}": ${errorText(res)}`);
+    if (!res || !res.status || res.status >= 500) {
+      err(`It may have gone through. To try again without paying twice: atris fund ${slug} ${amount} --request-id ${requestId}`);
+    }
     return 1;
   }
   const data = res.data || {};
