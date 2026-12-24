@@ -18,6 +18,7 @@ const FAKE_CRONTAB = [
   '#!/bin/sh',
   'state="$FAKE_CRON_STATE"',
   'if [ "$1" = "-l" ]; then',
+  '  if [ -n "$FAKE_CRON_UNREADABLE" ]; then echo "crontab: temporarily unavailable" >&2; exit 1; fi',
   '  if [ -f "$state" ]; then cat "$state"; fi',
   '  exit 0',
   'fi',
@@ -100,14 +101,18 @@ test('installCron keeps foreign entries and replaces its own line exactly once',
 
   fs.writeFileSync(
     process.env.FAKE_CRON_STATE,
-    `0 5 * * * /usr/bin/other-job\n9 9 * * * stale old line # ${marker}\n`,
+    `0 5 * * * /usr/bin/other-job\n9 9 * * * sibling project # ${marker}_WEB\n9 9 * * * stale old line # ${marker}\n`,
   );
 
+  process.env.FAKE_CRON_UNREADABLE = '1';
+  assert.equal(installCron(root), false, 'a table that cannot be read is never written over');
+  delete process.env.FAKE_CRON_UNREADABLE;
   assert.equal(installCron(root), true);
   assert.equal(installCron(root), true);
 
   const table = readTable();
-  assert.equal(table.split('\n').filter((line) => line.includes(marker)).length, 1);
+  assert.match(table, /sibling project/);
+  assert.equal(table.split('\n').filter((line) => line.endsWith(marker)).length, 1);
   assert.match(table, /0 5 \* \* \* \/usr\/bin\/other-job\n/);
   assert.equal(table.includes('stale old line'), false);
 });

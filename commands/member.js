@@ -2678,13 +2678,16 @@ function installMemberAliveCron(name, args = []) {
   let installed = false;
   let error = null;
   if (!dryRun) {
-    const existing = spawnSync('crontab', ['-l'], { encoding: 'utf8', timeout: 10000 });
-    const current = existing.status === 0 ? existing.stdout : '';
-    const kept = String(current || '').split(/\r?\n/).filter((line) => line.trim() && !line.includes(marker));
-    const next = `${kept.join('\n')}${kept.length ? '\n' : ''}${crontabLine}\n`;
-    const apply = spawnSync('crontab', ['-'], { input: next, encoding: 'utf8', timeout: 10000 });
-    installed = apply.status === 0;
-    if (!installed) error = apply.stderr || `crontab exited ${apply.status}`;
+    const { liveMarkerLine, probeCrontab } = require('../lib/autoland');
+    const table = probeCrontab({ spawn: spawnSync });
+    if (table === null) error = 'the crontab could not be read, so nothing was changed';
+    else {
+      const kept = table.split(/\r?\n/).filter((line) => line.trim() && !liveMarkerLine(line, marker));
+      const next = `${kept.join('\n')}${kept.length ? '\n' : ''}${crontabLine}\n`;
+      const apply = spawnSync('crontab', ['-'], { input: next, encoding: 'utf8', timeout: 10000 });
+      installed = apply.status === 0;
+      if (!installed) error = apply.stderr || `crontab exited ${apply.status}`;
+    }
   }
   const payload = {
     ok: dryRun || installed,
@@ -2723,7 +2726,7 @@ function uninstallMemberAliveCron(name, args = []) {
     return payload;
   }
   const before = String(existing.stdout || '').split(/\r?\n/);
-  const after = before.filter((line) => !line.includes(marker));
+  const after = before.filter((line) => !require('../lib/autoland').liveMarkerLine(line, marker));
   const removed = after.length !== before.length;
   const apply = spawnSync('crontab', ['-'], { input: after.filter(Boolean).join('\n') + (after.filter(Boolean).length ? '\n' : ''), encoding: 'utf8', timeout: 10000 });
   const payload = {
@@ -2747,7 +2750,7 @@ function memberAliveCronStatus(name, paths = memberLoopPaths(name)) {
   let crontabLine = null;
   const crontab = spawnSync('crontab', ['-l'], { encoding: 'utf8', timeout: 10000 });
   if (crontab.status === 0) {
-    crontabLine = String(crontab.stdout || '').split(/\r?\n/).find((line) => line.includes(marker)) || null;
+    crontabLine = String(crontab.stdout || '').split(/\r?\n/).find((line) => require('../lib/autoland').liveMarkerLine(line, marker)) || null;
   }
   return {
     schema: 'atris.member_alive_cron_status.v1',
