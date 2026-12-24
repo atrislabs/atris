@@ -213,9 +213,11 @@ async function apiRequestJson(pathname, options = {}) {
         continue;
       }
 
-      const errorMessage = !ok
-        ? (data && typeof data === 'object' && (data.detail || data.error || data.message)) || text || 'Request failed'
-        : undefined;
+      const said = !ok && data && typeof data === 'object' && (data.detail || data.error || data.message);
+      // A failed form check answers with a list and other errors with an object.
+      // Callers print this, so it must be words and never [object Object].
+      const plain = said && typeof said === 'object' ? require('../lib/computer-pr').errorText(said) : said;
+      const errorMessage = !ok ? plain || text || 'Request failed' : undefined;
 
       return { ok, status: result.status, data, text, error: errorMessage };
     } catch (error) {

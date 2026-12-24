@@ -135,3 +135,8 @@ test('a redirect loop ends with an error', async (t) => {
   const url = await listen(t, (req, res) => res.writeHead(302, { Location: '/again' }).end());
   await assert.rejects(httpRequest(url, {}), /too many redirects/);
 });
+
+test('a failed form check reads as words', async (t) => {
+  process.env.ATRIS_API_URL = await listen(t, (req, res) => res.writeHead(422).end('{"detail":[{"msg":"code is too long"}]}'));
+  assert.equal((await apiRequestJson('/x')).error, 'code is too long');
+});
