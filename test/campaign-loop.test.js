@@ -285,9 +285,10 @@ test('a campaign waiting on the world saves its wait, backs off, and replans on 
   const deps = {
     store, log: () => {}, skipReconcile: true, now: () => t, cli: async () => ({ code: 0 }),
     judge: async () => ({ passed: false, summary }),
-    ask: async () => { asks += 1; return { ok: true, text: 'Nothing to do until the payment lands.' }; },
+    ask: async () => { asks += 1; return asks === 1 ? { ok: false, reason: 'exit_1', stderr: 'usage limit reached' } : { ok: true, text: 'Nothing to do until the payment lands.' }; },
   };
   const loop = makeLoop('/x', { parallel: 1 }, deps);
+  await loop.tick('cmp-loop'); // the planner hit its usage limit, so the next step asks it again
   await loop.tick('cmp-loop');
   const first = getCampaign(store, 'cmp-loop').next_move;
   assert.equal(first.wake_at - t, 10 * MIN);
@@ -297,13 +298,13 @@ test('a campaign waiting on the world saves its wait, backs off, and replans on 
   t = first.wake_at;
   await loop.tick('cmp-loop');
   assert.equal(getCampaign(store, 'cmp-loop').next_move.wait_ms, 20 * MIN);
-  assert.equal(asks, 1);
+  assert.equal(asks, 2);
   t += 20 * MIN;
   summary = 'payment seen';
   await loop.tick('cmp-loop');
   assert.equal(getCampaign(store, 'cmp-loop').next_move, undefined);
   await loop.tick('cmp-loop');
-  assert.equal(asks, 2);
+  assert.equal(asks, 3);
   // Anything new ends a wait: a proposed mission is not held back by it.
   store.append({ campaign_id: 'cmp-loop', type: 'mission_proposed', actor: 'builder', data: { mission_id: 'm-x', member: 'builder', objective: 'x' } });
   assert.equal(getCampaign(store, 'cmp-loop').next_move, undefined);
