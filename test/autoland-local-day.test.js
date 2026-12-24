@@ -51,9 +51,11 @@ test('the daily digest day is the local day', () => {
 
 test('the upgrade from UTC stamps neither repeats nor skips a digest', () => {
   const out = runInLosAngelesEvening(`
-    const { digestSentToday } = require(process.env.ROOT + '/commands/autoland');
+    const { digestHourDue, digestSentToday } = require(process.env.ROOT + '/commands/autoland');
     const now = new Date();
     console.log(JSON.stringify([
+      // the computer slept through 9 this morning; one that never sent a digest waits for its hour
+      digestHourDue({ last_digest_date: '2026-10-21' }, 9, now), digestHourDue({}, 9, now),
       // sent tonight under the old UTC stamp: already sent, no second digest
       digestSentToday({ last_digest_date: '2026-10-23' }, now),
       // sent yesterday under the old stamp: due
@@ -65,7 +67,7 @@ test('the upgrade from UTC stamps neither repeats nor skips a digest', () => {
       digestSentToday({}, now),
     ]));
   `);
-  assert.deepEqual(JSON.parse(out), [true, false, true, false, false]);
+  assert.deepEqual(JSON.parse(out), [true, false, true, false, true, false, false]);
 });
 
 test('across the spring clock change an old stamp sends the digest instead of skipping it', () => {

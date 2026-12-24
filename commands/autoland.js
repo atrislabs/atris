@@ -1263,6 +1263,13 @@ function digestSentToday(state, now = new Date()) {
   return state.last_digest_date === utcDay(now) && state.last_digest_date !== utcDay(yesterday);
 }
 
+// The configured hour, or later the same day once a daily digest has gone out
+// before: a computer asleep at that hour sends it when it wakes, not tomorrow.
+function digestHourDue(state, digestHour, now = new Date()) {
+  const hour = now.getHours();
+  return hour === digestHour || (hour > digestHour && Boolean(state && state.last_digest_date));
+}
+
 // The accept step is told its own time limit, less room to write the job
 // list and print its answer, so it stops starting checks in time and the
 // rest wait for the next hour instead of the whole run being killed.
@@ -1742,7 +1749,7 @@ async function runTickBody(root, { json, policy, receipt, engineValidationDeps =
   // 4. daily digest at the configured hour
   const today = localDay();
   const digestHour = Number(policy.digest_hour ?? autoland.DEFAULT_DIGEST_HOUR);
-  if (new Date().getHours() === digestHour && !digestSentToday(state)) timed('daily_digest', () => {
+  if (digestHourDue(state, digestHour) && !digestSentToday(state)) timed('daily_digest', () => {
     receipt.digest_due = true;
     let waitingWishes = [];
     try {
@@ -1941,6 +1948,7 @@ function autolandCommand(args = []) {
 
 module.exports = {
   autolandCommand,
+  digestHourDue,
   digestSentToday,
   digestNextMoves,
   acceptSweepTimeoutMs,
