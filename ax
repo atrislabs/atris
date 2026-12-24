@@ -3119,12 +3119,14 @@ function flushPendingText(state, output) {
   const hasMarkdownRemainder = output && output.isTTY && (
     state.markdownCarry
     || state.markdownBuffer
+    || state.markdownLine
+    || (state.markdownTable && state.markdownTable.length)
     || (state.markdownMode && state.markdownMode !== 'normal')
   );
   if (!state.pendingText && !hasMarkdownRemainder) return;
   stopProgress(state);
   if (state.inAuxBlock && state.lastChar === '\n') output.write('\n');
-  if (state.pendingText && state.needsBullet && output && output.isTTY) {
+  if (state.needsBullet && output && output.isTTY) {
     output.write('● ');
     state.needsBullet = false;
   }
@@ -3133,7 +3135,7 @@ function flushPendingText(state, output) {
   state.wroteText = true;
   state.wroteActivity = true;
   const written = `${state.pendingText || ''}${flushedMarkdown || ''}`;
-  state.lastChar = written.slice(-1);
+  if (written) state.lastChar = written.slice(-1);
   state.pendingText = '';
   state.inAuxBlock = false;
 }

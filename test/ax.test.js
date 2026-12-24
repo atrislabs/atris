@@ -1121,6 +1121,21 @@ test('ax streaming markdown handles split bold delimiters', () => {
   assert.equal(ax.renderStreamingMarkdown(state, '** now\n', options), 'bold now\n');
 });
 
+// What a terminal shows for a reply that arrives as these pieces and then ends.
+function shownReply(...pieces) {
+  let shown = '';
+  const output = { isTTY: true, columns: 80, write: (text) => { shown += text; } };
+  const state = { events: [], errors: [], output: '', pendingText: '', needsBullet: true };
+  for (const content of pieces) ax.handleEvent({ type: 'text_delta', content }, state, output);
+  ax.handleEvent({ type: 'status', message: 'end' }, state, output);
+  return shown.replace(/\x1b\[[0-9;]*m/g, '').replace(/\n· end\n$/, '');
+}
+
+test('ax shows the last line of a reply that ends in a bullet or a table', () => {
+  assert.equal(shownReply('Do this:\n- one\n- two'), '● Do this:\n• one\n• two');
+  assert.match(shownReply('| a | b |\n|---|---|\n| 1 | 2 |'), /^● +a │ b\n +1 │ 2/);
+});
+
 test('ax streaming markdown renders headers, tables, fences, and bullets', () => {
   const state = {};
   const options = { color: false, isTTY: true };
