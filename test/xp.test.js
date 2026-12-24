@@ -415,6 +415,8 @@ test('xp sync dry-run allows public AgentXP opt-in for a business workspace', ()
     assert.equal(payload.packet.public_agentxp, true);
     assert.equal(payload.packet.local_evidence.public_agentxp, true);
     assert.equal(payload.packet.gm_projection.public_agentxp, true);
+    const kept = runCli(['xp', 'sync', '--local', '--public=false', '--dry-run', '--json'], { cwd: workspace });
+    assert.equal(JSON.parse(kept.stdout).packet.visibility, 'internal');
     assert.equal(packetText.includes('private@example.com'), false);
     assert.equal(packetText.includes(workspace), false);
   } finally {
