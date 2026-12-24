@@ -21,7 +21,7 @@ function standingYes() {
 const VALUE_FLAGS = new Set([
   '--filter', '--limit', '--cursor', '--since', '--as', '--title', '--why', '--body', '--detail',
   '--visual', '--kind', '--lane', '--note', '--story', '--reason', '--card', '--proof', '--text', '--engine', '--choose', '--member', '--wait', '--cards', '--goal',
-  '--reply', '--days',
+  '--reply', '--days', '--to',
   '--session', '--ask', '--append-b64', '--failed', '--person-grant',
 ]);
 const BOOL_FLAGS = new Set(['--first', '--last', '--stream', '--no-call', '--ask', '--retry', '--run', '--tagged', '--independent', '--confirm', '--dry-run', '--undo', '--done', '--needs-sign-in']);

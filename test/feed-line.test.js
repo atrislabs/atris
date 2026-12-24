@@ -30,13 +30,13 @@ test('unqueue: the work leaves the line and the card comes back to the person sa
   assert.equal(place(ctx, ids[1]), 3, 'approved again, it goes to the end');
 });
 
-test('move: first, last and a place, the others keep their order', (t) => {
+test('move: first, last and a place, the others keep their order', async (t) => {
   const { ctx, ids } = lineUp(t, ['Call the ten oldest leads', 'Write the welcome note', 'Sort the inbox']);
   assert.equal(feed.moveCard(ctx.root, ids[2], { to: 'first', env: ctx.env }).position, 1);
   assert.deepEqual(ids.map((id) => place(ctx, id)), [2, 3, 1]);
   feed.moveCard(ctx.root, ids[2], { to: 'last', env: ctx.env });
   assert.deepEqual(ids.map((id) => place(ctx, id)), [1, 2, 3]);
-  feed.moveCard(ctx.root, ids[0], { to: '2', env: ctx.env });
+  assert.equal(await require('../commands/decision-feed').run(['move', ids[0], '--to', '2'], { cwd: ctx.root, env: ctx.env }), 0);
   assert.deepEqual(ids.map((id) => place(ctx, id)), [2, 1, 3]);
   assert.throws(() => feed.moveCard(ctx.root, ids[0], { to: '0', env: ctx.env }), /usage/);
 });
