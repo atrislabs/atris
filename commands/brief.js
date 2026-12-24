@@ -35,6 +35,34 @@ function readProjection(root) {
   }
 }
 
+// Every atris task command keeps the file above current. Element and the feed write the task
+// store alone, so the file can miss a job handed in there, or still list one already accepted.
+// Those jobs are read from the store itself, never written.
+function readTasks(root) {
+  const saved = readProjection(root);
+  try {
+    const taskDb = require('../lib/task-db');
+    const target = taskDb.getDbPath();
+    if (!fs.existsSync(target)) return saved;
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(target, { readOnly: true, timeout: 3000 });
+    let rows;
+    try {
+      rows = taskDb.withTaskDisplayRefs(taskDb.listTasks(db, { workspaceRoot: taskDb.workspaceRoot(root) }));
+    } finally {
+      db.close();
+    }
+    const live = new Map(rows.filter((row) => row.metadata && row.metadata.feed).map((row) => [row.id, row]));
+    const known = new Set(saved.map((task) => task.id));
+    return [
+      ...saved.map((task) => (live.has(task.id) && live.get(task.id).updated_at !== task.updated_at ? live.get(task.id) : task)),
+      ...[...live.values()].filter((row) => !known.has(row.id) && ['review', 'done'].includes(row.status)),
+    ];
+  } catch {
+    return saved;
+  }
+}
+
 function timestampMs(value) {
   if (value === null || value === undefined || value === '') return null;
   if (value instanceof Date) {
@@ -373,12 +401,12 @@ function buildWeekLine(root, nowMs) {
 
 // `owner` adds the owner's screen: needs_you, done_this_week, and team, read from the
 // task store (see lib/owner-brief.js). The command asks for it; a caller that only
-// wants the older lists (atris activate) gets exactly those and never opens the store.
+// wants the older lists (atris activate) gets exactly those.
 function buildBriefData(root = process.cwd(), { days = 1, now = Date.now(), owner = false } = {}) {
   const windowDays = Number.isFinite(Number(days)) && Number(days) > 0 ? Math.floor(Number(days)) : 1;
   const nowMs = normalizeNow(now);
   const cutoffMs = nowMs - windowDays * DAY_MS;
-  const tasks = readProjection(root);
+  const tasks = readTasks(root);
   const entries = waitingEntries(tasks, nowMs);
   const data = {
     schema: 'atris.brief.v1',

@@ -2932,6 +2932,17 @@ test('a: answers follow the numbers on the screen, not the older waiting list', 
   assert.equal(moved.ok, false);
 });
 
+test('a job handed in on Element needs you before any task command writes the list again', { skip: !HAS_SQLITE }, async () => {
+  const scn = workspaceWith('atris-brief-owner-element-', (store) => {
+    store.task({ id: 'EN', title: 'Write the pricing page', status: 'review', createdAt: ago(0, 2), metadata: { feed: {} } });
+    store.task({ id: 'EA', title: 'Check the footer', status: 'done', createdAt: ago(0, 2), updatedAt: ago(0, 1), doneAt: ago(0, 1), metadata: { feed: {} } });
+  });
+  writeProjection(scn.ws, [{ id: 'EA', display_id: 'WID-1', title: 'Check the footer', status: 'review', updated_at: ago(0, 2) }]);
+  const data = await briefDataOf(scn);
+  assert.deepEqual(data.needs_you.map((item) => item.title), ['Write the pricing page']);
+  assert.deepEqual(data.landed.map((item) => item.title), ['Check the footer']);
+});
+
 test('the prompt is offered only when something on the screen can be accepted', () => {
   const tty = { stdin: { isTTY: true }, stdout: { isTTY: true } };
   const withItem = { needs_you: [{ title: 'x', accept_id: 'CLI-7' }], waiting: [], moves: [{ id: 'm1' }] };
