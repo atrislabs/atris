@@ -9330,11 +9330,13 @@ async function parseAndValidateMissionRunPhase(args) {
   const createNext = hasFlag(args, '--create-next');
   const budgetTier = readMissionBudgetTier(args, { json: asJson });
   const maxTicksFlag = readFlag(args, '--max-ticks', '');
+  if (maxTicksFlag && !(Number(maxTicksFlag) > 0)) exitMissionError('--max-ticks takes a whole number, 1 or more', 2, asJson);
   let maxTicks = Math.max(1, Number(maxTicksFlag) || (budgetTier ? budgetTier.max_ticks : MISSION_RUN_DEFAULTS.maxTicks));
   const maxWallFlag = readFlag(args, '--max-wall', '');
   const explicitMaxWallSeconds = Number.isFinite(Number(maxWallFlag)) && Number(maxWallFlag) > 0
     ? Number(maxWallFlag)
-    : null;
+    : durationSecondsFromText(maxWallFlag);
+  if (maxWallFlag && !explicitMaxWallSeconds) exitMissionError('--max-wall takes seconds or a time like 45m', 2, asJson);
   const runBudgetContract = explicitMaxWallSeconds
     ? buildMissionBudgetContract(explicitMaxWallSeconds, args, {
       text: Array.isArray(args) ? args.join(' ') : '',

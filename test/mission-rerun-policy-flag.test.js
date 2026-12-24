@@ -54,7 +54,7 @@ test('rerun --stop-when-done ends a whole-time mission once it is proven', () =>
   try {
     const mission = run(['mission', 'start', 'keep stepping', '--owner', 'mission-lead', '--runner', 'claude',
       '--verify', 'ls step-0.txt', '--json']).mission;
-    const first = run(['mission', 'run', mission.id, '--max-ticks', '2', '--max-wall', '300',
+    const first = run(['mission', 'run', mission.id, '--max-ticks', '2', '--max-wall', '5m',
       '--spend-full-budget', '--json']);
     assert.equal(first.mission.status, 'running');
     assert.equal(first.mission.budget_contract.policy, 'spend_full_budget');
