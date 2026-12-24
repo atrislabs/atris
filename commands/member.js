@@ -2566,6 +2566,8 @@ function buildMemberAliveCronScript(name, args = [], paths = memberLoopPaths(nam
     script: [
       '#!/bin/sh',
       'set -u',
+      '# cron starts with a bare PATH, so keep the one that finds the engines',
+      `export PATH=${shellSingleQuote(process.env.PATH)}:"$PATH"`,
       `ROOT=${shellSingleQuote(root)}`,
       `LOG_DIR=${shellSingleQuote(logDir)}`,
       'mkdir -p "$LOG_DIR"',

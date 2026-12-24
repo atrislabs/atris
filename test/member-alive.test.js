@@ -279,6 +279,8 @@ test('hourly loops run on any machine, one per project', () => {
     return JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '../bin/atris.js'), 'member', 'alive', 'demo', flag, '--json'], {
       cwd, encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` } }).stdout);
   };
-  assert.match(fs.readFileSync(alive('one', '--install').script_path, 'utf8'), /^#!\/bin\/sh\n/);
+  const script = fs.readFileSync(alive('one', '--install').script_path, 'utf8');
+  assert.match(script, /^#!\/bin\/sh\n/);
+  assert.ok(script.includes(`export PATH='${home}:`));
   fs.rmSync(home, { recursive: true, force: true });
 });
