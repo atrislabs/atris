@@ -340,7 +340,8 @@ test('timed swarm up executes queued tasks across cycles, verifies bare, halts o
   }, {
     now: () => fakeNow,
     sleep: async (ms) => { fakeNow += ms; },
-    runWorker: async () => ({ ok: false, error: 'sqlite database is locked at step 42' }),
+    // each try has its own mission id: the same failure must still count as a repeat
+    runWorker: async ({ task }) => ({ ok: false, error: `mission swm-${task.task_key.replace(/\W/g, '')}-0a1b did not complete (exit 0)` }),
   });
   assert.equal(res2.ok, false);
   assert.equal(res2.exitCode, 1);
