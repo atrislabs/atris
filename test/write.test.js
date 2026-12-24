@@ -33,8 +33,8 @@ test('start creates a plan with beats and a human-only draft scaffold', (t) => {
 
 test('custom beats via --beats', (t) => {
   const root = tmpRoot(t);
-  start(['Post', '--beats', 'Open | Middle | Close'], root);
-  const plan = readPlan('post', root);
+  start(['--beats', 'Open | Middle | Close', 'My', 'Post'], root);
+  const plan = readPlan('my-post', root);
   assert.deepEqual(plan.beats.map((b) => b.title), ['Open', 'Middle', 'Close']);
 });
 

@@ -131,7 +131,7 @@ function start(argv, root = process.cwd()) {
     console.error('  usage: atris write start "<topic>" [--dump "..."] [--beats "a | b | c"]');
     return 2;
   }
-  const topic = argv.find((a) => !a.startsWith('-'));
+  const topic = argv.filter((a, i) => !a.startsWith('-') && !['--dump', '--beats'].includes(argv[i - 1])).join(' ').trim();
   if (!topic) { console.error('  usage: atris write start "<topic>" [--dump "..."] [--beats "a | b | c"]'); return 2; }
   const flag = (name) => { const i = argv.indexOf(name); return i !== -1 ? argv[i + 1] : null; };
   const dump = flag('--dump');
