@@ -3888,6 +3888,14 @@ async function memberCreate(name, ...flags) {
     process.exit(1);
   }
 
+  // Every other member command refuses such a name, so one made here is stuck.
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name)) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    console.error(`a member name can use letters, numbers, dots, underscores, or dashes.${slug ? ` try: atris member create ${slug}` : ''}`);
+    process.exitCode = 1;
+    return;
+  }
+
   const role = readFlag(flags, '--role') || name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, ' ');
   const description = readFlag(flags, '--description');
   const shouldPush = hasFlag(flags, '--push');

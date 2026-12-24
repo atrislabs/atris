@@ -861,6 +861,7 @@ test('member create --help prints usage without creating a --help member', () =>
     assert.match(help.stdout, /Usage: atris member create <name>/);
     assert.equal(fs.existsSync(path.join(dir, 'atris', 'team', '--help')), false);
 
+    assert.equal(runCli(['member', 'create', 'sales lead'], { cwd: dir }).status, 1);
     const missingName = runCli(['member', 'create', '--role=Member Trainer'], { cwd: dir });
     assert.notEqual(missingName.status, 0);
     assert.match(missingName.stderr, /Usage: atris member create <name>/);
