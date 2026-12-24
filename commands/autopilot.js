@@ -2248,7 +2248,7 @@ function logCompletion(description) {
 
     // Readers look for "## Completed ✅" (and, since this fix, a bare "## Completed" too).
     if (/^## Completed\b/m.test(content)) {
-      content = content.replace(/^(## Completed[^\n]*\n)/m, `$1\n${entry}\n`);
+      content = content.replace(/^## Completed[^\n]*\n/m, (heading) => `${heading}\n${entry}\n`);
     } else {
       content += `\n## Completed ✅\n\n${entry}\n`;
     }
@@ -2365,7 +2365,7 @@ function appendTickSummary(cwd, { time, outcome, horizon, nextStep, idle, reward
     const header = notesMatch[1];
     const body = notesMatch[2].replace(/\s*$/, '');
     const newSection = `${header}${body ? body + '\n\n' : ''}${block}\n`;
-    content = content.replace(notesMatch[0], newSection);
+    content = content.replace(notesMatch[0], () => newSection);
   } else {
     const trimmed = content.replace(/\s*$/, '');
     content = `${trimmed}\n\n## Notes\n\n${block}\n`;
@@ -3438,7 +3438,7 @@ Reply with the JSON array and nothing else.`;
             /\*\*\[(\d{4}-\d{2}-\d{2})\]\s+([\w-]+)\*\*/,
             '**[$1] $2** [resolved]'
           );
-          content = content.replace(lessonLine.trim(), taggedLine.trim());
+          content = content.replace(lessonLine.trim(), () => taggedLine.trim());
           fs.writeFileSync(lessonsPath, content);
         } catch {}
         droppedByLesson = true;
@@ -3512,7 +3512,7 @@ async function autopilotAtris(description, options = {}) {
 
     const entry = `- **I${nextId}:** ${description}`;
     if (content.includes('## Inbox')) {
-      content = content.replace(/(## Inbox[^\n]*\n)/, `$1${entry}\n`);
+      content = content.replace(/## Inbox[^\n]*\n/, (heading) => `${heading}${entry}\n`);
     } else {
       content += `\n## Inbox\n${entry}\n`;
     }

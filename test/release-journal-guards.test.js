@@ -104,7 +104,7 @@ test('autopilot journal entries go under "## Completed ✅" with a new C number 
   let logFile;
   try {
     logCompletion('First finished job');
-    logCompletion('Second finished job');
+    logCompletion('Second job, $100 saved');
     logFile = require('../lib/file-ops').getLogPath().logFile;
   } finally {
     process.chdir(originalCwd);
@@ -112,7 +112,7 @@ test('autopilot journal entries go under "## Completed ✅" with a new C number 
   const content = fs.readFileSync(logFile, 'utf8');
   assert.match(content, /## Completed ✅/);
   assert.match(content, /\*\*C1:\*\* First finished job/);
-  assert.match(content, /\*\*C2:\*\* Second finished job/);
+  assert.match(content, /\*\*C2:\*\* Second job, \$100 saved/);
   assert.ok(!fs.existsSync(`${logFile}.lock`), 'the lock file is removed');
   // A journal with a bare heading still counts for the readers.
   const bare = '# Log\n\n## Completed\n\n- **C1:** Old entry\n';
