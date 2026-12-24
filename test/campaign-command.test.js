@@ -324,6 +324,7 @@ test('a local start without --budget succeeds and shows no money lines', async (
   const list = await run(store, []);
   assert.equal(list.code, 0, list.err);
   assert.doesNotMatch(list.out, /budget|\$/);
+  assert.equal((await run(store, ['start', 'Capped', '--judge', 'exit 1', '--id', 'cmp-cap', '--budget', ''])).code, 2);
 });
 
 test('a cloud start without --budget is refused before running the judge or saving', async () => {

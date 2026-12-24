@@ -388,6 +388,7 @@ async function cmdStart(args, ctx) {
   const title = positionals(args)[1];
   const judge = readFlag(args, '--judge', '');
   const budgetText = readFlag(args, '--budget', '');
+  if (!budgetText && args.some((arg) => /^--budget(=|$)/.test(arg))) return ctx.fail('--budget needs dollars above 0; leave it out for no limit');
   if (!budgetText && args.includes('--cloud')) return ctx.fail('a cloud campaign needs --budget <dollars>, so the cloud knows what it may spend');
   const budget = budgetText ? Number(budgetText) : NO_LIMIT_BUDGET;
   const bet = readFlag(args, '--bet', '');
