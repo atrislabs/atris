@@ -119,7 +119,7 @@ async function fixCommand(argv, deps = {}) {
   const root = top;
   require('../lib/sentinel-cloud').keepProjectClean(root);
 
-  const { records, system, dir } = fix.confirmedFindings(root);
+  const { records, system, dir } = fix.confirmedFindings(root, start);
   if (system) {
     const names = system.parts.map((p) => p.name);
     console.log(`\n  the last review of this repository read ${names.length} places together (${names.join(', ')}), with this one as the ${system.part} part. it has ${system.confirmed} confirmed finding${system.confirmed === 1 ? '' : 's'}.`);

@@ -375,6 +375,14 @@ test('with no id it lists confirmed findings only', async () => {
   assert.match((await capture(() => fixCommand([], baseDeps(root)))).out, new RegExp(`fix one with: atris sentinel fix ${short}`));
 });
 
+test('a review made in a subfolder can be fixed from there', () => {
+  const { root } = makeRepo();
+  const api = path.join(root, 'api');
+  write(root, 'api/lib/run.js', VULNERABLE);
+  fs.cpSync(path.join(auditHome, audit.historyFolder(root)), path.join(auditHome, audit.historyFolder(api)), { recursive: true });
+  assert.deepStrictEqual(fix.citedFiles(fix.confirmedFindings(root, api).records[0]), ['api/lib/run.js']);
+});
+
 test('test command detection', () => {
   const root = tmp('sentinel-fix-detect-');
   assert.strictEqual(fix.detectTestCommand(root), null);
