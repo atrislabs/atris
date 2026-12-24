@@ -31,11 +31,11 @@ test('classifyTaskEffort routes Span x Unknowns across Sprinter, Worker, and Thi
   assert.equal(search.effort, 'low');
   assert.equal(search.weight_class, 'sprinter');
 
-  const integration = classifyTaskEffort({ title: 'Wire Stripe webhook idempotency retry' });
+  const integration = classifyTaskEffort({ title: 'Add idempotency keys to payouts' });
   assert.equal(integration.effort, 'medium');
   assert.equal(integration.weight_class, 'worker');
 
-  const race = classifyTaskEffort({ title: 'Fix distributed lock race condition in queue ledger' });
+  const race = classifyTaskEffort({ title: 'Fix race conditions in the queue' });
   assert.equal(race.effort, 'high');
   assert.equal(race.weight_class, 'thinker');
 
