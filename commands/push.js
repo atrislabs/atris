@@ -63,7 +63,8 @@ function isBusinessWorkspaceRoot(dir) {
 
 function pathInScope(filePath, onlyPrefixes) {
   if (!onlyPrefixes) return true;
-  return onlyPrefixes.some(prefix => filePath.startsWith(prefix));
+  // A named file means that file, not every path that starts with its name.
+  return onlyPrefixes.some(prefix => filePath === prefix || filePath.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`));
 }
 
 const PUSH_VALUE_FLAGS = new Set(['--from', '--only', '--timeout']);
@@ -75,11 +76,16 @@ function looksLikePushPath(token) {
   return value.includes('.');
 }
 
-function normalizePushScopePath(raw) {
-  const wikiPrefix = normalizeWikiOnlyPrefix(raw);
+function normalizePushScopePath(raw, { sourceDir = null, isFile = () => false } = {}) {
+  // What a shell completes: ./atris/now.md, or the full path on this computer.
+  let given = String(raw || '').replace(/\\/g, '/');
+  if (sourceDir && given.startsWith(`${sourceDir}/`)) given = given.slice(sourceDir.length);
+  given = path.posix.normalize(given);
+  const wikiPrefix = normalizeWikiOnlyPrefix(given);
   if (wikiPrefix) return `/${wikiPrefix.replace(/^\//, '')}`;
-  let n = '/' + String(raw || '').replace(/^\//, '').replace(/\\/g, '/');
-  if (!n.endsWith('/') && !n.includes('.')) n += '/';
+  let n = '/' + given.replace(/^\//, '');
+  // Makefile and LICENSE have no extension and are still files.
+  if (!n.endsWith('/') && !n.includes('.') && !isFile(n)) n += '/';
   return n;
 }
 
@@ -114,6 +120,7 @@ function parsePushArgv(argv = process.argv) {
   let slug = null;
   const pathArgs = [];
   for (const token of positionals) {
+    if (token === '.' || token === './') continue; // the whole folder, same as naming nothing
     if (!slug && !looksLikePushPath(token)) slug = token;
     else pathArgs.push(token);
   }
@@ -141,17 +148,18 @@ function resolveChangedScopePaths(localFiles = {}, baseFiles = {}) {
  * Returns null when nothing scopes the push (full workspace plan).
  * `--changed` with no diffs returns [] so the plan stays empty instead of widening.
  */
-function mergePushScopes({ onlyRaw = null, pathArgs = [], changed = false, localFiles = {}, baseFiles = {} } = {}) {
+function mergePushScopes({ onlyRaw = null, pathArgs = [], changed = false, localFiles = {}, baseFiles = {}, sourceDir = null } = {}) {
   const scopes = [];
+  const known = { sourceDir, isFile: (p) => Boolean(localFiles[p] || baseFiles[p]) };
   if (onlyRaw) {
     for (const part of String(onlyRaw).split(',')) {
       const trimmed = part.trim();
-      if (trimmed) scopes.push(normalizePushScopePath(trimmed));
+      if (trimmed) scopes.push(normalizePushScopePath(trimmed, known));
     }
   }
   for (const raw of pathArgs || []) {
     const trimmed = String(raw || '').trim();
-    if (trimmed) scopes.push(normalizePushScopePath(trimmed));
+    if (trimmed) scopes.push(normalizePushScopePath(trimmed, known));
   }
   if (changed) {
     for (const filePath of resolveChangedScopePaths(localFiles, baseFiles)) {
@@ -610,7 +618,15 @@ async function pushAtris() {
     changed: parsed.changed,
     localFiles,
     baseFiles,
+    sourceDir,
   });
+  const allPaths = [...Object.keys(localFiles), ...Object.keys(baseFiles)];
+  for (const raw of parsed.pathArgs) {
+    const scope = normalizePushScopePath(raw, { sourceDir, isFile: (p) => allPaths.includes(p) });
+    if (allPaths.some((p) => pathInScope(p, [scope]))) continue;
+    console.error(`\nNothing to push at ${raw}. Check the path from ${sourceDir}. Binary and hidden files are not synced.`);
+    process.exit(1);
+  }
 
   console.log('');
   console.log(`Pushing to ${businessName}...`);
@@ -640,7 +656,7 @@ async function pushAtris() {
       for (const [p, hash] of Object.entries(cloudHashes)) {
         // Apply --only filter to drift detection too: if user is scoping the
         // push to a subtree, only block on drift inside that subtree.
-        if (onlyPrefixes && !onlyPrefixes.some((pref) => p.startsWith(pref))) continue;
+        if (!pathInScope(p, onlyPrefixes)) continue;
         const manifestEntry = manifestFiles[p];
         if (!manifestEntry || manifestEntry.hash !== hash) {
           driftFiles.push(p);
@@ -658,7 +674,7 @@ async function pushAtris() {
       const SERVER_HIDDEN_BASENAMES = new Set(['CLAUDE.md']);
       const cloudPathSet = new Set(Object.keys(cloudHashes));
       for (const p of Object.keys(manifestFiles)) {
-        if (onlyPrefixes && !onlyPrefixes.some((pref) => p.startsWith(pref))) continue;
+        if (!pathInScope(p, onlyPrefixes)) continue;
         const idx = p.lastIndexOf('/');
         const base = idx === -1 ? p : p.slice(idx + 1);
         if (SERVER_HIDDEN_BASENAMES.has(base)) continue;

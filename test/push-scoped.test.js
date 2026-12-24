@@ -34,6 +34,11 @@ test('normalizePushScopePath keeps exact files and directory prefixes', () => {
   assert.equal(normalizePushScopePath('atris/now.md'), '/atris/now.md');
   assert.equal(normalizePushScopePath('team/nate'), '/team/nate/');
   assert.equal(normalizePushScopePath('wiki'), '/atris/wiki/');
+  assert.equal(normalizePushScopePath('./atris/now.md'), '/atris/now.md');
+  assert.equal(normalizePushScopePath('/home/k/ws/atris/now.md', { sourceDir: '/home/k/ws' }), '/atris/now.md');
+  const localFiles = { '/atris/Makefile': { hash: 'a' }, '/atris/Makefile.bak': { hash: 'b' } };
+  const onlyPrefixes = mergePushScopes({ pathArgs: ['atris/Makefile'], localFiles });
+  assert.deepEqual(buildPushChangePlan({ localFiles, onlyPrefixes }).filesToPush.map((f) => f.path), ['/atris/Makefile']);
 });
 
 test('resolveChangedScopePaths returns only local hashes that differ from the manifest', () => {
