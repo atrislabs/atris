@@ -7,6 +7,7 @@ const { apiRequestJson } = require('../utils/api');
 const { loadCredentials } = require('../utils/auth');
 const { NOT_LOGGED_IN, oneLine, printResult } = require('../lib/developer-api');
 const { parseFlags, formatCents, errorFrom, commerceToken } = require('../lib/commerce');
+const { timeOf } = require('../lib/local-day');
 
 const TX_KINDS = ['ticket', 'shop', 'flight', 'test_purchase', 'fee', 'trade', 'wallet_send'];
 
@@ -26,19 +27,13 @@ function clip(text, width) {
   return s.length > width ? `${s.slice(0, width - 1)}…` : s;
 }
 
-function whenText(value) {
-  const s = String(value || '');
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-  return m ? `${m[1]} ${m[2]}` : clip(s, 16);
-}
-
 function renderTransactions(data = {}) {
   const rows = Array.isArray(data.transactions) ? data.transactions : [];
   const lines = [];
   if (!rows.length) lines.push('No transactions yet.');
   else {
     const table = rows.map((r) => [
-      whenText(r.when),
+      timeOf(r.when),
       clip(r.kind, 12),
       clip(r.what, 40),
       formatCents(r.amount_cents, r.currency),

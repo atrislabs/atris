@@ -20,6 +20,7 @@ const { randomUUID } = require('crypto');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { isHelpToken, argsWantHelp } = require('../lib/noninteractive');
+const { timeOf } = require('../lib/local-day');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUBCOMMANDS = new Set(['history', 'show', 'accept', 'cancel']);
@@ -96,12 +97,6 @@ function parseAmount(raw) {
   if (!/^\d{1,9}$/.test(s)) return null;
   const n = parseInt(s, 10);
   return n > 0 ? n : null;
-}
-
-function whenText(value) {
-  const s = String(value || '');
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-  return m ? `${m[1]} ${m[2]}` : s;
 }
 
 function splitFlags(args) {
@@ -229,7 +224,7 @@ async function history(io, json) {
     const verb = incoming ? 'got' : 'sent';
     const who = incoming ? `from ${r.from}` : `to ${r.to}`;
     const memo = r.memo ? `  "${r.memo}"` : '';
-    io.log(`  ${whenText(r.created_at)}  ${verb} ${formatCredits(r.amount_credits)} ${who}  ${r.status}${memo}`);
+    io.log(`  ${timeOf(r.created_at)}  ${verb} ${formatCredits(r.amount_credits)} ${who}  ${r.status}${memo}`);
     io.log(`      id ${r.id}`);
   }
   return 0;
@@ -242,9 +237,9 @@ function printReceipt(io, r) {
   io.log(`  From     ${r.from}`);
   io.log(`  To       ${r.to}`);
   if (r.memo) io.log(`  Memo     ${r.memo}`);
-  if (r.created_at) io.log(`  Made     ${whenText(r.created_at)}`);
-  if (r.settled_at) io.log(`  Settled  ${whenText(r.settled_at)}`);
-  if (r.expires_at) io.log(`  Expires  ${whenText(r.expires_at)}`);
+  if (r.created_at) io.log(`  Made     ${timeOf(r.created_at)}`);
+  if (r.settled_at) io.log(`  Settled  ${timeOf(r.settled_at)}`);
+  if (r.expires_at) io.log(`  Expires  ${timeOf(r.expires_at)}`);
 }
 
 async function show(io, id, json) {

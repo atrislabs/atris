@@ -198,7 +198,8 @@ test('buy without login is one sentence', async () => {
   assert.equal(io.stderr.join(''), NOT_LOGGED_IN);
 });
 
-test('transactions builds the query and prints a compact table', async () => {
+test('transactions builds the query and prints a compact table on this computer\'s clock', async () => {
+  process.env.TZ = 'America/Los_Angeles';
   const io = capture();
   const d = deps(io, () => ({
     ok: true,
@@ -218,7 +219,7 @@ test('transactions builds the query and prints a compact table', async () => {
   assert.equal(d.calls[0].options.method, 'GET');
   const out = io.stdout.join('\n');
   assert.match(out, /^WHEN\s+KIND\s+WHAT\s+AMOUNT\s+STATE/);
-  assert.match(out, /2026-09-20 19:30\s+ticket\s+Phish at MSG, 2 tickets\s+\$184\.00\s+done/);
+  assert.match(out, /2026-09-20 12:30\s+ticket\s+Phish at MSG, 2 tickets\s+\$184\.00\s+done/);
   assert.match(out, /Partial list: could not load wallet\./);
 });
 
