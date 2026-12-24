@@ -344,6 +344,7 @@ test('pack publish refuses to write a zip when a credential is in the packet', (
     assert.match(publish.stderr, /atris\/wiki\/leak\.md:2\s+jwt/);
     assert.doesNotMatch(publish.stderr, /dozjgNryP4J3/);
     assert.ok(!fs.existsSync(zipPath), 'no zip may be written when a secret is found');
+    assert.ok(!fs.existsSync(path.join(atrisDir, 'pack.json')), 'a refused publish uses up no version');
   } finally {
     cleanupTempDir(dir);
   }

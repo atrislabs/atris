@@ -405,7 +405,9 @@ async function publishPack(rawArgs, cwd = process.cwd(), options = {}) {
   const sourceManifestName = packRootMode ? 'pack.json' : 'atris/pack.json';
   const shippedEntries = collected.entries.filter((entry) => entry.name !== sourceManifestName);
   manifest['content-hashes'] = buildContentHashes(shippedEntries);
-  if (!dryRun) writeJson(manifestPath, manifest);
+  // Written only once this version is really made: a refused publish must not use
+  // up a version number or list a release that never happened.
+  const saveManifest = () => writeJson(manifestPath, manifest);
   const entries = [
     { name: 'pack.json', data: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8'), mtime: new Date() },
     ...shippedEntries,
@@ -444,6 +446,7 @@ async function publishPack(rawArgs, cwd = process.cwd(), options = {}) {
     return 1;
   }
 
+  if (!push) saveManifest();
   if (out) {
     const outPath = path.resolve(cwd, out);
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -451,7 +454,14 @@ async function publishPack(rawArgs, cwd = process.cwd(), options = {}) {
     console.log(`packed ${manifest.slug} ${manifest.version} -> ${path.relative(cwd, outPath) || outPath}`);
   }
   if (push) {
-    const result = await postPackToRegistry(manifest, zipBuffer, options.deps || {});
+    let result;
+    try {
+      result = await postPackToRegistry(manifest, zipBuffer, options.deps || {});
+    } catch (error) {
+      if (error.unanswered) saveManifest(); // it may have been published
+      throw error;
+    }
+    saveManifest();
     const publishedSlug = result.slug || manifest.slug;
     const publishedVersion = result.version || manifest.version;
     console.log(`published ${publishedSlug} ${publishedVersion}`);
