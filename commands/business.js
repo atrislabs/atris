@@ -482,10 +482,12 @@ async function businessProducts(slug) {
   console.log('');
 }
 
+const ORDERS_SHOWN = 50;
+
 async function businessOrders(slug) {
   const context = await resolveBusinessOperation(slug, 'atris business orders <slug>');
   if (!context) return;
-  const result = await fetchBusinessOrders(context, 50);
+  const result = await fetchBusinessOrders(context, ORDERS_SHOWN);
   if (!result.ok) {
     const detail = result.errorMessage || result.error || `HTTP ${result.status}`;
     businessOperationError(`Could not load orders: ${detail}`);
@@ -495,7 +497,7 @@ async function businessOrders(slug) {
   const data = normalizeOrdersPayload(result.data);
   const name = context.resolved.name || context.requestedSlug;
   console.log('');
-  console.log(`orders: ${name} (${data.orders.length})`);
+  console.log(`orders: ${name} (${data.orders.length === ORDERS_SHOWN ? `first ${ORDERS_SHOWN}, there may be more` : data.orders.length})`);
   console.log(`revenue: ${formatCents(data.revenueCents)}`);
   console.log(`paid orders: ${data.paidOrders}`);
   console.log(`pending revenue: ${formatCents(data.pendingRevenueCents)}`);
