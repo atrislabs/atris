@@ -172,6 +172,8 @@ test('parseSearchStdout reads five-field and six-field pipe lines', () => {
   });
   assert.match(formatSearchResults(rows), /https:\/\/youtu\.be\/aaa111/);
   assert.match(formatSearchResults(rows), /20260801 \| https:\/\/youtu\.be\/bbb222/);
+  const [piped] = parseSearchStdout('Agents | Full Course | Channel C | 9:00 | 50 | 20260801 | https://youtu.be/ccc333');
+  assert.deepEqual([piped.title, piped.channel, piped.views], ['Agents | Full Course', 'Channel C', '50']);
 });
 
 test('parseSearchStdout skips warning lines and NA urls', () => {
