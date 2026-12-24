@@ -48,8 +48,10 @@ function showSearchHelp() {
   console.log('  --memory-only  Search atris/features, team, wiki, logs only (skip source + MAP)');
 }
 
+// Accents are dropped from both sides, so cafe and café find each other.
 function normalizeText(value) {
-  return String(value || '').toLowerCase().trim();
+  const text = String(value || '').toLowerCase().trim();
+  return /[^\x00-\x7f]/.test(text) ? text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC') : text;
 }
 
 function toRelative(root, filePath) {
@@ -71,6 +73,10 @@ function queryTerms(query) {
     terms.add(token);
     if (token.endsWith('s') && token.length > 3) {
       terms.add(token.slice(0, -1));
+      if (/.{2}ies$/.test(token)) terms.add(`${token.slice(0, -3)}y`);
+      else if (/(?:x|ch|sh|ss)es$/.test(token)) terms.add(token.slice(0, -2));
+    } else if (/.[^aeiou]y$/.test(token)) {
+      terms.add(`${token.slice(0, -1)}ies`);
     } else if (token.length > 3) {
       terms.add(`${token}s`);
     }

@@ -35,5 +35,5 @@ test('a search in plain words matches those words, not every line', (t) => {
   fs.mkdirSync(path.join(root, 'atris/wiki'), { recursive: true });
   fs.writeFileSync(path.join(root, 'atris/wiki/a.md'), ['- press start - now', 'Sam likes tea', 'company policy', 'le café noir', 'встреча во вторник'].join('\n'));
   const lines = (query) => collectSearchResults(root, query, { memoryOnly: true }).layers.wiki.lineHits.map((hit) => hit.line);
-  for (const [query, want] of [["how does Sam's look?", [2]], ['sam - policy', [2, 3]]]) assert.deepEqual(lines(query), want, query);
+  for (const [query, want] of [["how does Sam's look?", [2]], ['sam - policy', [2, 3]], ['policies', [3]], ['cafe', [4]], ['вторник', [5]]]) assert.deepEqual(lines(query), want, query);
 });
