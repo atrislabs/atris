@@ -128,7 +128,7 @@ test('a note sent from a work copy lands in the main project, signed by the team
   const db = path.join(root, 'main/store.db');
   fs.writeFileSync(path.join(root, 'stop.cjs'), `require(${JSON.stringify(require.resolve('../lib/engine-ask'))}).runEngineAskJobs = () => { throw Error('campaign engine reached') };`);
   const send = (from, agent) => sh(`node -r ../stop.cjs ${JSON.stringify(cliPath)} member chat validator "${text}" ${from}`, path.join(root, 'copy'), { ATRIS_AGENT: agent, ATRIS_CAMPAIGN_DB: db });
-  for (const res of [send('', 'Architect'), send('--from=@builder'), send('--from=person', 'Architect')]) {
+  for (const res of [send('', 'Architect'), send('--from @builder'), send('--from=person', 'Architect')]) {
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stdout, /^Sent to validator/);
     assert.match(res.stdout, /No campaign was started, because this note was sent by a teammate \((architect|builder)\)/);

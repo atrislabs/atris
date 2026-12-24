@@ -9420,13 +9420,10 @@ async function memberImprovements(businessId, ...args) {
 
 async function memberChat(name, ...rest) {
   const paths = requireMemberDir(name);
-  const flags = rest.filter((a) => String(a).startsWith('--'));
-  const words = rest.filter((a) => !String(a).startsWith('--'));
-  const fromFlag = flags.find((f) => f.startsWith('--from='));
+  const words = stripKnownFlags(rest, ['--from']).filter((a) => !String(a).startsWith('--'));
   // Signed by the teammate that is running (ATRIS_AGENT), else the person.
   const agent = require('../lib/team-board').memberName();
-  const from = fromFlag ? fromFlag.slice('--from='.length)
-    : (agent || process.env.USER || 'terminal');
+  const from = readFlag(rest, '--from', '') || agent || process.env.USER || 'terminal';
   const text = words.join(' ').trim();
   if (!text) {
     console.error('Usage: atris member chat <name> "your message" [--from=<sender>]');
