@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { useAccount } = require('../commands/auth');
-const { saveProfile, getCredentialsPath } = require('../utils/auth');
+const { saveProfile, setSessionProfile, getCredentialsPath } = require('../utils/auth');
 
 // Every env name the account code reads. Cleared so this machine cannot leak in.
 const CLEARED_ENV = /^(ATRIS_|TERM_SESSION_ID$|ITERM_SESSION_ID$|TMUX_PANE$|WT_SESSION$|WEZTERM_PANE$)/;
@@ -132,6 +132,9 @@ test('useAccount with no name shows the global login when no terminal is pinned'
 
   assert.strictEqual(out.log[0], 'Global: global@example.test (no per-terminal override)');
   assert.strictEqual(out.exit, 0);
+  saveProfile('work', { token: 'work-token', email: 'work@example.test' });
+  setSessionProfile('work');
+  assert.strictEqual(run([]).log[0], 'This terminal: work@example.test (picked with atris switch)');
 });
 
 test('useAccount with no name and no login says not signed in', t => {

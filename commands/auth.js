@@ -1099,7 +1099,9 @@ function useAccount() {
       console.log(`This terminal: ${email} (ATRIS_PROFILE=${envProfile})`);
     } else {
       const current = loadCredentials();
-      if (current) {
+      if (current?.source_profile) {
+        console.log(`This terminal: ${profileLabel(current, current.source_profile)} (picked with atris switch)`);
+      } else if (current) {
         console.log(`Global: ${current.email || 'unknown'} (no per-terminal override)`);
       } else {
         console.log('Not signed in.');
