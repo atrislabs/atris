@@ -1419,6 +1419,7 @@ test('task render archives old completed records from TODO view', () => {
     assert.equal(projection.surface.full_task_count, 12);
     assert.equal(projection.surface.visible_task_count, 8);
     assert.equal(projection.surface.hidden_done_count, 4);
+    assert.equal(runCli(['task', 'lineage', first], { cwd: dir, env }).status, 0);
     assert.equal(JSON.parse(runCli(['task', 'desk', '--json'], { cwd: dir, env }).stdout).done_count, 12);
 
     const status = runCli(['task', 'status', '--json'], { cwd: dir, env });

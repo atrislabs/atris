@@ -237,7 +237,7 @@ function cmdLineage(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const taskId = requireTaskId(taskDb, db, id, 'atris task lineage');
-  const enriched = enrichTaskProjection(taskDb.taskProjection(db, { workspaceRoot: taskDb.workspaceRoot(), limit: 1000 }));
+  const enriched = enrichTaskProjection(taskDb.taskProjection(db, { workspaceRoot: taskDb.workspaceRoot(), limit: null, doneLimit: Infinity }));
   const byId = new Map();
   for (const t of enriched.tasks) byId.set(t.id, t);
   const target = byId.get(taskId);
@@ -268,8 +268,9 @@ function cmdLineage(args) {
   try {
     const { spawnSync: sp } = require('child_process');
     const displayRefs = chain.map(t => taskRef(t)).filter(Boolean);
-    const pattern = displayRefs.join('\\|');
-    const result = sp('git', ['log', '--oneline', '--all', `--grep=${pattern}`], {
+    // Whole refs only: CLI-1 must not pick up the commits of CLI-10.
+    const pattern = `(^|[^A-Za-z0-9-])(${displayRefs.join('|')})($|[^A-Za-z0-9])`;
+    const result = sp('git', ['log', '--oneline', '--all', '-E', `--grep=${pattern}`], {
       encoding: 'utf8',
       timeout: 5000,
     });
