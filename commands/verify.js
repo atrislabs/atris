@@ -311,11 +311,13 @@ function runTests(cwd) {
   const proc = spawnSync(cmd, args, {
     cwd,
     stdio: 'ignore',
-    timeout: 60000
+    timeout: 10 * 60 * 1000
   });
 
   result.pass = proc.status === 0;
-  result.summary = result.pass ? 'All tests passed' : `Exit code ${proc.status}`;
+  result.summary = result.pass ? 'All tests passed'
+    : proc.error ? (proc.error.code === 'ETIMEDOUT' ? 'still running after 10 minutes, stopped' : `could not start: ${proc.error.message}`)
+    : `Exit code ${proc.status}`;
 
   return result;
 }
