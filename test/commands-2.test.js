@@ -2164,7 +2164,7 @@ test('live dry-run prints doctor pull push plan without credentials', () => {
     assert.match(res.stdout, /Atris Live: acme/);
     assert.match(res.stdout, /dry-run: atris business doctor --fix/);
     assert.match(res.stdout, /dry-run: atris push acme --from/);
-    assert.match(res.stdout, /dry-run: atris pull acme --timeout 600 --only atris\/MAP\.md/);
+    assert.match(res.stdout, /dry-run: atris pull acme --keep-local --fail-on-conflict --timeout 600 --only atris\/MAP\.md/);
   } finally {
     cleanupTempDir(dir);
   }

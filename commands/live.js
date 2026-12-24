@@ -6,7 +6,7 @@ const DEFAULT_INTERVAL_SEC = 120;
 const DEFAULT_DEBOUNCE_SEC = 30;
 const DEFAULT_TIMEOUT_SEC = 600;
 
-const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', 'release', '.next', '__pycache__']);
+const IGNORED_DIRS = new Set(['.git', '.atris', 'node_modules', 'dist', 'build', 'release', '.next', '__pycache__']);
 const IGNORED_FILES = new Set(['.DS_Store']);
 
 function parseNumberFlag(args, name, fallback) {
@@ -122,7 +122,6 @@ function shouldIgnore(relativePath) {
   const parts = relativePath.split(path.sep);
   if (parts.some((part) => IGNORED_DIRS.has(part))) return true;
   if (IGNORED_FILES.has(path.basename(relativePath))) return true;
-  if (relativePath.startsWith(path.join('.atris', 'state'))) return true;
   return false;
 }
 
@@ -191,7 +190,8 @@ function runCli(argv, options) {
 }
 
 function buildPullArgs(options) {
-  const args = ['pull', options.slug, '--timeout', String(options.timeoutSec)];
+  // A plain pull overwrites local edits. People are editing while this runs.
+  const args = ['pull', options.slug, '--keep-local', '--fail-on-conflict', '--timeout', String(options.timeoutSec)];
   if (options.only) args.push('--only', options.only);
   return args;
 }
@@ -256,8 +256,10 @@ async function liveCommand(args = process.argv.slice(3)) {
     if (running) return;
     running = true;
     try {
+      // A save that lands while this runs must still count as a change after it.
+      const before = collectSnapshot(options.cwd);
       await fn();
-      lastSnapshot = collectSnapshot(options.cwd);
+      lastSnapshot = before;
       pendingPush = false;
       quietTicks = 0;
     } catch (err) {
