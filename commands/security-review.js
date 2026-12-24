@@ -1058,7 +1058,10 @@ async function auditCommand(argv, deps = {}) {
   if (argv[0] === 'status' || argv[0] === 'last') {
     // The newest review of this folder, alone or as one of several places.
     const last = audit.latestReview(root);
-    if (!last || !last.meta) { console.log('\n  no finished sentinel review of this folder yet\n'); return 0; }
+    if (!last || !last.meta) {
+      console.log(argv.includes('--json') ? JSON.stringify({ dir: null, meta: null, findings: [], system: null, skipped: [] }, null, 2) : '\n  no finished sentinel review of this folder yet\n');
+      return 0;
+    }
     const status = audit.sourceWarning(last.meta) ? 1 : 0;
     if (argv.includes('--json')) {
       const meta = status && last.meta.run_status === 'complete'

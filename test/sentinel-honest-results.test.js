@@ -446,6 +446,7 @@ test('two projects with the same folder name keep their own history, records and
   assert.strictEqual(audit.latestRun(b), null, 'b has no review');
   const status = await capture(() => auditCommand(['status'], { root: b }));
   assert.match(status.out, /no finished sentinel review of this folder yet/);
+  assert.strictEqual(JSON.parse((await capture(() => auditCommand(['status', '--json'], { root: b }))).out).dir, null);
   const { fixCommand } = require('../commands/sentinel-fix');
   const fix = await capture(() => fixCommand([], { root: b, env: process.env }));
   assert.doesNotMatch(fix.out, /Task title runs as shell code/);
