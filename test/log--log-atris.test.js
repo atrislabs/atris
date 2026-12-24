@@ -82,6 +82,7 @@ test('logAtris trims positional input, ignores flags, and preserves earlier note
     const content = fs.readFileSync(journal, 'utf8');
     assert.match(content, /- \*\*I2:\*\* second note\n- \*\*I1:\*\* first note/);
     assert.strictEqual((content.match(/## Inbox/g) || []).length, 1);
+    assert.match(call('- buy milk'), /^captured I3: - buy milk$/m);
   });
 });
 

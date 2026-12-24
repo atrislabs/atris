@@ -11,7 +11,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { argsWantHelp } = require('../lib/noninteractive');
+const { argsWantHelp, isFlagLike } = require('../lib/noninteractive');
 const {
   addIdea,
   findIdea,
@@ -51,7 +51,7 @@ function parseArgs(args = []) {
       flags.json = true;
     } else if (arg === '--dry-run') {
       flags.dryRun = true;
-    } else if (!arg.startsWith('--')) {
+    } else if (!arg.startsWith('--') || !isFlagLike(arg)) {
       words.push(arg);
     }
   }

@@ -1,6 +1,6 @@
 'use strict';
 
-const { argsWantHelp } = require('../lib/noninteractive');
+const { argsWantHelp, isFlagLike } = require('../lib/noninteractive');
 const {
   laterNotePath,
   listUserVisibleWork,
@@ -16,7 +16,7 @@ function laterUsage() {
 
 function laterSentence(args = []) {
   return spokenLaterNote((Array.isArray(args) ? args : [])
-    .filter((arg) => !String(arg).startsWith('-'))
+    .filter((arg) => !isFlagLike(arg))
     .join(' '));
 }
 

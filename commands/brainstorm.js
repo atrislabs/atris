@@ -5,7 +5,7 @@ const path = require('path');
 const { getLogPath, ensureLogDirectory, createLogFile } = require('../lib/journal');
 const { addInboxIdea } = require('../lib/file-ops');
 const { isFreshWorkspace, speakFirstMinute } = require('../lib/first-minute');
-const { wantsJson } = require('../lib/noninteractive');
+const { isFlagLike, wantsJson } = require('../lib/noninteractive');
 const { compactErrorPayload, compactSuccessPayload, printCliJson } = require('../lib/cli-json');
 
 function printHelp() {
@@ -25,7 +25,7 @@ function printHelp() {
 }
 
 function topicFromArgs(args) {
-  return args.filter((arg) => !String(arg).startsWith('-')).join(' ').trim() || null;
+  return args.filter((arg) => !isFlagLike(arg)).join(' ').trim() || null;
 }
 
 function journalRel(logFile) {

@@ -3,7 +3,7 @@ const path = require('path');
 const readline = require('readline');
 const { getLogPath, ensureLogDirectory, createLogFile, addInboxIdea } = require('../lib/file-ops');
 const { isFreshWorkspace, speakFirstMinute } = require('../lib/first-minute');
-const { isForcedNonInteractive } = require('../lib/noninteractive');
+const { isForcedNonInteractive, isFlagLike } = require('../lib/noninteractive');
 
 function readPipedStdin() {
   try {
@@ -75,7 +75,7 @@ function logAtris() {
   const asJson = args.includes('--json');
   const forced = isForcedNonInteractive(args);
   const wantsRepl = args.includes('--repl');
-  const positional = args.filter((arg) => !String(arg).startsWith('-'));
+  const positional = args.filter((arg) => !isFlagLike(arg));
   const note = positional.join(' ').trim();
 
   // Empty folder talks like bare atris. Do not create atris/ or write
