@@ -57,6 +57,7 @@ test('the summary counts a held run as a run, but as neither landed nor failed, 
 test('a held run reads as waiting on its line and in the json, with its own reason', () => {
   const run = { at: at(10), job: 'build', engine: 'codex', outcome: 'held', task: 'BCK-1', detail: WAITING, seconds: 90 };
   assert.match(renderRunLine(run), new RegExp(`, held, ${WAITING.replace(/[.]/g, '\\.')}$`));
+  assert.match(renderRunLine({ ...run, seconds: 7170 }), /\(2 h/);
   assert.equal(runView(run).reason, WAITING);
   assert.equal(runView({ ...run, detail: undefined }).reason, 'waiting for a person to land it');
 });
