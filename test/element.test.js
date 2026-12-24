@@ -137,6 +137,13 @@ test('element wait returns immediately when a reply already landed after --after
   assert.equal(parsed.reason, 'reply');
   assert.equal(parsed.reply.id, r2.reply.id);
   assert.equal(parsed.reply.text, 'Second thought wins');
+
+  // Work under way: the wait ends when it finishes.
+  const { card } = feed.proposeCard(ctx.root, { as: 'scout', title: 'Call the oldest leads', why: 'Old leads reply', env: ctx.env });
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const working = ops.waitCard(ctx.root, card.id, { timeoutMs: 5000, env: ctx.env });
+  require('../lib/task-db').doneTask(ctx.db, { id: card.source.id, actor: 'scout' });
+  assert.equal((await working).card.state, 'done');
 });
 
 // A helper from outside (Codex here) joins, takes a task a teammate tagged it on, reports on the same card,
