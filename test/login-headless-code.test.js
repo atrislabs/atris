@@ -172,7 +172,12 @@ test('a code piped in while signed in switches to that account', async (t) => {
   const home = makeHome(t);
   const first = await run(t, ['--code', CODE], { api: url, home });
   assert.equal(first.code, 0, first.out);
+  process.env.TERM_SESSION_ID = 'tab'; // this tab had picked the first account
+  const pick = path.join(home, '.atris/sessions/tab.json');
+  fs.mkdirSync(path.dirname(pick), { recursive: true });
+  fs.writeFileSync(pick, '{"profile":"person"}');
   const second = await run(t, [], { api: url, home, stdin: `${OTHER_CODE}\n` });
+  assert.equal(fs.existsSync(pick), false);
   assert.equal(second.code, 0, second.out);
   assert.equal(second.creds.token, OTHER_JWT);
   assert.match(second.out, /other@example\.com/);

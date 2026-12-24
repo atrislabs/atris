@@ -595,6 +595,7 @@ async function loginAgentClient(request, deps = {}) {
   const keptProfile = keepHumanLoginAsProfile(request.clientId);
   saveAgentClientCredentials({ client_id: request.clientId, client_secret_file: secretFile, scope: request.scope });
   agentClient.writeTokenCache(request.clientId, entry);
+  startUsingNewLogin();
 
   const scopes = agentClient.scopeList(entry.scope);
   if (envValue(env, 'ATRIS_TOKEN')) {
@@ -688,6 +689,16 @@ function readPipedLoginInput(timeoutMs = 1500) {
   });
 }
 
+// A new login goes to the shared file, which this terminal's own pick would
+// hide. Drop the pick, and say so when ATRIS_PROFILE still hides it.
+function startUsingNewLogin() {
+  clearSessionProfile();
+  const pinned = process.env.ATRIS_PROFILE && loadCredentials()?.source_profile;
+  if (pinned && pinned !== activeProfileName(readStoredCredentialsFile())) {
+    console.error(`ATRIS_PROFILE keeps this terminal on ${pinned}, so the new login is not used here. Run: unset ATRIS_PROFILE`);
+  }
+}
+
 async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet = false } = {}) {
   if (note && !asJson) console.log(note);
   const exchange = await apiRequestJson('/auth/cli/exchange', {
@@ -713,6 +724,7 @@ async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet
   }
   const email = payload.email || null;
   saveCredentials(payload.token, payload.refresh_token, email, payload.user_id || null, payload.provider || 'atris');
+  startUsingNewLogin();
   if (quiet) return 0;
   if (asJson) {
     console.log(JSON.stringify({ ok: true, logged_in: true, email, user_id: payload.user_id || null, provider: payload.provider || 'atris', next: 'atris whoami --json' }, null, 2));
@@ -732,6 +744,7 @@ function saveGivenToken(token, existing, keepRefresh = false) {
   const owner = decodeJwtClaims(trimmed)?.sub;
   const same = existing?.user_id && String(owner) === String(existing.user_id) ? existing : null;
   saveCredentials(trimmed, (keepRefresh && same?.refresh_token) || null, same?.email, same?.user_id, same?.provider || 'manual');
+  startUsingNewLogin();
 }
 
 async function loginAtris(options = {}) {
