@@ -233,12 +233,13 @@ async function watchCommand(argv, deps = {}) {
   const watch = require('../lib/sentinel-watch');
   const { result, upload, branch, record } = await runWatchCheck(root, { upload: await mayUpload(opts, deps, opts.json), deps });
   recordWarn(record, opts.json);
+  const checked = !result.offline && !watch.readNoLockfile(result);
   let fix = null;
   if (opts.fix && !result.offline && result.affected.length) {
     try { fix = watch.applyFix(root, result, { run: deps.run, allowMajor: Boolean(opts.allowMajor) }); } catch (e) { fix = { ok: false, reason: String(e.message || e).split('\n')[0] }; }
   }
   if (opts.json) {
-    console.log(JSON.stringify({ ok: !result.offline && !result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'), checked: !result.offline, ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
+    console.log(JSON.stringify({ ok: checked && !result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'), checked, ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
   } else {
     console.log(watch.renderReport(result));
     if (upload.skipped !== 'offline') sayUpload(upload, 'threat');
@@ -264,7 +265,7 @@ async function watchCommand(argv, deps = {}) {
   }
   if (fix && !fix.ok) return 1;
   // 3: the check could not run, so it is neither a pass nor a finding.
-  if (result.offline) return 3;
+  if (!checked) return 3;
   return result.affected.some((a) => a.severity === 'critical' || a.severity === 'high') ? 1 : 0;
 }
 

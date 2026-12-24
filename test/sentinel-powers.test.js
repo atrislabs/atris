@@ -572,6 +572,9 @@ test('watch command: uploads threats, resolves fixed ones, and a network failure
   const none = await capture(() => powers.watchCommand([tmp('sw-empty-'), '--no-upload'], { env }));
   assert.strictEqual(none.code, 0);
   assert.match(none.out, /no lockfile found/);
+  const torn = tmp('sw-torn-');
+  write(torn, 'package-lock.json', `${PACKAGE_LOCK}<<<<<<< HEAD\n`);
+  assert.strictEqual((await capture(() => powers.watchCommand([torn, '--no-upload'], { env }))).code, 3, 'a lockfile left mid merge was not checked');
 });
 
 function gitRepo(files) {
