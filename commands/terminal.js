@@ -138,6 +138,12 @@ async function terminalAtris() {
     if (!isNaN(parsed)) timeoutSec = Math.min(120, Math.max(1, parsed));
     args.splice(tIdx, 2);
   }
+  // --timeout=N used to stay in the command and run on the computer with it
+  const eqIdx = args.findIndex((arg) => /^--timeout=\d+$/.test(arg));
+  if (eqIdx !== -1) {
+    timeoutSec = Math.min(120, Math.max(1, parseInt(args[eqIdx].slice('--timeout='.length), 10)));
+    args.splice(eqIdx, 1);
+  }
 
   // Try to detect: if the first arg looks like a known slug (no quotes, no spaces),
   // treat it as the business and the rest as the command.

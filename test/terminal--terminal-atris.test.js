@@ -132,9 +132,11 @@ test('--timeout is stripped before slug detection', async (t) => {
   // '--timeout 5 ls' reduces to the lone slug 'ls', which is a missing-command
   // error. If the flag pair were not spliced, '--timeout' would fail the slug
   // check and this would read 'Cannot determine business' instead.
-  const result = await runTerminal(['--account', '--timeout', '5', 'ls']);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /Missing command/);
+  for (const flag of [['--timeout', '5'], ['--timeout=5']]) {
+    const result = await runTerminal(['--account', ...flag, 'ls']);
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /Missing command/);
+  }
 });
 
 test('business slug auto-detects from .atris/business.json in a bound workspace', async (t) => {
