@@ -93,6 +93,13 @@ test('composeSpec preserves content when the doc opens with a bullet list (no co
   assert.ok(spec.slides.some((s) => s.type === 'bullets'), 'the opening list survives as a bullets slide');
 });
 
+test('composeSpec gives everything in a long section a slide', () => {
+  const words = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+  const md = `# T\n\nintro\n\n## A\n${words.map((w) => `- ${w}\n`).join('\n')}\nthen\n\n- ten\n\n> eleven\n\n## B\n\np1\n\np2\n\np3\n\np4`;
+  const json = JSON.stringify(composeSpec(md).slides);
+  for (const word of [...words, 'then', 'ten', 'eleven', 'p1', 'p4']) assert.ok(json.includes(`"${word}"`), word);
+});
+
 test('composeSpec handles headingless prose without crashing', () => {
   const spec = composeSpec('Just one paragraph of analysis with no structure at all here.', { style: 'narrative' });
   assert.equal(hasErrors(validateSpec(spec)), false);
