@@ -1552,7 +1552,8 @@ test('pack install accepts registry slugs and https zip urls', async () => {
       },
     };
 
-    const slugTarget = path.join(dir, 'from-slug');
+    const slugTarget = path.join(dir, 'g-brain');
+    fs.mkdirSync(slugTarget); // a folder of the same name is not the zip to read
     const urlTarget = path.join(dir, 'from-url');
     const slugInstall = await captureConsole(() => installPack(['g-brain', '--dir', slugTarget], dir, { deps }));
     const urlInstall = await captureConsole(() => installPack(['https://packs.test/g-brain.zip', '--dir', urlTarget], dir, { deps }));
