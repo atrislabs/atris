@@ -109,6 +109,7 @@ test('activity stream uses event-stream headers and keeps its JSON payload', asy
   assert.equal(response.headers.get('cache-control'), 'no-cache');
   assert.equal(payload.ok, true);
   assert.ok(Array.isArray(payload.events));
+  for (const [op, status] of [['message', 400], ['revise', 400], ['events', 405]]) assert.equal(await rawRequest(`/api/tasks/${seededTaskId}/${op}`, { method: 'POST', headers: { 'x-atris-token': server.taskToken, 'content-type': 'application/json' }, body: '{}' }), status, op);
 });
 
 test('capabilities route is read-only and cannot accept human proof', async () => {

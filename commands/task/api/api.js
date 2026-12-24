@@ -297,6 +297,7 @@ function postTaskApiClaim({ res, taskDb, db, taskId, body }) {
 }
 
 function postTaskApiMessage({ res, taskDb, db, taskId, body }) {
+  if (!String(body.content || '').trim()) return sendJson(res, 400, { ok: false, reason: 'content_required', detail: 'write the message first' });
   const result = taskDb.noteTask(db, { id: taskId, actor: String(body.actor || DEFAULT_OWNER), content: String(body.content || '') });
   if (!result.noted) return sendJson(res, 404, { ok: false, reason: result.reason });
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
@@ -600,6 +601,7 @@ function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
 }
 
 function postTaskApiRevise({ res, taskDb, db, taskId, body }) {
+  if (!String(body.note || body.reason || '').trim()) return sendJson(res, 400, { ok: false, reason: 'note_required', detail: 'say what should change' });
   const result = taskDb.reviseTask(db, { id: taskId, actor: String(body.actor || DEFAULT_OWNER), note: String(body.note || body.reason || '') });
   if (!result.revised) return sendJson(res, 409, { ok: false, reason: result.reason });
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
@@ -671,7 +673,7 @@ async function serveTaskOperation({ req, res, taskDb, db, match }) {
   if (req.method !== 'POST') return sendJson(res, 405, { ok: false, reason: 'method_not_allowed' });
   const body = await readJsonBody(req);
   const postTaskOperation = TASK_API_POST_OPERATIONS[operation];
-  if (!postTaskOperation) return;
+  if (!postTaskOperation) return sendJson(res, 405, { ok: false, reason: 'method_not_allowed' });
   return postTaskOperation({ res, taskDb, db, taskId, body });
 }
 
