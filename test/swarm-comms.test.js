@@ -716,8 +716,8 @@ test('gold upgrades: quoted duration, dry-run zero writes, full MAP+wiki+descrip
           needs_human_yes: false,
           context_paths: [],
           tasks: [
-            { task_key: 'step-a', content: 'First step', depends_on: [] },
-            { task_key: 'step-b', content: 'Second step', depends_on: ['step-a'] },
+            { task_key: 'Step A', content: 'First step', depends_on: ['left-out-of-the-plan'] },
+            { task_key: 'step-b', content: 'Second step', depends_on: ['Step A'] },
           ],
           reason: 'Offline queue DAG proof.',
         }),
