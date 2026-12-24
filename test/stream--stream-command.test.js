@@ -87,6 +87,7 @@ function writeFixture(root) {
         updated_at: '2026-07-06T09:00:00.000Z',
         events: [],
       },
+      { id: 'task-accepted', status: 'done', metadata: { agent_certified: true, approval_status: 'accepted' } },
     ],
   });
   fs.writeFileSync(path.join(root, '.atris', 'state', 'missions.jsonl'), `${JSON.stringify({
@@ -96,7 +97,7 @@ function writeFixture(root) {
     objective: 'watch the team',
     created_at: '2026-07-06T07:30:00.000Z',
     last_tick_at: '2026-07-06T10:00:00.000Z',
-  })}\n`);
+  })}\n${['running', 'stopped'].map(status => JSON.stringify({ id: 'mission-over', owner: 'zed', status })).join('\n')}\n`);
 }
 
 const SNAPSHOT = [

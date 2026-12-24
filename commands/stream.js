@@ -684,6 +684,8 @@ function collectStreamEvents({ root = process.cwd(), sinceMs = 0, agent = '', no
 
 function waitingOnOperator(tasks) {
   return tasks.filter((task) => {
+    // Accepted work keeps its certified mark, so a closed task never waits.
+    if (['done', 'failed', 'archived'].includes(task.status)) return false;
     const review = task.review || {};
     const metadata = task.metadata || {};
     const handoff = review.handoff || metadata.handoff || {};
@@ -711,7 +713,8 @@ function collectSnapshot({ root = process.cwd(), deps = defaultDeps(), skipLandi
       if (owner && ACTIVE_TASK_STATES.has(String(task.status || ''))) active.set(sanitizeAgent(owner), taskTitle(task));
     }
     waiting.push(...waitingOnOperator(tasks));
-    for (const mission of readJsonl(statePaths(item.root).missions, allDeps, { tail: 1000 })) {
+    // The file keeps every past state of a mission; only its newest row is now.
+    for (const mission of readMissionMap(item.root, allDeps).values()) {
       if (!ACTIVE_MISSION_STATES.has(String(mission.status || ''))) continue;
       active.set(sanitizeAgent(mission.owner || mission.member || 'team'), clip(mission.objective || mission.next_action || 'mission work', 90));
     }
