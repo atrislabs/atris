@@ -1406,6 +1406,9 @@ test('member alive install dry-run writes hourly cron plan without touching cron
     const script = fs.readFileSync(payload.script_path, 'utf8');
     assert.match(script, /member' 'alive' 'mission-lead'/);
     assert.match(script, /--ticks' '1'/);
+    fs.writeFileSync(payload.script_path.replace('hourly-alive.sh', 'stop.json'), '{}');
+    require('node:child_process').spawnSync('bash', [payload.script_path]);
+    assert.deepEqual(fs.readdirSync(path.join(path.dirname(payload.script_path), 'logs')), []);
 
     const humanInstall = runCli([
       'member', 'alive', 'mission-lead',

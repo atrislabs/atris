@@ -2571,6 +2571,8 @@ function buildMemberAliveCronScript(name, args = [], paths = memberLoopPaths(nam
       'mkdir -p "$LOG_DIR"',
       'stamp="$(date +"%Y%m%d-%H%M%S")"',
       'cd "$ROOT" || exit 1',
+      '# a stop outlives this hour: it holds until the loop is installed again',
+      `[ -e ${shellSingleQuote(paths.stopPath)} ] && exit 0`,
       'export ATRIS_SKIP_UPDATE_CHECK=1',
       `${renderedCommand} >> "$LOG_DIR/$stamp.log" 2>&1`,
       'echo "done: $(date -Iseconds) exit=$?" >> "$LOG_DIR/$stamp.log"',
@@ -2674,6 +2676,7 @@ function installMemberAliveCron(name, args = []) {
     }
   }
   fs.writeFileSync(paths.cronScriptPath, script.script, { mode: 0o755 });
+  if (!dryRun) fs.rmSync(paths.stopPath, { force: true });
   const marker = memberAliveCronMarker(name);
   let installed = false;
   let error = null;
