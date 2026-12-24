@@ -427,7 +427,7 @@ test('--deep: the proof must fail on the base code and pass here', async (t) => 
   const strong = await check(root, ['--proof', 'node deep.test.js', '--deep']);
   assert.equal(strong.code, 0, strong.out);
   assert.match(receiptOf(root).proof.deep, /fails on the base code/);
-  const weak = await check(root, ['--proof', 'node proof.test.js', '--deep']);
+  const weak = await check(root, ['--proof', 'node -e "console.log(\'x\'.repeat(2e6))" && node proof.test.js', '--deep']);
   assert.equal(weak.code, 1);
   assert.match(receiptOf(root).proof.why, /also passes on the base code/);
 });
