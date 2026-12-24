@@ -150,7 +150,8 @@ function gitChangedLines(staged, cwd = process.cwd(), range = null, env = proces
   try {
     // Names in a diff start at the top of the repo, also in a subfolder.
     up = execFileSync('git', ['rev-parse', '--show-cdup'], { encoding: 'utf8', cwd, env, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd, env });
+    // The person's own diff settings and tools would change the shape read below.
+    out = execFileSync('git', ['-c', 'core.quotepath=off', 'diff', '--no-ext-diff', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--unified=0', ...(staged ? ['--cached'] : []), ...(range ? [range] : [])], { encoding: 'utf8', cwd, env, maxBuffer: Infinity });
   }
   catch { return map; }
   let cur = null;

@@ -93,7 +93,7 @@ test('--diff scopes findings to changed lines only', (t) => {
   const dir = tmpDir(t);
   const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
   git('init', '-q');
-  git('config', 'user.email', 't@t.t'); git('config', 'user.name', 't');
+  git('config', 'user.email', 't@t.t'); git('config', 'user.name', 't'); git('config', 'diff.noprefix', 'true');
   const f = path.join(dir, 'sub', 'my dóc.md');
   fs.mkdirSync(path.dirname(f));
   // committed line already has an em dash; it must NOT be reported by --diff
