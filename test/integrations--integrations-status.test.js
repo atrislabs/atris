@@ -71,3 +71,10 @@ test('integrations status prints the empty note when no config exists', runInTem
   assert.equal(code, 0);
   assert.ok(lines.includes('  (none configured in this workspace)'));
 }));
+
+test('global status as JSON is one object, and an account it could not reach is not called disconnected', runInTempWorkspace(async (root, lines) => {
+  test.mock.method(require('../utils/auth'), 'ensureValidCredentials', async () => ({ credentials: { token: 't' } }));
+  test.mock.method(require('../utils/api'), 'apiRequestJson', async (url) => (url.includes('gmail') ? { ok: true, data: { connected: true } } : { ok: false, status: 0 }));
+  await integrationsStatus(['--global', '--json']);
+  assert.deepEqual(JSON.parse(lines.join('\n')).integrations.slice(0, 2), [{ name: 'gmail', connected: true }, { name: 'google-calendar', connected: null }]);
+}));

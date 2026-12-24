@@ -1304,8 +1304,9 @@ async function integrationsStatus(args = []) {
 
   const token = await getAuthToken();
   const rows = [];
+  const say = json ? () => {} : console.log; // --json prints one JSON object, nothing around it
 
-  console.log('🔌 Integration Status (global):\n');
+  say('🔌 Integration Status (global):\n');
 
   const integrations = ['gmail', 'google-calendar', 'slack', 'twitter', 'github'];
 
@@ -1316,22 +1317,26 @@ async function integrationsStatus(args = []) {
         token,
       });
 
-      const connected = result.ok && result.data?.connected;
-      const icon = connected ? '✅' : '❌';
       const displayName = name.replace('google-', '').replace('-', ' ');
-      console.log(`  ${icon} ${displayName}`);
+      if (!result.ok && (!result.status || result.status >= 500)) {
+        say(`  ❓ ${displayName} could not be checked`);
+        rows.push({ name, connected: null });
+        continue;
+      }
+      const connected = result.ok && result.data?.connected;
+      say(`  ${connected ? '✅' : '❌'} ${displayName}`);
       rows.push({ name, connected: Boolean(connected) });
     } catch {
-      console.log(`  ❓ ${name}`);
+      say(`  ❓ ${name}`);
       rows.push({ name, connected: null });
     }
   }
 
   const imessage = imessageDoctor();
-  console.log(`  ${imessage.connected ? '✅' : '❌'} iMessage (local Mac)`);
+  say(`  ${imessage.connected ? '✅' : '❌'} iMessage (local Mac)`);
   rows.push({ name: 'imessage', connected: Boolean(imessage.connected) });
 
-  console.log(`\nConnect integrations at: ${accountSettingsUrl()}`);
+  say(`\nConnect integrations at: ${accountSettingsUrl()}`);
   if (json) {
     console.log(JSON.stringify({ scope: 'global', integrations: rows }, null, 2));
   }
