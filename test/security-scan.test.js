@@ -102,6 +102,10 @@ test('the CLI exits 1 on a high finding and 0 when clean (--json)', () => {
     assert.equal(report.ok, false);
     assert.ok(report.findings.some((f) => f.rule === 'aws-access-key-id'));
 
+    fs.writeFileSync(path.join(dir, 'ok.js'), '\n');
+    const part = spawnSync(process.execPath, [cli, 'security-review', 'ok.js', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' } });
+    assert.equal(JSON.parse(part.stdout).landing.fixed, 0, 'a scan of another file fixes nothing');
+
     fs.writeFileSync(path.join(dir, 'leak.js'), 'module.exports = 42;\n');
     const good = spawnSync(process.execPath, [cli, 'security-review', '.', '--json'], { cwd: dir, encoding: 'utf8', env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' } });
     assert.equal(good.status, 0, good.stdout + good.stderr);

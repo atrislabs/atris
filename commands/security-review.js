@@ -171,7 +171,10 @@ function securityReviewCommand(argv = []) {
   // recordRun appends this run.
   const scanResult = { findings, counts, scanned: raw.scanned, suppressed: result.suppressed };
   const landing = buildLanding(root, scanResult, { failOn: threshold });
-  if (!opts.noRecord) recordRun(root, scanResult, { failOn: threshold });
+  // A partial scan cannot say an earlier finding is fixed, and the next full
+  // scan is compared with the last full one.
+  if (isPartial(root, opts)) landing.fixed = 0;
+  else if (!opts.noRecord) recordRun(root, scanResult, { failOn: threshold });
 
   if (opts.json) {
     console.log(JSON.stringify({
