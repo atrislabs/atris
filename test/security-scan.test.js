@@ -18,6 +18,8 @@ test('scanLine flags real high-severity secrets', () => {
   assert.equal(scanLine('OPENAI="sk-T7qP2mN8vR4tL6zX9cB3sD5fH1jK0wE2aG9R6tV5"')[0].rule, 'openai-key');
   assert.equal(scanLine('-----BEGIN RSA PRIVATE KEY-----')[0].sev, 'critical');
   assert.equal(scanLine('const clientSecret = "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE";')[0].rule, 'assigned-secret');
+  assert.equal(scanLine('-----BEGIN PGP PRIVATE KEY BLOCK-----')[0].rule, 'private-key');
+  assert.equal(scanLine('id AKIAQXZTNLMHVBJRKWCY')[0].rule, 'aws-access-key-id'); // no digit
   assert.equal(scanLine('"api_key": "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE"')[0].rule, 'assigned-secret');
   assert.equal(scanLine('MY_API_KEY = "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE"')[0].rule, 'assigned-secret');
   // an html tag, or a placeholder earlier on the line, does not hide a real key
@@ -33,6 +35,7 @@ test('scanLine ignores placeholders and env reads (no false-positive secrets)', 
   assert.deepEqual(scanLine('token = "xoxb-should-not-leak"'), []);
   assert.deepEqual(scanLine('token = "xoxb-fixture-token"'), []);
   assert.deepEqual(scanLine("clientSecret:'secret_yyy'"), []);
+  assert.deepEqual(scanLine('id = AKIAIOSFODNN7EXAMPLE'), []); // from AWS's own docs
   // split so this test file does not itself contain a contiguous secret literal
   // (GitHub push protection scans source text; the runtime value is unchanged)
   assert.deepEqual(scanLine('STRIPE="sk_live_' + 'AbCdEf1234567890AbCdEf1234567890"'), []);
