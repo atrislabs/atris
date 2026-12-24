@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skillCommand, parseFrontmatter } = require('../commands/skill');
+const { skillCommand, parseFrontmatter, findAllSkills } = require('../commands/skill');
 
 // These synchronous tests restore process globals before the next test runs.
 function inSandbox(run) {
@@ -109,5 +109,7 @@ test('fix keeps every line of the description it edits around', () => {
     assert.match(parseFrontmatter(text).description, /^Report: write it\. Use when asked\./);
     assert.match(text, triggers ? /\ndescription: "Report.*\nversion: 1\.0\.0\n/ : /asked\.\nversion: 1\.0\.0\n/);
     assert.match(text, /1\. \[go\] `<i>x<\/i>`\n\n```html\n<p>42<\/p>\n```\n$/);
+    fs.writeFileSync(file, text.replace(/\n/g, '\r\n')); // a Windows checkout
+    assert.strictEqual(findAllSkills(path.dirname(path.dirname(file)))[0].frontmatter.name, 'a');
   });
 });

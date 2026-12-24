@@ -92,13 +92,15 @@ function findAllSkills(skillsDir) {
 
       const skillFile = path.join(fullPath, 'SKILL.md');
       if (fs.existsSync(skillFile)) {
-        const content = fs.readFileSync(skillFile, 'utf8');
+        const raw = fs.readFileSync(skillFile, 'utf8');
+        const content = raw.replace(/\r\n/g, '\n');
         const folderName = prefix ? `${prefix}/${entry}` : entry;
         skills.push({
           folder: folderName,
           leafFolder: entry,
           path: skillFile,
           content,
+          windowsLines: raw !== content,
           frontmatter: parseFrontmatter(content)
         });
       } else if (stat.isDirectory()) {
@@ -428,7 +430,8 @@ function autoFix(skill, dryRun) {
     const bodyPart = content.substring(fmEndIdx + 4); // after closing ---
     const newContent = '---\n' + newFmLines.join('\n') + '\n---' + bodyPart;
 
-    fs.writeFileSync(skill.path, bracketTags(newContent).text, 'utf8');
+    const { text } = bracketTags(newContent);
+    fs.writeFileSync(skill.path, skill.windowsLines ? text.replace(/\n/g, '\r\n') : text, 'utf8');
   }
 
   return fixes;
