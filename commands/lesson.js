@@ -261,6 +261,13 @@ function untagLessonResolvedInMd(cwd, slug) {
  * @returns {{ ok: boolean, error?: string, ledger?: object }}
  */
 function addLesson(cwd, slug, status, explanation, opts = {}) {
+  // The sidecar is written back whole. Read as empty, a broken one would lose every other lesson's detector.
+  const sidecar = path.join(cwd, 'atris', 'lessons.json');
+  if (fs.existsSync(sidecar)) {
+    try { JSON.parse(fs.readFileSync(sidecar, 'utf8')); } catch (error) {
+      return { ok: false, error: `atris/lessons.json cannot be read (${error.message}). fix it first, nothing was added` };
+    }
+  }
   let evidence = 'prose-only (no detector)';
   if (opts.detector !== undefined) {
     const check = validateDetector(opts.detector, cwd);

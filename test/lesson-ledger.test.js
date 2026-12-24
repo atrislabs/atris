@@ -80,6 +80,8 @@ test('addLesson rejects a detector that cannot run, writes nothing', (t) => {
   const res = addLesson(dir, 'bug-y', 'fail', 'Body.', { detector: 'no-such-binary-abc' });
   assert.equal(res.ok, false);
   assert.match(res.error, /detector rejected/);
+  fs.writeFileSync(path.join(dir, 'atris', 'lessons.json'), '<<<<<<< HEAD');
+  assert.match(addLesson(dir, 'bug-y', 'fail', 'Body.', { scope: 'lib' }).error, /nothing was added/);
   assert.equal(fs.existsSync(path.join(dir, 'atris', 'lessons.md')), false);
   assert.equal(readLedger(dir).length, 0);
 });
