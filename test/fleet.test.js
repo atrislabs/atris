@@ -993,7 +993,7 @@ test('runFleetFlight ship failure receipt keeps the failing module at the head',
     const stateDir = path.join(root, '.atris', 'state');
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, 'tasks.projection.json'), JSON.stringify({
-      tasks: [{ display_id: 'F-1', status: 'open', title: 'edits lib/a.js Done: x. Check: node --test test/a.test.js.' }],
+      tasks: [{ display_id: 'F-1', status: 'open', title: 'edits lib/a.js', metadata: { verify: 'pytest tests/a.py' } }],
     }));
     const head = "Error: Cannot find module 'atris-ship-helper'\nMODULE_NOT_FOUND: cannot find atris-ship-helper\nRequire stack:\n";
     const stack = Array.from({ length: 100 }, (_, i) =>
@@ -1005,6 +1005,7 @@ test('runFleetFlight ship failure receipt keeps the failing module at the head',
         return { status: 0, stdout: `next: cd ${root}/wt\n`, stderr: '' };
       }
       if (args[0] === 'worktree' && args[1] === 'ship') {
+        assert.equal(args[args.indexOf('--verify') + 1], 'pytest tests/a.py', "the job's own check gates its landing");
         return { status: 1, stdout: '', stderr: shipErr };
       }
       return { status: 0, stdout: '', stderr: '' };
