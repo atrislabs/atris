@@ -48,6 +48,11 @@ test('a flat installed packet loads its own skills, team and tasks', () => {
     assert.equal(ctx.skills.length, 2);
     assert.equal(ctx.teamMembers.length, 1);
     assert.equal(ctx.backlogCount, 3);
+
+    const skill = path.join(packDir, 'skills', 'refund');
+    fs.mkdirSync(skill);
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\r\nname: refund\r\ndescription: >\r\n  Use when they\r\n  want money back.\r\n---\r\n');
+    assert.equal(gatherAtrisContext(packDir).skills.find((s) => s.name === 'refund').description, 'Use when they want money back.');
   } finally {
     cleanupTempDir(dir);
   }

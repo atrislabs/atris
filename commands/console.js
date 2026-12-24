@@ -4,6 +4,7 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 const readline = require('readline');
 const { resolveClaudeRunnerBin } = require('../lib/runner-command');
+const { parseFrontmatter } = require('./skill');
 
 // ── Context Gathering ──────────────────────────────────────────────
 
@@ -71,13 +72,8 @@ function gatherAtrisContext(workspaceDir) {
 
       // Extract name + description from frontmatter
       try {
-        const raw = fs.readFileSync(resolvedPath, 'utf8');
-        const fmMatch = raw.match(/^---\n([\s\S]*?)\n---/);
-        let desc = name;
-        if (fmMatch) {
-          const descLine = fmMatch[1].match(/description:\s*(.+)/);
-          if (descLine) desc = descLine[1].trim();
-        }
+        const fm = parseFrontmatter(fs.readFileSync(resolvedPath, 'utf8').replace(/\r\n/g, '\n'));
+        const desc = fm && typeof fm.description === 'string' ? fm.description : name;
         ctx.skills.push({ name, description: desc, path: resolvedPath });
       } catch {
         ctx.skills.push({ name, description: name, path: resolvedPath });
@@ -107,7 +103,7 @@ function gatherAtrisContext(workspaceDir) {
   // Backlog count from TODO.md
   const todoFile = path.join(atrisDir, 'TODO.md');
   if (fs.existsSync(todoFile)) {
-    const content = fs.readFileSync(todoFile, 'utf8');
+    const content = fs.readFileSync(todoFile, 'utf8').replace(/\r\n/g, '\n');
     const backlogMatch = content.match(/## Backlog\n([\s\S]*?)(?=\n## |$)/);
     if (backlogMatch) {
       ctx.backlogCount = (backlogMatch[1].match(/^- /gm) || []).length;
