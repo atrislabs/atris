@@ -13,7 +13,7 @@ const {
 
 test('agentTypeForCommand detects supported coding agents', () => {
   assert.equal(agentTypeForCommand('/opt/codex/codex exec'), 'codex');
-  assert.equal(agentTypeForCommand('claude -p run this'), 'claude');
+  assert.equal(agentTypeForCommand('claude -p grep the logs'), 'claude');
   assert.equal(agentTypeForCommand('/usr/local/bin/opencode'), 'opencode');
   assert.equal(agentTypeForCommand('devin --workspace repo'), 'devin');
   assert.equal(agentTypeForCommand('/Users/me/.local/bin/droid exec --model glm-5.2'), 'droid');

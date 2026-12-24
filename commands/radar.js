@@ -51,6 +51,9 @@ function parsePsOutput(text) {
 
 function agentTypeForCommand(command) {
   const cmd = String(command || '');
+  // The program itself is the agent, so no word in its prompt can hide it.
+  const program = cmd.match(/^(?:\S*\/)?(?:node\s+\S*\/)?(codex|claude|opencode|devin|agy|droid)(?:\s|$)/);
+  if (program) return program[1];
   if (/ctop|grep|node\s+.*atris\.js\s+radar/.test(cmd)) return null;
   if (/(^|\s|\/)codex(\s|$)|codex-darwin|codex-linux|codex-win/.test(cmd)) return 'codex';
   if (/(^|\s|\/)claude(\s|$)/.test(cmd) && !/Claude\.app/.test(cmd)) return 'claude';
