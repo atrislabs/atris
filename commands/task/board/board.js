@@ -869,6 +869,8 @@ function cmdHome(args) {
   renderTaskDesk(projection.tasks, counts);
 }
 
+const STORED_TASK_STATUSES = new Set(['open', 'claimed', 'review', 'done', 'failed', 'archived']);
+
 function cmdList(args) {
   const all = hasFlag(args, '--all');
   const everywhere = taskScopeEverywhere(args);
@@ -880,7 +882,8 @@ function cmdList(args) {
   const workspaceRoot = scopedWorkspaceRoot(taskDb, args, { everywhere });
   const rawRows = taskDb.listTasks(db, {
     workspaceRoot,
-    status: typeof status === 'string' ? status : null,
+    // TODO.md and the board say blocked, backlog and do. The store does not, so the scope filter reads those.
+    status: STORED_TASK_STATUSES.has(status) ? status : null,
     limit: scoped || all ? null : 200,
   });
   const rows = filterTasksByScope(rawRows, scope);

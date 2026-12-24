@@ -535,6 +535,7 @@ test('audit fix 5: flag/positional keep dashed prose values, honor --, support -
   assert.equal(finishFailed.status, 0, finishFailed.stderr || finishFailed.stdout);
   assert.equal(JSON.parse(finishFailed.stdout).task.status, 'failed');
   assert.equal(JSON.parse(finishFailed.stdout).reward, 0);
+  assert.equal(JSON.parse(runCli(['task', 'list', '--status', 'blocked', '--json'], { cwd: dir, env }).stdout).tasks.length, 2);
 
   // Defense-in-depth: script-embedded planTags escapes `<` and renderHeartbeat/renderActivity escape XSS + encodeURIComponent(task.id).
   const templated = taskBoardTemplate({ planTags: ['</script><script>alert(1)</script>'] });
