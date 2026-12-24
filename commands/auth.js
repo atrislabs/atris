@@ -1,4 +1,4 @@
-const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, readStoredCredentialsFile, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, savedProfileName, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, clearSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
+const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, readStoredCredentialsFile, openBrowser, promptUser, displayAccountSummary, loginProblem, ensureValidCredentials, loadProfile, listProfiles, savedProfileName, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, clearSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
 const { getAppBaseUrl, getApiBaseUrl, apiRequestJson } = require('../utils/api');
 const { isNonInteractive, wantsJson } = require('../lib/noninteractive');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
@@ -445,14 +445,14 @@ async function printWhoamiPayload(asJson) {
     if (asJson) {
       console.log(JSON.stringify({
         ok: false,
-        logged_in: false,
+        logged_in: ensured.error === 'unreachable' ? null : false,
         error: ensured.error,
         detail: ensured.detail || null,
       }, null, 2));
     } else {
-      console.log('Status: Not logged in');
+      console.log(loginProblem(ensured));
       if (ensured.detail) console.log(`Reason: ${ensured.detail}`);
-      console.log('\nRun "atris login" to sign in.');
+      if (ensured.error !== 'unreachable') console.log('\nRun "atris login" to sign in.');
     }
     process.exit(1);
   }

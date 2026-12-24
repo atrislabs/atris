@@ -145,3 +145,10 @@ test('whoami --json with an expired agent key reports token_invalid and exits 1'
     detail: AGENT_TOKEN_EXPIRED_DETAIL,
   });
 });
+
+test('whoami with no answer from the server never says not logged in', async (t) => {
+  sandbox(t, { token: 'saved-token', email: 'tester@example.com' });
+  process.env.ATRIS_API_URL = 'http://127.0.0.1:9/api';
+  const { error, logged_in } = JSON.parse((await runWhoami(['--json'])).stdout);
+  assert.deepEqual({ error, logged_in }, { error: 'unreachable', logged_in: null });
+});

@@ -946,13 +946,15 @@ async function ensureValidCredentials(apiRequestJson, options = {}) {
     };
   }
 
+  // No answer, or a server error, says nothing about the login itself.
+  const unreachable = !validation.ok && (!validation.status || validation.status >= 500);
   if (!credentials.refresh_token) {
-    return { error: 'token_invalid', detail: validation.error || 'Token expired' };
+    return { error: unreachable ? 'unreachable' : 'token_invalid', detail: validation.error || 'Token expired' };
   }
 
   const refreshed = await performTokenRefresh(credentials, apiRequestJson);
   if (!refreshed.ok) {
-    return { error: 'refresh_failed', detail: refreshed.error };
+    return { error: unreachable ? 'unreachable' : 'refresh_failed', detail: refreshed.error };
   }
 
   return refreshed.payload;
@@ -978,11 +980,17 @@ async function fetchMyAgents(token, apiRequestJson) {
   return response.data;
 }
 
+function loginProblem(ensured) {
+  return ensured.error === 'unreachable'
+    ? 'Status: Could not check your login. The saved login is unchanged, try again later.'
+    : 'Status: Not logged in';
+}
+
 async function displayAccountSummary(apiRequestJson) {
   const ensured = await ensureValidCredentials(apiRequestJson);
 
   if (ensured.error) {
-    console.log('Status: Not logged in');
+    console.log(loginProblem(ensured));
     if (ensured.detail) {
       console.log(`Reason: ${ensured.detail}`);
     }
@@ -1047,6 +1055,7 @@ module.exports = {
   isAuthFailure,
   abortOnAuthFailure,
   fetchMyAgents,
+  loginProblem,
   displayAccountSummary,
   // Profile switching
   saveProfile,
