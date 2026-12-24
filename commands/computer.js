@@ -754,7 +754,7 @@ async function computerCat(token, remotePath, ctx = null) {
   console.log(result.data.content || '');
 }
 
-async function computerDiff(token, remotePath, ctx = null) {
+async function computerDiff(token, remotePath, ctx = null, pulledDir = '') {
   const rPath = remotePath || 'soul';
 
   // List remote files
@@ -768,8 +768,8 @@ async function computerDiff(token, remotePath, ctx = null) {
   }
   const remoteFiles = (listResult.data.files || []).filter(f => f.type === 'file');
 
-  // Compare with local ec2_pull/
-  const localDir = 'experiments/computer/ec2_pull';
+  // Compare with the folder `computer pull` saved to
+  const localDir = pulledDir || 'ec2_pull';
   let added = 0, modified = 0, same = 0, deleted = 0;
 
   for (const f of remoteFiles) {
@@ -779,7 +779,16 @@ async function computerDiff(token, remotePath, ctx = null) {
       added++;
     } else {
       const localSize = fs.statSync(localPath).size;
-      if (Math.abs(localSize - (f.size || 0)) > 10) {
+      // About the same size can still be a different file, so read it.
+      const near = Math.abs(localSize - (f.size || 0)) <= 10;
+      const filePath = `path=${encodeURIComponent(rPath + '/' + f.name)}`;
+      const remote = near ? await apiRequestJson(ctx
+        ? `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/file?${filePath}`
+        : `/ai-computer/file?${filePath}`, { method: 'GET', token, timeoutMs: 15000 }) : null;
+      const text = remote && remote.ok ? remote.data && remote.data.content : null;
+      if (near && typeof text !== 'string') {
+        console.log(`  ? ${f.name}, could not be read to compare`);
+      } else if (!near || text !== fs.readFileSync(localPath, 'utf8')) {
         console.log(`  ~ ${f.name} (local: ${localSize}b, EC2: ${f.size}b), changed`);
         modified++;
       } else {
@@ -2724,7 +2733,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     console.log('  pr <owner/repo> "<task>"  Do the task on a new branch and print the pull request link (never merges)');
     console.log('                  --base <branch> --branch <name> --worker claude|openai --model <id>');
     console.log('  pull [path] [dir] Pull files from EC2 to local');
-    console.log('  diff [path]       Show what changed on EC2 since last pull');
+    console.log('  diff [path] [dir] Show what changed on EC2 since last pull');
     console.log('  learn             Trigger autonomous learning cycle');
     console.log('  onboard <slug>    Set up a new business computer');
     console.log('');
@@ -2855,7 +2864,10 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
       const parts = rest.split(' ').filter(Boolean);
       return computerPull(token, parts[0], parts[1], ctx);
     }
-    case 'diff': return computerDiff(token, rest || undefined, ctx);
+    case 'diff': {
+      const parts = rest.split(' ').filter(Boolean);
+      return computerDiff(token, parts[0], ctx, parts[1]);
+    }
     case 'learn': return computerLearn(token, ctx);
     case 'onboard': return computerOnboard(token, rest);
     default:
