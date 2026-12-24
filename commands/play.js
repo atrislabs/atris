@@ -264,7 +264,7 @@ function proofRecipe() {
     verifier: 'Run a command that can fail if proof is missing or broken, for example test -s AGENTXP_PROOF.md or npm test.',
     ready_proof: 'Paste the artifact path and verifier result into atris task ready.',
     review: 'Accept only after reviewing the proof; weak proof should be revised.',
-    solo_review_rule: 'For a solo public smoke, accept only after you inspect the proof. For team missions, use a separate human reviewer.',
+    solo_review_rule: 'Accepting your own work earns no AgentXP. For a solo public smoke, claim and submit as your agent (--as game-manager), inspect the proof, then accept as yourself.',
   };
 }
 
@@ -340,11 +340,15 @@ function nextCommands(task, player) {
   }
 
   const ref = taskRef(task);
+  // Accepting your own work earns no XP (hasIndependentXpReview in lib/xp-core.js),
+  // so never tell the player who holds the mission to accept it as themselves.
+  const builder = slugify(task.claimed_by || helper);
+  const reviewer = builder === slugify(player) ? '<another reviewer>' : player;
   if (task.status === 'open') {
     return [
       `atris task claim ${ref} --as ${helper}`,
       `atris task ready ${ref} --as ${helper} --proof "AGENTXP_PROOF.md + test -s AGENTXP_PROOF.md passed" --result "${readyResult}"`,
-      `atris task accept ${ref} --as ${player} --proof "<human review>"`,
+      `atris task accept ${ref} --as ${reviewer} --proof "<human review>"`,
       'atris xp card --local',
       ...globalSyncCommands(player),
     ];
@@ -354,7 +358,7 @@ function nextCommands(task, player) {
     const actor = task.claimed_by || helper;
     return [
       `atris task ready ${ref} --as ${actor} --proof "AGENTXP_PROOF.md + test -s AGENTXP_PROOF.md passed" --result "${readyResult}"`,
-      `atris task accept ${ref} --as ${player} --proof "<human review>"`,
+      `atris task accept ${ref} --as ${reviewer} --proof "<human review>"`,
       'atris xp card --local',
       ...globalSyncCommands(player),
     ];
@@ -363,7 +367,7 @@ function nextCommands(task, player) {
   if (task.status === 'review') {
     return [
       `atris task show ${ref}`,
-      `atris task accept ${ref} --as ${player} --proof "<human review>"`,
+      `atris task accept ${ref} --as ${reviewer} --proof "<human review>"`,
       `atris task revise ${ref} --as ${player} --note "<what must change>"`,
       'atris xp card --local',
       ...globalSyncCommands(player),
@@ -466,6 +470,7 @@ function render(state) {
     console.log(`- Verifier: ${state.proof_recipe.verifier}`);
     console.log(`- Ready proof: ${state.proof_recipe.ready_proof}`);
     console.log(`- Review: ${state.proof_recipe.review}`);
+    console.log(`- Working alone: ${state.proof_recipe.solo_review_rule}`);
   }
   console.log('');
   console.log('Next commands:');

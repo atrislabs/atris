@@ -1261,6 +1261,7 @@ test('play mode opens the assigned AgentXP mission for a player', () => {
     assert.match(body.proof_recipe.verifier, /test -s AGENTXP_PROOF\.md/);
     assert.match(body.proof_recipe.solo_review_rule, /solo public smoke/);
     assert.equal(body.next_commands[0], `atris task claim ${body.mission.ref} --as justin`);
+    assert.match(body.next_commands[2], /task accept .* --as <another reviewer> /, 'your own accept earns no XP');
     assert.ok(
       body.next_commands.indexOf('atris login')
         < body.next_commands.indexOf('atris xp sync --local --token <owner-provided-token>')

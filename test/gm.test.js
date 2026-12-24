@@ -68,7 +68,7 @@ test('gm mode shows local players missions and next review action', () => {
     assert.match(gm.stdout, /Players 1 \| Missions 1 \| Review 1/);
     assert.match(gm.stdout, /justin/);
     assert.match(gm.stdout, new RegExp(`atris task show ${ref}`));
-    assert.match(gm.stdout, new RegExp(`atris task accept ${ref}`));
+    assert.match(gm.stdout, new RegExp(`atris task accept ${ref} --as game-manager`));
     assert.match(gm.stdout, /Global sync: run atris login, then sync; owner tokens are guided-demo fallback only\./);
     assert.match(gm.stdout, /Leaderboard: https:\/\/api\.atris\.ai\/api\/agentxp\/leaderboard/);
     assert.match(gm.stdout, /atris xp sync --local --token <owner-provided-token>/);

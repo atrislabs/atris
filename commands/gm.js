@@ -402,9 +402,12 @@ function nextCommands({ seeded, reviewQueue, missions, players, manager }) {
     const task = reviewQueue[0];
     const ref = task.ref;
     const player = task.assigned_to || task.claimed_by || players[0]?.player || 'player';
+    // Accepting your own work earns no XP, so the builder is never the reviewer.
+    const builder = slugify(task.claimed_by || player);
+    const reviewer = [player, manager || 'game-manager'].find(name => slugify(name) !== builder) || '<another reviewer>';
     return [
       `atris task show ${ref}`,
-      `atris task accept ${ref} --as ${player} --proof "<human review>"`,
+      `atris task accept ${ref} --as ${reviewer} --proof "<human review>"`,
       `atris task revise ${ref} --as ${player} --note "<what must change>"`,
       ...globalSyncCommands(player),
     ];
