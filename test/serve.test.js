@@ -148,7 +148,9 @@ describe('applyOp', () => {
       });
       assert.equal(result.status, 'ok');
       assert.equal(result.result.replacements, 1);
-      assert.equal(fs.readFileSync(path.join(wd, 'foo.txt'), 'utf8'), 'hello universe');
+      assert.equal((await applyOp(wd, { type: 'edit', path: 'foo.txt', find: '', replace: 'x' })).status, 'error');
+      await applyOp(wd, { type: 'edit', path: 'foo.txt', find: 'l' });
+      assert.equal(fs.readFileSync(path.join(wd, 'foo.txt'), 'utf8'), 'heo universe');
     } finally {
       rmTmp(wd);
     }

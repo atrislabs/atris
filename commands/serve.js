@@ -110,6 +110,9 @@ async function applyOp(workingDir, op) {
           Buffer.byteLength(op.replace || '', 'utf8') > MAX_EDIT_BYTES) {
         return { status: 'error', result: { error: `find/replace exceeds ${MAX_EDIT_BYTES} bytes` } };
       }
+      if (!op.find) {
+        return { status: 'error', result: { error: 'find is empty, nothing to replace' } };
+      }
       const target = safePath(workingDir, op.path);
       if (!fs.existsSync(target)) {
         return { status: 'error', result: { error: 'file not found' } };
@@ -122,7 +125,7 @@ async function applyOp(workingDir, op) {
       if (!original.includes(op.find)) {
         return { status: 'error', result: { error: 'find string not present' } };
       }
-      const updated = original.split(op.find).join(op.replace);
+      const updated = original.split(op.find).join(op.replace ?? '');
       fs.writeFileSync(target, updated, 'utf8');
       return { status: 'ok', result: { replacements: original.split(op.find).length - 1 } };
     }
