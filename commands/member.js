@@ -10952,6 +10952,17 @@ function memberSleep(target, ...args) {
       nonHumanSlugs.push(slug);
     }
   }
+  // A typo or a second name must not read as resting while that member works on.
+  const extra = args.find((arg) => !String(arg).startsWith('-'));
+  const known = !filterMember || [...nonHumanSlugs, ...humanSlugs].some((slug) => lowerCompact(slug) === filterMember)
+    || [...memberRunMissionMap(root).values()].some((m) => lowerCompact(m?.owner) === filterMember);
+  if (extra || !known) {
+    const reason = extra ? 'name one member, or rest the whole team with: atris member sleep --all'
+      : `no member named ${filterMember} here, so nobody was put to sleep. your team: ${nonHumanSlugs.join(', ') || 'none yet'}`;
+    printJsonOrText({ ok: false, action: 'member_sleep', target: filterMember || 'all', reason }, [reason], asJson);
+    process.exitCode = 1;
+    return { ok: false, reason };
+  }
   const switchedOff = new Set();
   const markAsleep = (slug) => {
     const clean = String(slug || '').trim();
@@ -11036,7 +11047,7 @@ function memberSleep(target, ...args) {
         `Wake anytime: ${payload.wake_command}`,
       ]
     : [
-        `All members are already resting.`,
+        filterMember ? `${filterMember} is asleep; it had no run going.` : 'All members are already resting.',
         `Wake anytime: ${payload.wake_command}`,
       ];
   if (supervisorStopped) lines.unshift('Stopped member up; it starts nobody new.');

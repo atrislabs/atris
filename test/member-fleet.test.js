@@ -414,6 +414,7 @@ test('member run infers test checks from goal text and runs a second-model refer
     const sleepPayload = JSON.parse(sleepRes.stdout);
     assert.equal(sleepPayload.action, 'member_sleep');
     assert.equal(sleepPayload.slept_count, 1);
+    assert.equal(runCli(['member', 'sleep', 'navigater'], root).status, 1, 'a typo is not resting');
 
     writeMember(root, 'executor', {
       goalTitle: 'Execute slices',
