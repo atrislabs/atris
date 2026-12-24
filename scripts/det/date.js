@@ -24,12 +24,12 @@ function toDate(s) {
   if (t === '') return { error: 'empty input' };
   if (/^-?\d+$/.test(t)) {
     const n = Number(t);
-    const ms = t.replace('-', '').length >= 13 ? n : n * 1000;
-    return { date: new Date(ms) };
+    const date = new Date(t.replace('-', '').length >= 13 ? n : n * 1000);
+    return Number.isNaN(date.getTime()) ? { error: `cannot parse date: ${t}` } : { date };
   }
   // ISO-ish without an explicit zone/offset -> treat as UTC.
   let str = t;
-  const hasZone = /[zZ]$|[+-]\d{2}:?\d{2}$/.test(t);
+  const hasZone = /(?:z|gmt|utc)$|[+-]\d{2}:?\d{2}$/i.test(t);
   if (!hasZone) {
     str = /\d{4}-\d{2}-\d{2}$/.test(t) ? t + 'T00:00:00Z' : t + 'Z';
   }

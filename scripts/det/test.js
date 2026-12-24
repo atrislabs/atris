@@ -98,7 +98,8 @@ check('date.epochms', date.run('epochms', '2026-07-07'), { text: '1783382400000'
 check('date.weekday', date.run('weekday', '2026-07-07'), { text: 'Tuesday' });
 check('date.epoch0', date.run('iso', '0'), { text: '1970-01-01T00:00:00.000Z' });
 check('date.utcPinned', date.run('epoch', '2026-07-07T00:00:00'), { text: '1783382400' }); // no zone -> UTC
-check('date.bad', date.run('iso', 'not-a-date').error !== undefined, true);
+check('date.gmt', date.run('epoch', 'Tue, 07 Jul 2026 00:00:00 GMT'), { text: '1783382400' });
+check('date.bad', ['not-a-date', '99999999999999999'].every((x) => date.run('iso', x).error !== undefined), true);
 check('date.badMode', date.run('nope', '0').error !== undefined, true);
 
 // --- commit-msg.js (git-facing) ---
