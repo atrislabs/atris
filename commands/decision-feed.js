@@ -329,7 +329,7 @@ function printText(command, out, { streamed = false } = {}) {
     return;
   }
   if (command === 'events') {
-    for (const e of out.events) console.log(`${String(e.at).slice(0, 16).replace('T', ' ')}  ${e.member}  ${e.type}: ${e.text}`);
+    for (const e of out.events) console.log(`${require('../lib/local-day').timeOf(e.at)}  ${e.member}  ${e.type}: ${e.text}`);
     if (!out.events.length) console.log('nothing yet');
     return;
   }

@@ -184,7 +184,7 @@ function printCurve(out) {
 }
 
 function printEventLine(ev) {
-  const stamp = ev.at ? String(ev.at).slice(11, 19) : '--------';
+  const stamp = ev.at ? new Date(ev.at).toTimeString().slice(0, 8) : '--------';
   console.log(`${stamp}  ${String(ev.type || 'event').padEnd(10)} ${ev.member || '?'}  ${ev.card_id || ''}  ${ev.text || ''}`.trimEnd());
 }
 

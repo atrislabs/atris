@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { ensureValidCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
+const { timeOf } = require('../lib/local-day');
 
 function showHelp() {
   console.log('');
@@ -282,7 +283,7 @@ async function feedCommand(args = []) {
   }
 
   for (const p of posts) {
-    const when = String(p.created_at || '').slice(0, 16).replace('T', ' ');
+    const when = timeOf(p.created_at);
     const who = authorLabel(p, aliases, selfId, selfEmail);
     if (full) {
       console.log(`─── ${who}, ${when}`);
