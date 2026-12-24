@@ -771,4 +771,11 @@ test('gold upgrades: quoted duration, dry-run zero writes, full MAP+wiki+descrip
   });
   assert.equal(deadRes.loop.stop_reason, 'queue_drained');
   assert.equal(deadRes.loop.executed_count, 1);
+
+  // Ctrl-c in the middle of a step leaves it open for the next run.
+  const { updateSwarmState } = require('../lib/swarm');
+  updateSwarmState(dead.root, (s) => ({ ...s, queue: [{ task_key: 'cut', content: 'cut short', status: 'open' }] }));
+  const cutShort = async () => { process.listeners('SIGINT').at(-1)(); return { ok: false, error: 'killed' }; };
+  await comms.runSwarmUpLoop(dead.root, { server: 'http://127.0.0.1:1', home: dead.home, json: true }, { runWorker: cutShort });
+  assert.equal(updateSwarmState(dead.root, {}).queue[0].status, 'open');
 });
