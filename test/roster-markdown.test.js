@@ -403,9 +403,9 @@ test('the first assign writes ROSTER.md with the JSON picks carried over and lea
 
 test('roster confirm renews only lines that carry an until date', () => withRoom((root) => {
   ready(root, 'codex', 'claude');
-  writeRoster(root, '# roster\n> keep me\nbuild: codex, until 2026-09-25\nreview: claude\n');
+  writeRoster(root, '# roster\n> keep me\nbuild: codex, until sep 25, 2026, max: 20 min\nreview: claude\n');
   assert.equal(command(root, ['roster', 'confirm'], '2026-09-27T12:00:00').exit, 0);
-  assert.equal(readRoster(root), '# roster\n> keep me\nbuild: codex, until 2026-10-27\nreview: claude\n');
+  assert.equal(readRoster(root), '# roster\n> keep me\nbuild: codex, until 2026-10-27, max: 20 min\nreview: claude\n');
 }));
 
 test('team members pick a job from their name or role, and anything else builds', () => {
