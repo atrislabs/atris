@@ -18,10 +18,13 @@ test('cloud flag is excluded from related entity arguments', async () => {
     process.chdir(root);
     console.log = (...args) => lines.push(args.join(' '));
 
-    await wikiCommand('related', '--cloud', 'Ada', '--json');
+    fs.mkdirSync('atris/wiki', { recursive: true });
+    fs.writeFileSync('atris/wiki/.graph.json', JSON.stringify({ relationships: Array(6).fill({ from: 'Ada Lovelace', to: 'x' }) }));
+    await wikiCommand('related', '--cloud', 'Ada', 'Lovelace', '--json');
 
     const output = JSON.parse(lines.join('\n'));
-    assert.strictEqual(output.entity, 'Ada');
+    assert.strictEqual(output.entity, 'Ada Lovelace');
+    assert.strictEqual(output.relationships.length, 6);
   } finally {
     console.log = previousLog;
     process.chdir(previousCwd);

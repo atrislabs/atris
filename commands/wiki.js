@@ -281,7 +281,7 @@ function wikiEntities(args = []) {
 
 function wikiRelated(args = []) {
   const asJson = hasFlag(args, '--json');
-  const entity = args.filter((arg) => arg !== '--json')[0] || '';
+  const entity = args.filter((arg) => arg !== '--json').join(' ');
   if (!entity) {
     console.error('Usage: atris wiki related <entity>');
     process.exit(1);
@@ -289,8 +289,7 @@ function wikiRelated(args = []) {
   const wanted = entity.toLowerCase();
   const { graphPath, graph } = readWikiGraph();
   const related = graph.relationships
-    .filter((relationship) => String(relationship.from || '').toLowerCase() === wanted || String(relationship.to || '').toLowerCase() === wanted)
-    .slice(0, 5);
+    .filter((relationship) => String(relationship.from || '').toLowerCase() === wanted || String(relationship.to || '').toLowerCase() === wanted);
   printJsonOrText(
     { ok: true, action: 'related', graph_path: graphPath, entity, relationships: related },
     related.length
