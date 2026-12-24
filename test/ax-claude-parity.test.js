@@ -463,6 +463,7 @@ test('custom .claude/commands and .atris/commands expand $ARGUMENTS in ax chat a
 
   const expanded = axCommands.expandCustomSlashCommand('/shipcheck auth module', dir, { homeDir: fakeHome });
   assert.equal(expanded.prompt, 'Verify all tests and diff for auth module.');
+  assert.equal(axCommands.expandCustomSlashCommand('/shipcheck the $50 plan', dir, { homeDir: fakeHome }).prompt, 'Verify all tests and diff for the $50 plan.');
 
   let seenPrompt = '';
   let out = '';
