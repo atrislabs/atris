@@ -4327,8 +4327,9 @@ async function memberPull(nameOrAgentId) {
 
   let agentId = nameOrAgentId;
 
-  // If arg looks like a member name (not a UUID), check local MEMBER.md for agent-id
-  if (nameOrAgentId && !nameOrAgentId.includes('-')) {
+  // A member here by that name wins (mission-lead has a dash too); anything
+  // else is taken as an agent id.
+  if (nameOrAgentId) {
     const teamDir = path.join(process.cwd(), 'atris', 'team');
     const localFile = path.join(teamDir, nameOrAgentId, 'MEMBER.md');
     if (fs.existsSync(localFile)) {

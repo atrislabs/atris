@@ -12,7 +12,7 @@ const { scrubAgentEnv } = require('./helpers/agent-env');
 
 const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
 const user = { id: 'user-sync', email: 'sync@example.test', provider: 'email' };
-const memberContent = '---\nname: navigator\nagent-id: agent-sync\n---\n\n# Navigator\n';
+const memberContent = '---\nname: mission-lead\nagent-id: agent-sync\n---\n\n# Lead\n';
 const cloudContent = '# Cloud note\n';
 const localContent = '# Local note\n';
 
@@ -53,8 +53,8 @@ const commands = [
   { name: 'journal pull', args: ['pull'], resource: '/agents/agent-sync/journal/' },
   { name: 'business pull', args: ['pull', 'sync-co'], resource: '/snapshot' },
   { name: 'business push', args: ['push', 'sync-co', '--from', '.', '--force', '--yes'], resource: '/sync' },
-  { name: 'member push', args: ['member', 'push', 'navigator'], resource: '/agent/import-member' },
-  { name: 'member pull', args: ['member', 'pull', 'navigator'], resource: '/agent/agent-sync/export-member' },
+  { name: 'member push', args: ['member', 'push', 'mission-lead'], resource: '/agent/import-member' },
+  { name: 'member pull', args: ['member', 'pull', 'mission-lead'], resource: '/agent/agent-sync/export-member' },
 ];
 
 const scenarios = [
@@ -78,7 +78,7 @@ for (const command of commands) {
       t.after(() => fs.rmSync(root, { recursive: true, force: true }));
       const home = path.join(root, 'home');
       const workspace = path.join(root, 'workspace');
-      const memberDir = path.join(workspace, 'atris', 'team', 'navigator');
+      const memberDir = path.join(workspace, 'atris', 'team', 'mission-lead');
       const profilePath = path.join(home, '.atris', 'profiles', 'sync-test.json');
       const globalPath = path.join(home, '.atris', 'credentials.json');
       fs.mkdirSync(path.dirname(profilePath), { recursive: true });
