@@ -126,6 +126,9 @@ test('the loop stops for money, for asks, and when nothing usable is proposed', 
   asking.append({ campaign_id: 'cmp-loop', type: 'ask_opened', actor: 'builder', data: { ask_id: 'a1', question: 'Email the customer?', mission_id: 'm-email' } });
   const loopAsk = makeLoop('/x', {}, { store: asking, cli: async () => ({ code: 0 }), log: () => {}, skipReconcile: true, judge: () => ({ passed: false }), ask: async () => ({ ok: true, text: '[]' }) });
   assert.equal((await loopAsk.run('cmp-loop')).reason, 'needs you: 1 open ask');
+  for (const [type, data] of [['mission_proposed', { objective: 'Write docs' }], ['mission_claimed', { claim_key: 'docs' }]]) asking.append({ campaign_id: 'cmp-loop', type, actor: 'builder', data: { mission_id: 'm-docs', ...data } });
+  for (let i = 0; i < 2; i++) await loopAsk.step('cmp-loop');
+  assert.deepEqual(getCampaign(asking, 'cmp-loop').missions.map((m) => m.status), ['claimed', 'ended'], 'a held mission stays put while other work runs');
 
   const empty = campaign(10);
   const loopEmpty = makeLoop('/x', {}, { store: empty, cli: async () => ({ code: 0 }), log: () => {}, skipReconcile: true, judge: () => ({ passed: false, summary: 'no' }), ask: async () => ({ ok: true, text: 'I am not sure.' }) });
