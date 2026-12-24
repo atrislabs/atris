@@ -569,6 +569,15 @@ async function repairLoginCredentials(credentials, apiRequestJson) {
   return { ...next, ...(source_profile ? { source_profile } : {}) };
 }
 
+// ATRIS_PROFILE is also a player name, so it is no error on its own. With saved
+// accounts, a name that fits none usually means a typo and the wrong account.
+let warnedUnknownProfile = false;
+function warnUnknownProfile(name, profiles) {
+  if (warnedUnknownProfile || !profiles.length) return;
+  warnedUnknownProfile = true;
+  console.error(`atris: no saved account matches ATRIS_PROFILE=${name}, so your usual login is used. saved: ${profiles.join(', ')}`);
+}
+
 function readCredentials() {
   // Priority: ATRIS_TOKEN env var → placed agent token → ATRIS_PROFILE env var
   // → per-terminal session file → global credentials.json. A fresh placed token
@@ -630,6 +639,7 @@ function readCredentials() {
       const matched = loadProfile(match);
       if (matched) return { ...activeProfile(matched), source_profile: match };
     }
+    warnUnknownProfile(profileOverride, profiles);
   }
 
   // 3. Per-terminal session override (set by atris switch)

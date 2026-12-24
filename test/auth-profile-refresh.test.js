@@ -43,13 +43,17 @@ const fakeApi = async (pathname) => {
   return { ok: false, status: 404, error: 'unexpected call: ' + pathname };
 };
 
-test('loadCredentials tags ATRIS_PROFILE credentials with their source profile', () => {
+test('loadCredentials tags ATRIS_PROFILE credentials with their source profile', (t) => {
   writeProfile('keshav', PROFILE_CREDS);
   process.env.ATRIS_PROFILE = 'keshav';
   try {
     const creds = auth.loadCredentials();
     assert.equal(creds.source_profile, 'keshav');
     assert.equal(creds.token, 'old-token');
+    const warn = t.mock.method(console, 'error', () => {});
+    process.env.ATRIS_PROFILE = 'keshva';
+    auth.loadCredentials();
+    assert.match(warn.mock.calls[0].arguments[0], /no saved account matches ATRIS_PROFILE=keshva/);
   } finally {
     delete process.env.ATRIS_PROFILE;
   }
