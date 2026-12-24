@@ -115,7 +115,7 @@ function readLocalTemplate(baseDir, currentDir) {
       files.push(...readLocalTemplate(baseDir, fullPath));
     } else {
       try {
-        const content = fs.readFileSync(fullPath, 'utf8');
+        const content = fs.readFileSync(fullPath); // bytes, so images survive the copy
         const relPath = '/' + path.relative(baseDir, fullPath);
         files.push({ path: relPath, content });
       } catch {}

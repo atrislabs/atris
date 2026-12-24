@@ -149,6 +149,8 @@ test('fork uses the local template when the API is unavailable and writes metada
   fs.mkdirSync(path.join(templateDir, 'node_modules'), { recursive: true });
   fs.writeFileSync(path.join(templateDir, 'README.md'), '# demo template\n');
   fs.writeFileSync(path.join(templateDir, 'docs', 'guide.md'), 'guide\n');
+  const image = Buffer.from([0x89, 0x50, 0xff, 0]);
+  fs.writeFileSync(path.join(templateDir, 'logo.png'), image);
   fs.writeFileSync(path.join(templateDir, 'node_modules', 'junk.js'), 'skip me\n');
 
   const run = captureRun(t);
@@ -161,6 +163,7 @@ test('fork uses the local template when the API is unavailable and writes metada
   const targetDir = path.join(work, 'myband');
   assert.strictEqual(fs.readFileSync(path.join(targetDir, 'README.md'), 'utf8'), '# demo template\n');
   assert.strictEqual(fs.readFileSync(path.join(targetDir, 'docs', 'guide.md'), 'utf8'), 'guide\n');
+  assert.deepStrictEqual(fs.readFileSync(path.join(targetDir, 'logo.png')), image);
   assert.strictEqual(fs.existsSync(path.join(targetDir, 'node_modules', 'junk.js')), false);
 
   const business = JSON.parse(fs.readFileSync(path.join(targetDir, '.atris', 'business.json'), 'utf8'));
@@ -173,5 +176,5 @@ test('fork uses the local template when the API is unavailable and writes metada
 
   const output = run.logs.join('\n');
   assert.match(output, /API unavailable, using local template/);
-  assert.match(output, /2 files written to myband\//);
+  assert.match(output, /3 files written to myband\//);
 });
