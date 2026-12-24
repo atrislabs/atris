@@ -51,13 +51,15 @@ test('site builds real pages from a markdown dir into --out', async () => {
   fs.mkdirSync(src, { recursive: true });
   fs.writeFileSync(path.join(src, 'alpha.md'), '# Alpha\n\nfirst page body\n');
   fs.writeFileSync(path.join(src, 'beta.md'), '# Beta\n\nsecond page body\n');
+  fs.writeFileSync(path.join(src, 'index.md'), '# Welcome\n\nfront page body\n');
 
   const { code, out } = await capture(() =>
     run([src, '--out', outDir, '--title', 'Test Site'])
   );
   assert.equal(code, 0);
-  assert.match(out, /2 pages \+ index/);
+  assert.match(out, /3 pages \+ index/);
   assert.ok(fs.existsSync(path.join(outDir, 'index.html')));
+  assert.match(fs.readFileSync(path.join(outDir, 'index-1.html'), 'utf8'), /<h1>Welcome/);
   assert.ok(fs.existsSync(path.join(outDir, 'alpha.html')));
   assert.ok(fs.existsSync(path.join(outDir, 'beta.html')));
 });
