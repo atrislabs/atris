@@ -1165,7 +1165,7 @@ test('gm card reads a real db: role and engine from MEMBER.md, missing MEMBER.md
     assert.match(card.stdout, /^engine: codex \(gpt-5\.6\), from atris\/team\/builder\/MEMBER\.md$/m);
     assert.match(card.stdout, /^record 30d: 1 landed, 0 dropped, 0 sent back, 0 abandoned \| median 2h from claim to landing$/m);
 
-    const ghost = runCli(dir, t.dbPath, ['gm', 'card', 'ghost', '--workspace', dir, '--json']);
+    const ghost = runCli(dir, t.dbPath, ['gm', 'card', '--json', 'ghost', '--workspace', dir]);
     assert.equal(ghost.status, 0, ghost.stderr);
     const body = JSON.parse(ghost.stdout);
     assert.equal(body.schema, 'atris.gm_card.v1');

@@ -171,10 +171,13 @@ function hasFlagOrValue(args, name) {
   return hasExactFlag(args, name) || args.some(arg => arg.startsWith(`${name}=`));
 }
 
+// Flags that take no value: the word after one is still a name or a view.
+const SWITCHES = new Set(['--json', '--board', '--league', '--plain', '--clear', '--send', '--new-link', '--no-seed']);
+
 function positional(args) {
   return args.filter((arg, index) => {
     if (arg.startsWith('--')) return false;
-    if (index > 0 && args[index - 1].startsWith('--')) return false;
+    if (index > 0 && args[index - 1].startsWith('--') && !SWITCHES.has(args[index - 1])) return false;
     return true;
   });
 }
