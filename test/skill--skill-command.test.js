@@ -42,6 +42,15 @@ test('create writes a standard local skill with its supplied description', () =>
     for (const tool of ['.claude', '.codex', '.cursor']) {
       assert.strictEqual(fs.existsSync(path.join(root, tool)), false);
     }
+
+    const { exit } = process;
+    process.exit = () => { throw new Error('refused'); };
+    try {
+      for (const args of [['..'], ['.'], ['daily-note', '--dry-run']]) assert.throws(() => skillCommand('delete', ...args), /refused/);
+    } finally {
+      process.exit = exit;
+    }
+    assert.ok(fs.existsSync(skillPath));
   });
 });
 

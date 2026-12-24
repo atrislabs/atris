@@ -899,9 +899,15 @@ function skillLink(name, ...flags) {
 
 // --- DELETE subcommand ---
 
-function skillDelete(name) {
+function skillDelete(name, ...rest) {
   if (!name) {
     console.error('Usage: atris skill delete <name>');
+    process.exit(1);
+  }
+  // The name is joined to several folders, home ones too, and each is removed
+  // whole. "." or ".." would take every skill, or all of atris/ and ~/.claude.
+  if (rest.length > 0 || name.startsWith('-') || name === '.' || name === '..' || name !== path.basename(name)) {
+    console.error(`atris skill delete takes one skill name and no options, not "${[name, ...rest].join(' ')}". nothing was removed.`);
     process.exit(1);
   }
 
@@ -1004,7 +1010,7 @@ function skillCommand(subcommand, ...args) {
     case 'delete':
     case 'rm':
     case 'remove':
-      return skillDelete(args[0]);
+      return skillDelete(...args);
     default:
       console.log('');
       console.log('Usage: atris skill <subcommand> [name]');
