@@ -111,6 +111,11 @@ test('waiting: setting twice replaces the ask and keeps the first time and stabl
   assert.equal(cards[0].title, 'Release check');
   assert.equal(json(ctx, ['waiting', 'list']).waiting.length, 1);
   assert.equal(feed.readCard(ctx.root, first.id, { env: ctx.env }).body, cards[0].body);
+  // A question asked in the chat's 23rd hour still waits two hours later.
+  age(ctx, 'release:one / two', 23);
+  set(ctx, 'release:one / two', 'And the invoice?');
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 2 * 3600000 });
+  assert.equal(feed.listWaiting(ctx.root).waiting.length, 1);
 });
 
 test('waiting: clear removes only that session and an unknown session succeeds quietly', (t) => {
