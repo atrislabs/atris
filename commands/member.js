@@ -11107,7 +11107,8 @@ async function memberOneOnOne(name, ...args) {
 
 function collectMemberHandoffs(root = process.cwd(), cards = []) {
   const handoffsFile = path.join(root, '.atris', 'state', 'member-handoffs.jsonl');
-  const recorded = readJsonlRowsIfExists(handoffsFile, 20)
+  // an open handoff stays listed however many newer ones were finished
+  const recorded = readJsonlRowsIfExists(handoffsFile, Infinity)
     .filter((h) => h && h.from && h.to && (h.status || 'open') === 'open')
     .reverse();
   if (recorded.length > 0) return recorded.slice(0, 6);
