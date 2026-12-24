@@ -1438,6 +1438,10 @@ async function deployBusiness(slug) {
         businesses[slug] = { ...bizConfig, added_at: new Date().toISOString() };
         saveBusinesses(businesses);
       }
+    } else {
+      // Not knowing is not the same as not there: creating now could make a second one.
+      console.error(`Could not check your cloud businesses, so nothing was deployed: ${listResult.error || listResult.status}`);
+      process.exit(1);
     }
   }
 
