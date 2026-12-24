@@ -2109,12 +2109,16 @@ async function computerLocalAtris(token, ctx, initialOptions = {}) {
     return;
   }
 
-  const cleanup = async () => {
+  // A run that is going is cancelled by its own stream, so let it end. Anything
+  // else has nothing to finish: without the bridge there is no work left to do.
+  let ready = false;
+  const cleanup = async (signal) => {
     if (bridge) {
       const stop = bridge.stop;
       bridge = null;
       await stop();
     }
+    if (signal === 'SIGTERM' || (signal && !ready)) process.exit(signal === 'SIGTERM' ? 143 : 130);
   };
 
   process.once('SIGINT', cleanup);
@@ -2126,6 +2130,7 @@ async function computerLocalAtris(token, ctx, initialOptions = {}) {
       console.error('  Computer did not become ready in time.');
       return;
     }
+    ready = true;
 
     let billingLabel = await describeBillingMode(token, ctx, worker);
     let authSummary = activeWorker(worker) === 'claude' ? await describeClaudeAuth(token, ctx) : null;
@@ -2150,6 +2155,7 @@ async function computerLocalAtris(token, ctx, initialOptions = {}) {
 
     try {
       for await (const rawLine of inputLines) {
+        if (!bridge) break;
         const line = String(rawLine || '').trim();
         if (!line) {
           promptLocal();
@@ -2349,12 +2355,16 @@ async function computerProof(token, ctx, initialOptions = {}) {
     return;
   }
 
-  const cleanup = async () => {
+  // A run that is going is cancelled by its own stream, so let it end. Anything
+  // else has nothing to finish: without the bridge there is no work left to do.
+  let ready = false;
+  const cleanup = async (signal) => {
     if (bridge) {
       const stop = bridge.stop;
       bridge = null;
       await stop();
     }
+    if (signal === 'SIGTERM' || (signal && !ready)) process.exit(signal === 'SIGTERM' ? 143 : 130);
   };
 
   process.once('SIGINT', cleanup);
@@ -2367,6 +2377,7 @@ async function computerProof(token, ctx, initialOptions = {}) {
       process.exitCode = 1;
       return;
     }
+    ready = true;
 
     const billingLabel = await describeBillingMode(token, ctx, worker);
     console.log(`Local: ${bridge.workingDir}`);
@@ -2395,6 +2406,11 @@ async function computerProof(token, ctx, initialOptions = {}) {
         chatFailure = failure;
       },
     });
+    if (!bridge) {
+      console.error('stopped before the proof finished.');
+      process.exitCode = 130;
+      return;
+    }
     const retryCtx = contextForAttachedWorkspaceMismatch(activeCtx, chatFailure);
     if (retryCtx) {
       console.log('');

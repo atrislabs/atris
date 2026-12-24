@@ -349,3 +349,13 @@ test('ctrl-c in cloud chat cancels the run that is going', () => {
   const result = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 20000, env: { ...process.env, ATRIS_TOKEN: 't' } });
   assert.match(result.stdout, /CANCELLED/, result.stderr);
 });
+
+for (const mode of ['local', 'proof']) test(`ctrl-c while the computer wakes ends computer ${mode}`, () => {
+  const script = `
+    const core = require('./lib/computer-core');
+    Object.assign(core, { resolveComputerCommandContext: async () => ({ businessId: 'b', workspaceId: 'w' }), startLocalAtrisBridge: async () => ({ sessionId: 's', stop: async () => {} }) });
+    core.ensureBusinessAwake = () => { process.emit('SIGINT', 'SIGINT'); return new Promise((done) => setTimeout(done, 3000, true)); };
+    require('./commands/computer').runComputer(['${mode}', '--worker', 'openai']);`;
+  const result = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 20000, env: { ...process.env, ATRIS_TOKEN: 't' } });
+  assert.equal(result.status, 130, result.stderr);
+});
