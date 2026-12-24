@@ -225,7 +225,7 @@ async function computerStatus(token, ctx = null) {
       token,
     });
     if (!result.ok) {
-      console.error(`Failed: ${result.errorMessage || result.status}`);
+      console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
       return;
     }
     const d = result.data || {};
@@ -277,7 +277,7 @@ async function computerStatus(token, ctx = null) {
     token,
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   const d = result.data;
@@ -311,7 +311,7 @@ async function computerWake(token, ctx = null) {
       body: {},
     });
     if (!result.ok) {
-      console.error(`Failed: ${result.errorMessage || result.status}`);
+      console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
       return;
     }
     console.log(`  Status:   ${result.data.status}`);
@@ -328,7 +328,7 @@ async function computerWake(token, ctx = null) {
     body: {},
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   console.log(`  Status:   ${result.data.status}`);
@@ -498,7 +498,7 @@ async function computerSleep(token, ctx = null) {
       body: {},
     });
     if (!result.ok) {
-      console.error(`Failed: ${result.errorMessage || result.status}`);
+      console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
       return;
     }
     console.log('  Computer is sleeping. Files persist.');
@@ -513,7 +513,7 @@ async function computerSleep(token, ctx = null) {
     body: {},
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   console.log('  Computer is sleeping. Files persist.');
@@ -697,7 +697,7 @@ async function computerLs(token, remotePath, ctx = null) {
       }
     );
     if (!result.ok) {
-      console.error(`Failed: ${result.errorMessage || result.status}`);
+      console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
       return;
     }
     for (const f of (result.data.files || [])) {
@@ -712,7 +712,7 @@ async function computerLs(token, remotePath, ctx = null) {
     token,
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   for (const f of (result.data.files || [])) {
@@ -736,7 +736,7 @@ async function computerCat(token, remotePath, ctx = null) {
       }
     );
     if (!result.ok) {
-      console.error(`Failed: ${result.errorMessage || result.status}`);
+      console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
       return;
     }
     console.log(result.data.content || '');
@@ -748,7 +748,7 @@ async function computerCat(token, remotePath, ctx = null) {
     token,
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   console.log(result.data.content || '');
@@ -763,7 +763,7 @@ async function computerDiff(token, remotePath, ctx = null) {
     : `/ai-computer/files?path=${encodeURIComponent(rPath)}`;
   const listResult = await apiRequestJson(listPath, { method: 'GET', token });
   if (!listResult.ok) {
-    console.error(`Failed: ${listResult.errorMessage || listResult.status}`);
+    console.error(`Failed: ${listResult.errorMessage || listResult.error || listResult.status}`);
     return;
   }
   const remoteFiles = (listResult.data.files || []).filter(f => f.type === 'file');
@@ -812,7 +812,7 @@ async function computerPull(token, remotePath, localDir, ctx = null) {
     : `/ai-computer/files?path=${encodeURIComponent(rPath)}`;
   const listResult = await apiRequestJson(listPath, { method: 'GET', token });
   if (!listResult.ok) {
-    console.error(`Failed to list: ${listResult.errorMessage || listResult.status}`);
+    console.error(`Failed to list: ${listResult.errorMessage || listResult.error || listResult.status}`);
     return;
   }
   const files = (listResult.data.files || []).filter(f => f.type === 'file');
@@ -951,7 +951,7 @@ async function computerLearn(token, ctx = null) {
     body: { prompt },
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     return;
   }
   console.log(`  Learning cycle started: ${result.data.execution_id}`);
@@ -1103,7 +1103,7 @@ async function computerExec(token, prompt, ctx = null, options = {}) {
     body: { prompt },
   });
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     process.exitCode = 1;
     return;
   }

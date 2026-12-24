@@ -1257,7 +1257,7 @@ async function readBusinessDetails(input, command) {
     if (match?.id && match.id !== key) result = await read(match.id);
   }
   if (!result.ok || !result.data?.id) {
-    return businessOperationError(`Could not load business: ${result.errorMessage || (result.ok ? 'missing business details' : result.status)}`);
+    return businessOperationError(`Could not load business: ${result.errorMessage || result.error || (result.ok ? 'missing business details' : result.status)}`);
   }
   return result.data;
 }
@@ -1379,7 +1379,7 @@ async function setNotificationMode(mode, ...flags) {
   });
 
   if (!result.ok) {
-    console.error(`Failed: ${result.errorMessage || result.status}`);
+    console.error(`Failed: ${result.errorMessage || result.error || result.status}`);
     process.exit(1);
   }
 
@@ -1448,7 +1448,7 @@ async function deployBusiness(slug) {
       body: { name },
     });
     if (!createResult.ok) {
-      console.error(`Failed to create: ${createResult.errorMessage || createResult.status}`);
+      console.error(`Failed to create: ${createResult.errorMessage || createResult.error || createResult.status}`);
       process.exit(1);
     }
     bizConfig = {

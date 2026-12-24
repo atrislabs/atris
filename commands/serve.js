@@ -342,7 +342,7 @@ async function serveAtris(options = {}) {
       },
     });
     if (!result.ok) {
-      console.error(`✗ Failed to create session: ${result.errorMessage || result.status}`);
+      console.error(`✗ Failed to create session: ${result.errorMessage || result.error || result.status}`);
       process.exit(1);
     }
     session = result.data;

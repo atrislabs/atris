@@ -28,7 +28,7 @@ async function resolveBusiness(slug) {
 
   const listResult = await apiRequestJson('/business/', { method: 'GET', token: creds.token });
   if (!listResult.ok) {
-    console.error(`Failed to fetch businesses: ${listResult.errorMessage || listResult.status}`);
+    console.error(`Failed to fetch businesses: ${listResult.errorMessage || listResult.error || listResult.status}`);
     process.exit(1);
   }
   const match = (listResult.data || []).find(
@@ -85,7 +85,7 @@ async function businessStatus(slug) {
     if (result.status === 409) {
       console.log('  Computer is sleeping. Wake it first.');
     } else {
-      console.error(`  Failed to get remote state: ${result.errorMessage || result.status}`);
+      console.error(`  Failed to get remote state: ${result.errorMessage || result.error || result.status}`);
     }
     process.exit(1);
   }

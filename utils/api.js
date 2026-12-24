@@ -217,7 +217,8 @@ async function apiRequestJson(pathname, options = {}) {
       // A failed form check answers with a list and other errors with an object.
       // Callers print this, so it must be words and never [object Object].
       const plain = said && typeof said === 'object' ? require('../lib/computer-pr').errorText(said) : said;
-      const errorMessage = !ok ? plain || text || 'Request failed' : undefined;
+      const page = /^\s*</.test(text) ? `the server answered ${result.status}` : text; // a gateway's html page is not a reason
+      const errorMessage = !ok ? plain || page || 'Request failed' : undefined;
 
       return { ok, status: result.status, data, text, error: errorMessage };
     } catch (error) {

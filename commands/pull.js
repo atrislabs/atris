@@ -310,7 +310,7 @@ async function pullBusiness(slug) {
       businessName = businesses[slug].name || slug;
       resolvedSlug = businesses[slug].slug || slug;
     } else {
-      console.error(`Failed to fetch businesses: ${listResult.errorMessage || listResult.status}`);
+      console.error(`Failed to fetch businesses: ${listResult.errorMessage || listResult.error || listResult.status}`);
       process.exit(1);
     }
   } else {

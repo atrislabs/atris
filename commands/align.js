@@ -304,7 +304,7 @@ async function alignHardLocalToCloud(token, biz, localDir) {
   }
   if (!topResult.ok) {
     console.log('failed');
-    console.error(`  Could not list cloud workspace: ${topResult.errorMessage || topResult.status}`);
+    console.error(`  Could not list cloud workspace: ${topResult.errorMessage || topResult.error || topResult.status}`);
     process.exit(1);
   }
   const cloudTopEntries = (topResult.data && topResult.data.files) || [];
