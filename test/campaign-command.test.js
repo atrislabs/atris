@@ -213,7 +213,7 @@ test('ask waits for a person; an agent cannot answer, a person can', async () =>
   const byAgent = await run(store, ['answer', 'cmp-ship', askId, 'yes', '--as', 'builder']);
   assert.match(byAgent.out, /not closed: only a person can answer/);
   assert.equal(getCampaign(store, 'cmp-ship').state, 'needs_you');
-  assert.equal((await run(store, ['answer', 'cmp-ship', askId, 'yes, send it'])).code, 0);
+  assert.match((await run(store, ['answer', 'cmp-ship', askId, 'yes,', 'send', 'it'])).out, /: yes, send it\n/, 'unquoted words are all kept');
   assert.deepEqual(getCampaign(store, 'cmp-ship').asks.map((a) => a.mission_id), ['m-ads']);
 });
 

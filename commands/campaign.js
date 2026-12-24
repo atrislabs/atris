@@ -111,6 +111,9 @@ function positionals(args) {
   return out;
 }
 
+// The person's own words after the ids, quoted or not.
+const wordsFrom = (words, from) => words.slice(from).join(' ');
+
 function readAll(args, name) {
   const values = [];
   for (let i = 0; i < args.length; i++) {
@@ -766,7 +769,7 @@ const cmdLead = async (args, ctx) => {
 };
 
 const cmdBet = simpleEvent('bet_set', (args, words) => {
-  const bet = words[2];
+  const bet = wordsFrom(words, 2);
   if (!bet) return { error: 'write the bet: atris campaign bet <id> "<bet>" [--wrong-if "..."]' };
   const wrongIf = readFlag(args, '--wrong-if', '');
   return { data: wrongIf ? { bet, wrong_if: wrongIf } : { bet } };
@@ -785,7 +788,7 @@ const cmdBudget = simpleEvent('budget_added', (args, words, view, ctx) => {
 
 // The no-reload line: anything that cannot be undone waits here for a person.
 const cmdAsk = simpleEvent('ask_opened', (args, words) => {
-  const question = words[2];
+  const question = wordsFrom(words, 2);
   if (!question) return { error: 'write the question: atris campaign ask <id> "<question>" [--mission <mission-id>]' };
   const hole = lostAmount(question);
   if (hole) return { error: lostAmountError(hole) };
@@ -799,7 +802,7 @@ async function cmdAnswer(args, ctx) {
   const { view, error } = requireCampaign(ctx, words[1]);
   if (error !== undefined) return error;
   const askId = words[2];
-  const answer = words[3];
+  const answer = wordsFrom(words, 3);
   if (!askId || !answer) return ctx.fail('answer an ask: atris campaign answer <id> <ask-id> "<answer>"');
   if (!isHumanActor(ctx.actor)) {
     const message = `not closed: only a person can answer a campaign question (${askId})`;
