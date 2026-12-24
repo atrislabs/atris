@@ -80,5 +80,7 @@ test('without launchd the heartbeat goes in the crontab, beside the jobs already
   assert.equal(out.ok, true);
   assert.equal(table, `5 4 * * * /home/me/backup.sh\n23 */2 * * * ${out.script_path} # ${out.marker}\n`);
   assert.ok(!fs.existsSync(out.plist_path));
-  assert.match(fs.readFileSync(out.script_path, 'utf8'), /^#!\/bin\/bash\n/);
+  const script = fs.readFileSync(out.script_path, 'utf8');
+  assert.match(script, /^#!\/bin\/bash\n/);
+  assert.ok(fs.existsSync(/^ATRIS="(.*)"$/m.exec(script)[1]), 'the tick runs a program that is there');
 });

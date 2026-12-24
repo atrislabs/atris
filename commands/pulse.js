@@ -616,7 +616,8 @@ function resolveAtrisBin(commandSpawn = spawnSync) {
   // Prefer a globally linked `atris`; fall back to this checkout's bin.
   const which = commandSpawn('which', ['atris'], { encoding: 'utf8', timeout: 8000 });
   if (which.status === 0 && which.stdout.trim()) return which.stdout.trim();
-  return `${process.execPath} ${path.join(__dirname, '..', 'bin', 'atris.js')}`;
+  // One word: the tick script runs it as "$ATRIS", and puts this node on the PATH.
+  return path.join(__dirname, '..', 'bin', 'atris.js');
 }
 
 // The dirs holding the binaries the engine spawns by bare name (claude, node,
