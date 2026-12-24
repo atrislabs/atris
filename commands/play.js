@@ -209,9 +209,9 @@ function inferPlayer(workspaceRoot, tasks, args = []) {
 }
 
 function rankTask(task, player) {
-  const assignedTo = normalizeOwner(taskAssignee(task));
-  const claimedBy = normalizeOwner(task.claimed_by);
-  const target = normalizeOwner(player);
+  const assignedTo = slugify(taskAssignee(task));
+  const claimedBy = slugify(task.claimed_by);
+  const target = slugify(player);
   const assignedMatch = target && assignedTo === target;
   const claimedMatch = target && claimedBy === target;
 
@@ -225,10 +225,11 @@ function rankTask(task, player) {
 }
 
 function taskMatchesPlayer(task, player) {
-  const target = normalizeOwner(player);
+  // The player is a slug, so jane.doe must match a mission jane.doe holds.
+  const target = slugify(player);
   return Boolean(target) && (
-    normalizeOwner(taskAssignee(task)) === target
-    || normalizeOwner(task?.claimed_by) === target
+    slugify(taskAssignee(task)) === target
+    || slugify(task?.claimed_by) === target
   );
 }
 
