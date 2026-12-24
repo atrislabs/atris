@@ -78,6 +78,10 @@ test('em dashes in the doc never reach a slide (engine sanitizes)', () => {
   for (const r of requests) if (r.insertText) assert.ok(!r.insertText.text.includes('—'));
 });
 
+test('a comment in a code block is not a heading', () => {
+  assert.deepEqual(parseMarkdownToSpec('# Setup\n\nInstall it.\n\n```bash\n# install deps\n```\n\n## Next\n\nGo on.\n').slides.map((s) => s.headline || s.text), ['Setup', 'Next']);
+});
+
 test('empty doc still yields a usable spec', () => {
   const spec = parseMarkdownToSpec('');
   assert.ok(spec.slides.length >= 1);
