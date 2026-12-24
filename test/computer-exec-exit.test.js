@@ -12,6 +12,7 @@ for (const [scenario, messages, argv = ['exec', 'hello']] of [
   ['no-business', ['Failed: request failed'], ['sleep']],
   ['no-business', ['nothing was run. looked for: typo'], ['sleep', '--business', 'typo']],
   ['not-ready', ['Computer did not become ready in time.'], ['run', 'ls']],
+  ['pull-fails', ['b.md: not pulled. disk error'], ['pull', 'soul', require('node:os').tmpdir()]],
   ['remote-exit-1', ['Exit: 1'], ['run', 'npm test']],
 ]) {
   test(`computer ${argv[0]} exits nonzero when ${scenario}`, () => {
@@ -22,8 +23,9 @@ for (const [scenario, messages, argv = ['exec', 'hello']] of [
       core.resolveComputerCommandContext = async () => scenario === 'no-business' ? null : { businessId: 'b', workspaceId: 'w' };
       core.ensureBusinessAwake = async () => scenario !== 'not-ready';
       core.runBusinessPromptViaRunnerProxy = async () => ({ ok: false, error: 'proxy failed' });
-      require('./utils/api').apiRequestJson = async () => scenario === 'no-business'
+      require('./utils/api').apiRequestJson = async (url) => scenario === 'no-business'
         ? { ok: false, errorMessage: 'request failed' }
+        : scenario === 'pull-fails' ? url.includes('/files?') ? { ok: true, data: { files: [{ name: 'b.md', type: 'file' }] } } : { ok: false, error: 'disk error' }
         : scenario === 'remote-exit-1' ? { ok: true, data: { exit_code: 1 } } : { ok: false, error: 'chat failed' };
       require('./commands/computer').runComputer(process.argv.slice(2)).catch(err => { console.error(err); process.exitCode = 2; });
     `;

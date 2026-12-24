@@ -847,14 +847,17 @@ async function computerPull(token, remotePath, localDir, ctx = null) {
       filePath,
       { method: 'GET', token, timeoutMs: 15000 }
     );
-    if (fileResult.ok && fileResult.data.content) {
+    if (fileResult.ok && typeof fileResult.data?.content === 'string') {
       const localPath = path.join(lDir, f.name);
       fs.writeFileSync(localPath, fileResult.data.content);
       console.log(`  ${f.name} (${fileResult.data.content.length}b)`);
       pulled++;
+    } else {
+      console.error(`  ${f.name}: not pulled. ${fileResult.ok ? 'no text came back' : apiFailureDetail(fileResult)}`);
+      process.exitCode = 1;
     }
   }
-  console.log(`\n  Pulled ${pulled} files.`);
+  console.log(`\n  Pulled ${pulled === files.length ? pulled : `${pulled} of ${files.length}`} files.`);
 }
 
 async function computerOnboard(token, businessSlug) {
