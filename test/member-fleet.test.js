@@ -557,11 +557,11 @@ test('member dispatch, natural prompt, go, card, and room unite members, skills,
     assert.equal(parsed.member, 'auto-improver');
     assert.match(parsed.command, /atris member run auto-improver/);
 
-    const goDryRun = runCli(['member', 'go', '--max-wall', '600', '--dry-run', '--json'], root);
+    const goDryRun = runCli(['member', 'go', '--max-wall', '600', '--engine=codex', '--dry-run', '--json'], root);
     assert.equal(goDryRun.status, 0, goDryRun.stderr || goDryRun.stdout);
     const goPayload = JSON.parse(goDryRun.stdout);
     assert.equal(goPayload.ok, true);
-    assert.ok(goPayload.engine);
+    assert.equal(goPayload.engine, 'codex');
     assert.ok(goPayload.prompt);
 
     const cardRes = runCli(['member', 'card', 'auto-improver', '--json'], root);

@@ -10530,7 +10530,10 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
     process.send({ type: 'member_task_claimed', member: owner, task: pulledTask }, () => {});
   }
   if (pulled) whyPicked = `${whyPicked} Took the oldest open ${pulled.job} task from the list.`.trim();
-  const engineSeat = resolveMemberEngineSeat(owner, root);
+  // An engine named on this command is the one that runs, so it is the one shown.
+  const namedEngine = readFlag(flagArgs, '--engine', '') || readFlag(flagArgs, '--runner', '');
+  const engineSeat = namedEngine ? { engine_id: namedEngine, reason: `${namedEngine} was named on this command.` }
+    : resolveMemberEngineSeat(owner, root);
   const { autoQueueMemberNextPush, closeMemberHandoffsForReceiver } = require('./mission');
   const subagentShell = buildMemberSubagentShell(owner, fm.role || 'Team Member', engineSeat.engine_id, effectivePrompt, root);
 
@@ -10635,8 +10638,7 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
   if (!asJson) {
     console.log(`Routed to ${owner} on engine ${engineSeat.engine_id}: ${whyPicked}`);
   }
-  const hasExplicitEngine = flagArgs.includes('--engine');
-  const nextFlags = hasExplicitEngine ? flagArgs : ['--engine', engineSeat.engine_id, ...flagArgs];
+  const nextFlags = namedEngine ? flagArgs : ['--engine', engineSeat.engine_id, ...flagArgs];
   if (!pulled) return memberRun(owner, effectivePrompt, '--ignite', ...nextFlags);
   // A pulled task runs with the check it requires, not the member's own.
   const required = require('../lib/member-task-pick').taskCheck(pulled.task).command;
