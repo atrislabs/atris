@@ -257,7 +257,7 @@ function addToSpec(root, opts, out, err, now) {
     err(MISSING_SPEC);
     return 2;
   }
-  const result = wall.addExample(fs.readFileSync(file, 'utf8'), opts.lens, text, now().toISOString().slice(0, 10));
+  const result = wall.addExample(fs.readFileSync(file, 'utf8'), opts.lens, text, now().toLocaleDateString('sv-SE'));
   if (result.error) throw usageError(result.error);
   fs.writeFileSync(file, result.text);
   out(`Added an example to "${result.lens}" in atris/SPEC.md.`);
