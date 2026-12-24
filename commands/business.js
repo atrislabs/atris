@@ -158,6 +158,11 @@ async function listBusinesses(opts = {}) {
   const businesses = loadBusinesses();
   const slugs = Object.keys(businesses);
 
+  if (opts.json) {
+    console.log(JSON.stringify({ businesses: slugs.map((key) => ({ ...businesses[key], slug: businesses[key].slug || key })) }, null, 2));
+    return;
+  }
+
   if (slugs.length === 0) {
     console.log('\nNo businesses connected. Run: atris business add <slug>');
     return;
