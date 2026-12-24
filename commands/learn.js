@@ -181,8 +181,18 @@ function reviewLearningType(insight) {
   return /^(don't|never|avoid|watch out|careful)/i.test(String(insight || '')) ? 'pitfall' : 'pattern';
 }
 
-function reviewLearningKey(insight) {
-  return String(insight || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).slice(0, 4).join('-');
+// The first four words, and more of them when another insight already has that key: one key
+// and type holds one learning, so sharing it would drop the older one.
+function reviewLearningKey(insight, type) {
+  const text = String(insight || '').toLowerCase();
+  const words = text.replace(/[^\p{L}\p{M}\p{N}\s]/gu, '').split(/\s+/).filter(Boolean);
+  const saved = type ? loadLearnings().filter((e) => e.type === type && String(e.insight).toLowerCase() !== text) : [];
+  const taken = (key) => saved.some((e) => e.key === key);
+  for (let n = 4; ; n++) {
+    const key = words.slice(0, n).join('-') || 'note';
+    if (!taken(key)) return key;
+    if (n >= words.length) for (let copy = 2; ; copy++) if (!taken(`${key}-${copy}`)) return `${key}-${copy}`;
+  }
 }
 
 function commitReviewLearning(insight, deps = {}) {
@@ -191,7 +201,7 @@ function commitReviewLearning(insight, deps = {}) {
   const text = String(insight || '').trim();
   if (!text) return { entry: null, baseline: 0 };
   const type = reviewLearningType(text);
-  const key = reviewLearningKey(text);
+  const key = reviewLearningKey(text, type);
   const entry = addLearning({ type, key, insight: text, confidence: 7, source: 'review', files: [] });
   print(`✓ Saved to learnings: [7/10] ${entry.type}/${entry.key}`);
   const baseline = mintRichLearn({
@@ -495,7 +505,7 @@ function harvestFromJournals(deps = {}) {
     const c = fresh[i];
     const isPitfall = /^(don't|never|avoid|watch out|careful)/i.test(c.insight);
     const type = isPitfall ? 'pitfall' : 'pattern';
-    const key = c.insight.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).slice(0, 4).join('-');
+    const key = reviewLearningKey(c.insight, type);
     print(`  ${i + 1}. [${type}] ${c.insight}`);
     print(`     from: ${c.source}`);
 

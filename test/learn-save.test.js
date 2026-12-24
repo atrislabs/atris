@@ -446,6 +446,14 @@ test('thin learn harvest prints check fill this and does not invent a question',
   assert.equal(fs.existsSync(path.join(cwd, learnApplyRel(harvestKey(THIN_INSIGHT)))), false);
 });
 
+test('harvest keeps every note, even when two open with the same words or none are English', (t) => {
+  const cwd = learnWorkspace(t);
+  writeHarvestNotes(cwd, ['always run the tests before pushing', 'always run the tests in two time zones', '常にテストを二回走らせてから出荷する']);
+  const run = () => spawnSync(process.execPath, [CLI_PATH, 'learn', 'harvest'], { cwd, encoding: 'utf8', env: { ...process.env, HOME: cwd } }).stdout;
+  assert.match(run(), /Found 3 new notes/);
+  assert.match(run(), /all already captured/);
+});
+
 test('rich learn harvest mints from a CRLF journal Notes section', (t) => {
   assert.ok(pythonCmd, 'python3 is required to score the minted pack');
   const cwd = learnWorkspace(t);
