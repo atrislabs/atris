@@ -4,7 +4,6 @@ const fs = require('fs');
 const path = require('path');
 
 const SCOREBOARD_FILE = path.join('.atris', 'state', 'scoreboard.json');
-const TASK_PROJECTION_FILE = path.join('.atris', 'state', 'tasks.projection.json');
 
 function normalizeText(value) {
   return String(value || '')
@@ -102,19 +101,18 @@ function taskDoneTime(task) {
 }
 
 function readTaskMovement(root = process.cwd(), now = new Date()) {
-  const file = path.join(root, TASK_PROJECTION_FILE);
-  if (!fs.existsSync(file)) return { available: false, landed: 0, review: 0 };
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!Array.isArray(parsed?.tasks)) return { available: false, landed: 0, review: 0 };
+    // The saved task view keeps only the newest few finished jobs, so a count reads the full list.
+    const tasks = require('./recap').loadTasks(root);
+    if (!Array.isArray(tasks)) return { available: false, landed: 0, review: 0 };
     const today = localDateKey(now);
     return {
       available: true,
-      landed: parsed.tasks.filter((task) => (
+      landed: tasks.filter((task) => (
         normalizeText(task?.status) === 'done'
         && localDateKey(taskDoneTime(task)) === today
       )).length,
-      review: parsed.tasks.filter((task) => normalizeText(task?.status) === 'review').length,
+      review: tasks.filter((task) => normalizeText(task?.status) === 'review').length,
     };
   } catch {
     return { available: false, landed: 0, review: 0 };

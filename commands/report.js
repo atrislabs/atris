@@ -8,22 +8,12 @@ const { renderHtml } = require('../lib/html-render');
 const { parseJournalSections } = require('../lib/journal');
 const { isDoneSection } = require('../lib/todo-sections');
 const { parseSection } = require('../lib/todo-fallback');
+// The full list. The saved task view keeps only the newest few finished jobs.
+const { loadTasks } = require('./recap');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_DAYS = 7;
-const TASK_PROJECTION_FILE = path.join('.atris', 'state', 'tasks.projection.json');
 const CAREER_XP_RECEIPTS_FILE = path.join('.atris', 'state', 'career_xp_receipts.jsonl');
-
-function readProjection(root) {
-  const projectionPath = path.join(root, TASK_PROJECTION_FILE);
-  if (!fs.existsSync(projectionPath)) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(projectionPath, 'utf8'));
-    return Array.isArray(parsed.tasks) ? parsed.tasks : null;
-  } catch (e) {
-    return null;
-  }
-}
 
 function asWindowDays(days) {
   const parsed = Number(days);
@@ -90,8 +80,7 @@ function withWorkspaceCwd(root, fn) {
 
 // A done task is only a landing when its stored git proof says so. Done
 // without that proof is reported separately, never counted as landed.
-function buildDoneTasks(root, cutoff) {
-  const tasks = readProjection(root) || [];
+function buildDoneTasks(tasks, cutoff) {
   return tasks
     .filter(task => task && task.status === 'done' && Number(timestampMs(task.done_at)) >= cutoff)
     .sort((a, b) => Number(timestampMs(b.done_at) || 0) - Number(timestampMs(a.done_at) || 0))
@@ -206,11 +195,12 @@ function buildXp(root, cutoff) {
   return { total, receipts };
 }
 
-function buildWeekReportData(root = process.cwd(), { days = DEFAULT_DAYS, now = Date.now() } = {}) {
+// A caller that must not open the task store (atris brief) hands in the jobs it already read.
+function buildWeekReportData(root = process.cwd(), { days = DEFAULT_DAYS, now = Date.now(), tasks = loadTasks(root) || [] } = {}) {
   const windowDays = asWindowDays(days);
   const nowMs = timestampMs(now) || Date.now();
   const cutoff = nowMs - windowDays * DAY_MS;
-  const done = buildDoneTasks(root, cutoff);
+  const done = buildDoneTasks(tasks, cutoff);
   const landings = done.filter(task => task.landed);
   const unproven = done.filter(task => !task.landed);
   const completions = buildJournalCompletions(root, windowDays, nowMs);

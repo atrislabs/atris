@@ -455,4 +455,4 @@ function recapAtris(args = []) {
   console.log(renderRecapMinute(data));
 }
 
-module.exports = { recapAtris, buildRecapData, renderRecap, renderRecapMinute, renderShare };
+module.exports = { recapAtris, loadTasks, buildRecapData, renderRecap, renderRecapMinute, renderShare };

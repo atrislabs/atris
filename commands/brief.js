@@ -366,8 +366,8 @@ function buildMoves(root) {
   }));
 }
 
-function buildWeekLine(root, nowMs) {
-  const data = buildWeekReportData(root, { days: 7, now: nowMs });
+function buildWeekLine(root, nowMs, tasks) {
+  const data = buildWeekReportData(root, { days: 7, now: nowMs, tasks });
   return renderWeekReport(data).split(/\r?\n/)[0] || 'week in review: 0 landed, 0 completions, 0 xp';
 }
 
@@ -386,7 +386,7 @@ function buildBriefData(root = process.cwd(), { days = 1, now = Date.now(), owne
     landed: buildLanded(tasks, cutoffMs, nowMs),
     waiting: entries.map((entry) => entry.item),
     moves: buildMoves(root),
-    week: buildWeekLine(root, nowMs),
+    week: buildWeekLine(root, nowMs, tasks),
   };
   if (!owner) return data;
   const { error, ...screen } = buildOwnerBrief(root, { now: nowMs, decisions: decisionItems(entries) });
