@@ -558,12 +558,12 @@ test('a clash, a closed pull request, a protected branch and a merged one are no
   const { root, bare } = makeRepo();
   try {
     const state = path.join(bare, 'land-state.json');
-    branchWith(root, 'feat/clash', 'shared.txt', 'branch side\n');
+    branchWith(root, 'feat/clash', 'café.txt', 'branch side\n');
     const shut = branchWith(root, 'feat/shut', 'shut.txt');
     fs.mkdirSync(path.join(root, 'auth'));
     branchWith(root, 'feat/guard', 'auth/login.js', 'module.exports = 1;\n');
     const masterCommit = (file) => { fs.writeFileSync(path.join(root, file), `master ${Date.now()}\n`); commitAll(root, `master ${file}`); git(root, ['push', '-q', 'origin', 'master']); };
-    masterCommit('shared.txt');
+    masterCommit('café.txt');
     const done = branchWith(root, 'feat/done', 'done.txt');
     const prs = { 'feat/shut': [pr({ number: 12, state: 'CLOSED', headRefName: 'feat/shut', headRefOid: shut })], 'feat/done': [pr({ number: 13, state: 'MERGED', headRefName: 'feat/done', headRefOid: done })] };
     const jobs = [];
@@ -579,14 +579,14 @@ test('a clash, a closed pull request, a protected branch and a merged one are no
     masterCommit('elsewhere.txt');
     const two = go();
     assert.deepEqual([two['feat/clash'].reason, two['feat/clash'].was], ['waiting_for_change', 'merge_conflict']);
-    assert.match(two['feat/clash'].detail, /merge conflict in shared\.txt; tries again once the branch moves or master changes those files/);
+    assert.match(two['feat/clash'].detail, /merge conflict in café\.txt; tries again once the branch moves or master changes those files/);
     assert.deepEqual([two['feat/shut'].reason, two['feat/shut'].was], ['waiting_for_change', 'pull_request_closed']);
     assert.match(two['feat/guard'].detail, /protected surface \(.+\) in the same changes; tries again once the branch moves or master takes in its commits/);
     assert.deepEqual(two.result.not_rechecked, { merge_conflict: 1, pull_request_closed: 1, protected_surface: 1 });
     assert.ok(two.result.merged_by_pull_request[0].jobs_closed_before, 'merged: its jobs are not closed twice');
     assert.deepEqual(jobs.sort(), ['clash', 'feat/done', 'feat/shut'], 'no job work on the run where nothing moved');
     // Master changing the clashing file, a push to origin's copy and a reopen are all moves.
-    masterCommit('shared.txt');
+    masterCommit('café.txt');
     assert.equal(go()['feat/clash'].reason, 'merge_conflict');
     git(root, ['push', '-q', 'origin', 'feat/clash']);
     git(root, ['push', '-q', 'origin', 'feat/guard']);
