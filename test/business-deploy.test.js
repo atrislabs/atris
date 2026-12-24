@@ -51,6 +51,7 @@ test('business deploy reports failed workspace uploads and exits nonzero after t
   fs.mkdirSync(workspace, { recursive: true });
   fs.writeFileSync(path.join(workspace, 'bad.txt'), 'bad');
   fs.writeFileSync(path.join(workspace, 'good.txt'), 'good');
+  fs.writeFileSync(path.join(workspace, 'logo.png'), Buffer.from([0x89, 0x50, 0xff]));
   fs.writeFileSync(path.join(cwd, 'atris', 'business', 'acme', 'BUSINESS.md'), '# Acme');
 
   try {
@@ -69,7 +70,7 @@ test('business deploy reports failed workspace uploads and exits nonzero after t
     assert.match(res.stdout, /  Failed: bad\.txt \(workspace is read only\)/);
     assert.match(res.stdout, /  Uploaded: good\.txt/);
     assert.match(res.stdout, /  Dashboard: https:\/\/atris\.ai\/dashboard\/biz-1/);
-    assert.match(res.stdout, /  1 of 2 files failed to upload/);
+    assert.match(res.stdout, /  Failed: logo\.png .*\n[^]*  2 of 4 files failed to upload/);
     assert.equal(requests.length, 3);
   } finally {
     await new Promise(resolve => server.close(resolve));

@@ -2,6 +2,7 @@ const { accountSettingsUrl, businessDashboardUrl, parseBusinessSelector } = requ
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { isUtf8 } = require('buffer');
 require('../lib/state-home');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
@@ -1462,51 +1463,32 @@ async function deployBusiness(slug) {
     console.log(`  Created: ${bizConfig.name} (${bizConfig.business_id.slice(0, 12)}...)`);
   }
 
-  // Upload workspace files
+  // Upload workspace files, then BUSINESS.md as context
   const workspaceDir = path.join(bizDir, 'workspace');
+  const bizMd = path.join(bizDir, 'BUSINESS.md');
+  const uploads = (fs.existsSync(workspaceDir) ? walkDir(workspaceDir) : [])
+    .map((filePath) => [path.relative(workspaceDir, filePath), filePath])
+    .filter(([relativePath]) => !relativePath.startsWith('.'));
+  if (fs.existsSync(bizMd)) uploads.push(['BUSINESS.md', bizMd]);
+  const uploadTotal = uploads.length;
   let uploadCount = 0;
-  let uploadFailureCount = 0;
-  let uploadTotal = 0;
-  if (fs.existsSync(workspaceDir)) {
-    const files = walkDir(workspaceDir);
-    for (const filePath of files) {
-      const relativePath = path.relative(workspaceDir, filePath);
-      if (relativePath.startsWith('.')) continue;
-      uploadTotal++;
-      try {
-        const content = fs.readFileSync(filePath, 'utf8');
-        const uploadResult = await apiRequestJson(
-          `/business/${bizConfig.business_id}/workspaces/${bizConfig.workspace_id}/file`,
-          { method: 'PUT', token: creds.token, body: { path: '/' + relativePath, content } }
-        );
-        if (uploadResult.ok) {
-          uploadCount++;
-          process.stdout.write(`  Uploaded: ${relativePath}\n`);
-        } else {
-          uploadFailureCount++;
-          const detail = uploadResult.errorMessage || uploadResult.error || uploadResult.status || 'unknown error';
-          console.log(`  Failed: ${relativePath} (${detail})`);
-        }
-      } catch (e) {
-        uploadFailureCount++;
-        console.log(`  Failed: ${relativePath} (${e.message || String(e)})`);
-      }
+  for (const [relativePath, filePath] of uploads) {
+    try {
+      const bytes = fs.readFileSync(filePath);
+      // The file route takes text only. Sent as text, an image arrives broken.
+      if (!isUtf8(bytes)) throw new Error('not a text file, so it cannot be sent this way');
+      const uploadResult = await apiRequestJson(
+        `/business/${bizConfig.business_id}/workspaces/${bizConfig.workspace_id}/file`,
+        { method: 'PUT', token: creds.token, body: { path: '/' + relativePath, content: bytes.toString('utf8') } }
+      );
+      if (!uploadResult.ok) throw new Error(uploadResult.errorMessage || uploadResult.error || uploadResult.status || 'unknown error');
+      uploadCount++;
+      console.log(`  Uploaded: ${relativePath}`);
+    } catch (e) {
+      console.log(`  Failed: ${relativePath} (${e.message || String(e)})`);
     }
   }
-
-  // Upload BUSINESS.md as context
-  const bizMd = path.join(bizDir, 'BUSINESS.md');
-  if (fs.existsSync(bizMd)) {
-    try {
-      const content = fs.readFileSync(bizMd, 'utf8');
-      await apiRequestJson(
-        `/business/${bizConfig.business_id}/workspaces/${bizConfig.workspace_id}/file`,
-        { method: 'PUT', token: creds.token, body: { path: '/BUSINESS.md', content } }
-      );
-      uploadCount++;
-      console.log('  Uploaded: BUSINESS.md');
-    } catch {}
-  }
+  const uploadFailureCount = uploadTotal - uploadCount;
 
   console.log(`\n  Deployed ${uploadCount} files to ${bizConfig.name}`);
   console.log(`  Dashboard: ${businessDashboardUrl(bizConfig.business_id)}`);
