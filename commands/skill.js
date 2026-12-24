@@ -11,7 +11,9 @@ function parseFrontmatter(content) {
   const result = {};
   let currentKey = null;
 
-  for (const line of yaml.split('\n')) {
+  const lines = yaml.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     // List item: "  - value"
     const listMatch = line.match(/^\s+-\s+(.+)$/);
     if (listMatch && currentKey) {
@@ -31,7 +33,13 @@ function parseFrontmatter(content) {
     const kvMatch = line.match(/^([a-z_-]+):\s*(.*)$/);
     if (kvMatch) {
       currentKey = kvMatch[1];
-      const val = kvMatch[2].trim();
+      let val = kvMatch[2].trim();
+      // The value can run on over the indented lines below: folded (>), literal (|) or just wrapped.
+      const block = /^[>|][-+\d]{0,2}$/.test(val) ? val[0] : '';
+      const more = [];
+      while (val && i + 1 < lines.length && (block ? /^(\s|$)/ : /^\s+(?!-\s)\S/).test(lines[i + 1])) more.push(lines[++i].trim());
+      if (block) val = more.join(block === '|' ? '\n' : ' ').trim();
+      else if (more.length) val = [val, ...more].join(' ');
       if (val === '') {
         // Could be start of a list or nested object, leave empty, next lines fill it
         result[currentKey] = {};

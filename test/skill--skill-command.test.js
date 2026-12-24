@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skillCommand } = require('../commands/skill');
+const { skillCommand, parseFrontmatter } = require('../commands/skill');
 
 // These synchronous tests restore process globals before the next test runs.
 function inSandbox(run) {
@@ -89,4 +89,11 @@ test('fix with no name reports an empty local skills folder and exits with an er
     assert.deepStrictEqual(fs.readdirSync(skillsDir), []);
     assert.deepStrictEqual(fs.readdirSync(root), ['atris']);
   });
+});
+
+test('a description written over several lines is read whole', () => {
+  for (const mark of ['>\n  ', '>-\n  ', '|\n  ', '']) {
+    const fm = parseFrontmatter(`---\nname: a\ndescription: ${mark}Write it.\n  Use when asked: weekly.\ntags: [x]\n---\n`);
+    assert.deepStrictEqual([fm.description.split(/\s/).join(' '), fm.tags], ['Write it. Use when asked: weekly.', ['x']]);
+  }
 });
