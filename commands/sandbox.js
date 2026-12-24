@@ -72,7 +72,8 @@ function render(action, data, text) {
     if (contributions.length) lines.push(...contributions.map(contribution));
     else lines.push('nothing here yet.');
   } else if (action === 'waiting') {
-    lines.push(...(contributions.length ? contributions.map(contribution) : ['nothing is waiting.']));
+    // accept, decline, ban and remove all take the id, so the owner has to see it here.
+    lines.push(...(contributions.length ? contributions.map((c) => `${contribution(c)}  id ${clean(c.id)}`) : ['nothing is waiting.']));
   } else if (action === 'add') {
     lines.push(`added. ${data.status === 'pending' ? 'it waits for the owner.' : 'it is live.'} id ${clean(data.id)}`);
   } else if (action === 'open' || action === 'pause' || action === 'resume') {

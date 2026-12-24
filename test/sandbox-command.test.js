@@ -47,6 +47,8 @@ test('review, removal, and owner controls use the right requests', async () => {
     const r = await run([decision, 'bakery-lot', 'abc-123']);
     assert.equal(r.calls[0].path, '/world/sandboxes/bakery-lot/contributions/abc-123/review'); assert.deepEqual(r.calls[0].body, { decision }); assert.equal(r.calls[0].retries, 0);
   }
+  const queue = await run(['waiting', 'bakery-lot'], { result: { ok: true, data: { contributions: [{ id: 'abc-123', kind: 'note', text: 'hi', by: 'Scout' }] } } });
+  assert.equal(queue.out[0], '  note  hi  by Scout  id abc-123');
   for (const action of ['remove', 'close']) {
     const r = await run(action === 'remove' ? [action, 'bakery-lot', 'abc'] : [action, 'bakery-lot']);
     assert.equal(r.calls[0].method, 'DELETE'); assert.equal(r.calls[0].path, action === 'remove' ? '/world/sandboxes/bakery-lot/contributions/abc' : '/world/sandboxes/bakery-lot'); assert.equal(r.calls[0].retries, 0);
