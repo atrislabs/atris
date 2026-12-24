@@ -219,3 +219,22 @@ describe('applyOp', () => {
     }
   });
 });
+
+test('streamed ops keep split letters whole', async (t) => {
+  const wd = tmpDir();
+  t.after(() => rmTmp(wd));
+  const op = (fields) => Buffer.from(`data: ${JSON.stringify({ type: 'write', ...fields })}\n\n`);
+  const server = require('http').createServer((req, res) => {
+    if (!req.url.endsWith('/events')) { setTimeout(() => res.end('{}'), 80); return; }
+    const letter = op({ path: 'a.txt', content: 'é' });
+    const mid = letter.indexOf(0xc3) + 1;
+    res.write(letter.subarray(0, mid));
+    setTimeout(() => res.write(letter.subarray(mid)), 20);
+    setTimeout(() => res.end(), 400);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  process.env.ATRIS_API_URL = `http://127.0.0.1:${server.address().port}`;
+  await require('../commands/serve').streamSession('token', 'session-1', wd);
+  assert.equal(fs.readFileSync(path.join(wd, 'a.txt'), 'utf8'), 'é');
+});

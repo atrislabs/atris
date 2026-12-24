@@ -239,9 +239,10 @@ function streamSession(token, sessionId, workingDir) {
       res.on('close', () => clearInterval(registryCheck));
 
       let buffer = '';
+      res.setEncoding('utf8'); // a letter split across two chunks stays whole
       res.on('data', async (chunk) => {
         lastSeen = Date.now();
-        buffer += chunk.toString();
+        buffer += chunk;
         const messages = buffer.split('\n\n');
         buffer = messages.pop() || '';
 
