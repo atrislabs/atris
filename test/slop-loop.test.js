@@ -106,4 +106,7 @@ test('--diff scopes findings to changed lines only', (t) => {
   assert.ok(changed.has(abs));
   assert.ok(changed.get(abs).has(3), 'line 3 is the changed line');
   assert.ok(!changed.get(abs).has(1), 'line 1 was not changed');
+  git('add', '.'); fs.writeFileSync(f, 'clean\n');
+  const bin = path.join(__dirname, '..', 'bin', 'atris.js');
+  assert.throws(() => execFileSync(process.execPath, [bin, 'slop', 'detect', '--staged', '--quiet'], { cwd: dir, stdio: 'pipe' }), { status: 1 }, 'the staged copy still holds it');
 });

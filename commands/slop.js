@@ -165,6 +165,13 @@ function gitChangedLines(staged, cwd = process.cwd(), range = null, env = proces
   return map;
 }
 
+// What the commit will hold. The file on disk can already differ from it.
+function stagedText(file) {
+  try {
+    return execFileSync('git', ['show', `:./${path.relative(process.cwd(), file).split(path.sep).join('/')}`], { encoding: 'utf8', maxBuffer: Infinity, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { return null; }
+}
+
 // Install a pre-commit hook that gates staged changes through `atris slop detect --staged`.
 // Idempotent and non-destructive: appends a marked block, skips gracefully if atris is absent.
 function installHook(root = process.cwd()) {
@@ -246,10 +253,9 @@ function ruleApplies(rule, file) {
   return true;
 }
 
-function scanFile(file, rules = RULES, pairRules = PAIR_RULES) {
+function scanFile(file, rules = RULES, pairRules = PAIR_RULES, text = null) {
   const findings = [];
-  let text;
-  try { text = fs.readFileSync(file, 'utf8'); } catch { return findings; }
+  if (text === null) try { text = fs.readFileSync(file, 'utf8'); } catch { return findings; }
   const lines = text.split('\n');
   const fenced = rules.some((r) => r.skipCode) ? fencedLines(lines) : null;
   for (let i = 0; i < lines.length; i++) {
@@ -405,7 +411,7 @@ function detect(argv) {
   let files, changed = null;
   if (diffMode) {
     changed = gitChangedLines(staged);
-    files = [...changed.keys()].filter((f) => SCAN_EXTS.has(path.extname(f)) && fs.existsSync(f));
+    files = [...changed.keys()].filter((f) => SCAN_EXTS.has(path.extname(f)) && (staged || fs.existsSync(f)));
   } else {
     let targets = argv.filter((a) => !a.startsWith('-'));
     if (!targets.length) targets = ['.'];
@@ -426,7 +432,7 @@ function detect(argv) {
     }
   }
 
-  let findings = files.flatMap((f) => scanFile(f, rules));
+  let findings = files.flatMap((f) => scanFile(f, rules, PAIR_RULES, staged && !doFix ? stagedText(f) : null));
   if (diffMode && changed) findings = findings.filter((f) => changed.get(f.file) && changed.get(f.file).has(f.line));
   const errors = findings.filter((f) => f.sev === 'error').length;
 
@@ -766,4 +772,4 @@ function slopCommand(argv) {
   return 0;
 }
 
-module.exports = { slopCommand, detect, scanFile, scanPaths, RULES, PAIR_RULES, loadProjectRules, addProjectRule, gitChangedLines, applyFixes, installHook, findDeadCode, findOrphanedExports, listJsFiles };
+module.exports = { slopCommand, detect, scanFile, scanPaths, RULES, PAIR_RULES, loadProjectRules, addProjectRule, gitChangedLines, stagedText, applyFixes, installHook, findDeadCode, findOrphanedExports, listJsFiles };

@@ -21,7 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { gitChangedLines } = require('./slop'); // reuse the diff parser, DRY
+const { gitChangedLines, stagedText } = require('./slop'); // reuse the diff parser, DRY
 const escapeRegExp = require('../lib/escape-regexp');
 
 const CODE_EXTS = new Set(['.tsx', '.jsx', '.ts', '.js', '.mjs', '.vue', '.svelte', '.astro', '.html']);
@@ -226,7 +226,7 @@ function check(argv) {
   let files, changed = null;
   if (diffMode) {
     changed = gitChangedLines(staged);
-    files = [...changed.keys()].filter((f) => TEXT_EXTS.has(path.extname(f)) && fs.existsSync(f));
+    files = [...changed.keys()].filter((f) => TEXT_EXTS.has(path.extname(f)) && (staged || fs.existsSync(f)));
   } else {
     const target = argv.find((a) => !a.startsWith('-')) || '.';
     files = walk(path.resolve(target), [], TEXT_EXTS);
@@ -237,7 +237,8 @@ function check(argv) {
   const findings = [];
   for (const file of files) {
     if (path.resolve(file) === regAbs) continue; // never flag the registry itself
-    let text; try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    let text = staged ? stagedText(file) : null;
+    if (text === null) try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       if (diffMode && changed && !(changed.get(path.resolve(file)) && changed.get(path.resolve(file)).has(i + 1))) continue;
