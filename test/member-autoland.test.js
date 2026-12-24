@@ -772,6 +772,8 @@ test('a git replacement ref cannot make the code check read different code', () 
     git('replace', pushed, reviewed);
     assert.notEqual(git('rev-parse', 'HEAD^{tree}'), realTree, 'the trick works on plain git');
     assert.equal(gitCodeState(dir).tree, realTree, 'the check reads the real code');
+    spawnSync('git', ['update-index', '--index-info'], { cwd: dir, input: Array.from({ length: 9000 }, (_, i) => `100644 ${realTree} 0\t${'folder/'.repeat(20)}${i}\n`).join('') });
+    assert.equal(gitCodeState(dir).hidden, false, 'a long file list is still read whole');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
