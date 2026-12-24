@@ -2026,6 +2026,11 @@ test('wiki orphan checks accept markdown links in legacy indexes', () => {
 
     const { findWikiOrphans } = require('../lib/wiki');
     assert.deepEqual(findWikiOrphans(dir), []);
+    const wiki = path.join(dir, 'atris', 'wiki');
+    fs.mkdirSync(path.join(wiki, 'systems'));
+    fs.appendFileSync(path.join(wiki, 'people', 'jane.md'), '[a](../systems/a.md) [b](bob.md#role) [[atris/wiki/systems/c.md|C]]\n');
+    for (const page of ['systems/a', 'people/bob', 'systems/c', 'systems/lost']) fs.writeFileSync(path.join(wiki, `${page}.md`), '# x\n');
+    assert.deepEqual(findWikiOrphans(dir), ['atris/wiki/systems/lost.md']);
   } finally {
     cleanupTempDir(dir);
   }
