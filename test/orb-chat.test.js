@@ -85,6 +85,9 @@ test('say streams the words, prints numbered choices and saves the thread', asyn
     const saved = JSON.parse(fs.readFileSync(path.join(home, '.atris', 'orb-chat.json'), 'utf8'));
     assert.strictEqual(saved.options[1].message, 'Build anyway');
     assert.strictEqual(saved.messages.length, 2);
+    globalThis.fetch = async () => ({ ok: true, body: [Buffer.from('data: {"type":"error","error":"busy"}\n')] });
+    await assert.rejects(runOrbChat(['pick', '2'], { out: { write() {} } }), /did not answer/);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(home, '.atris', 'orb-chat.json'), 'utf8')), saved, 'the choices are still there');
   } finally {
     globalThis.fetch = prevFetch;
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;

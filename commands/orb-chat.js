@@ -119,6 +119,7 @@ async function sendTurn(state, message, { opener = false, out = process.stdout, 
   let text = '';
   let options = [];
   let lastToolWords = '';
+  let failed = false;
   const onEvent = (event) => {
     if (event.type === 'text_delta' && event.content) {
       text += event.content;
@@ -134,6 +135,7 @@ async function sendTurn(state, message, { opener = false, out = process.stdout, 
         out.write(`${text && !text.endsWith('\n') ? '\n' : ''}\x1b[2m· ${words}\x1b[0m\n`);
       }
     } else if (event.type === 'error' && event.error) {
+      failed = true;
       out.write(`\n\x1b[2m(${String(event.error).slice(0, 160)})\x1b[0m\n`);
     }
   };
@@ -146,6 +148,9 @@ async function sendTurn(state, message, { opener = false, out = process.stdout, 
   }
   parseSseLines(`${buffer}\n`, onEvent);
   if (!text.endsWith('\n')) out.write('\n');
+
+  // No answer came, so nothing is saved: the last reply's choices are still there to pick again.
+  if (failed && !text.trim()) throw new Error('The orb did not answer. Try again.');
 
   if (!opener) state.messages.push({ role: 'user', content: message });
   if (text.trim()) state.messages.push({ role: 'assistant', content: text.trim() });
