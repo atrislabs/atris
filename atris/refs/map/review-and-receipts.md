@@ -140,7 +140,7 @@ rg "planChecks|validateMap|lintMap|whereFromMarkers|codeIdentity|matchReceipt|fi
 
 ## Concern: Output Quality Policies
 
-- `test/review-corrections-gate.test.js`: CI ratchets repeated review corrections for bare test commands, hook-safe dispatch briefs, and database-backed endgame tasks; every rule proves a planted violation fails before checking the live repository.
+- `test/generated-line-regressions.test.js`: CI ratchets repeated review corrections for bare test commands, hook-safe dispatch briefs, and database-backed endgame tasks; every rule proves a planted violation fails before checking the live repository.
 
 ## Engine dispatch default branch and refusals
 
