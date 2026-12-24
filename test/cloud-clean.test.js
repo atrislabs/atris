@@ -125,7 +125,8 @@ test('cloud clean --dry-run previews orphans without deleting', async () => {
       ],
       computeLocalHashes: () => ({ '/local.md': { hash: 'a', size: 1 } }),
     });
-    const result = await cloudClean(['clean', 'example-co', '--dry-run'], dir, deps);
+    const result = await cloudClean(['clean', 'example-co', '--dry-run', '--yes'], dir, deps);
+    await assert.rejects(cloudClean(['clean', 'example-co', '--dryrun', '--yes'], dir, deps), /unknown option --dryrun/);
     assert.equal(result.ok, true);
     assert.match(result.output, /cloud clean \(dry run\): 1 cloud file not present locally:/);
     assert.match(result.output, /orphan\.md/);

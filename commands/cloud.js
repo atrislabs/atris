@@ -4,6 +4,7 @@ const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
+const { unknownOption } = require('../lib/arg-parser');
 const { computeLocalHashes, isIgnoredSyncPath } = require('../lib/manifest');
 const { assertSafeWorkspaceRoot } = require('../lib/workspace-safety');
 const { isMassDeletePlan } = require('./push');
@@ -175,6 +176,8 @@ async function cloudClean(args = [], cwd = process.cwd(), deps = {}) {
   if (options.subcommand !== 'clean') {
     throw new Error(`Unknown cloud subcommand: ${options.subcommand}. Try: atris cloud clean --help`);
   }
+  const unknown = unknownOption(args, { switches: ['--dry-run', '--yes', '-y', '--delete-all'] });
+  if (unknown) throw new Error(`unknown option ${unknown}. nothing was deleted.`);
   const slug = options.slug || readCloudCleanSlug(cwd, args);
   if (!slug) {
     throw new Error('No business workspace found. Run inside a business workspace or pass a business slug.');
@@ -183,7 +186,7 @@ async function cloudClean(args = [], cwd = process.cwd(), deps = {}) {
   if (orphanPaths.length === 0) {
     return { ok: true, output: 'No cloud orphans found.\n' };
   }
-  if (!options.yes) {
+  if (!options.yes || options.dryRun) {
     return {
       ok: true,
       output: renderCloudCleanSummary(orphanPaths, { dryRun: options.dryRun, localCount }),
