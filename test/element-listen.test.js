@@ -2,9 +2,11 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { project } = require('./helpers/feed-project');
 const { listen } = require('../lib/element-listen');
 const publisher = require('../lib/element-publish');
+const { walk } = require('../lib/element-walk');
 
 test('a voice agent resumes one card until it explicitly confirms playback', async t => {
   const ctx = project(t);
@@ -29,8 +31,15 @@ test('a voice agent resumes one card until it explicitly confirms playback', asy
   // Cards handed out or read ahead that the person dismissed elsewhere are not played.
   const feed = require('../lib/feed-core');
   const ideas = ['Call the oldest leads', 'Rewrite the pricing headline'].map(title => feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Buyers ask', env: ctx.env }).card.id);
-  require('../lib/element-walk').walk(ctx.root, 'prefetch', [], {}, ctx);
+  walk(ctx.root, 'prefetch', [], {}, ctx);
   assert.ok(ideas.includes(listen(ctx.root, {}, ctx).card.id));
   feed.dismissCards(ctx.root, ideas, ctx);
   assert.equal(listen(ctx.root, {}, ctx).card, null);
+
+  // A line cut off mid-write loses only itself: the walk goes on and the next note is kept.
+  const room = require('../lib/feed-room');
+  for (const file of [room.notesFile(ctx.root), require('../lib/element-ops').stateFile(ctx.root, 'walk/owner/history.jsonl')]) fs.appendFileSync(file, '{"id":"ab');
+  const { card } = room.say(ctx.root, { text: 'The shop sign went up', env: ctx.env, deps: ctx.deps });
+  assert.equal(listen(ctx.root, {}, ctx).card.id, card.id);
+  assert.equal(walk(ctx.root, 'heard', [card.id], {}, ctx).entry.n, 2);
 });
