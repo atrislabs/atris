@@ -86,6 +86,19 @@ function maxLegsFlag(args) {
   return positiveNumber(readValueFlag(args, '--iterations'));
 }
 
+// `--duration=1h`, the time limit the legacy help still teaches, in seconds.
+// A limit that is there but cannot be read comes back as a problem to refuse:
+// taken as no limit, the loop would work, and spend, until someone noticed.
+function loopLimits(args) {
+  const given = (name) => args.find((arg) => arg === name || String(arg).startsWith(`${name}=`));
+  const text = (name) => String(given(name) === name ? readValueFlag(args, name) : String(given(name)).slice(name.length + 1)).trim();
+  const time = given('--duration') ? /^(\d+(?:\.\d+)?)(s|m|h)?$/i.exec(text('--duration')) : null;
+  const durationSeconds = time ? Number(time[1]) * { s: 1, m: 60, h: 3600 }[(time[2] || 'm').toLowerCase()] : null;
+  if (given('--duration') && !durationSeconds) return { problem: '--duration takes a time like 90m or 2h' };
+  if (given('--iterations') && !maxLegsFlag(args)) return { problem: '--iterations takes a whole number, 1 or more' };
+  return { budgetSeconds: runBudgetSeconds(args) || durationSeconds, maxLegs: maxLegsFlag(args) };
+}
+
 // Most logical member: the one who owns the newest mission, else the first
 // member on the team. Null when the workspace has no members yet.
 function pickMember(root, preferredOwner = '') {
@@ -234,7 +247,7 @@ function showFrontHelp() {
   console.log('Keep working until you stop. Pass --yes to start.');
   console.log('');
   console.log('Options:');
-  console.log('  --minutes N | --hours N   Total budget (default: unlimited)');
+  console.log('  --minutes N | --hours N | --duration 90m   Total budget (default: unlimited)');
   console.log('  --leg-wall N              Seconds per leg (default: 3600)');
   console.log('  --once                    Run a single leg, then exit');
   console.log('  --legacy                  Old suggest→justify→execute loop');
@@ -300,17 +313,17 @@ async function autopilotFront(args = []) {
 async function runFrontLoop(root, args, lock) {
   // The moment this process launched. A stop issued after it is not stale.
   const startRequestedAtMs = Date.now() - Math.round(process.uptime() * 1000);
+  const { problem, budgetSeconds, maxLegs } = loopLimits(args);
+  if (problem) { console.error(problem); return 2; }
   if (clearStaleStop(root, startRequestedAtMs)) {
     clearStop(root);
     console.log('\nAutopilot off (stop requested). Legs run: 0.');
     return 0;
   }
-  const budgetSeconds = runBudgetSeconds(args);
   const legWallDefault = positiveNumber(readValueFlag(args, '--leg-wall')) || DEFAULT_LEG_WALL_SECONDS;
   // Honor the legacy contract callers still speak: `--iterations=N` caps the
   // number of legs (the improve fallback spawns `--auto --iterations=1` and
   // means exactly one tick, not an unbounded loop killed by timeout).
-  const maxLegs = maxLegsFlag(args);
   const once = args.includes('--once') || maxLegs === 1;
   const startedAt = Date.now();
   const state = { pid: process.pid, started_at: new Date().toISOString(), legs: 0 };
@@ -384,6 +397,7 @@ async function runFrontLoop(root, args, lock) {
 module.exports = {
   autopilotFront,
   inviteLines,
+  loopLimits,
   maxLegsFlag,
   stopRequested,
   requestStop,

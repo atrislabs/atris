@@ -3478,6 +3478,10 @@ async function autopilotAtris(description, options = {}) {
   }
 
   const durationMs = parseDuration(duration);
+  if (duration && !durationMs) {
+    console.error(`--duration takes a time like 90m or 2h, not ${duration}`);
+    process.exit(2);
+  }
   const durationLabel = duration
     ? duration
     : (maxIterations < 100 ? `${maxIterations} task${maxIterations === 1 ? '' : 's'}` : 'until clean');

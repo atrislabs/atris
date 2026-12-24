@@ -12,7 +12,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 
-const { maxLegsFlag } = require('../commands/autopilot-front');
+const { loopLimits, maxLegsFlag } = require('../commands/autopilot-front');
 
 test('maxLegsFlag parses --iterations=N and --iterations N', () => {
   assert.equal(maxLegsFlag(['--auto', '--iterations=1']), 1);
@@ -20,6 +20,8 @@ test('maxLegsFlag parses --iterations=N and --iterations N', () => {
   assert.equal(maxLegsFlag(['--auto']), null);
   assert.equal(maxLegsFlag(['--iterations=0']), null);
   assert.equal(maxLegsFlag(['--iterations=junk']), null);
+  assert.equal(loopLimits(['--auto', '--duration=1.5h']).budgetSeconds, 5400);
+  for (const flag of ['--iterations=junk', '--duration=soon']) assert.ok(loopLimits([flag]).problem, flag);
 });
 
 test('autopilot member leg drives unchecked work', async (t) => {
