@@ -1046,6 +1046,7 @@ function profileLabel(profile, name) {
 }
 
 function activeProfileName(credentials) {
+  if (credentials?.source_profile) return credentials.source_profile;
   if (agentClient.isAgentClientCredential(credentials)) return agentClient.profileNameForClient(credentials.client_id);
   return savedProfileName(credentials?.email);
 }
@@ -1220,18 +1221,12 @@ async function accountsCmd(argv = null) {
 function listAccountsCmd(options = {}) {
   const profiles = listProfiles();
   const current = loadCredentials();
-  const currentUid = current?.user_id;
-  const envProfile = process.env.ATRIS_PROFILE;
-  const sessionProfile = getSessionProfile();
+  const activeName = activeProfileName(current);
   const scopeKind = options.global ? 'global' : 'workspace';
 
   const rows = profiles.map((name) => {
     const profile = loadProfile(name);
-    const email = profile?.email || 'unknown';
-    const isActive = profile?.user_id === currentUid
-      || name === envProfile
-      || name === sessionProfile;
-    return { name, email, active: Boolean(isActive) };
+    return { name, email: profile?.email || 'unknown', active: name === activeName };
   });
 
   const visible = options.global ? rows : rows.filter((row) => row.active);

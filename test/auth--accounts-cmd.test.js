@@ -116,6 +116,11 @@ test('workspace scope reports only the active account while counting all profile
   assert.equal(payload.scope, 'workspace');
   assert.equal(payload.total_profiles, 2);
   assert.deepStrictEqual(payload.accounts, [{ name: 'alice', email: 'alice@example.com', active: true }]);
+  // ATRIS_PROFILE beats this terminal's own pick, so only bob is in use.
+  Object.assign(process.env, { TERM_SESSION_ID: 'tab', ATRIS_PROFILE: 'bob' });
+  require('../utils/auth').setSessionProfile('alice');
+  const pinned = JSON.parse((await runAccounts(['--json'])).logs.join(''));
+  assert.deepStrictEqual(pinned.accounts, [{ name: 'bob', email: 'bob@example.com', active: true }]);
 });
 
 test('workspace text listing marks the active account and counts hidden profiles', async (t) => {
