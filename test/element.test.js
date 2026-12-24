@@ -10,6 +10,7 @@ const room = require('../lib/feed-room');
 const decisionFeed = require('../commands/decision-feed');
 const element = require('../commands/element');
 const ops = require('../lib/element-ops');
+const sched = require('../lib/element-schedules');
 const { knownCommands } = require('../lib/known-commands');
 const { project } = require('./helpers/feed-project');
 
@@ -545,6 +546,11 @@ test('element repeating message schedules fire on due clock ticks and never doub
   await captureRun(['schedule', 'add', '--id', 'inbox', '--every', '1h', '--to', 'scout', '--now', tDue, 'Read the inbox'], { cwd: ctx.root, env: ctx.env });
   const both = await captureRun(['schedule', 'tick', '--now', '2026-11-23T15:00:00Z', '--json'], { cwd: ctx.root, env: ctx.env });
   assert.equal(JSON.parse(both.stdout).count, 2);
+
+  // A run that came late does not swallow the next one in the same clock hour.
+  const late = (now) => sched.tickSchedules(ctx.root, { nowMs: Date.parse(now), env: ctx.env }).fired.find((f) => f.id === 'late').run_count;
+  sched.addSchedule(ctx.root, { id: 'late', every: '1h', to: 'scout', message: 'Sweep up', nowMs: Date.parse('2026-11-23T09:59:00Z') });
+  assert.deepEqual([late('2026-11-23T11:30:00Z'), late('2026-11-23T11:59:30Z')], [1, 2]);
 });
 
 test('Element review pages by one or three and never acts on piped input', async t => {
