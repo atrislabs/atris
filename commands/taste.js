@@ -127,7 +127,7 @@ function listVerdicts(rest, { root, stdout }) {
   }
   // the matcher drops short and common words, so the lines below name only the words it compared
   const compared = keywords(words.join(' '));
-  const skipped = words.join(' ').toLowerCase().split(/[^a-z0-9]+/).filter((word) => word && !compared.includes(word));
+  const skipped = words.join(' ').normalize('NFC').toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => word && !compared.includes(word));
   const note = `${skipped.length ? `not compared, as too short or too common: ${[...new Set(skipped)].join(', ')}.\n` : ''}${dropped}`;
   if (!compared.length) throw new Error(`nothing in "${words.join(' ')}" can be compared; list reads words of three letters or more and skips common ones like the and with`);
   const all = listTaste({ root, scope });

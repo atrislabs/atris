@@ -518,6 +518,8 @@ test('taste show, list with words and open read back what is recorded and say so
     for (const n of ['one', 'two', 'three', 'four', 'five']) addTaste({ verdict: 'keep', subject: `Headline ${n}`, why: 'x', added: '2026-12-11', root });
     assert.equal(run('list', 'headline'), 0);
     assert.match(out.text, /6 of 7 verdicts found/);
+    addTaste({ verdict: 'kill', subject: 'Крупные кнопки', why: 'x', added: '2026-12-11', root: path.join(root, 'ru') });
+    assert.equal(matchTaste({ briefText: 'кнопки', root: path.join(root, 'ru') })[0].slug, 'крупные-кнопки');
     const store = path.join(root, 'atris', 'taste.json');
     fs.writeFileSync(store, JSON.stringify({ ...JSON.parse(fs.readFileSync(store, 'utf8')), half: { verdict: 'keep' } }));
     assert.equal(run('list', 'ui', 'colour'), 0);
