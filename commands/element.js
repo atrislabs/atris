@@ -131,9 +131,16 @@ function pickFocusCard(cards = [], { preferDecision = true } = {}) {
 }
 
 function focusPayload(root, { filter = 'all', env = process.env, preferDecision = true } = {}) {
-  const listed = feed.listCards(root, { filter, limit: 25, env });
-  const chats = listed.cards.filter(isChat).map((c) => ({ id: c.id, title: c.title, ask: c.body }));
-  const cards = listed.cards.filter((c) => !isChat(c));
+  // A note the person passed is read: it stays in the feed list, not in front of them.
+  const read = (c) => room.isNoteId(c.id) && c.seen && !c.needs_decision;
+  let listed = null;
+  const chats = [];
+  let cards = [];
+  do {
+    listed = feed.listCards(root, { filter, limit: 25, cursor: listed && listed.next_cursor, env });
+    chats.push(...listed.cards.filter(isChat).map((c) => ({ id: c.id, title: c.title, ask: c.body })));
+    cards = listed.cards.filter((c) => !isChat(c) && !read(c));
+  } while (!cards.length && listed.next_cursor);
   const focus = pickFocusCard(cards, { preferDecision });
   const remaining = Math.max(0, cards.length - (focus ? 1 : 0));
   const actions = !focus
@@ -567,6 +574,12 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
           return 0;
         }
         cardId = out.focus.id;
+      }
+      const viewer = feed.viewerOf(env);
+      if (room.isNoteId(cardId) && !viewer.agent && !feed.readCard(root, cardId, { env }).needs_decision) {
+        room.markHidden(root, cardId, viewer.person, { seen: true });
+        console.log(json ? JSON.stringify({ version: feed.FEED_VERSION, passed: 1, skipped: [] }, null, 2) : 'passed 1.');
+        return 0;
       }
       return decisionFeed.run(['pass', cardId, ...forwardedFlags], { cwd, env, deps });
     }

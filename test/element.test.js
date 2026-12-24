@@ -666,8 +666,12 @@ test('a finished result that asks something is answered on its own card and then
   const opts = { cwd: ctx.root, env: ctx.env, deps: ctx.deps };
   await captureRun(['result', 'Customers can resume their orders.', '--project', 'store', '--as', 'writer', '--decision', 'Open it to everyone?'], opts);
   const { focus } = element.focusPayload(ctx.root, { env: ctx.env });
+  const note = room.say(ctx.root, { text: 'The shop sign went up', env: ctx.env, deps: ctx.deps }).card.id;
+  assert.equal((await captureRun(['pass', note], opts)).stdout, 'passed 1.');
   const shown = await captureRun(['next'], opts);
   assert.match(shown.stdout, /asks: Open it to everyone\?[^]*element reply post:/);
   assert.equal((await captureRun(['talk', 'Yes, open it'], opts)).code, 0);
   assert.deepEqual([focus.needs_decision, element.focusPayload(ctx.root, { env: ctx.env }).focus.needs_decision, feed.readCard(ctx.root, focus.id).needs_decision], [true, false, false]);
+  await captureRun(['pass'], opts);
+  assert.equal(element.focusPayload(ctx.root, { env: ctx.env }).focus, null, 'passed notes do not come back');
 });
