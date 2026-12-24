@@ -2084,9 +2084,10 @@ function renderMarkdownLine(state, line, options = {}) {
 // state machine (bold/code style as delimiters close), so chat feels
 // immediate. Structure-shaped lines (tables, fences, headers, bullets,
 // quotes) buffer to the line boundary and render as blocks, because they
-// cannot be styled until the whole line exists. The first character of each
+// cannot be styled until the whole line exists. Indented lines are often one
+// of these inside a list, so they buffer too. The first character of each
 // line decides which lane the line takes.
-const MARKDOWN_BLOCK_LINE_START = new Set(['|', '#', '`', '>', '-', '*']);
+const MARKDOWN_BLOCK_LINE_START = new Set(['|', '#', '`', '>', '-', '*', ' ', '\t']);
 
 function renderStreamingMarkdown(state, text, options = {}) {
   ensureMarkdownState(state);

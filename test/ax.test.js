@@ -1153,6 +1153,7 @@ test('ax streaming markdown renders headers, tables, fences, and bullets', () =>
   assert.doesNotMatch(out, /\|---\|/);
   assert.match(out, /  const x = 1;/);
   assert.doesNotMatch(out, /```/);
+  assert.equal(shownReply('1. Run:\n   ```js\n   a**2 * b**2 + `c`\n   ```\n   - next\n'), '● 1. Run:\njs\n     a**2 * b**2 + `c`\n   • next\n');
 });
 
 test('ax renders connector result when no text delta was emitted', () => {
