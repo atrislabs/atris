@@ -15,6 +15,7 @@ test('parseInboxItems reads items and getNextInboxId continues the sequence (LF)
   assert.equal(parseInboxItems(LF).length, 1);
   assert.equal(parseInboxItems(LF)[0].id, 1);
   assert.equal(getNextInboxId(LF), 2);
+  assert.match(addInboxItemToContent('## Inbox\n\n- call the bank\n\n---\n', 1, 'x'), /- \*\*I1:\*\* x\n- call the bank\n\n---/);
 });
 
 test('addInboxItemToContent prepends the new item and keeps one Inbox section (LF)', () => {
