@@ -256,15 +256,16 @@ test('agents command: uploads agent_check events and resolves a finding that is 
   const root = tmp('sa-up-');
   write(root, '.claude/settings.json', JSON.stringify({ permissions: { allow: ['Bash(*)'] } }));
   write(root, '.mcp.json', JSON.stringify({ mcpServers: { a: { command: 'npx', args: ['-y', 'some-mcp'] } } }));
+  write(home, '.codex/config.toml', 'approval_policy = "never"\n'); // the second run has no --home, so this one stays open
   const env = { ...process.env, HOME: home, ATRIS_SENTINEL_UPLOAD: '1' };
   try {
-    const first = await capture(() => powers.agentsCommand([root], { token: 'tok', base: srv.api, env, homeDir: home }));
+    const first = await capture(() => powers.agentsCommand([root, '--home'], { token: 'tok', base: srv.api, env, homeDir: home }));
     assert.strictEqual(first.code, 1);
     assertVoice(first.out);
     const post = srv.calls.find((c) => c.url === '/api/sentinel/events');
     assert.ok(post, 'events were posted');
     assert.strictEqual(post.headers.authorization, 'Bearer tok');
-    assert.strictEqual(post.json.events.length, 2);
+    assert.strictEqual(post.json.events.length, 3);
     post.json.events.forEach(assertContractEvent);
     assert.ok(post.json.events.every((e) => e.kind === 'agent_check' && e.status === 'open' && e.repo === path.basename(root)));
     const shellFp = post.json.events.find((e) => /any shell command/.test(e.title)).fingerprint;

@@ -128,9 +128,13 @@ async function runAgents(root, { home = false, upload = true, deps = {} } = {}) 
   const homeDir = deps.homeDir || process.env.HOME || require('os').homedir();
   const result = agents.runAgentCheck(root, { home, homeDir });
   const evs = agents.toEvents(result, { repo: deps.repo });
+  // A run without --home does not look in the home folder. What an earlier
+  // run found there is not gone, only not looked at.
+  const meta = new Map(result.findings.map((f) => [f.fingerprint, { scope: f.scope }]));
+  const hold = (fp, prev) => !home && prev.scope === 'home';
   let res;
   try {
-    res = await events.reportFindings(root, 'agent_check', evs, { token: upload ? tokenFor(deps) : '', base: deps.base, env: deps.env || process.env, upload });
+    res = await events.reportFindings(root, 'agent_check', evs, { token: upload ? tokenFor(deps) : '', base: deps.base, env: deps.env || process.env, upload, hold, meta });
   } catch (e) { res = { ok: false, reason: e.message }; }
   const record = addToRecord(root, (rec, o) => rec.entryFromAgents(root, result, o), deps);
   return { result, events: evs, upload: res, record };
