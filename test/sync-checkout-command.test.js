@@ -236,6 +236,7 @@ test('--backup saves unstaged and staged edits as a patch, then syncs', () => {
     const { seed, checkout } = createRepos();
     fs.writeFileSync(path.join(checkout, 'tracked.txt'), staged ? 'staged\n' : 'unstaged\n');
     if (staged) git(checkout, 'add', 'tracked.txt');
+    git(checkout, 'config', 'diff.noprefix', String(staged));
     pushSeedCommit(seed, 'second\n', 'second');
 
     const { code, lines } = runCommand(['--backup'], checkout);

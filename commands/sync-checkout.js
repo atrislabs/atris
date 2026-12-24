@@ -53,8 +53,10 @@ function writeBackup(cwd) {
 
   // Diff against HEAD so staged and unstaged edits land in one patch. Git
   // writes the file itself, so the bytes are exact even for odd encodings.
+  // The a/ b/ prefixes are spelled out: 'git apply' needs them, and a person's
+  // diff.noprefix setting would drop them.
   const diffResult = runGit(
-    ['diff', 'HEAD', '--binary', '--no-color', '--no-ext-diff', `--output=${patchPath}`],
+    ['diff', 'HEAD', '--binary', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', `--output=${patchPath}`],
     cwd
   );
   const written = diffResult.status === 0 && fs.existsSync(patchPath) && fs.statSync(patchPath).size > 0;
