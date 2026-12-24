@@ -18,6 +18,8 @@ test('scanLine flags real high-severity secrets', () => {
   assert.equal(scanLine('OPENAI="sk-T7qP2mN8vR4tL6zX9cB3sD5fH1jK0wE2aG9R6tV5"')[0].rule, 'openai-key');
   assert.equal(scanLine('-----BEGIN RSA PRIVATE KEY-----')[0].sev, 'critical');
   assert.equal(scanLine('const clientSecret = "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE";')[0].rule, 'assigned-secret');
+  assert.equal(scanLine('"api_key": "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE"')[0].rule, 'assigned-secret');
+  assert.equal(scanLine('MY_API_KEY = "9qR4xZ7nP2mV8sT5kL0bC3dF6hJ1wE"')[0].rule, 'assigned-secret');
   // an html tag, or a placeholder earlier on the line, does not hide a real key
   assert.equal(scanLine('<p>AKIA4F7D9Q2L8W6R3P5S</p>')[0].rule, 'aws-access-key-id');
   assert.equal(scanLine('use("AKIAAAAAAAAAAAAAAAAA", "AKIA4F7D9Q2L8W6R3P5S")')[0].rule, 'aws-access-key-id');
