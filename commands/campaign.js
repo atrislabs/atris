@@ -825,7 +825,9 @@ async function cmdAnswer(args, ctx) {
 }
 
 const cmdPause = simpleEvent('paused', () => ({ data: {} }), () => 'paused');
-const cmdResume = simpleEvent('resumed', () => ({ data: {} }), () => 'resumed');
+const cmdResume = simpleEvent('resumed', (args, words, view) => (view.state === 'done'
+  ? { error: `${view.id} is finished (${view.stop_reason.replace(/_/g, ' ')}), so it cannot be resumed. Start a new one: atris campaign "<goal>"` }
+  : { data: {} }), () => 'resumed');
 const cmdStop = simpleEvent('stopped', () => ({ data: {} }), () => 'stopped');
 
 const cmdEvent = (args, ctx) => {

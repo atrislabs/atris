@@ -164,6 +164,7 @@ test('pause, resume, and stop; the list puts what needs you first', async () => 
   assert.ok(list.out.indexOf('Second') < list.out.indexOf('Ship campaigns'), list.out);
   assert.match(list.out, /Second  \(cmp-two\)\n  needs you .*\n  next: plan and run the next missions/);
   await run(store, ['stop', 'cmp-ship']);
+  assert.match((await run(store, ['resume', 'cmp-ship'])).err, /cannot be resumed/);
   assert.equal(getCampaign(store, 'cmp-ship').stop_reason, 'stopped');
 });
 
