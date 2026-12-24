@@ -961,7 +961,7 @@ test('runDispatchFlight uses HEAD when no remote mainline is known', async () =>
 
 test('fleet landings ship with an explicit master target, never the launcher branch base', () => {
   const args = fleet.fleetShipArgs(
-    { task: { display_id: 'F-9', title: 'fix the thing. Done: x.' }, engine: 'cursor' },
+    { task: { display_id: 'F-9', title: 'fix lib/thing.js at last. Done: x.' }, engine: 'cursor' },
     'node --test test/a.test.js',
     'origin/master'
   );
@@ -969,7 +969,7 @@ test('fleet landings ship with an explicit master target, never the launcher bra
   assert.ok(target > -1, 'ship args must carry --target');
   assert.equal(args[target + 1], 'origin/master');
   assert.ok(args.includes('--merge'));
-  assert.ok(args.join(' ').includes('(F-9, built by cursor)'));
+  assert.ok(args.join(' ').includes('fix lib/thing.js at last (F-9, built by cursor)'));
 });
 
 test('headTail keeps MODULE_NOT_FOUND head with a stack tail', () => {
