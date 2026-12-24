@@ -1762,6 +1762,7 @@ test('daily tick expires missions parked for a week, keeps fresh and running one
     assert.equal(map.get('mission-old-paused').status, 'stopped');
     assert.match(map.get('mission-old-paused').stop_reason, /expired after 48\+ idle hours/);
     assert.match(map.get('mission-old-paused').stop_reason, /revive with: atris mission tick/);
+    assert.equal(JSON.parse(runCli(['mission', 'tick', 'mission-old-paused', '--json', '--full'], repo).stdout).mission.status, 'running');
     assert.equal(map.get('mission-old-auth').status, 'paused');
     assert.equal(map.get('mission-old-auth').stop_reason, 'auth-required');
     assert.equal(map.get('mission-old-running').status, 'running');

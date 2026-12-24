@@ -10760,7 +10760,8 @@ function tickMission(args) {
       assertMissionVerifier(normalizedOverride, asJson);
     }
 
-    if (['complete', 'stopped'].includes(mission.status)) {
+    const expired = missionExpired(mission);
+    if (['complete', 'stopped'].includes(mission.status) && !expired) {
       const { mission: saved } = saveMission({ ...mission, next_action: 'mission is closed' }, process.cwd(), 'mission_tick_skipped', { reason: mission.status });
       printJsonOrText({ ok: true, action: 'tick_skipped', mission: saved }, [`Skipped ${mission.id}: ${mission.status}`], asJson);
       return;
@@ -10778,7 +10779,7 @@ function tickMission(args) {
     }
     if (returnIfCodexNativeGoalNotStarted(mission, asJson, nativeGoalOptions)) return;
 
-    if (mission.status === 'paused') {
+    if (mission.status === 'paused' || expired) {
       // Resume exactly like `mission run` does (see runMission): re-open the full
       // budget window from now BEFORE the budget check below reads it. Without this,
       // a spend-full-budget mission whose original window already elapsed, resumed
@@ -10790,6 +10791,7 @@ function tickMission(args) {
         status: 'running',
         paused_at: null,
         resumed_at: stampIso(),
+        stopped_at: null,
         stop_reason: null,
       }, process.cwd(), 'mission_tick_resumed', { reason: 'operator-resume-via-tick' }).mission;
     }
@@ -11256,6 +11258,7 @@ function stopMission(args) {
 // recorded driver died, anything touched recently never is, and a tick on an
 // expired id revives it.
 const MISSION_IDLE_EXPIRY_DAYS = 7;
+const missionExpired = (mission) => mission.status === 'stopped' && String(mission.stop_reason || '').startsWith('expired after ');
 const EXPIRABLE_STATUSES = new Set(['paused', 'planning', 'ready']);
 
 function missionHeldForHumanBlockingPause(mission, status) {
