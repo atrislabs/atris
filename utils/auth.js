@@ -385,6 +385,18 @@ function profileNameFromEmail(email) {
   return name || null; // Guard against emails like "@domain.com"
 }
 
+// The file a login is saved under: "alex", or "alex-other-org" when another
+// address (alex@example.com) already holds the short name.
+function savedProfileName(email) {
+  const name = profileNameFromEmail(email);
+  if (!name) return null;
+  const address = email.toLowerCase();
+  const full = address.replace(/[^a-z0-9_-]/g, '-');
+  const holder = loadProfile(name)?.email;
+  const takenByOther = holder && holder.toLowerCase() !== address;
+  return takenByOther || loadProfile(full)?.email?.toLowerCase() === address ? full : name;
+}
+
 function runningUnderTest() {
   if (process.env.NODE_TEST_CONTEXT) return true;
   if ((process.execArgv || []).includes('--test')) return true;
@@ -478,7 +490,7 @@ function deleteProfile(name) {
 }
 
 function autoSaveProfile(credentials) {
-  const name = profileNameFromEmail(credentials?.email);
+  const name = savedProfileName(credentials?.email);
   if (name) {
     saveProfile(name, credentials);
   }
@@ -1041,6 +1053,7 @@ module.exports = {
   listProfiles,
   deleteProfile,
   profileNameFromEmail,
+  savedProfileName,
   // Per-terminal sessions
   getTerminalSessionId,
   getSessionsDir,

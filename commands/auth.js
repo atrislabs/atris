@@ -1,4 +1,4 @@
-const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, profileNameFromEmail, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
+const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, savedProfileName, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
 const { getAppBaseUrl, getApiBaseUrl, apiRequestJson } = require('../utils/api');
 const { isNonInteractive, wantsJson } = require('../lib/noninteractive');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
@@ -531,7 +531,7 @@ function keepHumanLoginAsProfile(nextClientId) {
       return stored.client_id === nextClientId ? null : preserveAgentClientLogin();
     }
     if (!stored || !stored.token) return null;
-    const name = profileNameFromEmail(stored.email);
+    const name = savedProfileName(stored.email);
     if (!name) return null;
     if (!loadProfile(name)) saveProfile(name, stored);
     return name;
@@ -718,7 +718,7 @@ async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet
     console.log(JSON.stringify({ ok: true, logged_in: true, email, user_id: payload.user_id || null, provider: payload.provider || 'atris', next: 'atris whoami --json' }, null, 2));
     return 0;
   }
-  const name = profileNameFromEmail(email);
+  const name = savedProfileName(email);
   console.log(`\n✓ Signed in as ${email || 'unknown'}${name ? ` (profile: ${name})` : ''}`);
   await displayAccountSummary(apiRequestJson);
   return 0;
@@ -934,7 +934,7 @@ function logoutAtris() {
   }
 
   const profiles = listProfiles();
-  const currentName = profileNameFromEmail(credentials?.email);
+  const currentName = savedProfileName(credentials?.email);
 
   deleteCredentials();
   console.log(`✓ Signed out from ${credentials.email || (credentials.client_id ? `agent client ${credentials.client_id}` : 'current account')}`);
@@ -1047,7 +1047,7 @@ function profileLabel(profile, name) {
 
 function activeProfileName(credentials) {
   if (agentClient.isAgentClientCredential(credentials)) return agentClient.profileNameForClient(credentials.client_id);
-  return profileNameFromEmail(credentials?.email);
+  return savedProfileName(credentials?.email);
 }
 
 // Overwrite credentials.json with a profile. An agent client login there is
@@ -1197,7 +1197,7 @@ async function accountsCmd(argv = null) {
     deleteProfile(match);
     // If this was the active account, clear credentials
     const current = loadCredentials();
-    if (current && profileNameFromEmail(current.email) === match) {
+    if (current && savedProfileName(current.email) === match) {
       deleteCredentials();
       const remaining = listProfiles();
       if (remaining.length > 0) {

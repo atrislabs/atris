@@ -87,6 +87,8 @@ test('performTokenRefresh without a profile still writes credentials.json', asyn
   const result = await auth.performTokenRefresh(creds, fakeApi);
   assert.equal(result.ok, true);
   assert.equal(readJson(globalPath).token, 'new-token');
+  auth.saveCredentials('t2', 'r2', 'keshav@other.org', 'user-2', 'google');
+  assert.deepEqual(['keshav', 'keshav-other-org'].map((name) => auth.loadProfile(name)?.token), ['new-token', 't2']);
 });
 
 test('refreshAccessToken sends refresh_token and omits the google provider hint for app JWTs', async () => {
