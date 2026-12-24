@@ -480,6 +480,9 @@ test('audit regressions: no fleet/swarm recursion, startSwarm failure stops natu
   fs.writeFileSync(path.join(root, 'lib', 'a.js'), 'module.exports = "mutated";\n');
   execFileSync('git', ['add', 'lib/a.js'], { cwd: root });
   execFileSync('git', ['commit', '-q', '-m', 'mutate a'], { cwd: root });
+  fs.writeFileSync(path.join(root, 'lib', 'b.js'), 'module.exports = "unsaved";\n');
+  assert.match((await freezeModules(root, ['lib/b.js'], { home })).error, /commit lib\/b\.js first/);
+  execFileSync('git', ['checkout', '-q', 'lib/b.js'], { cwd: root });
   assert.equal((await freezeModules(root, ['lib/b.js'], { dryRun: false, home })).ok, true);
   const check = await freezeModules(root, [], { check: true, home });
   assert.equal(check.ok, false);
