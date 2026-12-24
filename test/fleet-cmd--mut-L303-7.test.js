@@ -45,7 +45,9 @@ test('watch prints posts arriving after the previously seen post', async () => {
         let body = {};
         if (options.path.endsWith('/members')) body = { members: [], count: 0 };
         else if (options.path.includes('/posts?')) {
-          body = { posts: boardReads++ === 0 ? [oldPost] : [newPost, oldPost] };
+          const burst = Array.from({ length: 8 }, (_, i) => ({ ...newPost, post_id: `p${i}`, content: `burst-${i}` }));
+          const board = boardReads++ === 0 ? [oldPost] : [newPost, ...burst, oldPost];
+          body = { posts: board.slice(0, Number(options.path.match(/limit=(\d+)/)[1])) };
         } else if (options.path !== '/api/health') throw new Error('unexpected request');
         res.emit('data', JSON.stringify(body));
         res.emit('end');
@@ -65,6 +67,7 @@ test('watch prints posts arriving after the previously seen post', async () => {
     const { fleet } = require('../commands/fleet');
     await fleet(['tail', '--global']);
     assert.equal(output.some(line => line.includes('arriving-update')), true);
+    assert.equal(output.filter(line => line.includes('burst-')).length, 8);
   } finally {
     for (const listener of process.listeners('SIGINT')) {
       if (!listeners.includes(listener)) process.removeListener('SIGINT', listener);

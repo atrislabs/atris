@@ -338,16 +338,15 @@ async function fleetTail(state, intervalSec = 10) {
 
   const poll = async () => {
     try {
-      const res = await request('GET', `${hubUrl}/api/${hubId}/channels/general/posts?limit=5`, null, h);
+      // enough that a whole team posting between two polls is not cut short
+      const res = await request('GET', `${hubUrl}/api/${hubId}/channels/general/posts?limit=100`, null, h);
       const posts = res.data?.posts || [];
 
       if (posts.length > 0 && posts[0].post_id !== lastPostId) {
         // Show new posts (reverse to show oldest first)
+        const lastSeen = posts.findIndex((p) => p.post_id === lastPostId);
         const newPosts = lastPostId
-          ? posts.filter(p => {
-              // Show posts newer than last seen
-              return !lastPostId || new Date(p.created_at) > new Date(posts.find(x => x.post_id === lastPostId)?.created_at || 0);
-            }).reverse()
+          ? posts.slice(0, lastSeen < 0 ? posts.length : lastSeen).reverse()
           : [posts[0]]; // First poll, just show latest
 
         for (const p of newPosts) {
