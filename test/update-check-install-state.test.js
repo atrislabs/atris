@@ -137,3 +137,11 @@ test('auto update can be forced or disabled with ATRIS_AUTO_UPDATE', () => {
     cleanupTempDir(dir);
   }
 });
+
+test('a damaged update note starts one background install, not one per command', () => {
+  const note = path.join(require('../lib/state-home').stateHome(), '.atris', '.update-check');
+  fs.mkdirSync(path.dirname(note), { recursive: true });
+  fs.writeFileSync(note, '{"lastCheck":');
+  const start = () => autoUpdate({ installed: '1.0.0', latest: '2.0.0', needsUpdate: true }, { env: { ATRIS_AUTO_UPDATE: '1' }, spawn: () => ({}), log() {} });
+  assert.deepEqual([start(), start()], [true, false]);
+});

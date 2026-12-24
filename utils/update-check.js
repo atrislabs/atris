@@ -46,45 +46,28 @@ function getCacheData() {
 }
 
 /**
- * Save update check result to ~/.atris/.update-check cache file.
- * @param {string} latestVersion - The latest version from npm
+ * Add to ~/.atris/.update-check. Two commands writing at once can leave the file
+ * damaged. It is only a note, so start it over: while it stayed unreadable,
+ * every command would check npm and start another install.
+ * @param {Object} fields - What to remember
  */
-function saveCacheData(latestVersion) {
+function saveCacheFields(fields) {
   try {
-    // Ensure ~/.atris/ exists
-    if (!fs.existsSync(ATRIS_DIR)) {
-      fs.mkdirSync(ATRIS_DIR, { recursive: true });
-    }
-    const existing = fs.existsSync(CACHE_FILE)
-      ? JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-      : {};
-    const data = {
-      ...existing,
-      lastCheck: new Date().toISOString(),
-      latestVersion: latestVersion,
-    };
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(data, null, 2));
+    fs.mkdirSync(ATRIS_DIR, { recursive: true });
+    let existing = {};
+    try { existing = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8')); } catch {}
+    fs.writeFileSync(CACHE_FILE, JSON.stringify({ ...existing, ...fields }, null, 2));
   } catch (error) {
     // Ignore cache write errors
   }
 }
 
+function saveCacheData(latestVersion) {
+  saveCacheFields({ lastCheck: new Date().toISOString(), latestVersion });
+}
+
 function markAutoUpdateStarted(latestVersion) {
-  try {
-    if (!fs.existsSync(ATRIS_DIR)) {
-      fs.mkdirSync(ATRIS_DIR, { recursive: true });
-    }
-    const existing = fs.existsSync(CACHE_FILE)
-      ? JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'))
-      : {};
-    fs.writeFileSync(CACHE_FILE, JSON.stringify({
-      ...existing,
-      lastAutoUpdate: new Date().toISOString(),
-      lastAutoUpdateVersion: latestVersion,
-    }, null, 2));
-  } catch (error) {
-    // Ignore cache write errors
-  }
+  saveCacheFields({ lastAutoUpdate: new Date().toISOString(), lastAutoUpdateVersion: latestVersion });
 }
 
 function autoUpdateRecentlyStarted(latestVersion, now = new Date()) {
