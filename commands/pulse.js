@@ -4,7 +4,7 @@
 //
 //   atris pulse tick      run ONE self-improvement tick (what launchd calls)
 //   atris pulse status    liveness, reward sum, ghost-tick detection
-//   atris pulse install   write the tick script + install a launchd agent
+//   atris pulse install   write the tick script + install a launchd agent (cron on Linux)
 //   atris pulse uninstall remove the launchd agent
 //   atris pulse run       run N ticks in the foreground (manual / testing)
 //
@@ -41,8 +41,8 @@ Durable overnight self-improvement heartbeat.
 Commands:
   tick        Run one heartbeat tick
   status      Show liveness, reward, and ghost-tick detection
-  install     Install the launchd heartbeat
-  uninstall   Remove the launchd heartbeat
+  install     Install the heartbeat (launchd on a Mac, cron on Linux)
+  uninstall   Remove the heartbeat
   run         Run bounded ticks in the foreground
 
 Options:
@@ -733,9 +733,21 @@ function installCommand(args, root = process.cwd(), options = {}) {
   if (existing.status === 0 && legacyHad) commandSpawn('crontab', ['-'], { input: cleaned ? `${cleaned}\n` : '', encoding: 'utf8', timeout: 10000 });
   const uid = options.uid != null ? options.uid : process.getuid();
   commandSpawn('launchctl', ['bootout', `gui/${uid}/${label}`], { encoding: 'utf8', timeout: 10000 });
-  const apply = commandSpawn('launchctl', ['bootstrap', `gui/${uid}`, plistPath], { encoding: 'utf8', timeout: 10000 });
+  let apply = commandSpawn('launchctl', ['bootstrap', `gui/${uid}`, plistPath], { encoding: 'utf8', timeout: 10000 });
+  // No launchd on this computer (Linux): the crontab runs the same script.
+  const useCron = Boolean(apply.error && apply.error.code === 'ENOENT');
+  const crontabLine = useCron ? pulse.buildCrontabLine({ cron, scriptPath, marker: slot.marker }) : null;
+  if (useCron) {
+    // A table that could not be read is never written back: that would drop the person's other jobs.
+    const unread = existing.status !== 0 && !/no crontab|no such file/i.test(String(existing.stderr || ''));
+    apply = unread
+      ? { status: 1, stderr: existing.error && existing.error.code === 'ENOENT' ? 'this computer has no launchctl or crontab to run it' : 'the crontab could not be read' }
+      : commandSpawn('crontab', ['-'], { input: `${cleaned ? `${cleaned}\n` : ''}${crontabLine}\n`, encoding: 'utf8', timeout: 10000 });
+  }
+  // A job file that nothing loaded would make status say the heartbeat is set up.
+  if (useCron || apply.status !== 0) fs.rmSync(plistPath, { force: true });
   const expiryBreadcrumbCleared = apply.status === 0 && clearPulseExpiryBreadcrumb(root);
-  const cadenceMapping = pulse.launchIntervalFromCadence({ cron });
+  const cadenceMapping = useCron ? { fallback: false } : pulse.launchIntervalFromCadence({ cron });
   // Tests pass their own spawnSync and never get a real caffeinate unless they ask.
   const wantsKeepAwake = apply.status === 0 && process.platform === 'darwin' && !hasFlag(args, '--no-keep-awake')
     && (!options.spawnSync || options.holdKeepAwake);
@@ -750,7 +762,7 @@ function installCommand(args, root = process.cwd(), options = {}) {
     legacy_migrated: slot.legacyMatches,
     label,
     plist_path: plistPath,
-    crontab_line: null,
+    crontab_line: apply.status === 0 ? crontabLine : null,
     removed_legacy_crontab: legacyHad,
     cadence_fallback: cadenceMapping.fallback,
     cadence: cron,
@@ -768,16 +780,15 @@ function installCommand(args, root = process.cwd(), options = {}) {
   if (!asJson) {
     if (apply.status === 0) {
       writeOutput([
-        `pulse installed. launchd heartbeat fires '${cron}' against ${root}.`,
-        `label: ${label}`,
-        `plist: ${plistPath}`,
+        `pulse installed. ${useCron ? 'cron' : 'launchd'} heartbeat fires '${cron}' against ${root}.`,
+        ...(useCron ? [`crontab: ${crontabLine}`] : [`label: ${label}`, `plist: ${plistPath}`]),
         `script: ${scriptPath}`,
         cadenceMapping.fallback ? `cadence '${cron}' is not directly mappable; using 3600 seconds.` : '',
         `auto-expires in ${expiry.hours ? `${expiry.hours} hours` : `${expiry.days} days`}. stop early: atris pulse uninstall`,
         ...(keepAwake ? [`keeps this Mac awake until then (lid open); atris pulse uninstall lets it sleep.`] : []),
       ].filter(Boolean).join('\n') + '\n');
     } else {
-      writeOutput(`pulse install failed to bootstrap ${label}: ${apply.stderr || apply.status}\nplist: ${plistPath}\n`);
+      writeOutput(`pulse install failed${useCron ? '' : ` to bootstrap ${label}`}: ${apply.stderr || apply.status}\n`);
     }
   }
   return emit(out, asJson);

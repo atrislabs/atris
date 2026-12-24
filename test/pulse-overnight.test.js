@@ -67,3 +67,18 @@ test('install --no-autopilot bakes it into every tick of the heartbeat script', 
   const script = fs.readFileSync(out.script_path, 'utf8');
   assert.match(script, /pulse tick --json --no-autopilot/);
 });
+
+test('without launchd the heartbeat goes in the crontab, beside the jobs already there', (t) => {
+  const { root, home } = workspace(t);
+  let table = '5 4 * * * /home/me/backup.sh\n';
+  const spawnSync = (command, args, opts) => {
+    if (command !== 'crontab') return { status: null, error: { code: 'ENOENT' }, stdout: '', stderr: '' };
+    if (args[0] === '-') table = opts.input;
+    return { status: 0, stdout: table, stderr: '' };
+  };
+  const out = installCommand(['--cadence', '2h'], root, { homeDir: home, spawnSync, writeOutput: () => {} });
+  assert.equal(out.ok, true);
+  assert.equal(table, `5 4 * * * /home/me/backup.sh\n23 */2 * * * ${out.script_path} # ${out.marker}\n`);
+  assert.ok(!fs.existsSync(out.plist_path));
+  assert.match(fs.readFileSync(out.script_path, 'utf8'), /^#!\/bin\/bash\n/);
+});
