@@ -116,9 +116,11 @@ test('calendarCommand date rejects a missing, malformed, or impossible date befo
   }
 
   reset({ loggedIn: true });
-  const impossible = await run('date', '2026-13-45');
-  assert.strictEqual(impossible.exitCode, 1);
-  assert.strictEqual(impossible.stderr, 'Invalid date. Use YYYY-MM-DD.');
+  for (const day of ['2026-13-45', '2026-02-30']) {
+    const impossible = await run('date', day);
+    assert.strictEqual(impossible.exitCode, 1);
+    assert.strictEqual(impossible.stderr, 'Invalid date. Use YYYY-MM-DD.');
+  }
   assert.strictEqual(apiCalls.length, 0);
 });
 
