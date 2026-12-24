@@ -90,6 +90,8 @@ test('lib/member-core path, goals, frontmatter, log, jsonl, and receipt helpers 
     const fm = memberCore.parseFrontmatter(memberCore.readOptionalText(paths.memberFile));
     assert.equal(fm.name, 'builder');
     assert.equal(fm.role, 'Software Builder');
+    assert.deepEqual(memberCore.parseFrontmatter('---\nrole:\ndescription: >\n  writes the\n  letter\nskills:\n- a\n- b\n---'),
+      { role: '', description: 'writes the letter', skills: ['a', 'b'] });
 
     const jsonlFile = path.join(root, 'sample.jsonl');
     fs.writeFileSync(jsonlFile, '{"a":1}\nnot-json\n{"b":2}\n', 'utf8');
