@@ -347,4 +347,6 @@ test('orb choice appends to atris/now.md, not a stray root now.md', async (t) =>
   assert.ok(res.ok);
   assert.ok(fs.readFileSync(path.join(root, 'atris', 'now.md'), 'utf8').includes('orb: ship the fix'));
   assert.ok(!fs.existsSync(path.join(root, 'now.md')), 'no stray root now.md');
+  const { readOrbScorecard } = require('../lib/orb-scorecard');
+  assert.equal(readOrbScorecard(root, { now: Date.parse('2026-07-24T12:00:00Z') }).picks, 1);
 });
