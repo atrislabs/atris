@@ -411,6 +411,7 @@ function createWhileChild(cmd) {
     done,
     get running() { return running; },
     get exitCode() { return exitCode; },
+    get liveStream() { return liveStream; },
     startLiveStream,
     killProcessGroup,
   };
@@ -616,7 +617,8 @@ async function runWhileCapture(cmd, { cards = false, statsAvailable = false } = 
 
   restoreTty();
   await printSessionLine(childState.exitCode, cardsShown, statsAvailable);
-  replayCaptured(childState.chunks);
+  // After q the output already went by live; printing it again would double it.
+  if (!childState.liveStream) replayCaptured(childState.chunks);
   return childState.exitCode;
 }
 
