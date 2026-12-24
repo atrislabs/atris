@@ -2779,8 +2779,12 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
   }
 
   const ctx = await resolveComputerCommandContext(token, cloudOptions);
-  if (sub === 'run' && cloudOptions.businessSlug && !ctx?.workspaceId) {
+  // Without a business these commands act on the person's own computer. Never do
+  // that when they named a business, or stand in its folder, and it was not found.
+  const wanted = cloudOptions.businessSlug || cloudOptions.workspaceId || readBusinessBinding()?.slug;
+  if ((sub === 'run' && cloudOptions.businessSlug && !ctx?.workspaceId) || (wanted && !ctx && sub !== 'codeops')) {
     console.error('could not find the requested business computer.');
+    console.error(`nothing was run. looked for: ${wanted}`);
     process.exitCode = 1;
     return;
   }

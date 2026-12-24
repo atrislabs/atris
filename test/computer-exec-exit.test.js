@@ -10,6 +10,7 @@ for (const [scenario, messages, argv = ['exec', 'hello']] of [
   ['fallback-fails', ['Failed: chat failed', 'Fallback failed: proxy failed']],
   ['no-business', ['Failed: request failed']],
   ['no-business', ['Failed: request failed'], ['sleep']],
+  ['no-business', ['nothing was run. looked for: typo'], ['sleep', '--business', 'typo']],
   ['not-ready', ['Computer did not become ready in time.'], ['run', 'ls']],
   ['remote-exit-1', ['Exit: 1'], ['run', 'npm test']],
 ]) {
