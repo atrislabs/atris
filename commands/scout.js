@@ -19,8 +19,6 @@ const READ_ONLY_TOOLS = [
   'Bash(atris status:*)', 'Bash(atris task list:*)', 'Bash(atris mission status:*)',
 ].join(',');
 
-const MODELS = { haiku: 'haiku', sonnet: 'sonnet', opus: 'opus' };
-
 // Engines share one contract: argv to spawn, and how to read the answer back.
 // All run from the target dir; the prompt itself enforces read-only behavior
 // for engines that lack a tool allowlist (cursor). devin defaults to read-only.
@@ -97,24 +95,32 @@ async function scoutCommand(argv) {
   }
   const questions = [];
   let dir = process.cwd();
-  let model = MODELS.haiku;
+  let model = '';
   let engine = 'claude';
   let timeoutMs = 180000;
 
   while (args.length) {
-    const a = args.shift();
+    let a = args.shift();
+    const inline = /^(--[a-z]+)=([\s\S]*)$/.exec(a);
+    if (inline) { a = inline[1]; args.unshift(inline[2]); }
     if (a === '--dir') dir = path.resolve(args.shift() || '.');
-    else if (a === '--model') model = MODELS[args.shift()] || MODELS.haiku;
+    else if (a === '--model') {
+      try { model = require('../lib/model-names').normalizeRosterModel('claude', args.shift()); }
+      catch (error) { console.error(`✗ ${error.message}`); return 1; }
+    }
     else if (a === '--engine') {
       engine = args.shift() || 'claude';
       if (!ENGINES[engine]) { console.error(`✗ unknown engine "${engine}" (claude|cursor|devin|fast)`); return 1; }
     }
     else if (a === '--timeout') timeoutMs = (parseInt(args.shift(), 10) || 180) * 1000;
     else if (a === '--help' || a === '-h' || a === '--yes' || a === '-y') { /* handled above / proceed flag */ }
+    else if (/^--[a-z-]+$/.test(a)) { console.error(`✗ unknown option ${a}. see atris scout --help`); return 1; }
     else questions.push(a);
   }
 
   if (!questions.length) { showHelp(); return 1; }
+  if (model && engine !== 'claude') { console.error(`✗ --model picks a claude model, and ${engine} runs its own. leave one of them out.`); return 1; }
+  model = model || 'haiku';
 
   const label = engine === 'claude' ? model : engine;
   console.log(`\n  scouting with ${questions.length} ${label} agent${questions.length > 1 ? 's' : ''} in ${dir}\n`);

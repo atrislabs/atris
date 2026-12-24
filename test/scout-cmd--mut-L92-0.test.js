@@ -25,7 +25,8 @@ test('a scout with a successful nonempty answer returns success', async () => {
     const { scoutCommand } = require('../commands/scout');
     console.log = () => {};
     console.error = () => {};
-    const code = await scoutCommand(['--yes', '--engine', 'cursor', '--dir', root, 'Where is the widget?']);
+    const code = await scoutCommand(['--yes', '--engine=cursor', '--dir', root, 'Where is the widget?']);
+    assert.equal(await scoutCommand(['--yes', '--engine', 'cursor', '--model', 'opus', 'a question']), 1);
     assert.strictEqual(code, 0);
   } finally {
     resources.startEngineRun = start;
