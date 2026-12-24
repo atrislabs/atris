@@ -322,6 +322,14 @@ test('second run skips unchanged covered areas and keeps the unchanged old findi
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
 
+test('a file too large to read is named in the report', () => withHome(async () => {
+  const root = makeRepo();
+  fs.writeFileSync(path.join(root, 'lib', 'big.js'), `eval(input);\n${'//\n'.repeat(200000)}`);
+  execFileSync('git', ['add', '.'], { cwd: root });
+  const { dir } = await audit.runAudit({ root, profile: 'standard', runJobs: fakeEngines([]) });
+  assert.match(fs.readFileSync(path.join(dir, 'REPORT.md'), 'utf8'), /## Files left out\n\n.*\n\n- lib\/big\.js\n/);
+}));
+
 test('a tiny budget defers work honestly instead of thinning evidence', () => withHome(async () => {
   const root = makeRepo();
   try {

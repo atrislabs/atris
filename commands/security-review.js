@@ -553,7 +553,9 @@ function nothingToReadText(nothing, where) {
   const known = Object.keys(LANGUAGE_NAMES).filter((e) => exts.has(e)).map((e) => LANGUAGE_NAMES[e]);
   const langs = [...new Set([...known, ...[...exts].filter((e) => !LANGUAGE_NAMES[e]).sort()])];
   const lines = [''];
-  if (nothing.readable_files) {
+  if ((nothing.left_out || []).length) {
+    lines.push(`  nothing was reviewed at ${where}. ${joinWords(nothing.left_out.slice(0, 5))} ${nothing.left_out.length === 1 ? 'is' : 'are'} too large, a link or not plain text.`);
+  } else if (nothing.readable_files) {
     lines.push(`  nothing was reviewed at ${where}. none of its ${nothing.readable_files} code file${nothing.readable_files === 1 ? '' : 's'} has a place Sentinel checks for ways in (input, files, commands, logins, secrets, settings).`);
   } else {
     lines.push(`  nothing was reviewed: there is no code Sentinel can read at ${where}.`);
@@ -591,6 +593,8 @@ function renderAuditLanding({ dir, meta, records }) {
     }
     L.push('');
   }
+  const leftOut = meta.files_left_out || [];
+  const notRead = leftOut.length ? `  not read: ${joinWords([...leftOut.slice(0, 3), ...(leftOut.length > 3 ? [`${leftOut.length - 3} more`] : [])])}. too large, a link or not plain text` : '';
   if (meta.incomplete_reason === 'plan_only') {
     L.push(`  plan only. no AI tool was called. ${plural(cov.in_scope, 'part', 'parts')} of your code to read`);
     if (parts.length > 1) {
@@ -602,6 +606,7 @@ function renderAuditLanding({ dir, meta, records }) {
     L.push(`  a ${meta.profile} review may use up to ${meta.budget} AI tool calls${parts.length > 1 ? ` in total, shared by all ${parts.length} places` : ''}, ${verifyReserve} of them kept for double-checking`);
     if (hunters < 1) L.push('  that is too few to read anything. try --budget 8 or more');
     else L.push(needed <= hunters ? '  one review can read all of it' : `  about ${Math.ceil(needed / hunters)} reviews to read all of it. each one picks up where the last stopped`);
+    if (notRead) L.push(notRead);
     L.push('  to run it, give the same command without --plan');
     L.push(`  plan saved at: ${tildePath(path.join(dir, 'REPORT.md'))}`, '');
     return L.join('\n');
@@ -651,6 +656,7 @@ function renderAuditLanding({ dir, meta, records }) {
     const read = (cov.fresh || 0) + (cov.carried || 0);
     L.push(`  read ${read} of ${cov.in_scope} part${cov.in_scope === 1 ? '' : 's'} of your code${cov.carried ? ` (${cov.carried} unchanged since last time)` : ''}${left ? `. run atris sentinel again to read the other ${left}` : ''}`);
   }
+  if (notRead) L.push(notRead);
   const same = meta.engines.hunter === meta.engines.verifier;
   if (!nothing) L.push(`  ${same ? `${meta.engines.hunter} looked and double-checked, in separate sessions` : `${meta.engines.hunter} looked, ${meta.engines.verifier} double-checked`} · ${meta.invocations.used} of ${meta.budget} AI tool calls${meta.credits_used ? ` · ${meta.credits_used} credits used` : ''}`);
   if (meta.run_status === 'incomplete' && !nothing) L.push(`  stopped early: ${INCOMPLETE_WORDS[meta.incomplete_reason] || String(meta.incomplete_reason).replace(/_/g, ' ')}`);
