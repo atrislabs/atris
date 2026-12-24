@@ -1810,7 +1810,7 @@ function missionRunSummaryLines(mission, ranTicks, effectiveMaxTicks, finalRecei
   const checked = verifier
     ? missionVerifierCheckedText(verifier, mission, guard)
     : missionGuardBlockedText(guard)
-      || (pauseReason === 'no-progress'
+      || (pauseReason === 'no-progress' || pauseReason === 'stopped'
         ? `Run stopped: ${mission.stop_reason || 'no progress across consecutive ticks'}.`
         : pauseReason
           ? `Run paused: ${pauseReason}.`
@@ -10542,6 +10542,8 @@ function completeMissionRunPhase(context) {
       return;
     }
     if (context.handled) return;
+    // The person already stopped, paused, or completed it: their status and reason stand.
+    const halted = OPERATOR_HALT_STATUSES.has(String(mission.status || ''));
 
     // BCK-1324: no-progress is a clean, honest stop, the run did what it
     // could and correctly recognized there was nothing left to do. It is NOT
@@ -10575,7 +10577,7 @@ function completeMissionRunPhase(context) {
       appendMissionJudgmentCard(mission, ticks, cwd, noProgressReceipt);
       clearDirectRunCodexGoalRequestForMission(mission.id, cwd);
       appendMemberLog(mission.owner, 'Mission stopped: no progress', { mission: mission.objective, reason: noProgressReason });
-    } else if (pauseReason && !['complete', 'ready', 'max-wall-reached', 'budget-exhausted'].includes(pauseReason)) {
+    } else if (pauseReason && !halted && !['complete', 'ready', 'max-wall-reached', 'budget-exhausted'].includes(pauseReason)) {
       const lastTick = ticks[ticks.length - 1];
       const deadModel = pauseReason === 'model-unavailable' ? (lastTick && lastTick.model_unavailable) || null : null;
       const lastErrorReason = lastTick && lastTick.status === 'errored' ? lastTick.reason : null;
@@ -10600,7 +10602,7 @@ function completeMissionRunPhase(context) {
     // dispatch an engine to "fix" a mission that correctly stopped itself).
     // 'member-runs-elsewhere' is the same: the owner's own machine does the
     // work, so nothing here is broken and nothing local should "fix" it.
-    const blockerReason = ['no-progress', 'budget-exhausted', 'member-runs-elsewhere'].includes(pauseReason)
+    const blockerReason = halted || ['no-progress', 'budget-exhausted', 'member-runs-elsewhere'].includes(pauseReason)
       ? null
       : (pauseReason || mission.stop_reason || (mission.status === 'blocked' ? 'verifier-failed' : null));
     if (selfDrive && blockerReason) {

@@ -100,6 +100,15 @@ test('mission pause does not write a stop receipt', () => {
   }
 });
 
+test('a mission stopped while it runs stays stopped, with the reason given', () => {
+  const dir = makeTempDir();
+  initWorkspace(dir);
+  startMission(dir, 'stopped mid run', ['--mission-id', 'mid-run', '--runner', 'drill', '--verify', `node "${path.resolve(__dirname, '..', 'bin', 'atris.js')}" mission stop mid-run --reason enough`]);
+  const { mission } = JSON.parse(runCli(['mission', 'run', 'mid-run', '--max-ticks', '2', '--json'], { cwd: dir }).stdout);
+  cleanupTempDir(dir);
+  assert.deepEqual([mission.status, mission.stop_reason], ['stopped', 'enough']);
+});
+
 test('mission tick clears stale pause metadata after verifier passes', () => {
   const dir = makeTempDir();
   try {
