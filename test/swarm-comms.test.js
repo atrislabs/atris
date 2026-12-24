@@ -481,6 +481,7 @@ test('audit regressions: no fleet/swarm recursion, startSwarm failure stops natu
   execFileSync('git', ['add', 'lib/a.js'], { cwd: root });
   execFileSync('git', ['commit', '-q', '-m', 'mutate a'], { cwd: root });
   fs.writeFileSync(path.join(root, 'lib', 'b.js'), 'module.exports = "unsaved";\n');
+  assert.match((await freezeModules(root, ['lib/typo.js'], { home })).error, /no file or folder at lib\/typo\.js/);
   assert.match((await freezeModules(root, ['lib/b.js'], { home })).error, /commit lib\/b\.js first/);
   execFileSync('git', ['checkout', '-q', 'lib/b.js'], { cwd: root });
   assert.equal((await freezeModules(root, ['lib/b.js'], { dryRun: false, home })).ok, true);
