@@ -2422,6 +2422,7 @@ test('task import preserves markdown Review rows as review tasks', () => {
       '',
       '## Backlog',
       '',
+      '- [x] Already shipped',
       '## In Progress',
       '',
       '(Empty)',
