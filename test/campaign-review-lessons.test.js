@@ -132,6 +132,8 @@ test('historical exact notes are excluded while genuine text, spelling, dedup, o
   assert.deepEqual(learned.split('\n'), [first, phrase, variation, global], `actual next planning prompt:\n${prompt}`);
   assert.deepEqual(capped.split('\n'), [phrase, variation, global]);
   assert.ok(prompt.split('\n').includes(variation));
+  h.seed(localText, Array.from({ length: 40 }, (_, i) => `- shared lesson ${i}`).join('\n'));
+  assert.ok(readLessons(h.root, ID).split('\n').includes(first), 'shared lessons leave room for its own');
   assert.ok(prompt.split('\n').includes(phrase));
   assert.ok(!prompt.split('\n').includes(NOTE));
 });
