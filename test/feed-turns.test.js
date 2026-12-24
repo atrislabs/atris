@@ -64,12 +64,13 @@ test('turns seam: the request is written in full and the answer comes back as on
   assert.equal(request.disable_connector_tools, true);
   assert.deepEqual(request.body, { message: 'Say hello to the owner.', model: 'atris:fast', max_turns: 1, disable_connector_tools: true, max_output_tokens: 600 });
   assert.ok(Date.parse(request.expires_at) > Date.parse(request.created_at));
-  assert.deepEqual(turns.command(ctx.root, ['answer', request.id], { 'append-b64': b64('Hello there.') }).out, { ok: true, chars: 12 });
+  const bytes = Buffer.from('Héllo 👋');
+  for (const piece of [bytes.subarray(0, 2), bytes.subarray(2, 9), bytes.subarray(9)]) turns.command(ctx.root, ['answer', request.id], { 'append-b64': piece.toString('base64') });
   assert.deepEqual(turns.command(ctx.root, ['answer', request.id], { done: true }).out, { ok: true });
   const out = await running;
   assert.equal(out.ok, true);
-  assert.equal(out.text, 'Hello there.');
-  assert.deepEqual(pieces, ['Hello there.']);
+  assert.equal(out.text, 'Héllo 👋');
+  assert.deepEqual(pieces, ['Héllo 👋']);
   assert.deepEqual(fs.readdirSync(turns.turnsDir(ctx.root)).filter((n) => !n.startsWith('live')), [], 'request and answer removed');
 });
 
