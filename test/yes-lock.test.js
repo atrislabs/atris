@@ -148,6 +148,7 @@ test('yes lock: what each command touches, after options are skipped', () => {
   assert.match(a('npx', ['np']).refuse, /can run any command/);
   assert.deepEqual(a('curl', ['-X', 'POST', 'https://api.example.com']), { cats: [], refuse: null }, 'a direct call to an API is not one of the named commands');
   assert.deepEqual(yesLock.stepLocks('publish the page and post the recording on x'), ['publish', 'tag', 'post']);
+  assert.deepEqual(yesLock.stepLocks('approve merging it, publishing the package and posting it'), ['publish', 'tag', 'post', 'merge']);
   assert.deepEqual(yesLock.stepLocks('approve the prize'), [], 'nothing a command can be told apart for');
 });
 
