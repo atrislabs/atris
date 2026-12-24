@@ -74,7 +74,7 @@ test('safe tidy prunes archived non-leads and dead handoffs, keeps lead and veri
   assert.ok(r.proposals.some((p) => p.id === 'replace_missing_lead:ops:solo'));
 }));
 
-test('apply single proposals: lead, verifier, assign, feature', () => withRoom({ 'old-lead': '', 'web-dev': '', 'web-designer': 'web design', 'qa-reviewer': 'reviewer' }, (root) => {
+test('apply single proposals: lead, verifier, assign, feature', () => withRoom({ 'old-lead': '', 'web-dev': '', 'web-designer': 'web design', 'web-reviewer': 'reviewer' }, (root) => {
   writePodFile(root, 'web', { lead: 'old-lead', members: ['old-lead', 'web-dev'], verifier: null });
   fs.mkdirSync(path.join(root, 'atris', 'features', 'web-editor'), { recursive: true });
   fs.mkdirSync(path.join(root, 'atris', 'features', '_old'), { recursive: true });
@@ -86,7 +86,7 @@ test('apply single proposals: lead, verifier, assign, feature', () => withRoom({
   auto.tidyPods(root, { apply: true, proposalId: 'replace_missing_lead:web:old-lead' });
   assert.equal(readPod(root, 'web').lead, 'web-dev');
   auto.tidyPods(root, { apply: true, proposalId: 'fix_verifier:web' });
-  assert.equal(readPod(root, 'web').verifier, 'qa-reviewer');
+  assert.equal(readPod(root, 'web').verifier, 'web-reviewer');
   auto.tidyPods(root, { apply: true, proposalId: 'assign_unassigned:web:web-designer' });
   assert.ok(readPod(root, 'web').members.includes('web-designer'));
   const r = auto.tidyPods(root, { apply: true, proposalId: 'cover_unowned_feature:web:web-editor' });
