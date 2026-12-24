@@ -190,7 +190,12 @@ async function send(io, args, json) {
   if (!res.notLoggedIn && RETRY_STATUS.has(res.status)) {
     res = await call(io, '/pay', options);
   }
-  if (!res.ok) return reportError(io, res, `Payment failed (${res.status})`);
+  if (!res.ok) {
+    const code = reportError(io, res, `Payment failed (${res.status})`);
+    // A new run gets a new request id, so the server could not spot a repeat.
+    if (RETRY_STATUS.has(res.status)) io.error('The payment may have gone through. Before you pay again, look at: atris pay history');
+    return code;
+  }
   const receipt = res.data || {};
   if (json) {
     io.log(JSON.stringify(receipt, null, 2));
