@@ -147,6 +147,10 @@ test('rendering a TODO imports a hand-added bullet instead of dropping it', () =
   assert.equal(taskDb.listTasks(db, { workspaceRoot: ws, limit: null })
     .filter((row) => row.title === 'Call the first customer: book the call').length, 1);
   assert.match(fs.readFileSync(todo, 'utf8'), /Call the first customer: book the call/);
+  // A section that is not a job list belongs to whoever wrote it.
+  fs.appendFileSync(todo, '\n## Notes\n\ncall Sam\n');
+  taskCmd.autoRenderTodoFromDb(WORKSPACE);
+  assert.match(fs.readFileSync(todo, 'utf8'), /## Notes\n\ncall Sam\n/);
 });
 
 test('autopilot finishes the job behind a rendered TODO bullet, and says so only when one matched', () => {

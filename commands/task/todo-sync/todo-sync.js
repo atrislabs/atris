@@ -5,6 +5,8 @@
 // Owner: unassigned. Moved out of commands/task.js on 2026-11-16 by lib/split-file.js; read
 // README.md first.
 
+const { sectionMatches } = require('../../../lib/todo-sections');
+
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let fs, path, hasFlag, escapeRegExp, writeFileAtomic, DEFAULT_OWNER, getTaskDb, flag,
   taskScopeEverywhere, scopedWorkspaceRoot, wantsJson, printJson, failTask, positional, taskRef,
@@ -393,6 +395,15 @@ function extractTodoSectionMarkdown(content, sectionName) {
   return match ? match[1].trimEnd() : null;
 }
 
+// Every section of TODO.md that is not one of the job lists the renderer writes: the Endgame that autopilot
+// steers by, and anything a person added, like "## Notes". A render keeps them as they are.
+function sectionsKeptByRender(content) {
+  return String(content || '').split(/^(?=##[ \t])/m).filter((section) => {
+    const name = (section.match(/^##[ \t]+(.*)/) || [])[1];
+    return name && !['Backlog', 'In Progress', 'Review', 'Blocked', 'Completed'].some((list) => sectionMatches(name.trim(), list));
+  });
+}
+
 function normalizeRenderedTaskRef(value) {
   return String(value || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
 }
@@ -561,9 +572,7 @@ function refreshExistingTodoMarkdown(taskDb, db, workspaceRoot) {
   const rows = taskDb.listTasks(db, { workspaceRoot: ws, limit: 500 });
   const refRows = taskDb.listTasks(db, { workspaceRoot: ws });
   const existingTodo = fs.readFileSync(outPath, 'utf8');
-  const preservedSections = [];
-  const endgameSection = extractTodoSectionMarkdown(existingTodo, 'Endgame');
-  if (endgameSection) preservedSections.push(endgameSection);
+  const preservedSections = sectionsKeptByRender(existingTodo);
   const markdownRows = markdownRowsForRender(taskDb, outPath, rows, refRows, { db, workspaceRoot: ws });
   const markdown = taskDb.renderTodoMarkdown([...rows, ...markdownRows], {
     refRows,
@@ -647,9 +656,7 @@ function cmdRender(args) {
   });
   const outPath = path.resolve(String(out));
   const existingTodo = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
-  const preservedSections = [];
-  const endgameSection = extractTodoSectionMarkdown(existingTodo, 'Endgame');
-  if (endgameSection) preservedSections.push(endgameSection);
+  const preservedSections = sectionsKeptByRender(existingTodo);
   const markdownRows = markdownRowsForRender(taskDb, outPath, rows, refRows, workspaceRoot ? { db, workspaceRoot } : {});
   const rowsToRender = [...rows, ...markdownRows];
   const statusCounts = taskRenderStatusCounts(rowsToRender);
