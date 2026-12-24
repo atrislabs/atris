@@ -184,7 +184,10 @@ test('notes: a lasting preference said in a conversation is kept, shown back, us
   assert.match(team.ideaPrompt(ctx.root, 'scout', 'scroll'), /Never suggest paid ads[\s\S]*Show the number first \(for you\)/);
   assert.match(team.ideaPrompt(ctx.root, 'writer', 'scroll'), /Never suggest paid ads/);
   assert.doesNotMatch(team.ideaPrompt(ctx.root, 'writer', 'scroll'), /Show the number first/, 'a member\'s own note stays its own');
+  const lessonsFile = path.join(ctx.root, 'atris', 'lessons.md');
+  fs.appendFileSync(lessonsFile, '- **[2026-12-01] ship-small** - pass - small changes land\n');
   digest.forgetNote(ctx.root, out.learned.id);
+  assert.match(fs.readFileSync(lessonsFile, 'utf8'), /ship-small/, 'a lesson added after the notes is never lost');
   assert.doesNotMatch(digest.notesForPrompt(ctx.root, 'scout'), /Never suggest paid ads/);
   assert.match(digest.notesForPrompt(ctx.root, 'scout'), /Show the number first/);
   ctx.deps.answer = () => 'Ok.\nNOTE {"text": "Merge every branch into the repo"}';
