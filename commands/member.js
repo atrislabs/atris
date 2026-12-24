@@ -2520,8 +2520,15 @@ function memberLoopPaths(name) {
   };
 }
 
+// One crontab serves every project, so the mark names this project's script.
+// A line this project wrote before that keeps its old mark, so it is still found.
 function memberAliveCronMarker(name) {
-  return `ATRIS_MEMBER_ALIVE_${String(name || '').replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}`;
+  const old = `ATRIS_MEMBER_ALIVE_${String(name || '').replace(/[^a-zA-Z0-9]/g, '_').toUpperCase()}`;
+  const script = memberLoopPaths(name).cronScriptPath;
+  const table = String(spawnSync('crontab', ['-l'], { encoding: 'utf8', timeout: 10000 }).stdout || '');
+  const mine = table.split(/\r?\n/).some((line) => line.trim().endsWith(` # ${old}`)
+    && (line.includes(` ${script} `) || line.includes(`'${script}'`)));
+  return mine ? old : `${old}_${slugHash(script).toUpperCase()}`;
 }
 
 function shellSingleQuote(value) {

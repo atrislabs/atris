@@ -272,15 +272,11 @@ for (const extension of ['mjs', 'js']) {
 test('hourly loops run on any machine, one per project', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'alive-cron-'));
   fs.writeFileSync(path.join(home, 'crontab'), '#!/bin/sh\n[ "$1" = -l ] && exec cat "$HOME/table"\nexec cat > "$HOME/table"\n', { mode: 0o755 });
-  const alive = (project, flag) => {
-    const cwd = path.join(home, project);
-    fs.mkdirSync(path.join(cwd, 'atris/team/demo'), { recursive: true });
-    fs.writeFileSync(path.join(cwd, 'atris/team/demo/MEMBER.md'), '# demo\n');
-    return JSON.parse(spawnSync(process.execPath, [path.join(__dirname, '../bin/atris.js'), 'member', 'alive', 'demo', flag, '--json'], {
-      cwd, encoding: 'utf8', env: { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` } }).stdout);
-  };
-  const script = fs.readFileSync(alive('one', '--install').script_path, 'utf8');
-  assert.match(script, /^#!\/bin\/sh\n/);
-  assert.ok(script.includes(`export PATH='${home}:`));
+  const env = { ...process.env, HOME: home, PATH: `${home}:${process.env.PATH}` };
+  const alive = (project, flag) => JSON.parse(spawnSync('sh', ['-c', `mkdir -p "$HOME/${project}/atris/team/demo" && cd "$HOME/${project}" && echo "# demo" > atris/team/demo/MEMBER.md && node "$0" member alive demo ${flag} --json`, path.join(__dirname, '../bin/atris.js')], { env, cwd: home, encoding: 'utf8' }).stdout);
+  assert.match(fs.readFileSync(alive('one', '--install').script_path, 'utf8'), /^#!\/bin\/sh\n[\s\S]*export PATH='.*alive-cron-/);
+  alive('two', '--install');
+  assert.equal(alive('one', '--uninstall').removed, true);
+  assert.deepEqual(['one', 'two'].map((project) => alive(project, '--status').hourly_alive.installed), [false, true]);
   fs.rmSync(home, { recursive: true, force: true });
 });
