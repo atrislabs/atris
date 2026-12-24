@@ -52,13 +52,20 @@ function apiErrorMessage(res, fallback) {
   return fallback;
 }
 
-async function api(pathname, options = {}) {
+async function api(pathname, options = {}, noAnswer) {
   const token = getToken();
   const res = await apiRequestJson(pathname, { ...options, token });
   if (res.status === 401) {
     fail('Session expired. Run: atris login');
   }
+  failIfUnreachable(res, noAnswer);
   return res;
+}
+
+// Status 0 means no answer came back. Every later check looks for 400 and up,
+// so without this a request that never arrived would read as done.
+function failIfUnreachable(res, message = 'Could not reach Atris. Check your connection and try again.') {
+  if (res.status === 0) fail(message);
 }
 
 function displayName(user) {
@@ -234,7 +241,8 @@ async function message(who, text) {
   const res = await api(`/dm/conversations/${conversation.id}/messages`, {
     method: 'POST',
     body: { content: text, content_type: 'text' },
-  });
+    retries: 0, // a second try could deliver the message twice
+  }, `No answer from Atris, so the message to ${other} may not have been sent. Check with: atris msg ${who}`);
   if (res.status >= 400) fail(apiErrorMessage(res, `Send failed (${res.status})`));
   console.log(`Sent to ${other}.`);
 }
@@ -398,6 +406,7 @@ async function join(code, rest = []) {
   // Public preview first, so this works before login.
   const { apiRequestJson } = require('../utils/api');
   const preview = await apiRequestJson(`/invites/${encodeURIComponent(cleaned)}`);
+  failIfUnreachable(preview);
   if (preview.status === 404) fail('That invite does not exist or has expired.');
   if (preview.status >= 400) fail(apiErrorMessage(preview, `Could not load invite (${preview.status})`));
   const inv = preview.data || {};

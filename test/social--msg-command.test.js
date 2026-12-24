@@ -79,7 +79,7 @@ test('msgCommand sends joined message words to a UUID recipient', async () => {
         method: 'POST', body: { user_id: userId }, token: 'test-token',
       } },
       { pathname: '/dm/conversations/conversation-1/messages', options: {
-        method: 'POST', body: { content: 'hello Ada!', content_type: 'text' }, token: 'test-token',
+        method: 'POST', body: { content: 'hello Ada!', content_type: 'text' }, retries: 0, token: 'test-token',
       } },
     ]);
     assert.deepStrictEqual(output, ['Sent to Ada (@ada).']);
@@ -123,5 +123,12 @@ test('msgCommand reports a rejected send without printing success', async () => 
     assert.deepStrictEqual(output, []);
     assert.deepStrictEqual(errors, ['Messaging is disabled.']);
     assert.strictEqual(exitCode, 1);
+  });
+});
+
+test('msgCommand does not say sent when no answer came back', async () => {
+  await invoke([userId, 'hi'], [{ status: 200, data: conversation }, { status: 0, data: null }], ({ output, errors, exitCode }) => {
+    assert.deepStrictEqual([output, exitCode], [[], 1]);
+    assert.match(errors[0], /may not have been sent/);
   });
 });
