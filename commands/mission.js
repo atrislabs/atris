@@ -2267,6 +2267,17 @@ function inferRunObjectiveVerifier(objective, root = process.cwd()) {
   return missionRunSmokeVerifier();
 }
 
+// How long the person asked the work to run: "2 hours on the docs", "for 2 hours",
+// "in 20 minutes", "nonstop 6 hours". A time that only describes the work ("times
+// out after 30 seconds", "the 24 hour clock", "a 14 day trial") is not a limit.
+function runLengthText(objective) {
+  const unit = '(?:m|mins?|minutes?|h|hrs?|hours?|d|days?)';
+  const time = `\\d+(?:\\.\\d+)?[-\\s]*${unit}`;
+  const lead = '(?:(?:^|[,;:.(]\\s*)(?:(?:please|run|work|go)\\s+)*|\\b(?:for|in|spend|use|whole|full|entire|nonstop|next|up\\s+to)\\s+(?:the\\s+next\\s+|another\\s+)?)';
+  const match = String(objective || '').match(new RegExp(`${lead}(${time})\\b`, 'i'));
+  return match ? match[1] : '';
+}
+
 function durationSecondsFromText(text) {
   const match = String(text || '').match(/\b(\d+(?:\.\d+)?)[-\s]*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\b/i);
   if (!match) return null;
@@ -2383,7 +2394,7 @@ function inferRunObjectiveBudgetContract(objective, args = []) {
     });
   }
   if (budgetTier) return budgetContractFromTier(budgetTier, args);
-  const requestedSeconds = explicitSeconds || durationSecondsFromText(text);
+  const requestedSeconds = explicitSeconds || durationSecondsFromText(runLengthText(text));
   const overnight = /\bovernight\b/i.test(text);
   if (!requestedSeconds && !overnight) return null;
   const budgetLabel = requestedSeconds
@@ -2415,7 +2426,7 @@ function budgetStopCondition(contract) {
 
 function inferRunObjectiveLoopOptions(objective, args = []) {
   const text = String(objective || '');
-  const hoursMatch = text.match(/\b(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/i);
+  const hoursMatch = runLengthText(text).match(/\b(\d+(?:\.\d+)?)\s*(h|hr|hrs|hour|hours)\b/i);
   const requestedHours = hoursMatch ? Number(hoursMatch[1]) : null;
   const wantsLongRun = /\b(overnight|nonstop|forever|goal\s+after\s+goal|self[-\s]?improve)\b/i.test(text)
     || (Number.isFinite(requestedHours) && requestedHours > 0);

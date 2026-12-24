@@ -137,4 +137,6 @@ test('the run length is the whole time asked for', () => {
   const seconds = (objective, ...args) => require('../commands/mission').inferRunObjectiveBudgetContract(objective, args)?.requested_seconds ?? null;
   assert.equal(seconds('fix login', '--hours', '1', '--minutes', '30'), 5400);
   assert.equal(seconds('fix login', '--cadence', '15m', '--verify', 'timeout 60s npm test'), null);
+  for (const [objective, wanted] of [['2 hours on the docs', 7200], ['work 45m on docs', 2700], ['fix login in 20 minutes', 1200],
+    ['fix the login that times out after 30 seconds', null], ['fix the 24 hour clock', null], ['add a 14 day trial', null]]) assert.equal(seconds(objective), wanted, objective);
 });
