@@ -481,8 +481,8 @@ const YARN_CLASSIC = [
 
 const YARN_BERRY = [
   '__metadata:', '  version: 6', '',
-  '"lodash@npm:^4.17.0":', '  version: 4.17.20', '  resolution: "lodash@npm:4.17.20"', '',
-  '"app@workspace:.":', '  version: 0.0.0-use.local', '',
+  '"lodash4@npm:lodash@^4.17.0, lodash@npm:^4.17.0":', '  version: 4.17.20', '  resolution: "lodash@npm:4.17.20"', '',
+  '"app@^1.0.0, app@workspace:.":', '  version: 0.0.0-use.local', '',
 ].join('\n');
 
 test('watch: parses package-lock, yarn, pnpm, requirements, poetry, go.sum and Gemfile.lock', () => {
