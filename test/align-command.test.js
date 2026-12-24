@@ -183,6 +183,11 @@ test('--from cloud deletes nothing here when the cloud listing fails', async () 
   cloud = { snapshot: { ok: true, data: { files: [{ path: '/CLAUDE.md' }, { path: '/.github/ci.yml' }] } } };
   await runAlign(['node', 'atris', 'align', '--fix'], withBiz);
   assert.deepEqual(writes, []);
+
+  // The cloud file never came down, so the two sides still differ.
+  cloud = { snapshot: { ok: true, data: { files: [{ path: '/CLAUDE.md', hash: 'other' }, { path: '/logo.png' }] } } };
+  const { out } = await runAlign(['node', 'atris', 'align', '--fix', '--from', 'cloud'], withBiz);
+  assert.match(out, /differ=1\n.*Drift remains/);
 });
 
 test.after(() => {

@@ -706,7 +706,7 @@ async function alignAtris() {
         const batch = fileObjs.slice(i, i + BATCH);
         const r = await pushFiles(creds.token, biz.businessId, biz.workspaceId, batch);
         if (r.ok && r.data) {
-          written += (r.data.written || batch.length);
+          written += typeof r.data.written === 'number' ? r.data.written + (r.data.unchanged || 0) : batch.length;
         }
         await sleep(500);
       }
@@ -755,9 +755,10 @@ async function alignAtris() {
   const cp2 = new Set(Object.keys(cloudFiles2));
   const stillOnlyLocal = [...lp2].filter((p) => !cp2.has(p) && !isUnlistedByCloud(p)).length;
   const stillOnlyCloud = [...cp2].filter((p) => !lp2.has(p)).length;
+  const stillDiffer = [...lp2].filter((p) => cloudFiles2[p]?.hash && cloudFiles2[p].hash !== localFiles2[p]).length;
 
-  console.log(`  After fix: local=${lp2.size} cloud=${cp2.size} only-local=${stillOnlyLocal} only-cloud=${stillOnlyCloud}`);
-  if (stillOnlyLocal === 0 && stillOnlyCloud === 0) {
+  console.log(`  After fix: local=${lp2.size} cloud=${cp2.size} only-local=${stillOnlyLocal} only-cloud=${stillOnlyCloud} differ=${stillDiffer}`);
+  if (stillOnlyLocal === 0 && stillOnlyCloud === 0 && stillDiffer === 0) {
     console.log('  ✅ Aligned.');
   } else {
     console.log('  ⚠ Drift remains. Run again with --fix or inspect manually.');
