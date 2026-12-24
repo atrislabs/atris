@@ -195,7 +195,8 @@ describe('learnings', () => {
     });
 
     it('searches by file path', () => {
-      addLearning({ type: 'pattern', key: 'a', insight: 'x', confidence: 5, source: 'observed', files: ['src/auth.py'] });
+      addLearning({ type: 'pattern', key: 'a', insight: 'x', confidence: 5, source: 'observed', files: 'src/auth.py' });
+      assert.match(exportMarkdown(), /src\/auth\.py/);
 
       const results = searchLearnings('auth');
       assert.strictEqual(results.length, 1);
