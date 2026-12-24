@@ -4807,7 +4807,13 @@ async function chat(options = {}) {
         }
         line = `${line.slice(0, -1)}\n${nextLine}`;
       }
-      if (line === exitSignal || await runLine(line)) break;
+      if (line === exitSignal) break;
+      try {
+        if (await runLine(line)) break;
+      } catch (error) {
+        // One failed turn (offline, a 502, a timeout) must not end the conversation.
+        output.write(`x ${error.message}\nsend it again, or type /status to check the connection.\n\n`);
+      }
     }
   } finally {
     detachCtrlC();

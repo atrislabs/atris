@@ -2105,6 +2105,22 @@ test('ax /audible slash builds a one-turn read-only diagnosis', () => {
   assert.match(xhigh.prompt, /deadlock in queue/);
 });
 
+test('ax chat in a terminal goes on after a failed turn', async () => {
+  const input = Object.assign(new (require('stream').PassThrough)(), { isTTY: true, setRawMode() {} });
+  let shown = '';
+  const output = Object.assign(new (require('stream').Writable)({ write(chunk, _e, done) { shown += chunk; done(); } }), { isTTY: true, columns: 80 });
+  const asked = [];
+  input.write('one\r');
+  await ax.chat({ mode: 'fast', input, output, turnFunction: async (message, { history }) => {
+    asked.push(`${message} ${history.length}`);
+    setTimeout(() => input.write(message === 'one' ? 'two\r' : 'exit\r'), 30);
+    if (message === 'one') throw new Error('HTTP 502');
+    return { output: 'fine', durationMs: 1 };
+  } });
+  assert.deepEqual(asked, ['one 0', 'two 0']);
+  assert.match(shown, /x HTTP 502/);
+});
+
 test('ax chat /audible runs one high read-only turn then snaps back to low', async () => {
   const previousAuto = process.env.AX_AUTO_LOG;
   process.env.AX_AUTO_LOG = '0';
