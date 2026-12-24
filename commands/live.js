@@ -300,6 +300,9 @@ async function liveCommand(args = process.argv.slice(3)) {
       await runCli(buildPullArgs(options), options);
     });
   }, options.intervalSec * 1000);
+
+  // The command line exits as soon as this returns. Stay until Ctrl+C.
+  await new Promise(() => {});
 }
 
 module.exports = {

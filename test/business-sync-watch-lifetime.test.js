@@ -9,9 +9,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
-test('sync --watch keeps receiving remote changes after its first sync', async (t) => {
+const WATCHERS = [['sync', 'example', '--watch'], ['live', 'example', '--no-doctor']];
+for (const command of WATCHERS) test(`${command[0]} keeps receiving remote changes after its first sync`, async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-watch-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cwd = path.join(root, 'workspace');
   fs.mkdirSync(path.join(cwd, '.atris'), { recursive: true });
   fs.writeFileSync(path.join(cwd, '.atris/business.json'), JSON.stringify({ slug: 'example' }));
@@ -48,21 +48,22 @@ test('sync --watch keeps receiving remote changes after its first sync', async (
   t.after(() => server.close());
 
   const cli = path.resolve(__dirname, '../bin/atris.js');
-  const child = spawn(process.execPath, [cli, 'sync', 'example', '--watch', '--interval=1', '--debounce=1'], {
+  const child = spawn(process.execPath, [cli, ...command, '--interval=1', '--debounce=1'], {
     cwd,
     env: { ...process.env, HOME: root, ATRIS_TOKEN: 'test', ATRIS_SKIP_UPDATE_CHECK: '1',
       ATRIS_API_URL: 'http://127.0.0.1:' + server.address().port + '/api' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const closed = once(child, 'close');
-  t.after(async () => { child.kill(); await closed; });
+  // The watcher writes into root until it is gone, so stop it before the cleanup.
+  t.after(async () => { child.kill(); await closed; fs.rmSync(root, { recursive: true, force: true }); });
   let output = '';
   child.stdout.on('data', (data) => { output += data; });
   child.stderr.on('data', (data) => { output += data; });
   const file = path.join(cwd, 'note.md');
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline && child.exitCode === null) {
-    if (output.includes('watching this folder')) content = 'second version';
+    if (/watching (this folder|for local)/i.test(output)) content = 'second version';
     if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === 'second version') {
       fs.writeFileSync(file, 'reply');
     }
