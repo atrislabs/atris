@@ -17,4 +17,13 @@ test('after clearing, the waiting count matches the cards shown', async (t) => {
   const listed = feed.listCards(ctx.root, { filter: 'all', env: ctx.env });
   assert.deepEqual(listed.cards.map((c) => c.title), ['Sort the inbox']);
   assert.equal(listed.counts.needs_decision, 1);
+
+  // Done today is the person's own day: half past three and five in the afternoon in California.
+  const zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  process.env.TZ = 'America/Los_Angeles';
+  const db = require('../lib/task-db');
+  db.doneTask(ctx.db, { id: db.addTask(ctx.db, { title: 'Water the plants', workspaceRoot: ctx.root }).id, actor: 'scout' });
+  ctx.db.prepare('UPDATE tasks SET done_at = ?').run(Date.parse('2027-01-10T23:30Z'));
+  assert.equal(feed.listCards(ctx.root, { env: ctx.env, now: Date.parse('2027-01-11T01:00Z') }).counts.done_today, 1);
 });
