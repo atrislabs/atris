@@ -157,7 +157,7 @@ async function createFlow({ name, defaults = {}, flags }) {
 
   console.log(`\n  ✓ ${res.action} theme "${res.name}" in ${PROJECT_THEME_FILE}  (${res.count} theme${res.count === 1 ? '' : 's'})`);
   console.log('    use it anywhere:');
-  console.log(`      atris deck from doc.md --html --theme ${res.name}`);
+  console.log(`      atris card "Your headline" --theme ${res.name}`);
   console.log(`      atris site ./docs --theme ${res.name}`);
   console.log(`    tweak it later:  atris theme edit ${res.name}\n`);
   return 0;
