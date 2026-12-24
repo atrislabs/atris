@@ -7,6 +7,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const requests = [];
+require('../utils/api').apiRequestJson = async (route, { method }) => {
+  requests.push(`${method} ${route}`);
+  return { ok: true, data: { files: [{ path: '/a_v1.md', size: 9 }, { path: '/keep.md', size: 9 }] } };
+};
 const { cleanWorkspace } = require('../commands/workspace-clean');
 
 const ENV_KEYS = [
@@ -126,4 +131,13 @@ test('exits when the cached business has no workspace', async (t) => {
   const result = await run(t, ['node', 'atris', 'clean-workspace', 'acme'], { home });
   assert.deepEqual(result.exits, [1]);
   assert.match(result.stderr, /Business "acme" has no workspace\./);
+});
+
+test('--yes deletes junk files instead of leaving empty ones behind', async (t) => {
+  const home = makeHome(t);
+  writeJson(home, '.atris/credentials.json', { token: 'test-token' });
+  writeJson(home, '.atris/businesses.json', { acme: { business_id: 'b', workspace_id: 'w' } });
+  const result = await run(t, ['node', 'atris', 'clean-workspace', 'acme', '--yes'], { home });
+  assert.deepEqual(requests.slice(1), ['DELETE /business/b/workspaces/w/file?path=%2Fa_v1.md']);
+  assert.match(result.stdout, /Removed 1 junk file\./);
 });

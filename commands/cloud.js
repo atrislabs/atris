@@ -156,6 +156,24 @@ function renderCloudCleanSummary(orphanPaths, { dryRun = false, deleted = null, 
   return lines.join('\n') + '\n';
 }
 
+// One request per file, spaced out to stay under the cloud's rate limit.
+async function deleteCloudFiles(request, token, { businessId, workspaceId }, paths) {
+  let deleted = 0;
+  let failed = 0;
+  for (let i = 0; i < paths.length; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 600));
+    const route = `/business/${businessId}/workspaces/${workspaceId}/file?path=${encodeURIComponent(paths[i])}`;
+    let result = await request(route, { method: 'DELETE', token });
+    if (result.status === 429) {
+      await new Promise((r) => setTimeout(r, 20000));
+      result = await request(route, { method: 'DELETE', token });
+    }
+    if (result.ok || result.status === 404) deleted++;
+    else failed++;
+  }
+  return { deleted, failed };
+}
+
 async function cloudClean(args = [], cwd = process.cwd(), deps = {}) {
   const d = { ...DEFAULT_DEPS, ...deps };
   const options = parseCloudCleanArgs(args);
@@ -199,31 +217,7 @@ async function cloudClean(args = [], cwd = process.cwd(), deps = {}) {
       'this looks like a wrong source root or empty local copy. pass --delete-all with --yes to confirm.'
     );
   }
-  let deleted = 0;
-  let failed = 0;
-  const credentials = d.loadCredentials();
-  for (let i = 0; i < orphanPaths.length; i++) {
-    const filePath = orphanPaths[i];
-    if (i > 0) {
-      await new Promise((r) => setTimeout(r, 600));
-    }
-    let result = await d.apiRequestJson(
-      `/business/${businessId}/workspaces/${workspaceId}/file?path=${encodeURIComponent(filePath)}`,
-      { method: 'DELETE', token: credentials.token }
-    );
-    if (result.status === 429) {
-      await new Promise((r) => setTimeout(r, 20000));
-      result = await d.apiRequestJson(
-        `/business/${businessId}/workspaces/${workspaceId}/file?path=${encodeURIComponent(filePath)}`,
-        { method: 'DELETE', token: credentials.token }
-      );
-    }
-    if (result.ok || result.status === 404) {
-      deleted++;
-    } else {
-      failed++;
-    }
-  }
+  const { deleted, failed } = await deleteCloudFiles(d.apiRequestJson, d.loadCredentials().token, { businessId, workspaceId }, orphanPaths);
   return {
     ok: failed === 0,
     output: renderCloudCleanSummary(orphanPaths, { dryRun: false, deleted, failed, localCount }),
@@ -247,6 +241,7 @@ module.exports = {
   cloudAtris,
   cloudClean,
   collectCloudOrphans,
+  deleteCloudFiles,
   parseCloudCleanArgs,
   renderCloudCleanSummary,
 };

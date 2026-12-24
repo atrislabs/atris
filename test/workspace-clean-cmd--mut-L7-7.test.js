@@ -36,8 +36,8 @@ test('cleanup preserves a nonempty document while deleting an empty file', async
           { path: 'empty.txt', size: 0 },
         ] } };
       }
-      if (url.endsWith('/sync') && options.method === 'POST') {
-        deletions.push(...options.body.files.map(file => file.path));
+      if (url.includes('/file?path=') && options.method === 'DELETE') {
+        deletions.push(decodeURIComponent(url.split('path=')[1]));
         return { ok: true, data: {} };
       }
       throw new Error('unexpected request');

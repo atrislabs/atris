@@ -207,43 +207,14 @@ async function cleanWorkspace() {
     return;
   }
 
-  // Delete junk by syncing empty content
   console.log('  Cleaning...');
-
-  const filesToDelete = Array.from(allJunkPaths).map(p => ({ path: p, content: '' }));
-
-  // Batch in chunks of 50 to avoid huge payloads
-  const BATCH_SIZE = 50;
-  let deleted = 0;
-
-  for (let i = 0; i < filesToDelete.length; i += BATCH_SIZE) {
-    const batch = filesToDelete.slice(i, i + BATCH_SIZE);
-
-    const syncResult = await apiRequestJson(
-      `/business/${businessId}/workspaces/${workspaceId}/sync`,
-      {
-        method: 'POST',
-        token: creds.token,
-        body: { files: batch },
-        headers: { 'X-Atris-Actor-Source': 'cli' },
-      }
-    );
-
-    if (!syncResult.ok) {
-      const msg = syncResult.error || `HTTP ${syncResult.status}`;
-      console.error(`\n  Cleanup failed at batch ${Math.floor(i / BATCH_SIZE) + 1}: ${msg}`);
-      process.exit(1);
-    }
-
-    deleted += batch.length;
-    if (filesToDelete.length > BATCH_SIZE) {
-      console.log(`    ${deleted}/${filesToDelete.length} files processed...`);
-    }
-  }
+  const { deleteCloudFiles } = require('./cloud');
+  const { deleted, failed } = await deleteCloudFiles(apiRequestJson, creds.token, { businessId, workspaceId }, [...allJunkPaths]);
 
   console.log('');
-  console.log(`  Done. Removed ${deleted} junk files (${formatBytes(junkSize)}).`);
+  console.log(`  Done. Removed ${deleted} junk ${deleted === 1 ? 'file' : 'files'}.${failed ? ` ${failed} could not be removed.` : ''}`);
   console.log('');
+  if (failed) process.exit(1);
 }
 
 module.exports = { cleanWorkspace };
