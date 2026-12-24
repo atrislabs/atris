@@ -1,3 +1,4 @@
+const fs = require('fs');
 const { ensureValidCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const xpCore = require('../lib/xp-core');
@@ -228,6 +229,14 @@ async function xpCommand(...args) {
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     showHelp();
     return;
+  }
+
+  // Collecting makes its state folder, so a mistyped path would become a new
+  // project with 0 XP instead of an error.
+  const workspace = readInlineFirstFlag(args, '--workspace', null);
+  if (workspace && !fs.existsSync(workspace)) {
+    console.error(`No folder at ${workspace}. Check the --workspace path.`);
+    process.exit(1);
   }
 
   const subcommand = args[0] && !args[0].startsWith('--') ? args[0] : null;

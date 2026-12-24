@@ -229,6 +229,8 @@ test('xp status --all aggregates verified local workspace ledgers', () => {
     const typo = runCli(['xp', 'stats', '--local', '--json'], { cwd: alpha });
     assert.notEqual(typo.status, 0, typo.stdout);
     assert.match(typo.stderr, /Unknown xp subcommand: stats/);
+    const lost = runCli(['xp', '--workspace', 'nope'], { cwd: alpha });
+    assert.deepEqual([lost.status, fs.existsSync(path.join(alpha, 'nope'))], [1, false], lost.stderr);
   } finally {
     cleanupTempDir(root);
   }
