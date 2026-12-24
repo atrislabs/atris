@@ -1440,6 +1440,9 @@ test('unbound git folder on a feature branch names the branch and does not mint'
     assert.doesNotMatch(dirty.stdout, /notes-app|tweak readme|already here|git status|origin\//);
     assert.equal(fs.existsSync(path.join(dir, 'atris')), false);
     gitOk(dir, ['checkout', '-q', '--', 'notes.txt']);
+    fs.writeFileSync(path.join(dir, 'café.txt'), 'x');
+    assert.match(buildFirstMinute({ root: dir, fresh: true, person: 'keshav' }).text, /^hey keshav, café\.txt is still open\./);
+    fs.rmSync(path.join(dir, 'café.txt'));
 
     gitOk(dir, ['checkout', '-q', '--detach']);
     const detached = runCli([], { cwd: dir, env });
