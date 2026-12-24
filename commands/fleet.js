@@ -237,7 +237,10 @@ async function fleetPost(state, message) {
 async function fleetTask(state, prompt) {
   const hubUrl = getHubUrl();
   const hubId = getHubId();
-  const taskKey = `task:${prompt.slice(0, 40).replace(/[^a-z0-9]/gi, '-').toLowerCase()}`;
+  // Two jobs must not share a key: the board would treat the second as the first.
+  const lossy = prompt.length > 40 || /[^\x20-\x7e]/.test(prompt);
+  const tail = lossy ? `-${require('crypto').createHash('sha256').update(prompt).digest('hex').slice(0, 6)}` : '';
+  const taskKey = `task:${prompt.slice(0, 40).replace(/[^a-z0-9]/gi, '-').toLowerCase()}${tail}`;
   const res = await request('POST', `${hubUrl}/api/${hubId}/channels/general/posts`, {
     content: prompt,
     kind: 'message',
