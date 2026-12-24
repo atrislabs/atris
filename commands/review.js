@@ -21,6 +21,9 @@ const TEMPLATE = path.join(__dirname, '..', 'templates', 'code-review', 'SPEC.md
 const DEFAULT_TIMEOUT_SECONDS = 600;
 const MISSING_SPEC = 'no atris/SPEC.md here. Run `atris code-review init` to start one.';
 
+// The shape every reader below expects, whatever diff settings the person has.
+const DIFF = ['-c', 'core.quotepath=off', 'diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'];
+
 const USAGE = [
   'Usage: atris code-review [options]   (alias: atris cr)',
   '',
@@ -89,7 +92,7 @@ function untrackedDiff(root) {
   const files = git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean);
   return files.map((file) => {
     // --no-index exits 1 when the files differ, which a new file always does.
-    const result = git(root, ['diff', '--no-index', '--', '/dev/null', file], { check: false });
+    const result = git(root, [...DIFF, '--no-index', '--', '/dev/null', file], { check: false });
     if (result.status > 1) throw usageError(`git could not diff untracked ${file}: ${result.stderr.trim()}`);
     return result.stdout;
   }).join('');
@@ -106,7 +109,7 @@ function collectChange(root, opts) {
     const revs = git(root, ['rev-parse', opts.diff]).trim().split('\n');
     const range = revs.some((rev) => rev.startsWith('^'));
     return {
-      diff: git(root, ['diff', '-M', opts.diff]),
+      diff: git(root, [...DIFF, '-M', opts.diff]),
       sha: range ? revs[0] : git(root, ['rev-parse', 'HEAD']).trim(),
       dirty: !range && uncommitted(),
       target: opts.diff,
@@ -117,7 +120,7 @@ function collectChange(root, opts) {
   const base = `origin/${branch}`;
   const mergeBase = git(root, ['merge-base', 'HEAD', base]).trim();
   return {
-    diff: git(root, ['diff', '-M', mergeBase]) + untrackedDiff(root),
+    diff: git(root, [...DIFF, '-M', mergeBase]) + untrackedDiff(root),
     sha: git(root, ['rev-parse', 'HEAD']).trim(),
     dirty: uncommitted(),
     target: `changes since ${base}`,
@@ -280,7 +283,7 @@ async function review(root, opts, { out, err, executeAskJob }) {
   fs.writeFileSync(diffFile, change.diff);
   let result;
   try {
-    const counted = git(root, ['apply', '--numstat'], { input: change.diff, check: false });
+    const counted = git(root, ['-c', 'core.quotepath=off', 'apply', '--numstat'], { input: change.diff, check: false });
     const numstat = counted.status === 0 ? counted.stdout : { error: lastLine(counted.stderr) };
     result = await reviewLenses(spec.lenses, { root, diffPath: path.relative(root, diffFile), numstat, opts, executeAskJob });
   } finally {

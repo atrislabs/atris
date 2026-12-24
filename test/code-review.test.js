@@ -43,6 +43,7 @@ function repo() {
   git('init', '-q');
   git('config', 'user.email', 't@t');
   git('config', 'user.name', 't');
+  git('config', 'diff.noprefix', 'true');
   fs.mkdirSync(path.join(root, 'atris'));
   fs.writeFileSync(path.join(root, 'atris', 'SPEC.md'), SPEC);
   fs.writeFileSync(path.join(root, '.gitignore'), '.atris/\n');
@@ -54,7 +55,7 @@ function repo() {
   git('add', '.');
   git('commit', '-qm', 'source');
   fs.mkdirSync(path.join(root, 'test'));
-  fs.writeFileSync(path.join(root, 'test', 'a.test.js'), 'x\ny\n');
+  fs.writeFileSync(path.join(root, 'test', 'á.js'), 'x\ny\n');
   return { root, git };
 }
 
@@ -88,7 +89,7 @@ test('code-review triages, reviews each lens and counts over-testing', async () 
   assert.match(report.rows[3].assessment, /net test lines 2, source lines added 1/);
   assert.equal(jobs.find((j) => j.label === 'triage').engine, 'haiku');
   assert.equal(jobs.find((j) => j.label === 'Regex').model, 'sonnet');
-  assert.ok(jobs.every((j) => j.diff.includes('a.test.js') && j.diff.includes('a.js')));
+  assert.ok(jobs.every((j) => j.diff.includes('test/á.js') && j.diff.includes('a.js')));
   assert.equal(fs.readdirSync(path.join(root, '.atris', 'reviews')).filter((f) => f.endsWith('.diff')).length, 0);
   const receipt = fs.readFileSync(path.join(root, report.receipt), 'utf8');
   assert.match(receipt, new RegExp(`Reviewed commit: \`${git('rev-parse', 'HEAD')}\` plus uncommitted changes`));
