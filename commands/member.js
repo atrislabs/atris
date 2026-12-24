@@ -10837,8 +10837,15 @@ async function memberUp(...args) {
     return;
   }
   const { max, only } = parsed;
+  // Naming members wakes them: the hints and sleep both point here, so a
+  // sleeping one must not be skipped in silence. Sleep still ends it later.
+  const { isMemberAwake, setMemberAwake } = require('../lib/member-switches');
+  if (!parsed.dryRun) {
+    for (const name of only || []) if (!isMemberAwake(name, root)) setMemberAwake(name, true, root);
+  }
   const deps = {
-    listMembers: () => memberUpTeam(root),
+    listMembers: () => memberUpTeam(root)
+      .map((m) => (parsed.dryRun && only?.includes(m.name) ? { ...m, sleeping: false } : m)),
     pickTask: (name, taken) => memberUpPick(root, name, taken),
     writeNextJob: (name, opts) => memberUpWriteNextJob(root, name, opts),
     spawn: (name, onExit, onClaim) => memberUpSpawn(root, name, onExit, onClaim),

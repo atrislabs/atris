@@ -346,6 +346,8 @@ test('member sleep flips member-switches, pauses worktree missions, terminates l
     const upDry = runCli(root, ['member', 'up', '--dry-run'], { ATRIS_TASKS_DB: dbPath });
     assert.equal(upDry.status, 0, upDry.stderr || upDry.stdout);
     assert.doesNotMatch(upDry.stdout, /would start executor/i, 'sleeping member must not be started by member up');
+    const named = runCli(root, ['member', 'wake', 'executor', '--keep', '--plan'], { ATRIS_TASKS_DB: dbPath });
+    assert.match(named.stdout, /would start executor/i, 'naming a sleeping member wakes it');
   }
 
   // 6. Sleeping all flips all non-human members asleep and leaves human members untouched
