@@ -129,6 +129,7 @@ function variantClusters(strings) {
 function scan(argv) {
   const json = argv.includes('--json');
   const target = argv.find((a) => !a.startsWith('-')) || '.';
+  if (!fs.existsSync(target)) { console.error(`  not found: ${target}`); return 2; }
   const files = walk(path.resolve(target), [], CODE_EXTS);
 
   const byText = new Map(); // text -> { text, norm, count, locations[] }
@@ -229,6 +230,7 @@ function check(argv) {
     files = [...changed.keys()].filter((f) => TEXT_EXTS.has(path.extname(f)) && (staged || fs.existsSync(f)));
   } else {
     const target = argv.find((a) => !a.startsWith('-')) || '.';
+    if (!fs.existsSync(target)) { console.error(`  not found: ${target}`); return 2; }
     files = walk(path.resolve(target), [], TEXT_EXTS);
   }
   const regAbs = path.resolve(process.cwd(), REGISTRY_FILE);

@@ -415,6 +415,8 @@ function detect(argv) {
   } else {
     let targets = argv.filter((a) => !a.startsWith('-'));
     if (!targets.length) targets = ['.'];
+    const missing = targets.find((target) => !fs.existsSync(target));
+    if (missing !== undefined) { console.error(`  not found: ${missing}`); return 2; }
     const seen = new Set();
     files = [];
     for (const target of targets) {
