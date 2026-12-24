@@ -169,6 +169,12 @@ test('--from cloud deletes nothing here when the cloud listing fails', async () 
   const { exitCode } = await runAlign(['node', 'atris', 'align', '--fix', '--from', 'cloud'], withBiz);
   assert.equal(exitCode, 1);
   assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+
+  // Same command, whole listing: the extra file goes, the unlisted CLAUDE.md stays.
+  fs.writeFileSync(path.join(withBiz, 'CLAUDE.md'), 'rules');
+  cloud = { snapshot: { ok: true, data: { files: [{ path: '/default/a.md' }, { path: '/b.md' }] } } };
+  await runAlign(['node', 'atris', 'align', '--fix', '--from', 'cloud'], withBiz);
+  assert.deepEqual(fs.readdirSync(withBiz), ['.atris', 'CLAUDE.md']);
 });
 
 test.after(() => {

@@ -32,6 +32,10 @@ const SKIP_DIRS = new Set([
   'Library', 'Applications', 'System',
 ]);
 
+// The cloud never lists CLAUDE.md, even where it has one (pull and push know
+// this too), so its absence from a listing is no reason to delete it here.
+const isUnlistedByCloud = (p) => path.basename(p) === 'CLAUDE.md';
+
 const SKIP_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 /**
@@ -721,13 +725,14 @@ async function alignAtris() {
     }
     console.log(`  Pulled ${pulled}/${onlyCloud.length + hashMismatches.length}`);
 
-    if (onlyLocal.length > 0) {
-      console.log(`  Deleting ${onlyLocal.length} local-only files...`);
+    const toDelete = onlyLocal.filter((p) => !isUnlistedByCloud(p));
+    if (toDelete.length > 0) {
+      console.log(`  Deleting ${toDelete.length} local-only files...`);
       let deleted = 0;
-      for (const p of onlyLocal) {
+      for (const p of toDelete) {
         try { fs.unlinkSync(path.join(localDir, p)); deleted++; } catch {}
       }
-      console.log(`  Deleted ${deleted}/${onlyLocal.length}`);
+      console.log(`  Deleted ${deleted}/${toDelete.length}`);
     }
   }
 
@@ -740,7 +745,7 @@ async function alignAtris() {
   );
   const lp2 = new Set(Object.keys(localFiles2));
   const cp2 = new Set(Object.keys(cloudFiles2));
-  const stillOnlyLocal = [...lp2].filter((p) => !cp2.has(p)).length;
+  const stillOnlyLocal = [...lp2].filter((p) => !cp2.has(p) && !isUnlistedByCloud(p)).length;
   const stillOnlyCloud = [...cp2].filter((p) => !lp2.has(p)).length;
 
   console.log(`  After fix: local=${lp2.size} cloud=${cp2.size} only-local=${stillOnlyLocal} only-cloud=${stillOnlyCloud}`);
