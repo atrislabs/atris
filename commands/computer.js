@@ -1689,6 +1689,10 @@ async function streamBusinessChatResult(token, ctx, executionId, rl = null, opti
         { method: 'GET', token, timeoutMs: 60000 }
       );
 
+      if (events.status === 401 || events.status === 403) {
+        errOut('\nYour sign-in was refused, so the answer cannot be read. The run may still finish. Run: atris login');
+        return { ok: false, status: 'signed_out', text: collectedText, resultText };
+      }
       if (!events.ok) {
         if (failureStarted === null) {
           failureStarted = Date.now();
