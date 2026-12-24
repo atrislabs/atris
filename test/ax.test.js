@@ -1728,6 +1728,7 @@ test('ax auto logger redacts transcripts by default under atris/runs', () => {
     kind: 'play',
     output: {
       isTTY: true,
+      columns: 40,
       write(chunk) {
         chunks.push(String(chunk));
       }
@@ -1735,6 +1736,7 @@ test('ax auto logger redacts transcripts by default under atris/runs', () => {
   });
 
   try {
+    assert.equal(logger.output.columns, 40);
     logger.output.write('\x1b[32mprivate payroll secret\x1b[0m\n');
     logger.write('user typed private calendar secret\n');
     logger.close(0);

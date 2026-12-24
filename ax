@@ -376,6 +376,8 @@ function createRunLogger({ cwd = process.cwd(), mode = 'pro', kind = 'play', out
   };
   const teeOutput = {
     isTTY: Boolean(output && output.isTTY),
+    get columns() { return output.columns; },
+    get rows() { return output.rows; },
     write(chunk) {
       const text = String(chunk || '');
       if (output && typeof output.write === 'function') output.write(text);
