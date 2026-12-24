@@ -72,6 +72,15 @@ test('runScan over a temp tree finds planted secrets + sensitive files', () => {
     assert.ok(rules.has('tracked-sensitive-file'), 'should flag the tracked .env');
     assert.equal(counts.critical, 1);
     assert.equal(counts.high, 1);
+
+    // The commit gate reads what is staged, whatever the working copy says.
+    const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: dir });
+    git('init', '-q');
+    fs.mkdirSync(path.join(dir, 'sub'));
+    fs.renameSync(path.join(dir, 'app.js'), path.join(dir, 'café.js'));
+    git('add', 'café.js');
+    fs.writeFileSync(path.join(dir, 'café.js'), 'clean\n');
+    assert.equal(runScan({ root: path.join(dir, 'sub'), staged: true }).counts.critical, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
