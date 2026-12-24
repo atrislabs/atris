@@ -65,6 +65,7 @@ test('atris task archive writes status archived, not failed', () => {
     assert.equal(shownPayload.status, 'archived');
     assert.equal(shownPayload.metadata.archived_reason, 'duplicate loop-tick left claimed in Do');
 
+    assert.equal(runCli(['task', 'plan', task.display_id, '--goal', 'g', '--exit', 'e', '--proof-needed', 'npm test'], { cwd: dir, env }).status, 1);
     // A real failure must still write 'failed'.
     const real = runCli(['task', 'new', 'Genuine failing task', '--tag', 'archive-test', '--json'], { cwd: dir, env });
     const realTask = JSON.parse(real.stdout).task;
