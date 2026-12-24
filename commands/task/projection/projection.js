@@ -169,7 +169,8 @@ function buildTaskStreams(tasks, goals) {
     }
     const stream = buckets.get(objective);
     const column = taskColumn(task);
-    if (task.status === 'done') stream.done_count += 1; else stream.active_count += 1;
+    if (task.status === 'done') stream.done_count += 1;
+    else if (task.status !== 'archived') stream.active_count += 1;
     if (column === 'open') stream.open_count += 1;
     if (column === 'doing') stream.doing_count += 1;
     if (column === 'blocked') stream.blocked_count += 1;

@@ -373,10 +373,18 @@ function cmdStatus(args) {
   if (history) console.log(`history feed ${status.swarlo.feed.length} event${status.swarlo.feed.length === 1 ? '' : 's'}`);
 }
 
-function renderTaskDesk(rows, refRows = rows) {
-  const displayRows = (rows && rows.length && rows[0].display_id) ? rows : getTaskDb().withTaskDisplayRefs(rows, refRows);
+// The saved view leaves out all but the newest finished jobs and says how many it left out.
+function taskDeskCounts(projection) {
+  const count = keep => projection.tasks.filter(t => keep(t.status)).length;
+  return {
+    active: count(status => status !== 'done' && status !== 'archived'),
+    done: count(status => status === 'done') + Number(projection.surface && projection.surface.hidden_done_count || 0),
+  };
+}
+
+function renderTaskDesk(rows, counts) {
+  const displayRows = (rows && rows.length && rows[0].display_id) ? rows : getTaskDb().withTaskDisplayRefs(rows);
   const active = displayRows.filter(r => r.status !== 'done' && r.status !== 'archived');
-  const done = displayRows.filter(r => r.status === 'done');
   if (rows.length === 0) {
     console.log('No tasks yet.');
     console.log('Start with: atris task new "Ship the smallest useful thing"');
@@ -399,7 +407,7 @@ function renderTaskDesk(rows, refRows = rows) {
   }
   if (active.length === 0) console.log('clear   no active tasks');
   console.log('');
-  console.log(`active ${active.length} / done ${done.length}`);
+  console.log(`active ${counts.active} / done ${counts.done}`);
   console.log(`next: ${deskNextCommand(displayRows, personName())}`);
 }
 
@@ -846,18 +854,19 @@ function cmdHome(args) {
     projection = written.projection;
     outPath = written.outPath;
   }
+  const counts = taskDeskCounts(projection);
   if (wantsJson(args)) {
     printJson({
       ok: true,
       action: 'desk',
       projection_path: outPath,
-      active_count: projection.tasks.filter(t => t.status !== 'done').length,
-      done_count: projection.tasks.filter(t => t.status === 'done').length,
+      active_count: counts.active,
+      done_count: counts.done,
       projection,
     });
     return;
   }
-  renderTaskDesk(projection.tasks);
+  renderTaskDesk(projection.tasks, counts);
 }
 
 function cmdList(args) {
