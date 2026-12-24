@@ -695,7 +695,7 @@ async function computerGrep(token, pattern, ctx = null) {
     console.error('Usage: atris computer grep <pattern>');
     process.exit(1);
   }
-  return computerRun(token, `grep -rni "${pattern}" . --include="*.md" --include="*.py" --include="*.js" --include="*.json" 2>/dev/null | head -30`, ctx);
+  return computerRun(token, `grep -rni -e ${shellQuote(pattern)} . --include="*.md" --include="*.py" --include="*.js" --include="*.json" 2>/dev/null | head -30`, ctx);
 }
 
 async function computerLs(token, remotePath, ctx = null) {
