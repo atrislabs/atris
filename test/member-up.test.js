@@ -387,3 +387,16 @@ test('watcher errors are logged immediately and repeated failures are counted', 
   reporter.flush();
   assert.match(events[2][1], /1 repeated watcher errors/);
 });
+
+test('a whole-team sleep ends every open member up window, not only the newest', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'member-up-windows-'));
+  const { spawn, spawnSync } = require('node:child_process');
+  const windows = [0, 1].map(() => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', 'atris'], { stdio: 'ignore' }));
+  const ended = Promise.all(windows.map((child) => new Promise((resolve) => child.once('exit', (code, signal) => resolve(signal)))));
+  fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris', 'state', 'member-up.json'), JSON.stringify({ pid: windows[0].pid, others: [windows[1].pid] }));
+  spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'atris.js'), 'member', 'sleep', '--all'], { cwd: root, env: { ...process.env, HOME: root } });
+  setTimeout(() => windows.forEach((child) => child.kill('SIGKILL')), 2000).unref();
+  assert.deepEqual(await ended, ['SIGTERM', 'SIGTERM']);
+  fs.rmSync(root, { recursive: true, force: true });
+});

@@ -10704,6 +10704,21 @@ function memberUpPidFile(root) {
   return path.join(root, '.atris', 'state', 'member-up.json');
 }
 
+// Every live supervisor the pid file names, newest first. A second
+// `member up` in another window keeps the first one listed in `others`.
+function memberUpPids(root) {
+  try {
+    const { pid, others = [] } = JSON.parse(fs.readFileSync(memberUpPidFile(root), 'utf8'));
+    return [pid, ...others].filter(isAtrisDriverProcess);
+  } catch {
+    return [];
+  }
+}
+
+function writeMemberUpPids(root, [pid, ...others]) {
+  fs.writeFileSync(memberUpPidFile(root), JSON.stringify({ pid, started_at: new Date().toISOString(), ...(others.length ? { others } : {}) }));
+}
+
 // A member slept by name stays asleep for member up until someone wakes it;
 // a whole-team sleep only rests the team for now.
 function memberSleepingByChoice(latest) {
@@ -10869,7 +10884,7 @@ async function memberUp(...args) {
   }
   const pidFile = memberUpPidFile(root);
   fs.mkdirSync(path.dirname(pidFile), { recursive: true });
-  fs.writeFileSync(pidFile, JSON.stringify({ pid: process.pid, started_at: new Date().toISOString() }));
+  writeMemberUpPids(root, [process.pid, ...memberUpPids(root)]);
   const loop = runMemberUp(deps, { max, only });
   const end = () => loop.stop();
   process.once('SIGINT', end);
@@ -10880,7 +10895,11 @@ async function memberUp(...args) {
   process.removeListener('SIGINT', end);
   process.removeListener('SIGTERM', end);
   try {
-    if (JSON.parse(fs.readFileSync(pidFile, 'utf8')).pid === process.pid) fs.unlinkSync(pidFile);
+    if (JSON.parse(fs.readFileSync(pidFile, 'utf8')).pid === process.pid) {
+      const left = memberUpPids(root);
+      if (left.length) writeMemberUpPids(root, left);
+      else fs.unlinkSync(pidFile);
+    }
   } catch {}
   const working = loop.up.running();
   console.log(working.length ? `team is down; still finishing: ${working.join(', ')}` : 'team is down');
@@ -10906,16 +10925,16 @@ function isAtrisDriverProcess(pid) {
   }
 }
 
-// Ends a running `atris member up`. Returns true when one was told to stop.
+// Ends every running `atris member up`. Returns true when one was told to stop.
 function stopMemberUp(root) {
-  try {
-    const { pid } = JSON.parse(fs.readFileSync(memberUpPidFile(root), 'utf8'));
-    if (!isAtrisDriverProcess(pid)) return false;
-    process.kill(pid, 'SIGTERM');
-    return true;
-  } catch {
-    return false;
+  let stopped = false;
+  for (const pid of memberUpPids(root)) {
+    try {
+      process.kill(pid, 'SIGTERM');
+      stopped = true;
+    } catch {}
   }
+  return stopped;
 }
 
 function memberSleep(target, ...args) {
