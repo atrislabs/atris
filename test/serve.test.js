@@ -220,7 +220,7 @@ describe('applyOp', () => {
   });
 });
 
-test('streamed ops keep split letters whole', async (t) => {
+test('streamed ops keep split letters whole and run in the order sent', async (t) => {
   const wd = tmpDir();
   t.after(() => rmTmp(wd));
   const op = (fields) => Buffer.from(`data: ${JSON.stringify({ type: 'write', ...fields })}\n\n`);
@@ -230,11 +230,14 @@ test('streamed ops keep split letters whole', async (t) => {
     const mid = letter.indexOf(0xc3) + 1;
     res.write(letter.subarray(0, mid));
     setTimeout(() => res.write(letter.subarray(mid)), 20);
-    setTimeout(() => res.end(), 400);
+    setTimeout(() => res.write(Buffer.concat([op({ path: 'b.txt', content: '1' }), op({ type: 'edit', path: 'b.txt', find: '1', replace: '2' })])), 40);
+    setTimeout(() => res.write(op({ path: 'b.txt', content: '1 last' })), 60);
+    setTimeout(() => res.end(), 600);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   process.env.ATRIS_API_URL = `http://127.0.0.1:${server.address().port}`;
   await require('../commands/serve').streamSession('token', 'session-1', wd);
   assert.equal(fs.readFileSync(path.join(wd, 'a.txt'), 'utf8'), 'é');
+  assert.equal(fs.readFileSync(path.join(wd, 'b.txt'), 'utf8'), '1 last');
 });

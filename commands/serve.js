@@ -240,12 +240,18 @@ function streamSession(token, sessionId, workingDir) {
 
       let buffer = '';
       res.setEncoding('utf8'); // a letter split across two chunks stays whole
-      res.on('data', async (chunk) => {
+      // One batch at a time. Each op waits for its ack to be sent, and an op
+      // from the next chunk must not reach the files before this batch is done.
+      let queue = Promise.resolve();
+      res.on('data', (chunk) => {
         lastSeen = Date.now();
         buffer += chunk;
         const messages = buffer.split('\n\n');
         buffer = messages.pop() || '';
+        queue = queue.then(() => applyAll(messages));
+      });
 
+      const applyAll = async (messages) => {
         for (const msg of messages) {
           if (!msg.startsWith('data: ')) continue;
           const dataStr = msg.slice(6).trim();
@@ -290,7 +296,7 @@ function streamSession(token, sessionId, workingDir) {
             console.error(`    failed to ack: ${ackErr.message}`);
           }
         }
-      });
+      };
 
       res.on('end', () => {
         console.log('  · Stream ended');
