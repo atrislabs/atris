@@ -177,19 +177,22 @@ function cageEnv(entry, context) {
 }
 
 // Every running check's process group, so a stop from outside (the lander's
-// time limit sends SIGTERM) takes the checks down with atris check.
+// time limit sends SIGTERM, a person presses ctrl-c or closes the terminal)
+// takes the checks down with atris check.
 const RUNNING = new Set();
 let stopHandler = false;
 
 function stopRunningOnSignal() {
   if (stopHandler) return;
   stopHandler = true;
-  process.once('SIGTERM', () => {
-    for (const pid of RUNNING) {
-      try { if (process.platform !== 'win32') process.kill(-pid, 'SIGKILL'); else process.kill(pid, 'SIGKILL'); } catch {}
-    }
-    process.exit(143);
-  });
+  for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) {
+    process.once(signal, () => {
+      for (const pid of RUNNING) {
+        try { if (process.platform !== 'win32') process.kill(-pid, 'SIGKILL'); else process.kill(pid, 'SIGKILL'); } catch {}
+      }
+      process.exit(code);
+    });
+  }
 }
 
 function runCaged(command, root, env, timeoutSeconds) {
@@ -1206,8 +1209,8 @@ async function checkCommand(args, context = {}) {
     return EXIT.proven;
   }
   if (!isLocalCheck(args)) return require('./human-missions').checkCommand(args, context);
-  // Run from the command line (not called in-process with a log): a SIGTERM
-  // stops the running checks' process groups too.
+  // Run from the command line (not called in-process with a log): a stop
+  // signal takes the running checks' process groups down too.
   if (!context.log) stopRunningOnSignal();
   const root = receipts.repoRootOf(context.cwd || process.cwd());
   if (!root) { log('atris check: run it inside a git repo or work copy'); return EXIT.usage; }
