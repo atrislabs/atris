@@ -4303,9 +4303,9 @@ async function memberPush(name) {
 
   // Write agent-id back into frontmatter if this was a new agent
   if (!existingAgentId && agentId && agentId !== '(unknown)') {
-    const fmMatch = content.match(/^(---\n)([\s\S]*?)(\n---)/);
+    const fmMatch = content.match(/^(---\r?\n)([\s\S]*?)(\r?\n---)/);
     if (fmMatch) {
-      const updatedContent = fmMatch[1] + fmMatch[2] + `\nagent-id: ${agentId}` + fmMatch[3] + content.slice(fmMatch[0].length);
+      const updatedContent = fmMatch[1] + fmMatch[2] + `${fmMatch[1].slice(3)}agent-id: ${agentId}` + fmMatch[3] + content.slice(fmMatch[0].length);
       fs.writeFileSync(memberFile, updatedContent);
       console.log(`Linked: agent-id ${agentId} written to MEMBER.md`);
     }

@@ -16,7 +16,7 @@ const memberContent = [
   '',
   '# Navigator',
   '',
-].join('\n');
+].join('\r\n');
 
 function makeWorkspace({ businessId } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-push-'));
@@ -119,6 +119,7 @@ test('member push includes the workspace business_id as a form field', async () 
     assert.equal(requests[0].url, '/api/agent/import-member?business_id=biz-roster');
     assert.equal(requests[0].contentType, 'text/markdown');
     assert.equal(requests[0].body, memberContent);
+    assert.match(fs.readFileSync(path.join(root, 'atris/team/navigator/MEMBER.md'), 'utf8'), /\r\nagent-id: agent-navigator\r\n---\r\n/);
     assert.doesNotMatch(result.stdout, /no business binding found/);
   } finally {
     await closeServer(server);
