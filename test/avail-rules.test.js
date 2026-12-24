@@ -116,6 +116,7 @@ test('set rules --apply sends only the rule keys', async () => {
     path: '/profile/booking-settings', method: 'PUT', token: 'tok',
     body: { min_notice_minutes: 120, buffer_minutes: 0, max_per_day: null },
   }]);
+  assert.equal(JSON.parse((await capture(() => setRules({ ...opts, json: true }, deps))).stdout).ok, true, '--json is one JSON object');
 });
 
 test('set rules --json previews the payload', async () => {

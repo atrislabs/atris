@@ -389,13 +389,14 @@ async function setAvail(argv) {
     return 0;
   }
 
-  console.log('📅 Availability preview\n');
-  console.log(`  timezone: ${payload.timezone || 'the one you already saved'}`);
-  console.log(`  awake: ${formatDecimalHour(wakeDec)} → ${formatDecimalHour(sleepDec)} (${opts.days})`);
+  const say = opts.json ? () => {} : console.log; // --json prints one JSON object, nothing around it
+  say('📅 Availability preview\n');
+  say(`  timezone: ${payload.timezone || 'the one you already saved'}`);
+  say(`  awake: ${formatDecimalHour(wakeDec)} → ${formatDecimalHour(sleepDec)} (${opts.days})`);
   const rulesLine = describeRules(payload);
-  if (rulesLine) console.log(rulesLine);
-  console.log('\n  weekly windows:');
-  console.log(summarizeHours(payload.available_hours));
+  if (rulesLine) say(rulesLine);
+  say('\n  weekly windows:');
+  say(summarizeHours(payload.available_hours));
 
   if (!opts.apply) {
     console.log('\n  Dry run, add --apply to push to your profile.');
@@ -434,9 +435,10 @@ async function setRules(opts, deps = defaultHoldDeps) {
     console.log(JSON.stringify({ preview: true, payload }, null, 2));
     return 0;
   }
-  console.log('Booking rules:');
-  console.log(describeRules(payload));
-  if (payload.timezone) console.log(`  timezone: ${payload.timezone}`);
+  const say = opts.json ? () => {} : console.log;
+  say('Booking rules:');
+  say(describeRules(payload));
+  if (payload.timezone) say(`  timezone: ${payload.timezone}`);
   if (!opts.apply) {
     console.log('Dry run, add --apply to save it.');
     return 0;
@@ -481,7 +483,7 @@ async function setAvailOff(opts) {
     console.log(JSON.stringify({ preview: true, payload }, null, 2));
     return 0;
   }
-  console.log('Weekly hours: off. Only your blocks will be bookable.');
+  if (!opts.json) console.log('Weekly hours: off. Only your blocks will be bookable.');
   if (!opts.apply) {
     console.log('Dry run, add --apply to save it.');
     return 0;
