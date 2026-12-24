@@ -1701,6 +1701,11 @@ const READ_PLAIN = async ({ card }) => ({ ok: true, kind: card.kind === 'questio
 
 const SUGGEST = async () => ({ ok: true, choices: [{ name: 'installs each week', up: true }, { name: 'people who ran it twice', up: true }] });
 
+test('a label that names the owner says you, and an everyday word that is also a name stays', () => {
+  const said = [['changes keshav redid', 'Keshav'], ['more people who will pay', 'Will'], ["days on Will's list", 'will']].map(([label, name]) => gmBet.toYou(label, name));
+  assert.deepEqual(said, ['changes you redid', 'more people who will pay', 'days on your list']);
+});
+
 test('scoreboard: with none saved, the first card asks what number says it is going well, from the project, plus something else', async () => {
   const root = workspace();
   const h = desk(root, { scoreboard: true, suggest: SUGGEST, warm: true });
