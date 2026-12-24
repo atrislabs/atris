@@ -57,12 +57,12 @@ test('dry run leaves disk untouched', () => withRoom({ lead: '', gone: '', check
 
 test('safe tidy prunes archived non-leads and dead handoffs, keeps lead and verifier', () => withRoom({ lead: '', gone: '', checker: 'reviewer', solo: '' }, (root) => {
   writePodFile(root, 'web', { lead: 'lead', members: ['lead', 'gone'], verifier: 'checker', hands_off_to: ['nowhere'] });
-  writePodFile(root, 'ops', { lead: 'solo', members: ['solo'], verifier: 'checker' });
+  writePodFile(root, 'ops', { lead: 'solo', members: ['solo', 'gone'], verifier: 'left-too' });
   archive(root, 'gone');
   archive(root, 'solo');
   const r = auto.tidyPods(root, { apply: true });
   assert.equal(r.dryRun, false);
-  assert.deepEqual(r.applied.map((a) => a.kind).sort(), ['prune_missing_handoff', 'prune_missing_member']);
+  assert.deepEqual(r.applied.map((a) => a.kind).sort(), ['prune_missing_handoff', 'prune_missing_member', 'prune_missing_member']);
   const web = readPod(root, 'web');
   assert.deepEqual(web.members, ['lead']);
   assert.deepEqual(web.hands_off_to, []);
