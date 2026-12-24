@@ -102,10 +102,9 @@ function catalogJson() {
 
 function readStdin() {
   return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (data += c));
-    process.stdin.on('end', () => resolve(data));
+    const chunks = [];
+    process.stdin.on('data', (c) => chunks.push(c));
+    process.stdin.on('end', () => resolve(Buffer.concat(chunks)));
     if (process.stdin.isTTY) resolve('');
   });
 }
@@ -134,12 +133,12 @@ async function main() {
     process.exit(2);
   }
   const input = await readStdin();
-  const res = entry.run(mode, input);
+  const res = entry.run(mode, script === 'hash' ? input : input.toString('utf8')); // a hash is of the bytes, not the text
   if (res.error) {
     process.stderr.write(res.error + '\n');
     process.exit(2);
   }
-  if (res.text.length) process.stdout.write(res.text + '\n');
+  if (res.text.length) process.stdout.write(typeof res.text === 'string' ? res.text + '\n' : res.text);
 }
 
 if (require.main === module) {

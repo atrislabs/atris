@@ -85,6 +85,8 @@ check('hash.sha256', hash.run('sha256', 'hi'), {
 check('hash.md5', hash.run('md5', 'hi'), { text: '49f68a5c8493ec2c0bf489821c21fc3b' });
 check('hash.hex.roundtrip', hash.run('hexdec', hash.run('hexenc', 'yo').text), { text: 'yo' });
 check('hash.newlineStripped', hash.run('b64', 'hi\n'), { text: 'aGk=' }); // echo == printf
+const png = Buffer.from([0x89, 0x50, 0xff, 10]); // not text: every byte counts
+check('hash.binary', hash.run('b64d', hash.run('b64', png).text), { text: png });
 check('hash.hexdec.bad', hash.run('hexdec', 'xyz').error !== undefined, true);
 check('hash.badMode', hash.run('nope', 'x').error !== undefined, true);
 

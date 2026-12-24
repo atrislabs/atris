@@ -18,28 +18,34 @@
 'use strict';
 
 const crypto = require('crypto');
+const { isUtf8 } = require('buffer');
 
 const DIGESTS = { sha256: 'sha256', sha1: 'sha1', md5: 'md5' };
 
-// Pure core: returns { text } or { error }. Unit-testable.
+// Decoded bytes as text, or as they are when they are not text (an image).
+const decoded = (bytes) => (isUtf8(bytes) ? bytes.toString('utf8') : bytes);
+
+// Pure core: a string or Buffer in, { text } or { error } out. Unit-testable.
 function run(mode, input) {
-  // Strip a single trailing newline so shell echo vs printf agree.
-  const raw = input.replace(/\n$/, '');
+  // Strip a single trailing newline so shell echo vs printf agree. A file that
+  // is not text is taken byte for byte.
+  let raw = Buffer.from(input);
+  if (raw.at(-1) === 10 && isUtf8(raw)) raw = raw.subarray(0, -1);
   if (DIGESTS[mode]) {
-    return { text: crypto.createHash(DIGESTS[mode]).update(raw, 'utf8').digest('hex') };
+    return { text: crypto.createHash(DIGESTS[mode]).update(raw).digest('hex') };
   }
   switch (mode) {
     case 'b64':
-      return { text: Buffer.from(raw, 'utf8').toString('base64') };
+      return { text: raw.toString('base64') };
     case 'b64d':
-      return { text: Buffer.from(raw, 'base64').toString('utf8') };
+      return { text: decoded(Buffer.from(raw.toString(), 'base64')) };
     case 'hexenc':
-      return { text: Buffer.from(raw, 'utf8').toString('hex') };
+      return { text: raw.toString('hex') };
     case 'hexdec':
       if (!/^[0-9a-fA-F]*$/.test(raw) || raw.length % 2 !== 0) {
         return { error: 'hexdec needs an even-length hex string' };
       }
-      return { text: Buffer.from(raw, 'hex').toString('utf8') };
+      return { text: decoded(Buffer.from(raw.toString(), 'hex')) };
     default:
       return { error: `unknown mode: ${mode}` };
   }
@@ -47,10 +53,9 @@ function run(mode, input) {
 
 function readStdin() {
   return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (data += c));
-    process.stdin.on('end', () => resolve(data));
+    const chunks = [];
+    process.stdin.on('data', (c) => chunks.push(c));
+    process.stdin.on('end', () => resolve(Buffer.concat(chunks)));
     if (process.stdin.isTTY) resolve('');
   });
 }
@@ -69,7 +74,7 @@ async function main() {
     process.stderr.write(res.error + '\n');
     process.exit(2);
   }
-  if (res.text.length) process.stdout.write(res.text + '\n');
+  if (res.text.length) process.stdout.write(typeof res.text === 'string' ? res.text + '\n' : res.text);
 }
 
 if (require.main === module) {
