@@ -21,7 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { gitChangedLines, stagedText } = require('./slop'); // reuse the diff parser, DRY
+const { gitChangedLines, stagedText, readRulesFile } = require('./slop'); // reuse the diff parser, DRY
 const escapeRegExp = require('../lib/escape-regexp');
 
 const CODE_EXTS = new Set(['.tsx', '.jsx', '.ts', '.js', '.mjs', '.vue', '.svelte', '.astro', '.html']);
@@ -98,8 +98,7 @@ function normalize(s) {
 }
 
 function loadRegistry(root = process.cwd()) {
-  try { return JSON.parse(fs.readFileSync(path.join(root, REGISTRY_FILE), 'utf8')); }
-  catch { return { version: 1, scannedAt: null, root: null, strings: [], terms: [] }; }
+  return { version: 1, scannedAt: null, root: null, strings: [], terms: [], ...readRulesFile(path.join(root, REGISTRY_FILE)) };
 }
 
 function saveRegistry(reg, root = process.cwd()) {
@@ -276,6 +275,7 @@ function list(argv) {
 function stringsCommand(argv) {
   const sub = argv[0];
   const rest = argv.slice(1);
+  if (sub && !['help', '--help', '-h'].includes(sub)) try { loadRegistry(); } catch (e) { console.error(`  ${e.message}`); return 2; }
   if (sub === 'scan') return scan(rest);
   if (sub === 'variants' || sub === 'dupes') return variants(rest);
   if (sub === 'term' || sub === 'terms') return term(rest);

@@ -117,6 +117,16 @@ const ICON = { error: '✗', warn: '⚠' }; // ✗  ⚠
 
 const PROJECT_RULES_FILE = path.join('.atris', 'slop.rules.json');
 
+// A rules file people edit by hand. One that is there and does not parse stops
+// the command: it is never read as "no rules" and never written over.
+function readRulesFile(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try { return JSON.parse(text); } catch (e) {
+    throw new Error(`${path.relative(process.cwd(), file)} is not valid JSON, so nothing was checked or changed. fix it first (${e.message.split('\n')[0]})`);
+  }
+}
+
 // Compounding: projects grow their own anti-slop ruleset in .atris/slop.rules.json.
 // Each entry: { id, pattern, flags?, why?, sev? }. Loaded on top of the built-ins.
 function loadProjectRules(root = process.cwd()) {
@@ -133,8 +143,8 @@ function loadProjectRules(root = process.cwd()) {
 
 function addProjectRule(rule, root = process.cwd()) {
   const file = path.join(root, PROJECT_RULES_FILE);
-  let arr = [];
-  try { const raw = JSON.parse(fs.readFileSync(file, 'utf8')); arr = Array.isArray(raw) ? raw : (raw.rules || []); } catch {}
+  const raw = readRulesFile(file) || [];
+  let arr = Array.isArray(raw) ? raw : (raw.rules || []);
   arr = arr.filter((r) => r.id !== rule.id);
   arr.push(rule);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -697,6 +707,9 @@ function slopCommand(argv) {
   let sub = argv[0];
   if (sub === 'dead') return deadCommand(argv.slice(1));
   if (sub === '-h' || sub === '--help') sub = 'help';
+  if (!['help', 'hook', 'install-hook'].includes(sub)) {
+    try { readRulesFile(path.join(process.cwd(), PROJECT_RULES_FILE)); } catch (e) { console.error(`  ${e.message}`); return 2; }
+  }
   if (!sub || sub === 'detect' || sub.startsWith('-') || !['detect', 'rules', 'help', 'hook', 'install-hook'].includes(sub)) {
     // default + `detect`: scan. Bare `atris slop` scans cwd too.
     const rest = sub === 'detect' ? argv.slice(1) : argv;
@@ -774,4 +787,4 @@ function slopCommand(argv) {
   return 0;
 }
 
-module.exports = { slopCommand, detect, scanFile, scanPaths, RULES, PAIR_RULES, loadProjectRules, addProjectRule, gitChangedLines, stagedText, applyFixes, installHook, findDeadCode, findOrphanedExports, listJsFiles };
+module.exports = { slopCommand, detect, readRulesFile, scanFile, scanPaths, RULES, PAIR_RULES, loadProjectRules, addProjectRule, gitChangedLines, stagedText, applyFixes, installHook, findDeadCode, findOrphanedExports, listJsFiles };

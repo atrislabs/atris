@@ -69,6 +69,14 @@ test('a malformed project rule is skipped, not fatal', (t) => {
   assert.equal(loaded[0].id, 'good');
 });
 
+test('a rules file that does not parse is never written over', (t) => {
+  const dir = tmpDir(t);
+  const file = addProjectRule({ id: 'mine', pattern: 'x' }, dir);
+  fs.appendFileSync(file, ',');
+  assert.throws(() => addProjectRule({ id: 'new', pattern: 'y' }, dir), /not valid JSON/);
+  assert.match(fs.readFileSync(file, 'utf8'), /mine/);
+});
+
 test('installHook writes an executable pre-commit gate, idempotently', (t) => {
   const dir = tmpDir(t);
   execFileSync('git', ['init', '-q'], { cwd: dir });
