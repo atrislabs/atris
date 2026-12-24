@@ -17483,8 +17483,8 @@ test('run sends no upload requests when the folder has no publishable files', as
     error: () => {},
   });
 
-  assert.strictEqual(code, 0);
-  assert.deepStrictEqual(calls.map((call) => call.options.method), ['POST']);
+  assert.strictEqual(code, 2);
+  assert.deepStrictEqual(calls.map((call) => call.options.method), []);
 });
 
 test('run splits pages into BATCH_SIZE chunks and keeps a short final chunk', async (t) => {

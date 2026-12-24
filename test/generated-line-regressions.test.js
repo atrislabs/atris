@@ -2975,6 +2975,7 @@ const { run } = require('../commands/site-deploy');
 
 test('spa creation reports a failed retry instead of announcing a successful deploy', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-spa-retry-'));
+  fs.writeFileSync(path.join(dir, 'index.html'), 'hi');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const calls = [];
   const errors = [];
@@ -3002,7 +3003,7 @@ test('spa creation reports a failed retry instead of announcing a successful dep
     '  deploy failed: POST https://deploy.example/api/sites failed (503): site storage unavailable',
   ]);
   assert.equal(code, 1);
-  assert.deepEqual(logs, ['\n  deploying 0 files to https://spa-retry.atris.ai']);
+  assert.deepEqual(logs, ['\n  deploying 1 file to https://spa-retry.atris.ai']);
   assert.deepEqual(calls, [
     { url: sitesUrl, method: 'POST', body: { slug: 'spa-retry', spa: true } },
     { url: sitesUrl, method: 'POST', body: { slug: 'spa-retry' } },
@@ -5115,6 +5116,7 @@ const { run } = require('../commands/site-deploy');
 
 test('an existing site accepts HTTP 200 when enabling spa routing without a warning', async (t) => {
   const site = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-spa-200-'));
+  fs.writeFileSync(path.join(site, 'index.html'), 'hi');
   t.after(() => fs.rmSync(site, { recursive: true, force: true }));
   const logs = [];
   const errors = [];
@@ -5137,6 +5139,7 @@ test('an existing site accepts HTTP 200 when enabling spa routing without a warn
       if (url === `${sitesUrl}/spa-ok` && options.method === 'PATCH') {
         return { status: 200, body: '{"spa":true}' };
       }
+      if (options.method === 'PUT') return { status: 200, body: '{}' };
       assert.equal(options.method, 'POST');
       assert.equal(url, 'https://api.render.com/v1/services/srv-culkutq3esus73cvqcg0/custom-domains');
       return { status: 201, body: '{}' };
@@ -5145,15 +5148,16 @@ test('an existing site accepts HTTP 200 when enabling spa routing without a warn
 
   assert.equal(code, 0);
   assert.deepEqual(errors, []);
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.filter(([method]) => method !== 'PUT'), [
     ['POST', sitesUrl, { slug: 'spa-ok', spa: true }],
     ['PATCH', `${sitesUrl}/spa-ok`, { spa: true }],
     ['POST', 'https://api.render.com/v1/services/srv-culkutq3esus73cvqcg0/custom-domains', { name: 'spa-ok.atris.ai' }],
   ]);
   assert.deepEqual(logs, [
-    '\n  deploying 0 files to https://spa-ok.atris.ai',
+    '\n  deploying 1 file to https://spa-ok.atris.ai',
     '  site spa-ok already exists',
     '  registered subdomain spa-ok.atris.ai',
+    '  published index.html (2 b)',
     '\n  live at https://spa-ok.atris.ai',
   ]);
 });

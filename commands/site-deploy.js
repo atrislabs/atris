@@ -852,6 +852,11 @@ async function run(argv, deps = {}) {
     return 1;
   }
 
+  if (!pages.length) {
+    errorLog(`  nothing to publish: no web files in ${root}`);
+    return 2;
+  }
+
   const liveUrl = `https://${options.name}.atris.ai`;
   const totalBytes = pages.reduce((sum, page) => sum + page.size, 0);
   if (options.dryRun) {
