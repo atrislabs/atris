@@ -50,7 +50,8 @@ function writeExecutorDispatchHistory(root, outcomes) {
 test('parseDoneCheck extracts the task spec from board convention text', () => {
   const { done, check } = fleet.parseDoneCheck(TASK.title);
   assert.match(done, /widget renders once/);
-  assert.match(check, /node --test test\/widget\.test\.js/);
+  assert.equal(check, 'focused node --test test/widget.test.js');
+  assert.equal(fleet.parseDoneCheck('Lint it. Check: npx eslint .. Done: it is clean.').check, 'npx eslint .');
   assert.deepEqual(fleet.parseDoneCheck('no spec here'), { done: '', check: '' });
 });
 
@@ -82,7 +83,7 @@ test('buildFleetPrompt yolo asks the engine to land itself', () => {
   assert.match(prompt, /atris worktree guard/);
   assert.match(prompt, /atris\/MAP\.md first/);
   assert.match(prompt, /plain-English message/);
-  assert.match(prompt, /atris worktree ship --message "Fix the widget so operators stop retyping \(CLI-900\)" --verify 'focused node --test test\/widget\.test\.js\.' --merge/);
+  assert.match(prompt, /atris worktree ship --message "Fix the widget so operators stop retyping \(CLI-900\)" --verify 'focused node --test test\/widget\.test\.js' --merge/);
   assert.match(prompt, /That ship command is the only push allowed/);
   assert.match(prompt, /never resolve conflicts yourself/);
   assert.doesNotMatch(prompt, /Do not push/);
@@ -120,7 +121,7 @@ test('buildFleetPrompt yolo has a protected-lane builder commit only, and says a
   assert.doesNotMatch(prompt, /Land it yourself/);
   assert.doesNotMatch(prompt, /PR URL/, 'it opens no pull request, so it has none to report');
   assert.match(prompt, /Final report \(plain text\): files changed, check command \+ result, commit sha \(or say what failed and why\)\./);
-  assert.match(prompt, /Run the check bare before committing: focused node --test test\/widget\.test\.js\./);
+  assert.match(prompt, /Run the check bare before committing: focused node --test test\/widget\.test\.js/);
 
   // Without yolo the conductor lands the commit, and the brief says nothing about shipping.
   const plain = fleet.buildFleetPrompt({ ...TASK, tag: 'security' }, { worktreePath: '/wt/x' });
@@ -161,7 +162,7 @@ test('buildFleetPrompt yolo still orders --merge for a task outside the protecte
   ]) {
     const prompt = fleet.buildFleetPrompt(task, { worktreePath: '/wt/x', yolo: true });
     assert.match(prompt, /Land it yourself\./);
-    assert.match(prompt, /--verify 'focused node --test test\/widget\.test\.js\.' --merge, and report the PR URL\./);
+    assert.match(prompt, /--verify 'focused node --test test\/widget\.test\.js' --merge, and report the PR URL\./);
     assert.doesNotMatch(prompt, /a person lands it/);
     assert.doesNotMatch(prompt, /protected \w+ lane/);
   }

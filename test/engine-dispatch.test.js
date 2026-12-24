@@ -32,7 +32,7 @@ test('dispatchCheck prefers the narrow node --test extraction when present', () 
 
 test('dispatchCheck falls back to the full Check: text when it is not a node --test command', () => {
   const task = { title: 'Ship it. Done: x. Check: npm run lint && npm run build.' };
-  assert.equal(fleet.dispatchCheck(task), 'npm run lint && npm run build.');
+  assert.equal(fleet.dispatchCheck(task), 'npm run lint && npm run build');
 });
 
 test('fleet prompt injects the repo default when the task has no Check line', () => {
