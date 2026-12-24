@@ -444,6 +444,12 @@ test('settings.json allow/deny rules and [a]lways approval persistence govern lo
   assert.equal(savedEdit.status, 'ok');
   const persisted = axLocalTools.loadPermissionSettings(dir);
   assert.ok(persisted.allow.includes('edit(ok.txt)'));
+
+  // A settings file with a typo keeps its deny rules: 'always' is not written over it.
+  const settings = path.join(dir, '.atris', 'settings.json');
+  fs.writeFileSync(settings, '{"permissions":{"deny":["bash"]},}');
+  await axLocalTools.executeLocalFileOp({ type: 'write', path: 'n.txt', content: 'x' }, { cwd: dir, requestApproval: async () => 'always' });
+  assert.equal(fs.readFileSync(settings, 'utf8'), '{"permissions":{"deny":["bash"]},}');
 });
 
 test('custom .claude/commands and .atris/commands expand $ARGUMENTS in ax chat and headless turns', async () => {
