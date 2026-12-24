@@ -9747,7 +9747,8 @@ function memberDispatch(...args) {
 function scrubFeedJargon(text) {
   return String(text || '')
     .replace(/\bmission-\d{4}-\d{2}-\d{2}-[a-z0-9-]+\b/gi, '')
-    .replace(/\b[0-9a-f]{7,40}\b/g, '')
+    // a commit id mixes letters and digits; 1250000 is a count and stays
+    .replace(/\b(?=\d*[a-f])(?=[a-f]*\d)[0-9a-f]{7,40}\b/g, '')
     .replace(/\(\s*(commit\s*)?\)/gi, '')
     .replace(/\s+\bas\s+(?:``|''|""|(?=[.,;!?]|$))/gi, '')
     .replace(/\s+(?:in|on|at|from)\s+(?:``|''|"")(?=[.,;!?]|\s|$)/gi, '')

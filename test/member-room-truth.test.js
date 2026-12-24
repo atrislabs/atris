@@ -105,7 +105,7 @@ test('member room shows real roster engines, all 5 members (busy first, rest one
         '# 2026-10-14',
         '',
         '## 12:30 · Design check',
-        '- summary: Recorded the failed design check: 368 files checked, 1 critical finding, exit 1. Evidence committed and pushed as `62d3d7341`.',
+        '- summary: Recorded the failed design check: 1250368 files checked, 1 critical finding, exit 1. Evidence committed and pushed as `62d3d7341`.',
         '- verifier: failed',
         '- next_push: Resolve the critical design finding.',
         '',
@@ -161,6 +161,7 @@ test('member room shows real roster engines, all 5 members (busy first, rest one
     assert.doesNotMatch(out, /Reading additional input from stdin/i);
     assert.match(out, /Recovered the release-handoff proposal; patch and context checks passed\. Pushed\./);
 
+    assert.match(out, /design check: 1250368 files checked/);
     assert.match(out, /our #1 promise: honest landings/);
 
     // Plain-word headings replace the old jargon headings.
