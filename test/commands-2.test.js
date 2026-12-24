@@ -2168,6 +2168,7 @@ test('live dry-run prints doctor pull push plan without credentials', () => {
     fs.mkdirSync(path.join(dir, '.atris'), { recursive: true });
     fs.writeFileSync(path.join(dir, '.atris', 'business.json'), JSON.stringify({ slug: 'other' }), 'utf8');
     assert.equal(runCli(['live', 'acme', '--dry-run', '--once'], { cwd: dir }).status, 1);
+    for (const command of ['live', 'sync']) assert.equal(runCli([command, 'other', '--dryrun'], { cwd: dir }).status, 2);
   } finally {
     cleanupTempDir(dir);
   }

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { optionError } = require('../lib/arg-parser');
 const { folderIsForAnotherBusiness } = require('../lib/business-core');
 
 const DEFAULT_INTERVAL_SEC = 120;
@@ -219,6 +220,15 @@ async function liveCommand(args = process.argv.slice(3)) {
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     printLiveHelp();
     return;
+  }
+
+  const badOption = optionError(args, {
+    switches: ['--once', '--dry-run', '--no-doctor', '--no-push'],
+    values: ['--interval', '--debounce', '--timeout', '--only', '--root'],
+  });
+  if (badOption) {
+    console.error(`${badOption}. nothing was synced. run atris live --help for the options.`);
+    process.exit(2);
   }
 
   const options = parseLiveOptions(args);

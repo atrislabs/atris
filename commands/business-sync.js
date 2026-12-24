@@ -5,6 +5,7 @@ const path = require('path');
 const { loadManifest, saveManifest } = require('../lib/manifest');
 const { changedRange, safeLineMerge, removeBaseContents, writeBaseContents } = require('../lib/company-brain-sync');
 const { collectCloudOrphans } = require('../commands/cloud');
+const { optionError } = require('../lib/arg-parser');
 const { readJson: readJsonFile } = require('../lib/json-file');
 
 const WATCH_IGNORED_DIRS = new Set([
@@ -897,6 +898,16 @@ async function businessSync(args = process.argv.slice(3), cwd = process.cwd(), d
   if (options.help) {
     process.stdout.write(renderBusinessSyncHelp());
     return;
+  }
+
+  const badOption = optionError(args, {
+    // The last four belong to atris update, which shares this command name.
+    switches: ['--dry-run', '--watch', '--status', '--show-orphans', '--review', '--conditional', '--delete', '--yes', '-y', '--force', '--all'],
+    values: ['--take', '--resolve', '--path', '--file', '--timeout', '--interval', '--debounce'],
+  });
+  if (badOption) {
+    console.error(`${badOption}. nothing was synced. run atris sync --help for the options.`);
+    process.exit(2);
   }
 
   if (options.status) {
