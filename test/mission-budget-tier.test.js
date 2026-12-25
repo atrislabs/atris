@@ -47,6 +47,8 @@ test('mission start --budget quick stores tier wall and tick budget', () => {
     assert.equal(payload.mission.budget_contract.requested_seconds, 15 * 60);
     assert.equal(payload.mission.max_wall_seconds, 15 * 60);
     assert.equal(payload.mission.max_ticks, 4);
+    const ran = runCli(['mission', 'run', payload.mission.id, '--minutes', '5', '--no-claude', '--json'], dir);
+    assert.equal(JSON.parse(ran.stdout).mission.max_wall_seconds, 300, ran.stderr);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

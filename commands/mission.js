@@ -10709,8 +10709,20 @@ function completeMissionRunPhase(context) {
   }
 }
 
+// `mission run <id> --hours 2` is the same limit as `--max-wall 7200`, with the
+// rounds a timed `atris run` gets. A new objective reads both flags on its own.
+function withRunTime(args) {
+  const { runBudgetSeconds, runTickBudget } = require('./run-front');
+  const seconds = runBudgetSeconds(args);
+  if (!seconds || readFlag(args, '--max-wall', '')) return args;
+  const { ref } = missionRunInputFromArgs(args);
+  if (ref && !resolveMission(ref)) return args;
+  const rounds = readFlag(args, '--max-ticks', '') || hasFlag(args, '--budget') ? [] : ['--max-ticks', String(runTickBudget([], seconds))];
+  return [...args, '--max-wall', String(seconds), ...rounds];
+}
+
 async function runMission(args) {
-  const context = await parseAndValidateMissionRunPhase(args);
+  const context = await parseAndValidateMissionRunPhase(withRunTime(args));
   if (context.handled) return context.returnValue;
 
   try {
