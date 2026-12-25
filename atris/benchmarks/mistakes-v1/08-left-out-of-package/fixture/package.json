@@ -1,0 +1,9 @@
+{
+  "name": "tiny-hello",
+  "version": "1.0.0",
+  "bin": { "hello": "hello.js" },
+  "files": ["hello.js", "args.js"],
+  "scripts": {
+    "test": "node checks/hello.js"
+  }
+}
