@@ -55,6 +55,7 @@ function showHelp(log = console.log) {
   log('');
   log('  atris swarm "<anything>"             plain English: plans the work, starts the workers now, runs each task once and stops');
   log('                                       starts nothing new after 1 hour. --dry-run plans without starting anyone');
+  log('                                       finished work is joined on one new branch, and later tasks start from it');
   log('  atris swarm up <23 min | 1 hr>       run a timed swarm loop (auto-staffs if none active; member names go to fleet up)');
   log('    [--mission] [--exec "<cmd>"] [--verify "<cmd>"] [--dispatch] [--parallel N] [--in-place]');
   log('    [--stop-on-empty] [--watch-only] [--every 10m] [--max-cycles N] [--max-ticks 4] [--max-repeat-errors 2]');
@@ -120,6 +121,10 @@ function printLoopEnd(loop, planned, log) {
   const total = Math.max(planned || 0, ran.length);
   log(`${loop.succeeded_count} of ${count(total, 'task')} finished${loop.failed_count ? `, ${loop.failed_count} failed` : ''}${unchecked ? `, ${unchecked} not checked yet` : ''}.`);
   if (stopped && loop.succeeded_count < total) log(`Stopped early because ${stopped}.`);
+  if (loop.together) {
+    const { branch, tasks } = loop.together;
+    log(`${tasks.length === 1 ? 'The changes are' : `The changes from ${tasks.length} tasks are together`} on branch ${branch}. Your own branch is unchanged. To take them: git merge ${branch}`);
+  }
 }
 
 function printNaturalResult(res, log) {

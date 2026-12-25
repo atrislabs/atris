@@ -832,3 +832,50 @@ test('a swarm worker on a paid model is stopped without a yes even where the gua
   assert.equal(slimLaunchSpendStop({ model: 'claude-haiku-5-5', env }), '');
   assert.equal(slimLaunchSpendStop({ model: 'claude-opus-5-6', env: { ...env, ATRIS_CLAUDE_SPEND_OK: 'claude-opus-5-6' } }), '');
 });
+
+test('finished swarm work is joined on one branch, later tasks start from it, and a clash is never called finished', async (t) => {
+  const { home, root } = makeSandbox(t, true);
+  const { execFileSync } = require('node:child_process');
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.com');
+  git('config', 'user.name', 'Test');
+  git('add', '.');
+  git('commit', '-q', '-m', 'seed');
+  const tasks = [
+    { task_key: 'one', content: 'one' },
+    { task_key: 'two', content: 'two', depends_on: ['one'] },
+    { task_key: 'three', content: 'three', depends_on: ['two'] },
+  ];
+  const plan = { objective: 'o', lead: 'coordinator', workers: ['builder'], solo: false, tier: 1, needs_human_yes: false, tasks };
+  const main = git('rev-parse', 'HEAD');
+  const bases = {};
+  const runMission = async (_root, { task, base }) => {
+    const key = task.content;
+    bases[key] = base;
+    // The third worker starts from the old code, so its edit clashes with the first one.
+    const from = key === 'three' ? main : (base || main);
+    const copy = path.join(home, `copy-${key}`);
+    git('worktree', 'add', '-q', '-b', `work-${key}`, copy, from);
+    if (key === 'two') assert.equal(fs.readFileSync(path.join(copy, 'one.txt'), 'utf8'), 'one');
+    fs.writeFileSync(path.join(copy, key === 'three' ? 'one.txt' : `${key}.txt`), key);
+    fs.mkdirSync(path.join(copy, 'atris', 'runs'), { recursive: true });
+    fs.writeFileSync(path.join(copy, 'atris', 'runs', 'note.md'), key);
+    return { ok: true, checked: false, work_path: copy, work_branch: `work-${key}`, work_base: from };
+  };
+  const lines = [];
+  const code = await swarmCommand(['do it', '--server', 'http://127.0.0.1:1'], {
+    root, home, log: (l) => lines.push(l),
+    deps: { askModel: async () => ({ ok: true, engine: 'haiku', text: JSON.stringify(plan) }), runMission },
+  });
+  const text = lines.join('\n');
+  assert.equal(code, 1);
+  assert.equal(bases.one, '');
+  assert.match(text, /failed: three\. Why: its changes clash with other finished work in one\.txt\. It is kept on branch swarm\//);
+  assert.match(text, /2 of 3 tasks finished, 1 failed/);
+  const branch = text.match(/changes from 2 tasks are together on branch (\S+)\./)[1];
+  assert.equal(git('show', `${branch}:one.txt`), 'one');
+  assert.equal(git('show', `${branch}:two.txt`), 'two');
+  assert.doesNotMatch(git('ls-tree', '-r', '--name-only', branch), /atris\/runs/);
+  assert.equal(git('rev-parse', 'HEAD'), main);
+});
