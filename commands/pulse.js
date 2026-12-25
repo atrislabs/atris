@@ -777,7 +777,10 @@ function installCommand(args, root = process.cwd(), options = {}) {
         ...(keepAwake ? [`keeps this Mac awake until then (lid open); atris pulse uninstall lets it sleep.`] : []),
       ].filter(Boolean).join('\n') + '\n');
     } else {
-      writeOutput(`pulse install failed to bootstrap ${label}: ${apply.stderr || apply.status}\nplist: ${plistPath}\n`);
+      const noLaunchd = apply.error && apply.error.code === 'ENOENT';
+      writeOutput(noLaunchd
+        ? 'pulse install needs macOS: it uses launchd, which this computer does not have.\nnext: atris autopilot --yes keeps working while this terminal stays open.\n'
+        : `pulse install failed to bootstrap ${label}: ${apply.stderr || apply.status}\nplist: ${plistPath}\n`);
     }
   }
   return emit(out, asJson);
