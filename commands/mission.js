@@ -37,6 +37,7 @@ const {
   setEngineHealth,
 } = require('../lib/engine-registry');
 const { parseRunUsage } = require('../lib/roster-runs');
+const { signInFix, INSTALL_CODING_TOOL } = require('../lib/default-runner');
 const {
   normalizeOwnerSlug,
   resolveFunctionalOwner,
@@ -981,7 +982,12 @@ function missionHumanNextAction(mission, root = process.cwd(), options = {}) {
   }
   if (mission.status === 'ready') return 'Review the proof, then complete the mission.';
   if (mission.status === 'complete') return 'Pick the next customer-facing move.';
+  if (mission.status === 'blocked' && (mission.verifier_result?.referee || mission.verifier_result)?.reason === 'no reviewer') {
+    return 'Look over the change yourself, or install a second coding tool so it can be reviewed.';
+  }
   if (mission.status === 'blocked') return 'Fix the verifier failure or revise the mission.';
+  const signIn = mission.status === 'paused' && mission.stop_reason === 'auth-required' && mission.human_blocking_pause_escalation;
+  if (signIn && signIn.fix_command) return `${signIn.cause}. Sign in: ${signIn.fix_command}`;
   return 'Keep running the mission.';
 }
 
@@ -1082,6 +1088,9 @@ function missionVerifierCheckedText(verifierResult, mission, guard = null) {
   if (!verifierResult) {
     return missionGuardBlockedText(guard)
       || 'UNVERIFIED: tick recorded but nothing was checked; treat this increment as unproven.';
+  }
+  if (verifierResult.reason === 'no reviewer') {
+    return 'Not reviewed: the review needs a second coding tool, and there is none ready here.';
   }
   if (verifierResult.mode === 'engine-unavailable') {
     return 'VERIFY FAILED: the engine verify pass was unavailable; treat this increment as unproven.';
@@ -1813,7 +1822,7 @@ function missionRunSummaryLines(mission, ranTicks, effectiveMaxTicks, finalRecei
       || (pauseReason === 'no-progress'
         ? `Run stopped: ${mission.stop_reason || 'no progress across consecutive ticks'}.`
         : pauseReason
-          ? `Run paused: ${pauseReason}.`
+          ? `Run paused: ${(pauseReason === 'auth-required' && mission.human_blocking_pause_escalation?.cause) || pauseReason}.`
           : 'UNVERIFIED: run recorded but nothing was checked; treat this increment as unproven.');
   const tested = verifier
     ? missionVerifierHighLevelTestText(verifier, mission, guard)
@@ -7989,6 +7998,7 @@ function probeClaudeBinary() {
     return { ok: true };
   }
   const help = spawnSync(runnerBin, ['--help'], { encoding: 'utf8', timeout: 8000 });
+  if (help.error && help.error.code === 'ENOENT') return { ok: false, error: `${runnerBin} is not installed here. install it with: ${INSTALL_CODING_TOOL}` };
   if (help.status !== 0) return { ok: false, error: `${runnerBin} --help failed` };
   const text = String(help.stdout || '');
   const required = ['--output-format', '--permission-mode', '--resume', '--session-id', '--include-partial-messages'];
@@ -8348,9 +8358,9 @@ function missionPauseResumeCommand(missionId) {
   return `atris mission run ${missionId}`;
 }
 
-function humanBlockingPauseCause(reason, { deadModel = null } = {}) {
+function humanBlockingPauseCause(reason, { deadModel = null, signedOutRunner = '' } = {}) {
   if (reason === 'auth-required') {
-    return 'the runner needs the operator to log in before it can continue';
+    return signedOutRunner ? `${signInFix(signedOutRunner).who} is signed out` : 'the runner needs the operator to log in before it can continue';
   }
   if (reason === 'model-unavailable') {
     return deadModel
@@ -8395,6 +8405,7 @@ function escalateHumanBlockingPause(mission, root = process.cwd(), options = {})
     escalated_at: options.now || stampIso(),
     resume_command: command,
     cause: humanBlockingPauseCause(pauseReason, options),
+    ...(pauseReason === 'auth-required' ? { fix_command: signInFix(options.signedOutRunner).command || null } : {}),
     message,
   };
   let eventType = 'mission_pause_escalated';
@@ -9883,7 +9894,7 @@ async function executeMissionRunTicksPhase(context) {
           };
           tickWorkerRun = { endedMs: Date.now(), usage: {} };
           if (controller.signal.aborted) { pauseReason = 'aborted-during-atris2'; break; }
-          if (turn.error === 'not-logged-in') { pauseReason = 'auth-required'; break; }
+          if (turn.error === 'not-logged-in') { pauseReason = 'auth-required'; context.signedOutRunner = 'atris2'; break; }
           if (wallExpired) {
             result = { ...result, status: 'errored', reason: 'wall-exceeded-during-tick' };
           } else if (!turn.ok || !String(turn.text || '').trim()) {
@@ -9987,7 +9998,7 @@ async function executeMissionRunTicksPhase(context) {
           rateLimitedEngineId = lastRateLimit ? tickEngineId : null;
         }
         if (claudeResult.aborted) { pauseReason = 'aborted-during-claude'; break; }
-        if (claudeResult.authExpired) { pauseReason = 'auth-required'; break; }
+        if (claudeResult.authExpired) { pauseReason = 'auth-required'; context.signedOutRunner = tickEngineId || tickRunnerName; break; }
 
         if (!claudeResult.ok) {
           const deadModel = detectUnavailableModel(claudeResult.summary || claudeResult.receipt_text);
@@ -10589,7 +10600,7 @@ function completeMissionRunPhase(context) {
         stop_reason: pauseReason,
         next_action: missionPauseNextAction(pauseReason, mission.id, deadModel, lastErrorReason),
       };
-      const escalation = escalateHumanBlockingPause(pausedMission, cwd, { pauseReason, pausedAt, deadModel });
+      const escalation = escalateHumanBlockingPause(pausedMission, cwd, { pauseReason, pausedAt, deadModel, signedOutRunner: context.signedOutRunner });
       mission = saveMission(escalation.mission, cwd, 'mission_run_paused', {
         reason: pauseReason,
         ...(deadModel ? { model_unavailable: deadModel } : {}),
@@ -11268,7 +11279,7 @@ function missionHeldForHumanBlockingPause(mission, status) {
     previous_status: status,
     objective: String(mission.objective || '').slice(0, 120),
     reason,
-    cause: humanBlockingPauseCause(reason),
+    cause: mission.human_blocking_pause_escalation?.cause || humanBlockingPauseCause(reason),
     resume_command: missionPauseResumeCommand(mission.id),
   };
 }

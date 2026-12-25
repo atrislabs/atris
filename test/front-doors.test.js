@@ -215,3 +215,43 @@ test('atris autopilot --help describes the loop and stop control', () => {
   assert.match(res.stdout, /autopilot stop/);
   assert.match(res.stdout, /--legacy/);
 });
+
+test('signed out of atris, work runs on the coding tool here or names what is missing', (t) => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-front-worker-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const [root, bin, empty] = ['calc', 'bin', 'empty'].map((name) => path.join(base, name));
+  for (const dir of [root, bin, empty]) fs.mkdirSync(dir);
+  spawnSync('git', ['init', '-q'], { cwd: root });
+  const tool = (reply) => fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}
+const at = process.argv.indexOf('--session-id');
+console.log(process.argv.includes('--help') ? '--output-format --permission-mode --resume --session-id --include-partial-messages'
+  : JSON.stringify({ type: 'result', session_id: process.argv[at + 1], ...${JSON.stringify(reply)} }));
+process.exit(process.argv.includes('--help') ? 0 : ${reply.is_error ? 1 : 0});
+`, { mode: 0o755 });
+  const run = (args, dir = bin) => runCli(args, { cwd: root, env: {
+    HOME: base, PATH: `${dir}:/usr/bin:/bin`, ATRIS_TOKEN: '', ATRIS_RUNNER_PROFILE: '', ATRIS_CALLER_RUNTIME: 'terminal',
+  } });
+  assert.equal(run(['init', '--yes'], empty).status, 0);
+
+  for (const args of [['run', 'add subtract'], ['member', 'run', 'executor', 'add subtract'], ['autopilot', '--yes']]) {
+    const none = run(args, empty);
+    assert.notEqual(none.status, 0);
+    assert.match(none.stderr, /no coding tool is installed here[\s\S]*next: npm install -g @anthropic-ai\/claude-code/);
+  }
+  assert.equal(fs.existsSync(path.join(root, '.atris', 'state', 'missions.jsonl')), false, 'nothing is started');
+
+  // Installed a moment later: found at once, though it was just seen missing.
+  tool({ result: 'Not logged in · Please run /login', is_error: true });
+  assert.match(run(['add subtract']).stdout, /next: atris run "add subtract"/);
+  const out = run(['run', 'add subtract']);
+  assert.equal(out.status, 1);
+  assert.match(out.stdout, /Blocked: Claude Code is signed out\n[\s\S]*Next: claude auth login/);
+  assert.match(run(['autopilot', '--yes']).stdout, /needs you\)\. Legs run: 1\./);
+  assert.equal(run(['run', '--legacy', '--once']).status, 1, 'a signed-out tool is not a passed review');
+
+  tool({ result: 'Added subtract.', is_error: false });
+  const ok = run(['run', 'add subtract']);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /Work: Added subtract\.\nAchieved: yes\nChecked with: git diff --check/);
+  assert.doesNotMatch(ok.stdout, /create_goal|auth-required/);
+});

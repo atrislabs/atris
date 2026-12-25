@@ -110,6 +110,7 @@ const {
   renderPrompt: renderContextGathererPrompt,
 } = require('../lib/context-gatherer');
 const {
+  FIRST_USE_COMMAND,
   buildFirstMinute,
   firstTalkJson,
   folderName,
@@ -313,7 +314,11 @@ function applyRunnerFlags(args, options = {}) {
         process.env.ATRIS_RUNNER_PROFILE = saved;
       } else if (RUNNER_SPAWNING_COMMANDS.includes(command)) {
         const resolved = engine.resolveDefaultEngine();
-        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = resolved.name;
+        const registry = require('../lib/engine-registry');
+        // The house engine needs an Atris sign-in. Without one, use a tool installed here.
+        const local = resolved.source === 'house' && !registry.atrisLoggedIn()
+          ? registry.resolveEngineForRoleRanked('executor', process.cwd(), { quiet: true }).engine : null;
+        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = local ? local.id : resolved.name;
       }
     } catch {}
   }
@@ -1682,12 +1687,18 @@ async function interactiveEntry(userInput, options = {}) {
       return 2;
     }
     // The task on screen comes first, so keep the new want instead of dropping it.
-    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant)) {
+    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant) && `atris "${nextWant}"` !== FIRST_USE_COMMAND) {
       ensureLogDirectory();
       const { logFile, dateFormatted } = getLogPath();
       if (!fs.existsSync(logFile)) createLogFile(logFile, dateFormatted);
       addInboxIdea(logFile, nextWant);
       console.log(`saved to your inbox: ${nextWant}`);
+      // They just said what they want, so the next step is that, not setup work.
+      const { unattendedRunner } = require('../lib/default-runner');
+      const worker = unattendedRunner(workspaceDir);
+      const quoted = nextWant.replace(/\s+/g, ' ').replace(/(["\\$`])/g, '\\$1');
+      console.log(worker.runner ? `\nnext: atris run "${quoted}"` : `${worker.error}\n\nnext: ${worker.fix}`);
+      return 0;
     }
     printFirstMinuteScreen(screenOptions);
     return 0;
@@ -2895,7 +2906,7 @@ if (command === 'guide') {
     const timeout = timeoutArg ? parseInt(timeoutArg.split('=')[1]) * 1000 : undefined;
 
     require('../commands/run').runAtris({ maxCycles, verbose, dryRun, once, push, timeout })
-      .then(() => exitAfterStdoutDrain(0))
+      .then((result) => exitAfterStdoutDrain(result && result.ok === false ? 1 : 0))
       .catch((error) => {
         console.error(`\u2717 Run failed: ${error.message || error}`);
         process.exit(1);

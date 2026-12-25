@@ -7,7 +7,7 @@ const { resolveBackendRoot } = require('../utils/backend-root');
 const { apiRequestJson } = require('../utils/api');
 const { runAliveTick } = require('../lib/member-alive');
 const { memberRefusalReason } = require('../lib/member-type');
-const { callerRuntime, defaultObjectiveRunner } = require('../lib/default-runner');
+const { callerRuntime, defaultObjectiveRunner, STOP_FOR_PERSON_EXIT } = require('../lib/default-runner');
 const { readJson, writeJson } = require('../lib/json-file');
 const { sleepSync } = require('../lib/sleep-sync');
 const { hasFlag, readFlag, readNumberFlag } = require('../lib/arg-parser');
@@ -556,7 +556,7 @@ function printMemberRunResult(result, asJson, { quiet = false } = {}) {
   if (!quiet && !asJson && result.ask) console.error(result.ask);
   if (result.ok === false || (!result.started && result.ok !== true)) {
     if (!quiet && !result.errorReported && !result.ask) console.error(result.error);
-    process.exitCode = 1;
+    process.exitCode = result.exit_code || 1;
   }
   return result;
 }
@@ -782,6 +782,18 @@ function memberRunWith(name, args, { quiet = false, closeTaskIds = [] } = {}) {
   const requestedVerifier = readFlag(args, '--verify', '') || memberRunConfiguredVerifier(paths);
   const missionText = memberRunMissionText(args);
   const hasMissionOverride = Boolean(readFlag(args, '--mission', '') || readFlag(args, '--mission-id', ''));
+  // Nothing here can do the work: say so before a mission and a checkout exist.
+  if (!hasMissionOverride && !hasFlag(args, '--dry-run') && !readFlag(args, '--runner', '') && !readFlag(args, '--engine', '')
+    && callerRuntime(args) === 'terminal' && !require('../lib/member-engine').memberRunsElsewhere(name, process.cwd(), { quiet: true })) {
+    const worker = require('../lib/default-runner').unattendedRunner(process.cwd());
+    if (!worker.runner) {
+      return printMemberRunResult({ started: false, state: null, mission_id: null,
+        error: `${worker.error}\n\nnext: ${worker.fix}`, next_command: worker.fix, exit_code: STOP_FOR_PERSON_EXIT }, asJson, { quiet });
+    }
+    // A new mission is claude's unless told otherwise. Without claude here,
+    // whichever tool is installed takes it.
+    if (worker.runner === 'auto' && !require('../lib/engine-registry').binInstalled('claude')) args = [...args, '--runner', 'auto'];
+  }
   let mission = null;
   let startedNewMission = false;
   let nodeModulesLinked = false;
@@ -930,8 +942,11 @@ function memberRunWith(name, args, { quiet = false, closeTaskIds = [] } = {}) {
     if (reviewerUnavailable) result.saved_work.unchecked = true;
     if (result.saved_work.saved && !asJson && !quiet) {
       console.log(reviewerUnavailable
-        ? `saved ${result.saved_work.files.length} file(s) onto ${name}'s branch, not checked yet: the reviewer timed out or could not start`
+        ? `saved ${result.saved_work.files.length} file(s) onto ${name}'s branch, not checked yet: ${(finalMission.verifier_result?.referee || finalMission.verifier_result)?.reason === 'no reviewer'
+          ? 'a second coding tool does the review, and there is none here' : 'the reviewer timed out or could not start'}`
         : `saved ${result.saved_work.files.length} file(s) ${name} left unsaved onto its branch`);
+      const branch = finalMission.worktree?.branch || mission.worktree?.branch;
+      if (reviewerUnavailable && branch) console.log(`see it: git show ${branch}`);
     }
   }
   // A finished ignited run whose check passed hands its branch to GitHub
@@ -951,7 +966,9 @@ function memberRunWith(name, args, { quiet = false, closeTaskIds = [] } = {}) {
       ? `turned down in review: ${reviewRefusalLine(refusal)}`
       : `the work ran but its check failed: ${finalMission.verifier || 'completion check'}`;
   } else if (!ok) {
-    result.error = result.ask || payload.detail || payload.error || payload.reason || payload.next_action
+    const signIn = finalMission.stop_reason === 'auth-required' && finalMission.human_blocking_pause_escalation;
+    if (signIn) result.exit_code = STOP_FOR_PERSON_EXIT;
+    result.error = result.ask || (signIn && signIn.fix_command && `${signIn.cause}.\n\nnext: ${signIn.fix_command}`) || payload.detail || payload.error || payload.reason || payload.next_action
       || run.stderr || 'mission did not run a work step';
   }
   return printMemberRunResult(result, asJson, { quiet });

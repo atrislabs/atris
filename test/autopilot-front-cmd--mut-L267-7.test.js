@@ -18,6 +18,7 @@ test('autopilot preserves an explicit leg wall in the saved mission budget', asy
     for (const key of Object.keys(process.env)) delete process.env[key];
     process.env.HOME = root;
     process.env.ATRIS_SKIP_UPDATE_CHECK = '1';
+    process.env.ATRIS_TOKEN = 'test'; // signed in, so a worker exists
     process.chdir(root);
 
     assert.equal(await autopilotFront(['--yes', '--once', '--leg-wall', '120']), 0);

@@ -145,7 +145,7 @@ test('doctorCommand renders human output with member next step', (t) => {
   assert.match(out, /things need fixing/);
   assert.match(out, /team\s+1 member\b/);
   assert.match(out, /git\s+installed; this folder has no git history/);
-  assert.match(out, /fix: atris login/);
+  assert.match(out, /fix: git init/);
 });
 
 test('doctorCommand exits 1 when node is below task-support floor', (t) => {
