@@ -113,6 +113,9 @@ test('init in a repo that already has history makes no commit and says how membe
     return git(['status', '--porcelain']).stdout;
   };
   assert.equal(run('git add '), 'AM CLAUDE.md\n?? .claude/mine.md\n');
+  assert.doesNotMatch(atris(['init', '--yes']).stdout, /commit the new atris files/, 'a second init has nothing to commit');
+  git(['checkout', '-q', '--', '.atris']);
+  fs.rmSync(path.join(root, '.atris', 'state', 'usage.jsonl'), { force: true });
   git(['reset', '-q', 'HEAD~1']);
   git(['add', 'CLAUDE.md']);
   assert.equal(run('git clean '), 'A  CLAUDE.md\n?? .claude/\n');
