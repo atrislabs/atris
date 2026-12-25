@@ -591,7 +591,7 @@ async function run(args) {
   }
   const result = await runTaskCommand(raw);
   const readOnlyAgentNext = sub === 'next' && require('../lib/agent-next').agentCaller(raw.slice(1));
-  const skipsRender = hasFlag(raw, '--dry-run') || readOnlyAgentNext;
+  const skipsRender = hasFlag(raw, '--dry-run') || hasFlag(raw, '--help') || hasFlag(raw, '-h') || readOnlyAgentNext;
   if (MUTATING_TASK_COMMANDS.has(sub) && !skipsRender) autoRenderTodoFromDb();
   return result;
 }
