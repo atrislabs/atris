@@ -279,3 +279,31 @@ test('a hunter call the engine refuses is retried on the other local engine', ()
     assert.match(audit.engineErrorTail({ stderr: '47,566\nERROR: This content was flagged for possible cybersecurity risk.\n' }), /flagged for possible cybersecurity risk/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }));
+
+// 2026-12-03: codex answered every quick audit in the right shape but read
+// nothing (each area "blocked", no file, no check, "review was not
+// performed"). Those areas were counted as reviewed-but-blocked and the run
+// reported no problems. Every such area now gets read by the other engine.
+test('a hunter that answers but reads nothing is treated as a refusal, and every such area is read by the other engine', () => withHome(async () => {
+  const root = repo(6);
+  try {
+    const calls = [];
+    const inner = engines(calls, { leadsPerArea: 0 });
+    let declined = 0;
+    const runJobs = async (jobs) => (await inner(jobs)).map((a, i) => {
+      if (kindOf(jobs[i]) === 'hunter' && jobs[i].engine === 'codex') {
+        declined += 1;
+        const ids = [...jobs[i].prompt.matchAll(/"coverage_id":\s*"([^"]+)"/g)].map((m) => m[1]);
+        const units = [...new Set(ids)].map((id) => ({ coverage_id: id, disposition: 'blocked', reviewed_paths: [], checks: [], candidate_fingerprints: [], unresolved: ['Source-level review was not performed.'] }));
+        return { ok: true, stdout: JSON.stringify({ units, candidates: [], hardening: [], uncovered: [] }), stderr: '' };
+      }
+      return a;
+    });
+    const res = await audit.runAudit({ root, profile: 'quick', budget: 8, hunter: 'codex', verifier: 'claude', runJobs });
+    const retried = calls.filter((j) => / h\d+-\d+r$/.test(j.label));
+    assert.ok(declined >= 2, `codex hunted ${declined} times`);
+    assert.ok(retried.length >= 2, 'more than the one retry the budget room allows');
+    assert.ok(retried.every((j) => j.engine === 'claude'));
+    assert.ok(!res.meta.failures.some((f) => /no reviewed paths/.test(f.why)));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}));
