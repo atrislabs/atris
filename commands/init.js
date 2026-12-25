@@ -1,6 +1,7 @@
 const fs = require('fs');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
 const { syncAllHarnessHooks } = require('../lib/harness-hooks');
+const os = require('os');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
 const { ensureExperimentsFramework } = require('./experiments');
@@ -388,6 +389,24 @@ function initAtris() {
     console.error('✗ Cannot run atris init inside an atris/ directory.');
     console.error('  You appear to be inside the atris/ folder of an existing workspace.');
     console.error('  Run init from the parent directory, or use --force to proceed anyway.');
+    process.exit(1);
+  }
+
+  // In the home folder, .claude/ and CLAUDE.md are the person's settings for every project.
+  // Read the account's own home, not $HOME, which a sandbox may point at its workspace.
+  let isHome = false;
+  try { isHome = fs.realpathSync(cwd) === fs.realpathSync(os.userInfo().homedir); } catch {}
+  if (isHome && !fs.existsSync(path.join(cwd, 'atris')) && !force) {
+    console.error('this is your home folder, so nothing was set up.');
+    console.error('go to a project folder first, then run: atris init');
+    process.exit(1);
+  }
+
+  try {
+    fs.accessSync(cwd, fs.constants.W_OK);
+  } catch {
+    console.error(`you cannot write to ${cwd}, so nothing was set up.`);
+    console.error('use a folder you own, then run: atris init');
     process.exit(1);
   }
 
