@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { spawnSync } = require('child_process');
 const { existingMapDocs } = require('../lib/map-refs');
 
 const MEMORY_LAYERS = [
@@ -11,8 +12,11 @@ const MEMORY_LAYERS = [
   { key: 'logs', dir: path.join('atris', 'logs') },
 ];
 
-const SOURCE_DIRS = ['bin', 'commands', 'lib', 'utils', 'scripts'];
-const SOURCE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.sh', '.md']);
+const SOURCE_DIRS = ['bin', 'commands', 'lib', 'utils', 'scripts', 'src', 'app'];
+const SOURCE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.sh', '.md', '.jsx', '.tsx', '.vue', '.svelte', '.py', '.rb',
+  '.go', '.rs', '.java', '.kt', '.swift', '.php', '.cs', '.c', '.cc', '.cpp', '.h', '.hpp', '.sql']);
+// Atris notes have their own layers, tests repeat every name, and a page beside package.json is about the project.
+const NOT_SOURCE = /^atris\/|(^|\/)(\.[^/]+|node_modules|tests?|__tests__)\/|^[^/]+\.md$/;
 
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'for', 'from', 'in', 'is', 'it',
@@ -118,6 +122,13 @@ function listMarkdownFiles(rootDir) {
 }
 
 function listSourceFiles(root, dirs = SOURCE_DIRS) {
+  // In a git project, every code file wherever it lives, minus what git ignores.
+  const listed = spawnSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8', maxBuffer: 1024 ** 3 });
+  if (listed.status === 0) {
+    return [...new Set(listed.stdout.split('\0'))].sort()
+      .filter((name) => SOURCE_EXTS.has(path.extname(name).toLowerCase()) && !NOT_SOURCE.test(name))
+      .map((name) => path.join(root, name));
+  }
   const files = [];
 
   function walk(dir) {
@@ -236,8 +247,8 @@ function scanMap(root, terms) {
 
 function scanSource(root, terms) {
   const files = listSourceFiles(root);
-  if (!files.length) return emptyLayerResult('source', 'bin,commands,lib,utils,scripts');
-  return scanFiles(root, 'source', 'bin,commands,lib,utils,scripts', files, terms);
+  if (!files.length) return emptyLayerResult('source', 'source');
+  return scanFiles(root, 'source', 'source', files, terms);
 }
 
 function compareByRecency(a, b) {

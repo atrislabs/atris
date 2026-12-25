@@ -26,6 +26,13 @@ test('source content hits are shown in a folder without workspace notes', () => 
     searchCommand(['orchard'], { root });
 
     assert.strictEqual(logs.some(line => line.includes('lib/catalog.js')), true);
+
+    // A git project keeps code in its own folders and languages.
+    require('node:child_process').execFileSync('git', ['init', '-q'], { cwd: root });
+    fs.mkdirSync(path.join(root, 'shop'));
+    fs.writeFileSync(path.join(root, 'shop', 'refunds.py'), 'def pay_back(): pass\n');
+    searchCommand(['pay_back'], { root });
+    assert.match(logs.join('\n'), /shop\/refunds\.py:1/);
   } finally {
     console.log = originalLog;
     process.exit = originalExit;
