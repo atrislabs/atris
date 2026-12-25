@@ -57,3 +57,7 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   Real: 66s to 35s, and the full suite took 76s and 69s. Lesson: plant faults before trusting a faster
   clock. Double speed alone missed most jumps in the last frame of a fade, so the test now reads where each
   card sits. A check that waits is usually faster to speed up than to shorten.
+- 2026-12-25: PR 2374. Guess: splitting commands-4 and commands-5 removes two 45 to 49 second serial
+  bottlenecks. Real: the exact-head full check took 84s; the biggest commands file fell from 48.7s to 17.5s,
+  while the slowest shard stayed 57.6s because phone parts set its pace. Lesson: splitting the next serial file
+  only helps until the already split browser families; balance those parts before expecting wall time to fall.
