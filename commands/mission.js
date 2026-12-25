@@ -5557,12 +5557,14 @@ function watchMission(args) {
   const ref = stripKnownFlags(args, ['--interval', '--idle-every'], [])[0] || '';
   const intervalSeconds = Math.max(1, readIntFlag(args, '--interval', 2) || 2);
   const idleEverySeconds = Math.max(1, readIntFlag(args, '--idle-every', 30) || 30);
+  const seen = new Map();
   const loadTargets = () => {
     if (ref) {
       const mission = resolveMission(ref);
       return mission ? [mission] : [];
     }
-    return listMissions().filter((mission) => !HEARTBEAT_TERMINAL_STATUSES.has(mission.status));
+    // The same missions `mission list` shows. One seen moving stays, so its ending is printed too.
+    return canonicalMissionIndex().filter((mission) => !HEARTBEAT_TERMINAL_STATUSES.has(mission.status) || seen.has(mission.id));
   };
   if (ref && !loadTargets().length) {
     exitMissingMission(ref, 1, false);
@@ -5571,10 +5573,10 @@ function watchMission(args) {
   const emit = (mission, note) => console.log(`[${stamp()}] ${mission.owner} ${missionLabel(mission)} - ${note}`);
   const fingerprint = (mission) => [mission.status, mission.last_tick_at, mission.last_tick_index, mission.receipt_path].join('|');
   const tickNote = (mission) => {
-    const heartbeat = missionHeartbeatLines(mission).map((line) => line.trim()).join(', ');
+    const heartbeat = [...(HEARTBEAT_TERMINAL_STATUSES.has(mission.status) ? [mission.status] : []), ...missionHeartbeatLines(mission)]
+      .map((line) => line.trim()).join(', ');
     return `${heartbeat || `state: ${mission.status}`}${mission.receipt_path ? `, proof: ${mission.receipt_path}` : ''}`;
   };
-  const seen = new Map();
   let lastIdleAt = Date.now();
   console.log(`watching ${ref || 'active missions'} every ${intervalSeconds}s - ctrl+c to stop`);
   const poll = () => {
@@ -5595,7 +5597,7 @@ function watchMission(args) {
       lastIdleAt = Date.now();
     } else if (Date.now() - lastIdleAt >= idleEverySeconds * 1000) {
       lastIdleAt = Date.now();
-      for (const mission of targets) {
+      for (const mission of targets.filter((target) => !HEARTBEAT_TERMINAL_STATUSES.has(target.status))) {
         emit(mission, `alive, ${missionHeartbeatLines(mission).map((line) => line.trim()).join(', ') || `state: ${mission.status}`}`);
       }
     }
