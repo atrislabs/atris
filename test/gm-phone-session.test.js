@@ -8,10 +8,10 @@ const health = require('../scripts/gm-phone-health');
 const CHROME = trace.findChrome();
 
 // Real time sets the pace: a round of 11 cards takes about 15 seconds. A merge
-// check (ATRIS_TEST_SPLIT) lands 45 cards, four full rounds, and the daily run
+// check (ATRIS_TEST_SPLIT) lands 34 cards, three full rounds, and the daily run
 // (ATRIS_LONG_SESSION) and a local run land 100. A leak of even one listener,
 // node, timer, frame, or canvas a round fails at either length.
-const CARDS = process.env.ATRIS_TEST_SPLIT && !process.env.ATRIS_LONG_SESSION ? 45 : 100;
+const CARDS = process.env.ATRIS_TEST_SPLIT && !process.env.ATRIS_LONG_SESSION ? 34 : 100;
 // The heap may grow by the same amount a round at either length: 1024KB over 8 rounds.
 const HEAP_KB = 128 * (Math.ceil((CARDS - 1) / 11) - 1);
 

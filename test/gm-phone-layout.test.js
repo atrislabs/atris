@@ -283,14 +283,15 @@ function measurePhoneCards() {
 }
 
 let otherCardRows;
+// Each screen's rows stand alone, so the screens are measured side by side, one Chrome each pair.
 async function measureAllCards() {
-  const phone = await measurePhoneCards();
-  otherCardRows ??= layout({
+  otherCardRows ??= Promise.all([['small', 'side'], ['laptop', 'big']].map(viewports => layout({
     chromePath: CHROME,
-    viewports: [...new Set([...WORD_VIEWPORTS, ...FOOTER_VIEWPORTS])].filter(v => v !== 'phone'),
+    viewports,
     probe: `({ footer: ${FOOTER_BOX}, lastLines: ${LAST_LINES} })`,
-  });
-  return [...phone, ...await otherCardRows];
+  })));
+  const [phone, others] = await Promise.all([measurePhoneCards(), otherCardRows]);
+  return [...phone, ...others.flat()];
 }
 
 test('layout: no title, body, or label leaves one word alone on its last line, on any card at any size', { skip, timeout: 180000 }, async () => {
