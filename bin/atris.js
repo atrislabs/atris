@@ -127,7 +127,7 @@ const {
 } = require('../lib/first-minute');
 
 // Journal & config utilities (canonical modules)
-const { getLogPath, ensureLogDirectory, createLogFile } = require('../lib/file-ops');
+const { getLogPath, ensureLogDirectory, createLogFile, addInboxIdea } = require('../lib/file-ops');
 const { loadConfig, saveConfig } = require('../utils/config');
 
 // Auth & API (canonical modules, eliminates duplicate inline code)
@@ -1346,6 +1346,13 @@ if (!command || !knownCommands.includes(command)) {
   }
 }
 
+// These read ./atris and take no file paths, so they work from any subfolder.
+const PROJECT_ROOT_COMMANDS = ['log', 'logs', 'later', 'done', 'now', 'goal', 'wtf', 'status', 'activate', 'plan', 'do', 'review', 'brainstorm', 'next', 'clean', 'search', 'learn'];
+if (!knownCommands.includes(command) || PROJECT_ROOT_COMMANDS.includes(command)
+  || (command === 'member' && ['list', 'create'].includes(process.argv[3]))) {
+  require('../lib/workspace-root').enterProjectRoot();
+}
+
 if (!command || !knownCommands.includes(command)) {
   const rawNaturalArgs = process.argv.slice(2);
   const natural = parseNaturalEntryArgs(rawNaturalArgs);
@@ -1642,7 +1649,8 @@ async function interactiveEntry(userInput, options = {}) {
     // It becomes their new task, the same way the first one did.
     const nextWant = String(userInput || '').trim();
     const shipped = nextWant && !options.asJson ? shippedHumanStarter(loadLocalTasks(workspaceDir)) : null;
-    if (shipped && !isLeftoverVerbLook(nextWant) && !isFlagLikeAnswer(nextWant) && !isAtrisMetaQuestion(nextWant)) {
+    const saysWant = nextWant && !isLeftoverVerbLook(nextWant) && !isFlagLikeAnswer(nextWant) && !isAtrisMetaQuestion(nextWant);
+    if (shipped && saysWant) {
       const who = personName();
       const room = folderName(workspaceDir);
       console.log('');
@@ -1670,6 +1678,14 @@ async function interactiveEntry(userInput, options = {}) {
         next_action: screen.nextCommand,
       }, null, 2));
       return 2;
+    }
+    // The task on screen comes first, so keep the new want instead of dropping it.
+    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant)) {
+      ensureLogDirectory();
+      const { logFile, dateFormatted } = getLogPath();
+      if (!fs.existsSync(logFile)) createLogFile(logFile, dateFormatted);
+      addInboxIdea(logFile, nextWant);
+      console.log(`saved to your inbox: ${nextWant}`);
     }
     printFirstMinuteScreen(screenOptions);
     return 0;

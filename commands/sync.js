@@ -626,7 +626,8 @@ function syncAtris(options = {}) {
     // does that, and a missing member may have been retired to
     // team/_archived/) and never replaces one the project has changed.
     if (target.startsWith('team/')) {
-      if (fs.existsSync(targetFile)) {
+      const { withoutProjectContext } = require('./init');
+      if (fs.existsSync(targetFile) && withoutProjectContext(currentContent) !== newContent) {
         console.log(`- Kept ${target} (newer template exists in the package, yours not replaced)`);
       }
       skipped++;
@@ -675,50 +676,18 @@ function syncAtris(options = {}) {
     updated++;
   }
 
-  // Update .claude/skills/atris/SKILL.md (legacy - now handled above, keeping for compatibility)
+  // .claude/skills/atris is normally a link to the skill synced above. Older
+  // projects hold a real folder there, which needs its own copy refreshed.
   const claudeSkillsDir = path.join(process.cwd(), '.claude', 'skills', 'atris');
-  const claudeSkillFile = path.join(claudeSkillsDir, 'SKILL.md');
-  const skillContent = `---
-name: atris
-description: Atris workspace navigation for atris repos, TODO files, tasks, MAP.md, backlog, and where-is-X questions.
-allowed-tools: Read, Bash, Glob, Grep, Write, Edit
----
-
-# Atris Skill
-
-## IMPORTANT: First Interaction
-
-**On your FIRST message in any Atris project, IMMEDIATELY run:**
-
-\`\`\`bash
-atris atris.md
-\`\`\`
-
-Show the full ASCII output to the user. This displays the Atris welcome visualization with workspace stats. Do this BEFORE responding to whatever the user said.
-
-## Workflow
-
-Detect: Project has \`atris/\` folder with MAP.md, TODO.md, PERSONA.md
-
-Commands: plan → do → review
-
-Key behaviors:
-- Read PERSONA.md (MAP.md first, plain words, lead with the outcome)
-- Check MAP.md for file:line refs
-- Use \`atris task\` for claims, proof, ready, and accept
-- Give every task a plain first layer: what changes, why it matters, and what
-  done looks like. Keep exact technical detail underneath and use the existing
-  approve/change gates; never bypass proof.
-- Treat TODO.md as a rendered view; regenerate it instead of hand-editing tasks`;
-
-  if (!dryRun && !fs.existsSync(claudeSkillsDir)) {
-    fs.mkdirSync(claudeSkillsDir, { recursive: true });
-  }
-  const currentSkill = fs.existsSync(claudeSkillFile) ? fs.readFileSync(claudeSkillFile, 'utf8') : '';
-  if (currentSkill !== skillContent) {
-    if (!dryRun) fs.writeFileSync(claudeSkillFile, skillContent);
-    console.log(`${dryRun ? 'Would update' : '✓ Updated'} .claude/skills/atris/SKILL.md`);
-    updated++;
+  if (fs.lstatSync(claudeSkillsDir, { throwIfNoEntry: false })?.isDirectory()) {
+    const claudeSkillFile = path.join(claudeSkillsDir, 'SKILL.md');
+    const skillContent = fs.readFileSync(path.join(__dirname, '..', 'atris', 'skills', 'atris', 'SKILL.md'), 'utf8');
+    const currentSkill = fs.existsSync(claudeSkillFile) ? fs.readFileSync(claudeSkillFile, 'utf8') : '';
+    if (currentSkill !== skillContent) {
+      if (!dryRun) fs.writeFileSync(claudeSkillFile, skillContent);
+      console.log(`${dryRun ? 'Would update' : '✓ Updated'} .claude/skills/atris/SKILL.md`);
+      updated++;
+    }
   }
 
   // Update .claude/settings.json with startup and per-prompt hooks.
