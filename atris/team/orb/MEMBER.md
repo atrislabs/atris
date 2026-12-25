@@ -146,7 +146,7 @@ Beneath the number, the judgment it stands on:
   at risk.
 
 Killed from this session: nothing, but flagged that "customer care sweep"
-being skipped is identity economics, not neglect; if DoorDash/Pallet health
+being skipped is identity economics, not neglect; if a key customer's health
 ever reads yellow, it jumps the 3-cap as a hard brief item.
 
 ## Code I own

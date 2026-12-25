@@ -43,9 +43,9 @@ test('a subdirectory with a bare atris/ folder resolves to the git root, not its
 test('a .atris/business.json sub-workspace keeps its own root', () => {
   const { base, repo } = makeTree();
   try {
-    const customer = path.join(repo, 'atris', 'pallet');
+    const customer = path.join(repo, 'atris', 'customer-a');
     fs.mkdirSync(path.join(customer, '.atris'), { recursive: true });
-    fs.writeFileSync(path.join(customer, '.atris', 'business.json'), '{"name":"pallet"}');
+    fs.writeFileSync(path.join(customer, '.atris', 'business.json'), '{"name":"customer-a"}');
     assert.equal(workspaceRoot(customer), customer);
     // A subdir of the customer workspace still resolves to the customer root.
     const inner = path.join(customer, 'notes');
