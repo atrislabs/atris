@@ -7,7 +7,7 @@ const { loadConfig } = require('../utils/config');
 const { getLogPath } = require('../lib/file-ops');
 const { parseJournalSections, mergeSections, reconstructJournal } = require('../lib/journal');
 const { loadBusinesses, businessMatchesSlug } = require('./business');
-const { loadManifest, saveManifest, buildManifest, computeLocalHashes, threeWayCompare, isIgnoredSyncPath } = require('../lib/manifest');
+const { loadManifest, saveManifest, buildManifest, computeLocalHashes, mayStillExist, threeWayCompare, isIgnoredSyncPath } = require('../lib/manifest');
 const { normalizeWikiOnlyPrefix } = require('../lib/wiki');
 const { emitSyncEvent, startTimer } = require('../lib/sync-telemetry');
 const { installLocalMerge, recoverInterruptedMerges } = require('../lib/local-merge-install');
@@ -109,6 +109,20 @@ function mergePulledManifestFiles(remoteFiles = {}, onlyPrefixes = null, manifes
     merged[p] = info;
   }
   return merged;
+}
+
+function describeUncheckedFiles(slug, list, count) {
+  const lines = [];
+  if (list.truncated && list.source === 'db') {
+    lines.push(`The computer is asleep or did not answer, so this is its last saved copy. To wake it first: atris pull ${slug} --auto-wake`);
+  } else if (list.truncated) {
+    lines.push(`Not everything came along: the computer holds more than one pull can carry. Get the rest one folder at a time: atris pull ${slug} --only=FOLDER/`);
+  }
+  if (list.left_out?.length) {
+    lines.push(`Left on the computer, because others in a network work there: ${list.left_out.join(', ')}. To get one: atris pull ${slug} --only=${list.left_out[0]}/`);
+  }
+  if (count > 0) lines.push(`${count} file${count === 1 ? '' : 's'} here could not be checked and stay as they are.`);
+  return lines;
 }
 
 async function pullAtris() {
@@ -437,8 +451,7 @@ async function pullBusiness(slug) {
       if (changedPaths.length === 0) {
         clearInterval(loading);
         process.stdout.write(`\r  Checked ${Object.keys(remoteHashes).length} files in ${Math.floor((Date.now() - startTime) / 1000)}s.${' '.repeat(10)}\n`);
-        // Still need full result for diff logic below, build it from hash-only data
-        result = { ok: true, data: { files: hashResult.data.files } };
+        result = hashResult;
       } else {
         // Phase 2: fetch ONLY changed files via batch endpoint (not full snapshot)
         clearInterval(loading);
@@ -467,7 +480,7 @@ async function pullBusiness(slug) {
           process.stdout.write(`\r  Fetched ${batchResult.data.files.length} files in ${phase2Sec}s.${' '.repeat(10)}\n`);
           const merged = mergeSmartPullFiles(hashResult.data.files, batchResult.data.files, changedPaths);
           if (merged.ok) {
-            result = { ok: true, data: { files: merged.files } };
+            result = { ok: true, data: { ...hashResult.data, files: merged.files } };
           } else {
             process.stdout.write(`\r  Batch missing ${merged.missingContent.length} file(s), fetching full snapshot...${' '.repeat(10)}\n`);
             const contentUrl = `/business/${businessId}/workspaces/${workspaceId}/snapshot?include_content=true${pathsParam}`;
@@ -643,6 +656,12 @@ async function pullBusiness(slug) {
 
   // Three-way compare
   const diff = threeWayCompare(scopedLocalFiles, scopedRemoteFiles, effectiveManifest);
+
+  // What the cloud's list says nothing about stays as it is, on disk and in the manifest.
+  const stillThere = mayStillExist(result.data);
+  const unchecked = Object.fromEntries(Object.entries(scopedManifest?.files || {})
+    .filter(([p]) => scopedLocalFiles[p] && !remoteFiles[p] && stillThere(p)));
+  diff.deletedRemote = diff.deletedRemote.filter((p) => !unchecked[p]);
 
   if (dryRun) {
     console.log('');
@@ -859,7 +878,7 @@ async function pullBusiness(slug) {
       console.log('    or run `atris align --hard` if you really want to nuke local.');
     } else {
       for (const p of sweepCandidates) {
-        if (remotePathSet.has(p)) continue;
+        if (remotePathSet.has(p) || unchecked[p]) continue;
         if (SERVER_HIDDEN_BASENAMES.has(basename(p))) continue;
         const localPath = path.join(outputDir, p.replace(/^\//, ''));
         try {
@@ -888,6 +907,7 @@ async function pullBusiness(slug) {
   if (unchangedCount > 0) parts.push(`${unchangedCount} unchanged`);
   if (conflictCount > 0) parts.push(`${conflictCount} conflict${conflictCount > 1 ? 's' : ''}`);
   if (parts.length > 0) console.log(`  ${parts.join(', ')}.`);
+  for (const line of describeUncheckedFiles(slug, result.data, Object.keys(unchecked).length)) console.log(`  ${line}`);
 
   let commitHash = null;
   try {
@@ -906,7 +926,7 @@ async function pullBusiness(slug) {
     const timestamp = syncTimestamp();
     const packet = buildPullConflictReviewPacket(outputDir, conflictChanges, conflictRemoteContents, timestamp);
     if (!noManifest) {
-      const manifestFiles = mergePulledManifestFiles(remoteFiles, onlyPrefixes, manifest);
+      const manifestFiles = mergePulledManifestFiles({ ...unchecked, ...remoteFiles }, onlyPrefixes, manifest);
       packet.files[`.atris/sync/conflicts/${timestamp}/manifest.json`] = `${JSON.stringify({
         slug: resolvedSlug || slug,
         manifest: buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir }),
@@ -952,7 +972,7 @@ async function pullBusiness(slug) {
   // since the last sync get evicted from the manifest. Without this, the
   // push freshness check would forever flag those paths as "deleted on
   // cloud" drift, blocking pushes for no reason.
-  const manifestFiles = mergePulledManifestFiles(remoteFiles, onlyPrefixes, manifest);
+  const manifestFiles = mergePulledManifestFiles({ ...unchecked, ...remoteFiles }, onlyPrefixes, manifest);
   if (!noManifest) {
     const newManifest = buildManifest(manifestFiles, commitHash, { workspaceRoot: outputDir });
     saveManifest(resolvedSlug || slug, newManifest);

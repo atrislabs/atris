@@ -3,7 +3,7 @@ const path = require('path');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses } = require('./business');
-const { loadManifest, computeLocalHashes, threeWayCompare } = require('../lib/manifest');
+const { loadManifest, computeLocalHashes, mayStillExist, threeWayCompare } = require('../lib/manifest');
 
 /**
  * Resolve a business slug to its IDs. Shared helper.
@@ -101,6 +101,8 @@ async function businessStatus(slug) {
 
   const localFiles = localDir ? computeLocalHashes(localDir) : {};
   const diff = threeWayCompare(localFiles, remoteFiles, manifest);
+  const stillThere = mayStillExist(result.data);
+  diff.deletedRemote = diff.deletedRemote.filter((p) => !stillThere(p));
 
   console.log('');
 

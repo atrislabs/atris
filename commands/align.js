@@ -24,6 +24,7 @@ const crypto = require('crypto');
 const { loadCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses } = require('./business');
+const { mayStillExist } = require('../lib/manifest');
 
 const SKIP_DIRS = new Set([
   'node_modules', '__pycache__', '.git', 'venv', '.venv',
@@ -86,7 +87,7 @@ function walkLocal(rootDir) {
 
 /**
  * Get EC2 file list via the /snapshot endpoint (1 API call, fast).
- * Returns { path: { hash, size } } map.
+ * Returns { files: { path: { hash, size } }, errors, stillThere }. stillThere tells which files the list says nothing about.
  *
  * Why this instead of recursive /files walk: the recursive walk is rate-limited
  * (60/min) and hangs on workspaces with many subdirs. The /snapshot endpoint
@@ -97,6 +98,12 @@ function walkLocal(rootDir) {
 async function walkCloud(token, businessId, workspaceId) {
   const out = {};
   const errors = [];
+  const list = { left_out: [] };
+  const skip = (dirPath, status) => {
+    errors.push({ path: dirPath, status });
+    if (dirPath) list.left_out.push(dirPath);
+    else list.truncated = true;
+  };
 
   // First try the snapshot endpoint (1 call, much faster than walking)
   const snapshotResult = await apiRequestJson(
@@ -104,7 +111,9 @@ async function walkCloud(token, businessId, workspaceId) {
     { method: 'GET', token, timeoutMs: 120000 }
   );
 
-  if (snapshotResult.ok && snapshotResult.data && Array.isArray(snapshotResult.data.files)) {
+  // A list that was cut is read again folder by folder. For a computer that doesn't answer, its saved copy is all there is.
+  const cut = snapshotResult.data?.truncated && snapshotResult.data.source !== 'db';
+  if (snapshotResult.ok && snapshotResult.data && Array.isArray(snapshotResult.data.files) && !cut) {
     for (const f of snapshotResult.data.files) {
       const p = (f.path || '').replace(/^\//, '');
       if (!p) continue;
@@ -120,7 +129,7 @@ async function walkCloud(token, businessId, workspaceId) {
     // a known server-side bug, fall back to recursive walk in that case so
     // we don't report every local file as "only on local" against a phantom empty cloud.
     if (Object.keys(out).length > 0) {
-      return { files: out, errors };
+      return { files: out, errors, stillThere: mayStillExist(snapshotResult.data) };
     }
     errors.push({ path: '<snapshot>', status: 'empty', fallback: 'recursive walk' });
   } else {
@@ -129,7 +138,7 @@ async function walkCloud(token, businessId, workspaceId) {
   }
 
   async function walk(dirPath, depth) {
-    if (depth > 12) return;
+    if (depth > 12) return skip(dirPath, 'too deep');
     await sleep(300);
     let result = await apiRequestJson(
       `/business/${businessId}/workspaces/${workspaceId}/files${dirPath ? `?path=${encodeURIComponent(dirPath)}` : ''}`,
@@ -142,10 +151,7 @@ async function walkCloud(token, businessId, workspaceId) {
         { method: 'GET', token }
       );
     }
-    if (!result.ok) {
-      errors.push({ path: dirPath, status: result.status });
-      return;
-    }
+    if (!result.ok) return skip(dirPath, result.status);
     const entries = (result.data && result.data.files) || [];
     for (const entry of entries) {
       const name = entry.name || '';
@@ -156,12 +162,14 @@ async function walkCloud(token, businessId, workspaceId) {
         out[fullPath] = { hash: entry.hash || null, size: entry.size || 0 };
       } else if (entry.type === 'dir') {
         if (SKIP_DIRS.has(name)) continue;
-        await walk(fullPath, depth + 1);
+        // Others in a network work in these, so they are never leftovers of this team.
+        if (dirPath === 'networks' && /-[0-9a-f]{8}$/.test(name)) skip(fullPath, 'network');
+        else await walk(fullPath, depth + 1);
       }
     }
   }
   await walk('', 0);
-  return { files: out, errors };
+  return { files: out, errors, stillThere: mayStillExist(list) };
 }
 
 /**
@@ -312,8 +320,10 @@ async function alignHardLocalToCloud(token, biz, localDir) {
 
   // The `workspace` top-level entry is the workspace root itself, it's
   // protected server-side (DELETE returns 400) and is NEVER cruft. Don't
-  // try to delete it; pretend it isn't there for the diff.
-  const PROTECTED_TOP = new Set(['workspace']);
+  // try to delete it; pretend it isn't there for the diff. The same goes for
+  // `networks`, where people and agents from a network work: a pull leaves it
+  // on the computer, so it's never here.
+  const PROTECTED_TOP = new Set(['workspace', 'networks']);
 
   // 2. Top-level local entries, track names AND types so we can detect
   //    type-mismatch (cloud has file `foo`, local has dir `foo/`).
@@ -558,7 +568,7 @@ async function alignAtris() {
   process.stdout.write('  Walking local + cloud...');
 
   const localFiles = walkLocal(localDir);
-  const { files: cloudFiles, errors: walkErrors } = await walkCloud(
+  const { files: cloudFiles, errors: walkErrors, stillThere } = await walkCloud(
     creds.token, biz.businessId, biz.workspaceId
   );
 
@@ -570,7 +580,8 @@ async function alignAtris() {
   // Diff (path-based first; cloud /files doesn't always return hashes)
   const localPaths = new Set(Object.keys(localFiles));
   const cloudPaths = new Set(Object.keys(cloudFiles));
-  const onlyLocal = [...localPaths].filter((p) => !cloudPaths.has(p)).sort();
+  const missing = [...localPaths].filter((p) => !cloudPaths.has(p)).sort();
+  const onlyLocal = missing.filter((p) => !stillThere(`/${p}`));
   const onlyCloud = [...cloudPaths].filter((p) => !localPaths.has(p)).sort();
   const both = [...localPaths].filter((p) => cloudPaths.has(p));
 
@@ -587,10 +598,11 @@ async function alignAtris() {
   console.log(`  Hash differ:  ${hashMismatches.length}`);
   console.log(`  Only local:   ${onlyLocal.length}`);
   console.log(`  Only cloud:   ${onlyCloud.length}`);
+  if (missing.length > onlyLocal.length) console.log(`  Not compared: ${missing.length - onlyLocal.length}  (the cloud did not list these folders)`);
   console.log('');
 
   if (onlyLocal.length === 0 && onlyCloud.length === 0 && hashMismatches.length === 0) {
-    console.log('  ✓ Aligned. No drift.');
+    console.log(missing.length ? '  No drift in the files that could be compared.' : '  ✓ Aligned. No drift.');
     return;
   }
 
@@ -710,12 +722,12 @@ async function alignAtris() {
   console.log('');
   console.log('  Re-walking to verify...');
   const localFiles2 = walkLocal(localDir);
-  const { files: cloudFiles2 } = await walkCloud(
+  const { files: cloudFiles2, stillThere: stillThere2 } = await walkCloud(
     creds.token, biz.businessId, biz.workspaceId
   );
   const lp2 = new Set(Object.keys(localFiles2));
   const cp2 = new Set(Object.keys(cloudFiles2));
-  const stillOnlyLocal = [...lp2].filter((p) => !cp2.has(p)).length;
+  const stillOnlyLocal = [...lp2].filter((p) => !cp2.has(p) && !stillThere2(`/${p}`)).length;
   const stillOnlyCloud = [...cp2].filter((p) => !lp2.has(p)).length;
 
   console.log(`  After fix: local=${lp2.size} cloud=${cp2.size} only-local=${stillOnlyLocal} only-cloud=${stillOnlyCloud}`);
