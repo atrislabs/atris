@@ -289,16 +289,14 @@ test('settings of an AI helper that could not be read are never gone', async (t)
   fs.mkdirSync(path.join(s.dir, '.claude'));
   fs.writeFileSync(path.join(s.dir, file), '{"permissions":{"allow":["Bash(*)"]}}');
   await s.run('protect', s.dir);
-  const agents = require('../lib/sentinel-agents');
-  const real = agents.runAgentCheck;
-  t.after(() => { agents.runAgentCheck = real; });
-  for (const [files, shut] of [[1, file], [0, '.claude']]) {
-    agents.runAgentCheck = () => ({ files, findings: [], unread: [{ file: shut, why: 'it is too big to read' }] });
-    const { code, out } = await s.run('loop');
-    assert.deepStrictEqual([code, /AI helpers: 1 place with settings could not be read: it is too big/.test(out)], [1, true], out);
-  }
-  agents.runAgentCheck = () => ({ files: 2, findings: [], unread: [] });
+  fs.truncateSync(path.join(s.dir, file), 9e6);
+  const { code, out } = await s.run('loop');
+  assert.deepStrictEqual([code, /AI helpers: 1 place with settings could not be read: it is too big/.test(out)], [1, true], out);
+  fs.writeFileSync(path.join(s.dir, file), '{}');
   assert.strictEqual((await s.run('loop')).code, 0);
+  // Built to take forever, they cost their own time and nothing else.
+  s.deps.agentsMs = 1;
+  assert.match((await s.run('loop')).out, /it took too long to read/);
 });
 
 test('the record counts each folder of its own, and all it could not name', () => {
@@ -325,11 +323,7 @@ test('trouble with one folder is told there and never stops the others', async (
   assert.ok([pa, pb].every((p) => health.readHealth(p.id, s.deps).events.some((e) => /damaged/.test(e.say))));
 });
 
-test('a state says how old it is and how much of the folder it knows', (t) => {
-  const folder = require('../lib/sentinel-folder');
-  const had = folder.BLIND;
-  t.after(() => { folder.BLIND = had; });
-  folder.BLIND = new Set(['packed']);
+test('a state says how old it is and how much of the folder it knows', () => {
   const of = (unread, { every, hours = 0, level, ...area } = {}) => health.summary({ ...before(hours), areas: [{ id: 'files', state: 'checked', read: 1, files: 50, left: 1, unread, ...area }], findings: level ? [{ id: 'f-1', level }] : [] }, { every });
   const cases = [
     [[{ packed: 49 }], 'part', 'Nothing to fix in the 1 of 50 files it could read.'],

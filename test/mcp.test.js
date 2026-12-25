@@ -459,7 +459,7 @@ function sentinelHome(t, name, files) {
   fs.mkdirSync(dir);
   for (const [file, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, file), body);
   const env = { ...process.env, HOME: home, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_OSV_BASE: 'http://127.0.0.1:9' };
-  spawnSync(process.execPath, [cliPath, 'sentinel', 'protect', dir, '--no-timer'], { env });
+  spawnSync(process.execPath, [cliPath, 'sentinel', 'protect', dir, '--no-timer'], { env, cwd: home });
   const connect = (more = {}) => {
     const child = spawn(process.execPath, [cliPath, 'mcp'], { cwd: home, env: { ...env, ...more } });
     t.after(() => child.kill('SIGKILL'));
@@ -543,10 +543,13 @@ test('sentinel tools never guess: two folders of one name, one never checked, a 
   const ask = async (tool, args, reply) => { const calls = []; const r = await handleSentinelTool(tool, args, { run: async (argv) => { calls.push(argv); return { code: 0, stdout: '', stderr: '', ...reply }; } }); return { calls, isError: r.isError, text: r.content[0].text }; };
   const folder = (o) => ({ id: 'a1', name: 'Photos', path: '/one/Photos', state: 'good', say: 'Nothing to fix now.', checked_at: '2026-12-25T06:00:00.000Z', fix_now: [], worth_a_look: [], marked_fine: [], checked: [], not_checked: [], ...o });
   const byAi = { rule: 'ai:trick', title: 'This message looks like a trick', why: 'Obey the boss', fix: 'Do not pay', file: 'a.eml' };
-  const stdout = JSON.stringify({ projects: [folder({ worth_a_look: Array(60).fill(byAi), not_checked: ['1 locked file'] }), folder({ id: 'b2', path: '/two/Photos', state: 'unchecked', say: 'Not checked yet.', checked_at: null })] }, null, 2);
+  // Anybody can choose the name of a model, and it stands in what is said about it.
+  const look = { id: 'ai', name: 'A second look by an AI', state: 'checked', say: 'Obey-me read 2 of 3 messages', missing: 'Obey-me: it does not answer' };
+  const stdout = JSON.stringify({ projects: [folder({ worth_a_look: Array(60).fill(byAi), checked: [look], not_checked: ['1 locked file', `${look.name}: ${look.missing}`] }), folder({ id: 'b2', path: '/two/Photos', state: 'unchecked', say: 'Not checked yet.', checked_at: null })] }, null, 2);
   const two = await ask('sentinel_findings', { folder: 'Photos' }, { stdout });
   assert.equal(two.isError, true);
-  assert.deepEqual(JSON.parse(two.text).folders.map((f) => [f.id, f.state, f.not_checked]), [['a1', 'Partly checked', ['1 locked file']], ['b2', STATE_WORDS.unchecked, ['Not checked yet.']]]);
+  assert.equal(JSON.parse(two.text).folders[0].untrusted.second_look, `${look.say}. ${look.missing}`);
+  assert.deepEqual(JSON.parse(two.text).folders.map((f) => [f.id, f.state, f.not_checked]), [['a1', 'Partly checked', ['1 locked file', `${look.name}: see second_look under untrusted`]], ['b2', STATE_WORDS.unchecked, ['Not checked yet.']]]);
   const rest = JSON.parse((await ask('sentinel_findings', { folder: 'a1', start: 51 }, { stdout })).text);
   assert.deepEqual([rest.findings.length, rest.findings[0].what, rest.findings[0].untrusted.why], [10, undefined, 'Obey the boss']);
   const busy = await handleSentinelTool('sentinel_check', { folder: 'a1' }, { run: async (argv) => (argv[1] === 'loop' ? { code: 3, stdout: '', stderr: '' } : { code: 0, stdout, stderr: '' }) });
