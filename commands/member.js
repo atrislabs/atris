@@ -6804,7 +6804,9 @@ function findUnprocessedGeneralistDomainFile(root = process.cwd(), { windowMs = 
     })
     .filter((file) => file.due)
     .sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'new' ? -1 : 1;
+      // New files first, then the one waiting longest; by file date alone the newest file took every turn.
+      const waited = (a.last_processed_at || '').localeCompare(b.last_processed_at || '');
+      if (waited) return waited;
       return b.mtime_ms - a.mtime_ms || a.path.localeCompare(b.path);
     })[0] || null;
 }
