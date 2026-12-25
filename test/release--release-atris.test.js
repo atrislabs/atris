@@ -48,7 +48,7 @@ function makeRepo(t) {
 function writePackage(dir, version) {
   fs.writeFileSync(
     path.join(dir, 'package.json'),
-    JSON.stringify({ name: 'atris', version }, null, 2) + '\n',
+    JSON.stringify({ name: 'invoice-api', version }, null, 2) + '\n',
   );
   git(dir, ['add', 'package.json']);
 }
@@ -99,7 +99,8 @@ test('dry run lists commits since the last tag and drafts a patch bump without w
   assert.match(out, /^- [0-9a-f]{7,} fix the flaky parser$/m);
   assert.match(out, /^--- dry-run: draft release ---$/m);
   assert.match(out, /^tag: v1\.2\.4$/m);
-  assert.match(out, /^Atris v1\.2\.4 is out\.$/m);
+  assert.match(out, /^invoice-api v1\.2\.4 is out\.$/m);
+  assert.match(out, /^npm i invoice-api$/m);
   // newest commit leads the launch post
   assert.match(out, /^🚀 add release notes$/m);
   assert.match(out, /^⚡ fix the flaky parser$/m);

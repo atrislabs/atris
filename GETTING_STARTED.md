@@ -1,104 +1,92 @@
-# Getting Started with Atris
+# Getting started with Atris
 
-Atris turns any folder into a workspace that gets better over time. It works with any coding agent.
+Atris adds a folder to your project that every coding agent reads before it works. Your next session starts where the last one stopped.
 
-## Install
+You need Node.js 22.13 or newer, a project in git and a coding tool that is signed in, such as Claude Code or Codex. You do not need an Atris account to start.
+
+## Set up
 
 ```bash
 npm install -g atris
-```
-
-## Setup (1 minute)
-
-```bash
 cd your-project
 atris init
+git add -A && git commit -m "Set up atris"
 ```
 
-This creates an `atris/` folder with everything the system needs:
+Commit your own work before `atris init`. This commit then holds only the setup. In a repo with no commits yet, init makes the commit for you.
+
+You get an `atris/` folder:
 
 ```
 atris/
-├── MAP.md          navigation (file:line references)
-├── TODO.md         current work queue
-├── PERSONA.md      how the agent communicates
+├── MAP.md          where things live, by file and line
+├── TODO.md         the task list, easy to read
+├── PERSONA.md      how the agent talks to you
 ├── lessons.md      what went wrong and what worked
 ├── logs/           daily journal
-├── wiki/           durable knowledge
+├── wiki/           what the team learned
 └── team/           agent roles
 ```
 
-## Your first goal
+## Your first result
 
-Tell atris what you want to build:
+`atris init` leaves one task ready: map this folder. Open your coding tool here and say:
 
-```bash
-atris log "add dark mode to the settings page"
+```
+Claim the first atris task, map this project, commit the map, then mark the task ready with a check.
 ```
 
-This lands in today's journal as an inbox item. The loop picks it up from there.
+When it is done, run `atris`. It says the task is waiting for your ok and prints the `atris task accept` line. Read `atris/MAP.md` first, then run that line.
 
-## Run one tick
+## Ask for something you want
 
-```bash
-atris autopilot --auto --iterations=1
-```
-
-The autopilot will:
-1. Read your inbox and pick a task
-2. Plan it
-3. Build it
-4. Review it
-5. Run the verify check (pass or fail, no opinions)
-6. Write a lesson if something went wrong
-
-One task. One commit. One result you can check.
-
-## Set a goal with an endgame
-
-For bigger work, set a goal and let the loop pursue it:
-
-In your coding agent, say `/endgame` or describe where you want to end up. The system will:
-1. Pick a horizon (what does done look like?)
-2. Break it into verified tasks (each has a real check)
-3. Work through them one tick at a time
-4. Write a scorecard when the goal closes
-5. Use that scorecard to pick a better goal next time
-
-## Run the loop
+Say it to your coding tool in plain words, or save it from the terminal:
 
 ```bash
-atris autopilot --auto --iterations=5
+atris "add dark mode to the settings page"
 ```
 
-Or in your coding agent, say `/loop` to schedule it every 13 minutes.
+Atris saves it as a task and prints the line that starts your coding tool on it. For a thought you do not want to start yet:
 
-The loop runs until the goal is done, then picks the next one from scorecards + inbox.
+```bash
+atris log "maybe add dark mode later"
+```
+
+## Let it work on its own
+
+One goal, then stop:
+
+```bash
+atris run "add dark mode to the settings page" --engine claude
+```
+
+Keep going until you say stop:
+
+```bash
+atris autopilot --yes --engine claude
+atris autopilot stop
+```
+
+`--engine claude` uses your own Claude Code. `--engine codex` uses Codex. Without it, both commands use Atris 2 and need `atris login`. They use your plan with that tool and do not ask at each step. Try one goal first.
+
+For bigger work, say `/endgame` in Claude Code. It picks what done looks like from your notes and writes the steps to `atris/TODO.md`. Then ask for them one at a time.
 
 ## Key commands
 
 ```
-atris init                 set up a new workspace
-atris activate             load context (MAP, TODO, journal)
-atris log                  add to today's journal
-atris autopilot            run one tick (plan, build, review, verify)
-atris status               where things stand
-atris clean                find broken refs, stale docs
-atris release --dry-run    preview a version bump
+atris                      where things stand and the next step
+atris task list            open work
+atris task accept <id>     your yes on finished work
+atris log "<note>"         add to today's journal
+atris recap --share        finished work, ready to paste anywhere
+atris clean                find broken map links and stale pages
+atris doctor               check this computer
+atris upgrade              get the newest atris
 ```
 
 ## How it improves over time
 
-Every tick:
-- A verify check runs. Pass or fail.
-- A reward gets scored from the result.
-- If something fails, a lesson is written.
-
-Every goal:
-- A scorecard records what shipped, what failed, and the total reward.
-- The next goal is picked based on what actually worked before.
-
-The folder gets smarter. The agent doesn't change. The context around it does.
+Finished work carries a check that passed or failed. Lessons go in `atris/lessons.md`. What the team learned goes in `atris/wiki/`. Every new session reads them. The next job starts with more to go on.
 
 ## Need help?
 

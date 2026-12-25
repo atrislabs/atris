@@ -114,13 +114,15 @@ function newestMissionOwner(root) {
   return newest[0]?.owner || '';
 }
 
-function legPlan(root, legWallSeconds, runner = 'atris2') {
+function legPlan(root, legWallSeconds, engine = '', runner = 'atris2') {
+  // A named engine does every leg; without one, legs use the worker that is ready here.
+  const engineArgs = engine ? ['--engine', engine] : [];
   const mission = pickRunnableMission(root);
   if (mission) {
     return {
       kind: 'mission',
       label: `mission ${mission.id}: ${mission.objective}`,
-      args: ['mission', 'run', mission.id, '--max-ticks', String(LEG_TICKS), '--max-wall', String(legWallSeconds), '--complete-on-pass'],
+      args: ['mission', 'run', mission.id, '--max-ticks', String(LEG_TICKS), '--max-wall', String(legWallSeconds), '--complete-on-pass', ...engineArgs],
     };
   }
   const member = pickMember(root, newestMissionOwner(root));
@@ -130,7 +132,7 @@ function legPlan(root, legWallSeconds, runner = 'atris2') {
     return {
       kind: 'member',
       label: `member ${member} chooses useful work`,
-      args: ['member', 'run', member, '--runner', runner, '--minutes', String(Math.max(5, Math.round(legWallSeconds / 60)))],
+      args: ['member', 'run', member, ...(engine ? engineArgs : ['--runner', runner]), '--minutes', String(Math.max(5, Math.round(legWallSeconds / 60)))],
     };
   }
   return {
@@ -143,6 +145,7 @@ function legPlan(root, legWallSeconds, runner = 'atris2') {
       '--runner', runner,
       '--max-ticks', String(LEG_TICKS),
       '--max-wall', String(legWallSeconds),
+      ...engineArgs,
     ],
   };
 }
@@ -239,6 +242,7 @@ function showFrontHelp() {
   console.log('Options:');
   console.log('  --minutes N | --hours N   Total budget (default: unlimited)');
   console.log('  --leg-wall N              Seconds per leg (default: 3600)');
+  console.log('  --engine NAME             Coding tool for every leg, such as claude or codex');
   console.log('  --once                    Run a single leg, then exit');
   console.log('  --legacy                  Old suggest→justify→execute loop');
   console.log('');
@@ -353,7 +357,7 @@ async function runFrontLoop(root, args, lock, worker) {
     if (budgetSeconds && elapsed >= budgetSeconds) { stopReason = 'budget spent'; break; }
     const legWall = budgetSeconds ? Math.min(legWallDefault, budgetSeconds - elapsed) : legWallDefault;
 
-    const plan = legPlan(root, Math.max(60, legWall), worker.runner);
+    const plan = legPlan(root, Math.max(60, legWall), readValueFlag(args, '--engine') || '', worker.runner);
     state.legs += 1;
     state.current_leg = plan.label;
     state.updated_at = new Date().toISOString();
@@ -396,6 +400,7 @@ async function runFrontLoop(root, args, lock, worker) {
 module.exports = {
   autopilotFront,
   inviteLines,
+  legPlan,
   maxLegsFlag,
   stopRequested,
   requestStop,

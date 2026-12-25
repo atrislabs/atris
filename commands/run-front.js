@@ -134,6 +134,7 @@ async function runMissionFront(args = []) {
       runner: worker.runner,
       owner: readValueFlag(args, '--owner') || 'mission-lead',
       cadence: readValueFlag(args, '--cadence') || '',
+      engine: readValueFlag(args, '--engine') || '',
       maxTicks,
       maxWallSeconds,
       noComplete: args.includes('--no-complete'),

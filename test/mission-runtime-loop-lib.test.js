@@ -171,7 +171,7 @@ test('runRuntimeMissionLoop marks a finished mission achieved', async () => {
   try {
     const cliPath = writeFakeCli(root);
     const result = await runRuntimeMissionLoop(
-      { objective: 'Fix the parser', owner: 'mission-lead', maxTicks: 2, maxWallSeconds: 60 },
+      { objective: 'Fix the parser', owner: 'mission-lead', maxTicks: 2, maxWallSeconds: 60, engine: 'claude' },
       { cliPath, cwd: root },
     );
     assert.equal(result.ok, true);
@@ -182,6 +182,7 @@ test('runRuntimeMissionLoop marks a finished mission achieved', async () => {
     assert.ok(sent.includes('--max-ticks'));
     assert.ok(sent.includes('2'));
     assert.ok(sent.includes('--complete-on-pass'));
+    assert.equal(sent[sent.indexOf('--engine') + 1], 'claude');
 
     const lines = result.text.split('\n');
     assert.ok(lines.includes('Atris mission pursued'));

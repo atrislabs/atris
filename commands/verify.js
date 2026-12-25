@@ -735,6 +735,10 @@ function verifyArtifact(target, opts = {}) {
       fail('not_placeholder', `${placeholderLines.length}/${substantive.length} lines are TODO/TBD/placeholder`);
     }
 
+    if (content.includes(require('../lib/workspace-scaffold').STARTER_MAP_NOTE)) {
+      fail('finished', 'this is still the starter map; check its lines, say what each folder is for, then delete the starter note');
+    }
+
     if (opts.objective) {
       const keywords = objectiveKeywords(opts.objective);
       const haystack = content.toLowerCase();
