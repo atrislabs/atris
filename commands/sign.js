@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { runGit } = require('../lib/git-spawn');
 
 // atris sign: co-author trailer on every commit in an atris workspace.
 // Installs a prepare-commit-msg hook that appends "Co-authored-by: Atris"
@@ -52,10 +53,27 @@ function hookPathFor(root) {
   return path.join(root, '.git', 'hooks', 'prepare-commit-msg');
 }
 
-// Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already }.
+// A hook our shell lines would break or silently rewrite: another language, a
+// binary, or a link to a file that lives somewhere else.
+function isForeignHook(hookPath, content) {
+  try { if (fs.lstatSync(hookPath).isSymbolicLink()) return true; } catch { return false; }
+  return content.includes('\0') || (content.startsWith('#!') && !/^#!.*\b(?:ba|da|k|z)?sh\b/.test(content));
+}
+
+// Where git really looks for the hook when core.hooksPath (husky and friends) moved it, else null.
+function movedHookPath(root, hookPath) {
+  const asked = runGit(['rev-parse', '--git-path', 'hooks/prepare-commit-msg'], { cwd: root, check: false });
+  const real = asked.status === 0 ? path.resolve(root, asked.stdout.trim()) : hookPath;
+  return real === path.resolve(hookPath) ? null : real;
+}
+
+// Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already },
+// with `foreign: true` when the person's own hook was left as it is.
 function installSignHook(root = process.cwd()) {
   if (!fs.existsSync(path.join(root, '.git'))) throw new Error('not a git repo (no .git here)');
   const hookPath = hookPathFor(root);
+  const moved = movedHookPath(root, hookPath);
+  if (moved) return { hookPath: moved, already: false, foreign: true };
   fs.mkdirSync(path.dirname(hookPath), { recursive: true });
   let content = '';
   try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}
@@ -66,6 +84,7 @@ function installSignHook(root = process.cwd()) {
     return { hookPath, already: false, upgraded: true };
   }
   if (content.includes(MARKER)) return { hookPath, already: true };
+  if (isForeignHook(hookPath, content)) return { hookPath, already: false, foreign: true };
   if (!content) content = '#!/bin/sh\n';
   if (!content.endsWith('\n')) content += '\n';
   content += HOOK_BLOCK;
@@ -93,7 +112,7 @@ function signStatus(root = process.cwd()) {
   const hookPath = hookPathFor(root);
   let content = '';
   try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}
-  return { hookPath, installed: content.includes(MARKER) };
+  return { hookPath, installed: content.includes(MARKER) && !movedHookPath(root, hookPath) };
 }
 
 function signCommand(sub) {
@@ -114,9 +133,13 @@ function signCommand(sub) {
   }
   if (sub && sub !== 'on' && sub !== 'install') {
     console.log(`\n  atris sign: co-author trailer on every commit\n\n  atris sign          install the prepare-commit-msg hook\n  atris sign off      remove it\n  atris sign status   check whether it's installed\n\n  While installed, any commit in a repo with an atris/ folder gets:\n    ${TRAILER}\n`);
-    return 2;
+    return sub === '--help' || sub === 'help' ? 0 : 2;
   }
-  const { hookPath, already } = installSignHook();
+  const { hookPath, already, foreign } = installSignHook();
+  if (foreign) {
+    console.log(`\n  this project runs its own hook, so it was left as it is: ${rel(hookPath)}\n    commits here do not credit Atris.\n`);
+    return 1;
+  }
   console.log(already
     ? `\n  already installed: ${rel(hookPath)}\n`
     : `\n  ✓ atris co-author installed: ${rel(hookPath)}\n    every commit here now gets: ${TRAILER}\n`);

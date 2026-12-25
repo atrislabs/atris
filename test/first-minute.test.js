@@ -69,7 +69,7 @@ function assertKeepWorkingNext(stdout, ref) {
     assert.equal(next, keepWorkingNext(ref));
     return next;
   }
-  assert.match(next, /^atris "add a test for the claimed task"$/);
+  assert.match(next, /^atris "add a test for the claimed task"$|^atris task ready \S+ --verify "atris verify artifact atris\/MAP\.md --min-lines 3" --result /);
   assert.notEqual(next, 'atris do');
   return next;
 }

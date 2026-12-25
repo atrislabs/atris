@@ -508,7 +508,7 @@ test('task ready holds work in review until human accept', () => {
     assert.equal(readyPayload.handoff.career_xp_status, 'pending_human_accept');
     assert.equal(readyPayload.handoff.next_action, 'agent_review_again');
     assert.equal(readyPayload.handoff.review_chat_command, `atris task review-chat ${ref} --as codex-review`);
-    assert.equal(readyPayload.handoff.rule, 'proof is ready; one more agent check before human approval. XP waits for the human.');
+    assert.equal(readyPayload.handoff.rule, 'proof is ready for a person to approve. a second agent check first is optional.');
     assert.match(readyPayload.handoff.codex_prompt, new RegExp(`/codex review ${ref}`));
     assert.match(readyPayload.handoff.codex_prompt, /Approve autonomous work before XP/);
     assert.match(readyPayload.handoff.codex_prompt, /Proof: typecheck passed and diff reviewed/);
@@ -681,7 +681,7 @@ test('task ready holds work in review until human accept', () => {
       '--as', 'codex',
     ], { cwd: dir, env });
     assert.equal(readyText.status, 0, readyText.stderr);
-    assert.match(readyText.stdout, /proof is ready; one more agent check before human approval\. XP waits for the human\./);
+    assert.match(readyText.stdout, /proof is ready for a person to approve\. a second agent check first is optional\./);
 
     const accept = runCli([
       'task', 'accept', ref,
@@ -784,7 +784,7 @@ test('task ready uses autoland-aware handoff copy when policy is on', () => {
     );
     assert.notEqual(
       readyPayload.handoff.rule,
-      'proof is ready; one more agent check before human approval. XP waits for the human.',
+      'proof is ready for a person to approve. a second agent check first is optional.',
     );
 
     const textAdd = runCli(['task', 'add', 'Autoland ready text copy', '--tag', 'agent', '--json'], { cwd: dir, env });
@@ -798,7 +798,7 @@ test('task ready uses autoland-aware handoff copy when policy is on', () => {
     ], { cwd: dir, env });
     assert.equal(readyText.status, 0, readyText.stderr);
     assert.match(readyText.stdout, /proof is ready; autoland runs the second check and accepts it on the next tick; it lands once committed and merged\./);
-    assert.doesNotMatch(readyText.stdout, /one more agent check before human approval/);
+    assert.doesNotMatch(readyText.stdout, /a second agent check first/);
 
     const externalAdd = runCli(['task', 'add', 'Autoland external verifier copy', '--tag', 'agent', '--json'], { cwd: dir, env });
     assert.equal(externalAdd.status, 0, externalAdd.stderr);
@@ -812,7 +812,7 @@ test('task ready uses autoland-aware handoff copy when policy is on', () => {
     ], { cwd: dir, env });
     assert.equal(externalReady.status, 0, externalReady.stderr);
     assert.match(externalReady.stdout, /proof is ready; this verifier needs a second agent review because autoland cannot rerun it\./);
-    assert.match(externalReady.stdout, /outside the auto-certify allowlist/);
+    assert.match(externalReady.stdout, /cannot repeat this check by itself/);
     assert.doesNotMatch(externalReady.stdout, /autoland runs the second check and accepts it on the next tick; it lands once committed and merged\./);
   } finally {
     cleanupTempDir(dir);
@@ -852,7 +852,7 @@ test('task ready uses honest landing copy when autoland heartbeat is stale', () 
     const readyPayload = JSON.parse(ready.stdout);
     assert.equal(
       readyPayload.handoff.rule,
-      'proof is ready; autoland runs the second check and accepts it once the hourly heartbeat runs (start one with atris autoland tick); it lands once committed and merged.',
+      'proof is ready for a person to approve. a second agent check first is optional.',
     );
     assert.doesNotMatch(ready.stdout, /on the next tick/);
 
@@ -868,7 +868,7 @@ test('task ready uses honest landing copy when autoland heartbeat is stale', () 
     assert.equal(readyText.status, 0, readyText.stderr);
     assert.match(
       readyText.stdout,
-      /proof is ready; autoland runs the second check and accepts it once the hourly heartbeat runs \(start one with atris autoland tick\); it lands once committed and merged\./,
+      /proof is ready for a person to approve\. a second agent check first is optional\./,
     );
     assert.doesNotMatch(readyText.stdout, /on the next tick/);
   } finally {
@@ -1761,7 +1761,7 @@ test('task ready and finish accept landing capability sentences', () => {
       '--json',
     ], { cwd: dir, env });
     assert.equal(missingReady.status, 0, missingReady.stderr);
-    assert.match(missingReady.stderr, /new teammate would get/);
+    assert.equal(missingReady.stderr, '');
     assert.match(JSON.parse(missingReady.stdout).landing_advisory, /new teammate would get/);
 
     const finishAdd = runCli([

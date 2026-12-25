@@ -1,4 +1,4 @@
-const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, profileNameFromEmail, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
+const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, validateAccessToken, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, profileNameFromEmail, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
 const { getAppBaseUrl, getApiBaseUrl, apiRequestJson } = require('../utils/api');
 const { isNonInteractive, wantsJson } = require('../lib/noninteractive');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
@@ -873,7 +873,7 @@ async function loginAtris(options = {}) {
 
       openBrowser(loginUrl);
 
-      const code = await promptUser('CLI code: ', { secret: true });
+      const code = await promptUser('CLI code (hidden as you paste): ', { secret: true });
       if (!code) {
         console.error('Error: Code is required.');
         process.exit(1);
@@ -884,7 +884,7 @@ async function loginAtris(options = {}) {
       console.log('\nPaste an API token (starts with atris_) or a saved session token.');
       console.log('The one-time code from the browser works here too.\n');
 
-      const tokenInput = await promptUser('API token: ', { secret: true });
+      const tokenInput = await promptUser('API token (hidden as you paste): ', { secret: true });
 
       if (tokenInput && looksLikeCliCode(tokenInput)) {
         process.exit(await exchangeCliCodeAndSave(tokenInput, { note: CODE_NOT_TOKEN_NOTE }));
@@ -895,17 +895,21 @@ async function loginAtris(options = {}) {
         process.exit(1);
       }
 
-      const trimmed = tokenInput.trim();
-      saveCredentials(trimmed, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
-      console.log('\nValidating…\n');
-
-      const summary = await displayAccountSummary(apiRequestJson);
-      if (summary.error) {
-        console.log('\n⚠️ Token saved, but validation failed.');
-      } else {
-        console.log('\n✓ Token validated.');
+      // Check before saving, so a wrong paste never becomes the login.
+      console.log('\nChecking…\n');
+      const check = await validateAccessToken(tokenInput, apiRequestJson);
+      if (!check.ok || !check.data?.valid) {
+        console.error(check.status
+          ? 'Atris did not accept that token. Nothing was saved.'
+          : 'Could not reach Atris to check that token. Nothing was saved.');
+        if (!check.status && check.error) console.error(`Reason: ${check.error}`);
+        console.error('Try again: atris login');
+        process.exit(1);
       }
 
+      saveCredentials(tokenInput, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
+      await displayAccountSummary(apiRequestJson);
+      console.log('\n✓ Logged in successfully.');
       process.exit(0);
     } else {
       console.log('Cancelled.');
@@ -1350,6 +1354,10 @@ function switchSession() {
 }
 
 function shellInit() {
+  if (process.argv[2] === 'shell-init' && process.argv[3] === '--help') {
+    console.log('Usage: eval "$(atris shell-init)"\n\nAdd that line to ~/.zshrc or ~/.bashrc so each terminal tab keeps its own Atris account.');
+    return;
+  }
   // Output shell function for per-terminal account switching
   // Usage: eval "$(atris shell-init)"  (add to ~/.zshrc)
   // Use array join to avoid JS template literal parsing issues with ${}

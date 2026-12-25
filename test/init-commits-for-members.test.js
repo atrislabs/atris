@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { submittedCheckout } = require('../lib/task-receipt');
 const { spawnSync } = require('node:child_process');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 
@@ -61,6 +62,12 @@ test('init in a brand new repo commits its setup and a member copy has it', (t) 
     assert.ok(files.includes(want), `${want} should be committed by init`);
   }
   assert.ok(!files.some((f) => /\.local(\.|$)/.test(path.basename(f))), 'machine-local config stays out of history');
+  const seed = JSON.parse(atris(['task', 'list', '--json']).stdout).tasks[0].display_id;
+  assert.equal(atris(['task', 'archive', seed, '--reason', 'mapped by hand']).status, 0);
+  assert.deepEqual(JSON.parse(atris(['status', '--json']).stdout).backlog, [], 'the journal copy of finished work is not queued');
+  assert.equal(atris(['task', 'new', 'Round prices to the nearest cent']).status, 0);
+  assert.match(git(['status', '--porcelain']).stdout, /tasks\.projection\.json/, 'atris changed its own committed records');
+  assert.equal(submittedCheckout(fs.realpathSync(root)).dirty, false, 'its own records are not unsaved work');
 
   const copy = path.join(base, 'member-copy');
   const start = atris(['worktree', 'start', '--member', 'executor', '--task', 'first run', '--path', copy]);
@@ -93,12 +100,32 @@ test('init in a repo that already has history makes no commit and says how membe
   fs.writeFileSync(path.join(root, 'README.md'), 'first\n');
   git(['add', 'README.md']);
   git(['commit', '-qm', 'readme']);
+  fs.mkdirSync(path.join(root, '.claude'));
+  fs.writeFileSync(path.join(root, '.claude', 'mine.md'), 'my note\n');
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'my rules\n');
+  git(['add', 'CLAUDE.md']);
   const before = git(['rev-parse', 'HEAD']).stdout.trim();
 
   const init = atris(['init', '--yes']);
   assert.equal(init.status, 0, init.stderr || init.stdout);
   assert.equal(git(['rev-parse', 'HEAD']).stdout.trim(), before, 'existing history is untouched');
   assert.match(init.stdout, /commit the new atris files so members start with them/);
+  assert.match(init.stdout, /also added lines to CLAUDE\.md, next to your own unsaved edits/);
+
+  // The two printed commands touch only what init wrote.
+  const run = (start) => {
+    const line = init.stdout.split('\n').find((l) => l.startsWith(`  ${start}`));
+    const r = spawnSync('sh', ['-c', line], { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' } });
+    assert.equal(r.status, 0, r.stderr);
+    return git(['status', '--porcelain']).stdout;
+  };
+  assert.equal(run('git add '), 'AM CLAUDE.md\n?? .claude/mine.md\n');
+  assert.doesNotMatch(atris(['init', '--yes']).stdout, /commit the new atris files/, 'a second init has nothing to commit');
+  git(['checkout', '-q', '--', '.atris']);
+  fs.rmSync(path.join(root, '.atris', 'state', 'usage.jsonl'), { force: true });
+  git(['reset', '-q', 'HEAD~1']);
+  git(['add', 'CLAUDE.md']);
+  assert.equal(run('git clean '), 'A  CLAUDE.md\n?? .claude/\n');
 });
 
 test('init --no-commit leaves setup uncommitted', (t) => {

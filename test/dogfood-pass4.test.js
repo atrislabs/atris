@@ -195,7 +195,7 @@ test('31/32: unbound live writes and chat scan do not network or read home runs'
         ATRIS_API_URL: 'http://127.0.0.1:9',
       },
     });
-    assert.equal(fleet.status, 2, fleet.stdout + fleet.stderr);
+    assert.equal(fleet.status, 0, fleet.stdout + fleet.stderr);
     assert.match(fleet.stdout + fleet.stderr, /Usage: atris fleet-report/);
     assert.doesNotMatch(fleet.stdout + fleet.stderr, /Not logged in|ECONNREFUSED|Fleet daily report/);
 

@@ -45,9 +45,9 @@ test('start refuses to clobber an existing session', (t) => {
 
 test('start help tokens print usage and do not create a session', (t) => {
   const root = tmpRoot(t);
-  assert.equal(start(['help'], root), 2);
-  assert.equal(start(['--help'], root), 2);
-  assert.equal(start(['-h'], root), 2);
+  assert.equal(start(['help'], root), 0);
+  assert.equal(start(['--help'], root), 0);
+  assert.equal(start(['-h'], root), 0);
   assert.equal(fs.existsSync(path.join(root, 'atris', 'writing', 'help')), false);
 });
 

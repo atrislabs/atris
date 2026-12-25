@@ -998,7 +998,7 @@ async function fleet(args = [], options = {}) {
   const rest = argv.slice(1).join(' ');
   const json = flags.includes('--json') || args.includes('--json');
 
-  if (subcommand === 'help' || subcommand === '--help' || subcommand === '-h') {
+  if (subcommand === 'help' || flags.includes('--help') || flags.includes('-h')) {
     console.log('');
     console.log('  atris fleet: coordinate agent swarm via Swarlo');
     console.log('');

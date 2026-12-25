@@ -118,9 +118,8 @@ function logAtris() {
     return;
   }
 
-  console.log(`┌─────────────────────────────────────────────────────────┐`);
-  console.log(`│ Daily Log, ${dateFormatted}              [type "exit" to quit] │`);
-  console.log(`└─────────────────────────────────────────────────────────┘`);
+  console.log(`Notes for ${dateFormatted}, saved in ${rel}`);
+  console.log('Type a note and press Enter. Type exit to stop.');
   console.log('');
 
   const rl = readline.createInterface({
@@ -128,27 +127,29 @@ function logAtris() {
     output: process.stdout,
     prompt: '> '
   });
+  let saved = 0;
+  // exit, Ctrl+C and Ctrl+D all end here, so each leaves the same way.
+  rl.on('close', () => {
+    console.log(`\n${saved || 'No'} note${saved === 1 ? '' : 's'} saved.${saved ? ' Read them: atris logs' : ''}`);
+    process.exit(0);
+  });
 
   rl.prompt();
 
   rl.on('line', (line) => {
     const input = line.trim();
 
-    if (input.toLowerCase() === 'exit') {
-      console.log('\n✓ Log saved');
+    if (['exit', 'quit', 'q'].includes(input.toLowerCase())) {
       rl.close();
-      process.exit(0);
+      return;
     }
 
     if (input) {
-      addInboxIdea(logFile, input);
+      console.log(`saved I${addInboxIdea(logFile, input)}`);
+      saved += 1;
     }
 
     rl.prompt();
-  });
-
-  rl.on('close', () => {
-    process.exit(0);
   });
 }
 

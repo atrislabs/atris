@@ -48,25 +48,8 @@ Guidance for working on the **Atris CLI itself** (this repo builds the `atris` p
 <!-- ATRIS_BRAIN_COMPILE:START -->
 ## Atris start-up notes
 
-This folder keeps notes that give every agent the same starting context.
-
-At the start of a session, run this and read what it prints:
-`atris brain activate --root .`
-
-Then read these files in order:
-- `atris/now.md`
-- `atris/brain/STATUS.md`
-- `atris/brain/self_improvement_ledger.md`
-- `.atris/state/chat_scan.latest.json`
-- `atris/wiki/concepts/agent-activation-contract.md`
-- `atris/skills/atris/SKILL.md`
-- `atris/PERSONA.md`
-- `atris/MAP.md`
-- `atris/TODO.md`
-- `atris/wiki/index.md`
-
-First reply: open with the one thing most worth doing today. Then say why, what is already prepared and where to look for more.
-Shape: `<name>, today is about <the one thing>` -> `I picked this because <why now>` -> `Ready: <what is prepared>` -> `Go deeper: <2 to 4 paths>`.
+If `ATRIS BOOT CARD` is already in this session, do not boot again. Otherwise run `atris boot` (or `atris brain activate --root .` for a team role).
+Check `atris/MAP.md` before searching. Save fresh notes after meaningful work with `atris brain compile --root . --yes`.
 
 Keep this voice in every reply:
 <!-- ATRIS_VOICE_CARD:START -->
@@ -84,7 +67,4 @@ Status example:
 Landing example:
 **Replies now get a plain-language check before they reach you.** **Done:** checks passed, change ready.
 <!-- ATRIS_VOICE_CARD:END -->
-
-After meaningful work, save fresh notes:
-`atris brain compile --root . --yes`
 <!-- ATRIS_BRAIN_COMPILE:END -->

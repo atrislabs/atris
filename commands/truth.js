@@ -220,6 +220,10 @@ function loadWorkspaceLoops(cwd) {
 }
 
 function truthCommand(args = []) {
+  if (args.some((arg) => ['--help', '-h', 'help'].includes(arg))) {
+    console.log('Usage: atris truth [--summary] [--all] [--global] [--json]\n\nOne table of what is proven, stuck or out of date here. It changes nothing.\n\n  --summary  Short version\n  --all      Tasks from every project on this computer\n  --global   Loops from the whole computer\n  --json     For scripts');
+    return 0;
+  }
   const cwd = process.cwd();
   const scopeFlag = parseScopeFlag(args);
   const rest = scopeFlag.args;

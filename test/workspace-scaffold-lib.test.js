@@ -81,6 +81,11 @@ test('ensureWorkspaceBrain seeds the task plane from the starter TODO and writes
     const projectionText = fs.readFileSync(projectionPath, 'utf8');
     assert.doesNotThrow(() => JSON.parse(projectionText));
     assert.ok(projectionText.includes('Generate MAP.md, scan codebase'));
+    const { metadata } = JSON.parse(projectionText).tasks[0];
+    assert.match(metadata.why_it_matters, /starts faster/);
+    // Its check fails on the starter page, so an untouched map cannot be handed in.
+    const [file, , minLines] = metadata.verify.split(' ').slice(3);
+    assert.strictEqual(require('../commands/verify').verifyArtifact(file, { cwd: projectRoot, minLines: Number(minLines) }), 1);
   });
 });
 

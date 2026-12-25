@@ -189,7 +189,7 @@ curl -s "https://api.atris.ai/api/integrations/slack/users" \
 
 ### Search Users
 ```bash
-curl -s "https://api.atris.ai/api/integrations/slack/users/search?q=justin" \
+curl -s "https://api.atris.ai/api/integrations/slack/users/search?q=alex" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -327,5 +327,5 @@ curl -s "https://api.atris.ai/api/integrations/slack/me/search?q=project+update"
 curl -s "https://api.atris.ai/api/integrations/slack/users" -H "Authorization: Bearer $TOKEN"
 
 # Search users by name
-curl -s "https://api.atris.ai/api/integrations/slack/users/search?q=justin" -H "Authorization: Bearer $TOKEN"
+curl -s "https://api.atris.ai/api/integrations/slack/users/search?q=alex" -H "Authorization: Bearer $TOKEN"
 ```

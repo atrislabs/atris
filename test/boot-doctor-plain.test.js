@@ -49,7 +49,7 @@ test('doctor names each kind of failure and its first fix', () => {
     [{ task_support: false }, /node.*too old/, /fix: install node/],
     [{ cli_runnable: false }, /program file is missing/, /fix: npm install -g atris  \(reinstall atris/],
     [{ bin: { shim: false, public_bin: 'bin/atris', shim_bytes: null } }, /startup file.*missing/, /fix: npm install -g atris  \(reinstall atris/],
-    [{ auth: { signed_in: false } }, /signed in\s+no/, /fix: atris login/],
+    [{ auth: { signed_in: false } }, /signed in\s+no \(only needed for Atris cloud\)/, /fix: atris init/],
   ];
   for (const [change, row, fix] of cases) { const text = renderDoctor({ ...base, ...change }); assert.match(text, row); assert.match(text, fix); }
 });
@@ -63,12 +63,14 @@ test('doctor offers the right fix for team and tool problems', (t) => {
     [{ members: 0 }, /team\s+none/, /fix: atris init/],
     [{ git_installed: false }, /git\s+not installed/, /fix: install git/],
     [{ git_repo: false }, /folder has no git history/, /fix: git init/],
-    [{ tools: [], built_in_tool: false }, /coding tools\s+none/, /fix: install claude code or codex/],
+    [{ tools: [], built_in_tool: false }, /coding tools\s+none/, /fix: npm install -g @anthropic-ai\/claude-code/],
   ];
   for (const [change, row, fix] of cases) {
     const text = renderDoctor({ ...base, members: { ...base.members, ...change } });
     assert.match(text, row); assert.match(text, fix);
   }
+  const signedOut = renderDoctor({ ...base, auth: { signed_in: false }, members: { ...base.members, tools: [], built_in_tool: false } });
+  assert.match(signedOut, /fix: npm install -g @anthropic-ai\/claude-code/, 'a missing coding tool is never hidden by the sign-in line');
   fs.rmSync(path.join(root, 'atris'), { recursive: true });
   const noFolder = renderDoctor(base);
   assert.match(noFolder, /not set up/); assert.match(noFolder, /fix: atris init/);

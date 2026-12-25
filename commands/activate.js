@@ -5,7 +5,7 @@ const { getLogPath, ensureLogDirectory, createLogFile } = require('../lib/journa
 const { detectWorkspaceState, loadContext } = require('../lib/state-detection');
 const { readWikiStatus } = require('../lib/wiki');
 const { gateForHuman, numberWord } = require('../lib/voice-gate');
-const { plainTitle } = require('../lib/first-minute');
+const { buildFirstMinute, plainTitle } = require('../lib/first-minute');
 
 const CLARITY_FIELDS = [
   { key: 'focus', label: 'Focus' },
@@ -296,6 +296,8 @@ function activateAtris() {
     syncStatus(workspaceDir);
   } catch { /* sync status is best-effort */ }
   console.log(humanSentence('atris is up.'));
+  const { project } = buildFirstMinute({ root: workspaceDir });
+  if (project) console.log(project);
   if (summary.lines.length) {
     console.log('');
     summary.lines.forEach((line) => console.log(line));

@@ -8,7 +8,7 @@ const readline = require('node:readline');
 const { PassThrough } = require('node:stream');
 const { logAtris } = require('../commands/log');
 
-test('typing exit in the interactive journal confirms the log was saved', () => {
+test('typing quit in the interactive journal leaves, saves the notes and is not a note itself', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'journal-exit-'));
   const cwd = process.cwd();
   const argv = process.argv;
@@ -38,11 +38,12 @@ test('typing exit in the interactive journal confirms the log was saved', () => 
     };
     logAtris();
     try {
-      input.write('  ExIt  \n');
+      input.write('ship it\n  QuIt  \n');
     } catch (error) {
       if (error !== stopped) throw error;
     }
-    assert.ok(messages.some((message) => /\bsaved\b/i.test(message)));
+    assert.match(messages.at(-1), /1 note saved/);
+    assert.equal(messages.filter((message) => /^saved I/.test(message)).length, 1);
   } finally {
     if (rl) {
       rl.removeAllListeners('close');

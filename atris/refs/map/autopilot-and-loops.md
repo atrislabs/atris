@@ -160,7 +160,7 @@ rg "recoverCommand|classifyRecovery|RECOVERY_CATALOG|missionLockRecords|HUMAN_BL
 - **Routing:** `bin/atris.js` (`command === 'pulse'` dispatch) + `knownCommands` array + `showHelp`
 - **Tests:** `test/pulse.test.js` (29 tests: scoring, ghost detection, lock, cron-script generation)
 - **Scheduler:** per-repo plist in `~/Library/LaunchAgents` uses `launchctl bootstrap` and `AbandonProcessGroup`; install and uninstall also strip marked crontab lines left by older releases
-- **Flags:** `pulse install [--cadence "13m"|"11,40 * * * *"] [--hours 6|--days 7] [--verify "npm test"] [--model opus|glm-5.2] [--runner-profile atris-fast|hermes] [--runner-bin /path/to/runner] [--runner-template "{bin} ..."]` exports `ATRIS_RUNNER_*`, `ATRIS_RUNNER_PROFILE`, and legacy aliases into the scheduled tick script; `pulse tick [--no-claude] [--no-verify] [--verify "<cmd>"]`; `pulse run [--max-ticks N]`
+- **Flags:** `pulse install [--cadence "13m"|"11,40 * * * *"] [--hours 6|--days 7] [--verify "npm test"] [--model opus|glm-5.2] [--runner-profile atris-fast|hermes] [--runner-bin /path/to/runner] [--runner-template "{bin} ..."]` exports `ATRIS_RUNNER_*`, `ATRIS_RUNNER_PROFILE`, and legacy aliases into the scheduled tick script; `pulse tick [--dry-run] [--no-claude] [--no-verify] [--verify "<cmd>"]`; `pulse run [--max-ticks N] [--dry-run]`; `--dry-run` names what would run (`previewEngine`) and starts or saves nothing
 - **Value:** Closes the open self-improvement loop: durable ignition (was: `/loop` dies with the session), real executor (was: auto-improver stuck dry-run), reward feedback (was: scorecards flatlined). Does NOT auto-push; work lands in review behind the human gate.
 
 **Search:** `rg "pulseCommand" commands/pulse.js` · `rg "buildTickScript" lib/pulse.js`

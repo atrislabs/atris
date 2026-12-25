@@ -112,7 +112,7 @@ function parseStatusTodo(todoFile) {
     try {
       const workspaceRoot = taskDb.workspaceRoot();
       const rows = taskDb.withTaskDisplayRefs(taskDb.listTasks(db, { workspaceRoot, limit: 500 }));
-      const todo = { backlog: [], inProgress: [], review: [], completed: [] };
+      const todo = { backlog: [], inProgress: [], review: [], completed: [], known: rows.map(row => row.title) };
       for (const row of rows) {
         const item = todoItemFromTaskRow(row);
         if (row.status === 'open') todo.backlog.push(item);
@@ -216,7 +216,8 @@ function statusAtris(isQuick = false, jsonMode = false, verbose = false) {
         todo.backlog = journalTasks.map(l => ({
           id: (l.match(/\*\*([A-Z]\d+):/)?.[1]) || '?',
           title: l.replace(/^-\s*\*\*[A-Z]\d+:\*?\*?\s*/, '').trim(),
-        }));
+        // The journal keeps its first line forever. Work that moved on is not queued.
+        })).filter(({ title }) => !(todo.known || []).includes(title));
       }
     }
   }

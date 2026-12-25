@@ -416,12 +416,12 @@ function renderedTaskRefSet(taskDb, rows, refRows) {
 }
 
 // Rows in TODO.md that the database does not know. In a hand-written TODO they are rendered
-// from the markdown, as before. In a rendered TODO (it has the "Regenerated" marker) a bullet
-// the renderer wrote whose job is gone stays gone, but a bullet a person or a command added by
+// from the markdown, as before. In a rendered TODO (it has the "Regenerated" marker) an active
+// bullet from another machine's renderer keeps its line on a write, and a bullet a person or a command added by
 // hand (no bracketed ref, like `atris business` writing `- **Onboard:** ...`) is imported into
 // the database when `db` is given, so the next render keeps it instead of dropping it. Imported
 // rows are pushed onto `rows` and `refRows`, so the caller renders them with the rest.
-function markdownRowsForRender(taskDb, existingTodoPath, rows, refRows, { db = null, workspaceRoot: wsOption = null } = {}) {
+function markdownRowsForRender(taskDb, existingTodoPath, rows, refRows, { db = null, workspaceRoot: wsOption = null, keepOtherCopies = false } = {}) {
   if (!existingTodoPath || !fs.existsSync(existingTodoPath)) return [];
   const { parseTodoFile } = require('../../../lib/todo-fallback');
   const existingTodo = fs.readFileSync(existingTodoPath, 'utf8');
@@ -465,11 +465,14 @@ function markdownRowsForRender(taskDb, existingTodoPath, rows, refRows, { db = n
         (sk && existingSourceKeys.has(sk)) ||
         existingTitles.has(normalizedTitle)
       ) continue;
-      if (generatedTodo) {
-        // Written by the renderer and no longer in the database: leave it out.
+      // Written by a renderer, but not on this machine: active jobs are never deleted here, so it
+      // came through git from another copy. A write keeps its line; `atris task render` clears it.
+      const fromAnotherCopy = generatedTodo && renderedBulletRefs.has(renderedRef);
+      if (fromAnotherCopy && (!keepOtherCopies || status === 'done')) continue;
+      if (generatedTodo && !fromAnotherCopy) {
         // Only open and in-progress bullets are imported: a hand-written line under Review or
         // Completed has no history to stand on.
-        if (!db || (renderedRef && renderedBulletRefs.has(renderedRef)) || (status !== 'open' && status !== 'claimed')) continue;
+        if (!db || (status !== 'open' && status !== 'claimed')) continue;
         const claimer = status === 'claimed' ? (task.claimed || null) : null;
         const added = taskDb.addTask(db, {
           title: task.title,
@@ -566,7 +569,7 @@ function refreshExistingTodoMarkdown(taskDb, db, workspaceRoot) {
   const preservedSections = [];
   const endgameSection = extractTodoSectionMarkdown(existingTodo, 'Endgame');
   if (endgameSection) preservedSections.push(endgameSection);
-  const markdownRows = markdownRowsForRender(taskDb, outPath, rows, refRows, { db, workspaceRoot: ws });
+  const markdownRows = markdownRowsForRender(taskDb, outPath, rows, refRows, { db, workspaceRoot: ws, keepOtherCopies: true });
   const markdown = taskDb.renderTodoMarkdown([...rows, ...markdownRows], {
     refRows,
     preservedSections,

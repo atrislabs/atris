@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const {
   TRAILER,
@@ -66,6 +67,13 @@ test('install writes one executable co-author hook and status reports it', (t) =
   const second = installSignHook(root);
   assert.strictEqual(second.already, true);
   assert.strictEqual(fs.readFileSync(hookPath, 'utf8'), text);
+
+  // Husky and friends move the hooks, so git never runs ours. Say so.
+  const git = (...args) => assert.strictEqual(spawnSync('git', args, { cwd: root }).status, 0);
+  git('init', '-q');
+  git('config', 'core.hooksPath', '.husky');
+  assert.strictEqual(signStatus(root).installed, false);
+  assert.strictEqual(installSignHook(root).foreign, true);
 });
 
 test('remove leaves other hook lines, and sign reports help, status, and off', (t) => {
@@ -81,6 +89,12 @@ test('remove leaves other hook lines, and sign reports help, status, and off', (
   installSignHook(root);
   assert.strictEqual(removeSignHook(root).removed, true);
   assert.strictEqual(fs.readFileSync(hookPath, 'utf8'), foreign);
+
+  // Shell lines inside a Python hook would fail every commit, so it stays as it is.
+  const python = '#!/usr/bin/env python3\nprint("mine")\n';
+  fs.writeFileSync(hookPath, python);
+  assert.strictEqual(installSignHook(root).foreign, true);
+  assert.strictEqual(fs.readFileSync(hookPath, 'utf8'), python);
 
   fs.rmSync(hookPath);
   installSignHook(root);

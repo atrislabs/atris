@@ -158,7 +158,7 @@ curl -s -X POST "https://api.atris.ai/api/integrations/google-calendar/events" \
     "end": "2026-02-15T15:00:00-08:00",
     "description": "Discuss project roadmap",
     "location": "Zoom",
-    "attendees": ["hugo@atrismail.com"],
+    "attendees": ["alex@example.com"],
     "timezone": "America/Los_Angeles"
   }'
 ```

@@ -90,9 +90,8 @@ test('unfollow rejects empty input and help flags before any API request', async
     await t.test(JSON.stringify(args), async (t) => {
       const run = setup(t, args);
       await assert.rejects(run.unfollowCommand(), (error) => error === run.exitSignal);
-      assert.deepStrictEqual(run.errors, ['Usage: atris unfollow <who>']);
-      assert.deepStrictEqual(run.exits, [2]);
-      assert.deepStrictEqual(run.logs, []);
+      assert.deepStrictEqual([run.errors, run.logs][args.length ? 1 : 0], ['Usage: atris unfollow <who>']);
+      assert.deepStrictEqual(run.exits, [args.length ? 0 : 2]);
       assert.deepStrictEqual(run.calls, []);
     });
   }

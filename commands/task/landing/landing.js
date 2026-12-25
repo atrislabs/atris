@@ -474,7 +474,8 @@ function cmdReady(args) {
   // live against the current checkout later, instead of re-deriving it from
   // text or trusting a receipt file that may no longer exist.
   if (usedVerify) stampReadyVerifyMetadata(taskDb, db, taskId, usedVerify);
-  const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title);
+  // --result already said it. The advice stays in the JSON for tools that write landings.
+  const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title, { print: false });
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
   const projectionTask = taskFromProjection(projection, taskId)
     || taskDetail(taskDb, db, taskId)
@@ -491,12 +492,15 @@ function cmdReady(args) {
   const workspaceRoot = taskDb.workspaceRoot();
   const autolandOn = autolandLib.liveAcceptAuthorization(workspaceRoot).ok;
   const whenLands = autolandLib.whenAutolandLands(workspaceRoot);
+  // The background check is on by default but only helps once it has run here.
+  // Until then a person is the one who approves, so say that and nothing else.
+  const backgroundCheck = autolandOn && (agentCertified || autolandLib.heartbeatIsLive(workspaceRoot));
   const needsExternalVerifier = Boolean(usedVerify && !verifyAutoCertifyAllowed);
   const handoff = hold ? { ...hold } : {
     native_goal_status: agentCertified ? 'agent_certified' : 'needs_second_agent_review',
     career_xp_status: 'pending_human_accept',
     next_action: agentCertified ? certifiedReviewNextAction(nextTaskInput.nextTask) : 'agent_review_again',
-    rule: autolandOn
+    rule: backgroundCheck
       ? (agentCertified
         ? `double-check complete; autoland will accept this ${whenLands}.`
         : needsExternalVerifier
@@ -506,7 +510,7 @@ function cmdReady(args) {
         : `proof is ready; autoland runs the second check and accepts it ${whenLands}; it lands once committed and merged.`)
       : (agentCertified
         ? 'double-check complete; ready to keep moving. XP is awarded only after the human approves the task.'
-        : 'proof is ready; one more agent check before human approval. XP waits for the human.'),
+        : 'proof is ready for a person to approve. a second agent check first is optional.'),
   };
   if (reviewChat) {
     handoff.review_chat_command = reviewChat.command;
@@ -562,12 +566,14 @@ function cmdReady(args) {
     return;
   }
   console.log(`${hold ? 'proof saved for review' : 'ready for approval'} ${taskRef(compactTaskFromProjection(projection, taskId))} v${result.event.version}`);
-  if (resultTrace) console.log('Result trace recorded.');
   warnStaleMemberExport(actor, wantsJson(args));
   console.log(handoff.rule);
+  const { approve } = projectionTask.approval || {};
+  if (approve?.enabled) console.log(`a person can approve it: ${approve.command}`);
+  else if (approve?.blocked_reason && approve.blocked_reason !== handoff.rule) console.log(approve.blocked_reason);
   if (!hold && !verifyAutoCertifyAllowed) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId) || result.row || taskId);
-    console.log(`note: this verify command is outside the auto-certify allowlist, so autoland cannot run the second check itself. use a test command like node --test <file> or have a second agent run: atris task review-chat ${ref} --as <reviewer>`);
+    console.log(`note: atris cannot repeat this check by itself, only commands like node --test <file>. a second agent can review it: atris task review-chat ${ref} --as <reviewer>`);
   }
   for (const hint of policyHints) {
     console.log(`policy (${hint.id}): ${hint.hint}`);
@@ -583,7 +589,7 @@ function cmdTaskReceipt(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task receipt: id required');
+    console.error('atris task receipt needs a task id. See them with: atris task list');
     process.exit(2);
   }
   const verifyFlag = flag(args, '--verify');
@@ -626,7 +632,7 @@ async function cmdAccept(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task accept: id required');
+    console.error('atris task accept needs a task id. See them with: atris task list');
     process.exit(2);
   }
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
@@ -713,7 +719,8 @@ async function cmdAccept(args) {
     clearedFields,
   });
   if (!done.updated) {
-    console.error(`accept failed: ${taskId} not open|claimed|review`);
+    const status = beforeTask?.status;
+    console.error(`atris task accept: ${taskRef(beforeTask || taskId)} is already ${status === 'done' ? 'approved. nothing left to do.' : `${status}. look at it with atris task show ${taskRef(beforeTask || taskId)}`}`);
     process.exit(1);
   }
   const reviewed = done.reviewed;

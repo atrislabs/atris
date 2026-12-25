@@ -7,6 +7,7 @@ const { spawnSync } = require('child_process');
 const { getSessionProfile, loadCredentials } = require('../utils/auth');
 const { hasFlag: hasExactFlag } = require('../lib/arg-parser');
 const { localDay } = require('../lib/local-day');
+const { wrap } = require('../lib/plain-status');
 
 const AGENTXP_LEADERBOARD_URL = 'https://api.atris.ai/api/agentxp/leaderboard';
 const AGENTXP_GLOBAL_SYNC_RULE = 'Run atris login, then sync. Owner-provided sync tokens are guided-demo fallback only.';
@@ -428,47 +429,53 @@ function modeState(args = []) {
   };
 }
 
+// In a terminal, break long lines between words instead of mid-word.
+function say(line) {
+  const width = process.stdout.isTTY && process.stdout.columns;
+  console.log(width ? wrap(line, { width, indent: '', hang: line.startsWith('- ') ? '  ' : '' }) : line);
+}
+
 function render(state) {
   console.log('');
-  console.log('AgentXP Mode');
-  console.log(`Player ${state.player} | Workspace ${state.workspace_name}`);
-  console.log(handleSourceLine(state));
+  say('AgentXP Mode');
+  say(`Player ${state.player} | Workspace ${state.workspace_name}`);
+  say(handleSourceLine(state));
   console.log('');
 
   if (!state.mission) {
-    console.log('No active mission found.');
+    say('No active mission found.');
     console.log('');
-    console.log('Seed one:');
+    say('Seed one:');
     for (const command of state.next_commands) console.log(`- ${command}`);
     return;
   }
 
   const mission = state.mission;
   if (state.seeded) {
-    console.log(`Starter mission created locally: ${state.seeded.ref}`);
+    say(`Starter mission created locally: ${state.seeded.ref}`);
     console.log('');
   }
-  console.log(`Mission ${mission.ref}: ${mission.title}`);
-  console.log(`State ${mission.status} | Assigned ${mission.assigned_to || 'unassigned'} | Claimed ${mission.claimed_by || 'none'}`);
+  say(`Mission ${mission.ref}: ${mission.title}`);
+  say(`State ${mission.status} | Assigned ${mission.assigned_to || 'unassigned'} | Claimed ${mission.claimed_by || 'none'}`);
   if (mission.prompt) {
     console.log('');
-    console.log(`Prompt: ${mission.prompt}`);
+    say(`Prompt: ${mission.prompt}`);
   }
   console.log('');
-  console.log('Win condition: real artifact + verifier + human accept.');
-  console.log('XP rule: no proof, no AgentXP; accept/revise is the review gate.');
-  console.log('Global sync: run atris login, then sync; owner tokens are guided-demo fallback only.');
-  console.log(`Leaderboard: ${state.leaderboard_url}`);
+  say('Win condition: real artifact + verifier + human accept.');
+  say('XP rule: no proof, no AgentXP; accept/revise is the review gate.');
+  say('Global sync: run atris login, then sync; owner tokens are guided-demo fallback only.');
+  say(`Leaderboard: ${state.leaderboard_url}`);
   if (state.proof_recipe) {
     console.log('');
-    console.log('Proof recipe:');
-    console.log(`- Artifact: ${state.proof_recipe.artifact}`);
-    console.log(`- Verifier: ${state.proof_recipe.verifier}`);
-    console.log(`- Ready proof: ${state.proof_recipe.ready_proof}`);
-    console.log(`- Review: ${state.proof_recipe.review}`);
+    say('Proof recipe:');
+    say(`- Artifact: ${state.proof_recipe.artifact}`);
+    say(`- Verifier: ${state.proof_recipe.verifier}`);
+    say(`- Ready proof: ${state.proof_recipe.ready_proof}`);
+    say(`- Review: ${state.proof_recipe.review}`);
   }
   console.log('');
-  console.log('Next commands:');
+  say('Next commands:');
   for (const command of state.next_commands) console.log(`- ${command}`);
 }
 

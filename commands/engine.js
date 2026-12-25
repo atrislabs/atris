@@ -2760,7 +2760,7 @@ function engineCommand(args = [], deps = {}) {
     return runHealthCommand(scope.args.slice(scope.args.indexOf('health') + 1), root);
   }
 
-  if (sub === 'doctor') {
+  if (sub === 'doctor' && !args.includes('--help') && !args.includes('-h')) {
     return runDoctorCommand(scope.args.slice(scope.args.indexOf('doctor') + 1), root);
   }
 

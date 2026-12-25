@@ -257,9 +257,10 @@ function executePhase(phase, context, options = {}) {
       const cause = resourceEnd && resourceEnd.cause ? `, ${resourceEnd.cause}` : '';
       throw new Error(`${phase} killed by ${err.signal || 'a signal'} before the ${timeout / 1000}s wall${cause}`);
     }
-    // execSync throws on non-zero exit but may still have output
-    if (err.stdout) return err.stdout;
-    throw err;
+    // A tool that exited with an error did not do the phase, whatever it
+    // printed first. Its last line is usually the reason ("Not logged in").
+    const said = String(err.stdout || '').trim().split('\n').pop();
+    throw said ? new Error(`${phase} did not run: ${said}`) : err;
   }
 }
 
@@ -441,6 +442,7 @@ async function runAtris(options = {}) {
   const cycleTimings = [];
   const writtenRunLogs = [];
   let completedCycles = 0;
+  let failed = false;
   let lastReviewOutput = null; // Carried to next cycle's plan - closes the loop
 
   for (let cycle = 1; cycle <= cycles; cycle++) {
@@ -580,6 +582,7 @@ async function runAtris(options = {}) {
         : `cycle ${cycle} done. next cycle.`);
 
     } catch (err) {
+      failed = true;
       console.error(`\n✗ Cycle ${cycle} failed: ${err.message}`);
       // Log the failure to the run log for forensic value
       try {
@@ -642,6 +645,7 @@ async function runAtris(options = {}) {
       }
     }
   } catch {}
+  return { ok: !failed };
 }
 
 /**

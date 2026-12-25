@@ -510,7 +510,7 @@ function postTaskApiReady({ res, taskDb, db, taskId, body }) {
   }
   const nextTaskInput = normalizeReviewNextTaskInput(body.next);
   const actor = String(body.actor || DEFAULT_OWNER);
-  const resultText = String(body.result || '').replace(/\s+/g, ' ').trim();
+  const resultText = require('../../../lib/autoland').closeSentence(body.result);
   if (resultText) {
     const resultIssue = resultSentenceIssue(resultText);
     if (resultIssue) return sendJson(res, 400, { ok: false, reason: 'weak_result', detail: resultIssue });
@@ -731,13 +731,21 @@ function cmdServe(args) {
   const db = taskDb.open();
   const server = createTaskApiServer({ taskDb, db });
   return new Promise((resolve, reject) => {
-    server.on('error', reject);
-    server.listen(port, '127.0.0.1', () => {
+    const chosen = flag(args, '--port') || process.env.PORT;
+    server.on('error', (error) => {
+      if (error.code !== 'EADDRINUSE') return reject(error);
+      // Another project's board often holds the usual port. Take any free one.
+      if (!chosen) return server.listen(0, '127.0.0.1');
+      return reject(new Error(`port ${port} is busy. Leave out --port and Atris picks a free one.`));
+    });
+    server.once('listening', () => {
       const addr = server.address();
       const actualPort = addr && addr.port || port;
       console.log(`task board: http://${host}:${actualPort}/?t=${server.taskToken}`);
       console.log(`workspace: ${taskDb.workspaceRoot()}`);
+      console.log('Open that link in your browser. Ctrl+C stops the board.');
     });
+    server.listen(port, '127.0.0.1');
 
     const shutdown = () => {
       server.close(() => resolve());
