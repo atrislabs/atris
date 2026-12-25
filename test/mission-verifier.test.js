@@ -332,6 +332,7 @@ test('with no other AI to review it, a build that passed its own check runs one 
     fs.writeFileSync(path.join(bin, 'claude'), `#!/usr/bin/env node
 const args = process.argv.slice(2);
 if (args.includes('--version')) { console.log('2.1.300 (Claude Code)'); process.exit(0); }
+if (args.includes('--help')) { console.log('--output-format --permission-mode --resume --session-id --include-partial-messages'); process.exit(0); }
 require('fs').appendFileSync(${JSON.stringify(calls)}, 'x');
 require('fs').appendFileSync('page.txt', 'more\\n');
 const id = args[args.findIndex((a) => a === '--session-id' || a === '--resume') + 1];
@@ -343,9 +344,9 @@ console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false
     const started = cli(['mission', 'start', 'write the page', '--mission-id', 'm-one', '--owner', 'builder', '--runner', 'claude', '--no-verify', '--json']);
     assert.equal(started.status, 0, started.stderr);
     const run = JSON.parse(cli(['mission', 'run', 'm-one', '--max-ticks', '4', '--complete-on-pass', '--json']).stdout);
+    assert.equal(fs.readFileSync(calls, 'utf8'), 'x');
     assert.equal(run.ticks[0].referee_result.reason, 'no reviewer');
     assert.notEqual(run.mission.status, 'complete');
-    assert.equal(fs.readFileSync(calls, 'utf8'), 'x');
   } finally {
     cleanupTempDir(dir);
   }
