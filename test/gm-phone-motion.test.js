@@ -176,7 +176,8 @@ test('trace: a frame the machine holds as a still beat ends does not stretch the
 // next frame drew it about 110px bigger, a jump on screen that the reader
 // rightly saw (lava_size_step 62 to 172 against a limit of 45). The page
 // holds the lava where it was through a held frame instead.
-const HOLD_BLOOM = (ms, nth) => `(function () { var armed = true, n = 0; (function tick() { var lava = document.getElementById('lava'); if (lava) { var growing = lava.classList.contains('alive') && !lava.classList.contains('still') && getComputedStyle(lava).visibility !== 'hidden'; if (growing && armed) { n += 1; if (n === ${nth}) { armed = false; var t = performance.now(); while (performance.now() - t < ${ms}) {} } } else if (!growing) { armed = true; n = 0; } } requestAnimationFrame(tick); })(); })();`;
+// Count from the tap, so frames before the act cannot spend the hold.
+const HOLD_BLOOM = (ms, nth) => `(function () { var started = false, armed = true, n = 0; document.addEventListener('click', function () { started = true; }, true); (function tick() { var lava = document.getElementById('lava'); if (lava) { var growing = lava.classList.contains('alive') && !lava.classList.contains('still') && getComputedStyle(lava).visibility !== 'hidden'; if (growing && started && armed) { n += 1; if (n === ${nth}) { armed = false; var t = performance.now(); while (performance.now() - t < ${ms}) {} } } else if (!growing) { armed = true; n = 0; } } requestAnimationFrame(tick); })(); })();`;
 test('browser: a frame the machine holds early in the quick bloom draws no jump', { skip, timeout: 240000 }, async () => {
   for (const [ms, nth] of [[100, 1], [100, 2], [167, 1]]) {
     const p = byName(await paths.pathsTrace({ chromePath: CHROME, only: ['tapped answer'], before: HOLD_BLOOM(ms, nth) }))['tapped answer'];

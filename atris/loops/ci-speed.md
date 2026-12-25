@@ -61,3 +61,8 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   bottlenecks. Real: the exact-head full check took 84s; the biggest commands file fell from 48.7s to 17.5s,
   while the slowest shard stayed 57.6s because phone parts set its pace. Lesson: splitting the next serial file
   only helps until the already split browser families; balance those parts before expecting wall time to fall.
+- 2026-12-25: PR 2378. Guess: spreading the remaining phone layout and held-review serial files removes the last non-taste serial
+  bottlenecks. Real: three exact full runs on the split head took 84s, 86s and 92s (median 86s); held-for-review's largest part
+  median fell from 53.7s unsplit to 15.7s, while taste's two real-browser gate parts still set a 46s floor. Lesson: once each
+  shard's work is balanced, a split can remove a file bottleneck without moving wall much; measure file bottleneck and wall
+  separately, and count injected frame holds from the tap or they flake.
