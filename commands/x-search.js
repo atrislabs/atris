@@ -9,13 +9,12 @@ const applyGate = require('../lib/apply-gate');
 const { checkXPosts, annotateContent, formatTally } = require('../lib/x-post-check');
 const {
   fileTeachExperiment,
-  extractTeachNumbers,
-  extractTeachMechanisms,
   isThinTeachLesson,
   TEACH_THIN_REFUSE,
   printLearnerCheckGate,
   proveSavedLearnerBaseline,
 } = require('./youtube');
+const { resultErrorText, formatCreditsLines, notesLessonFromText } = require('../lib/youtube-core');
 
 const DEFAULT_TIMEOUT_MS = 120000;
 const COST_HINT = '5 credits per search';
@@ -295,16 +294,6 @@ function buildPersonPayload(options) {
   return payload;
 }
 
-function resultErrorText(result) {
-  const raw = result?.error || result?.text || 'unknown error';
-  if (typeof raw === 'string') return raw;
-  try {
-    return JSON.stringify(raw);
-  } catch {
-    return String(raw);
-  }
-}
-
 function unwrapXSearchPayload(data) {
   return data?.data && typeof data.data === 'object' ? data.data : data;
 }
@@ -343,17 +332,6 @@ function creditsRefundedExplicitly(credits) {
   if (!credits) return false;
   if (credits.refunded === true) return true;
   return typeof credits.refunded === 'number' && credits.refunded > 0;
-}
-
-function formatCreditsLines(credits) {
-  const lines = [];
-  if (credits.used !== undefined || credits.remaining !== undefined) {
-    lines.push(`Credits: ${credits.used !== undefined ? credits.used : '?'} used, ${credits.remaining !== undefined ? credits.remaining : '?'} remaining`);
-  }
-  if (creditsRefundedExplicitly(credits)) {
-    lines.push('credits refunded');
-  }
-  return lines;
 }
 
 function xSearchFailureError(result) {
@@ -460,14 +438,6 @@ function xSearchHasResults(data) {
   return Boolean(xSearchContent(data)) || xSearchCitations(data).length > 0;
 }
 
-function xSearchLessonFromText(text) {
-  const body = String(text || '');
-  return {
-    numbers: extractTeachNumbers(body),
-    mechanisms: extractTeachMechanisms(body),
-  };
-}
-
 function fileXSearchBrief({ cwd, source, text, now } = {}) {
   try {
     if (!source || !cwd) return null;
@@ -562,7 +532,7 @@ function runXSearchUnsave(options, deps = {}) {
 }
 
 function saveRichXSearch({ cwd, source, text, now } = {}) {
-  const lesson = xSearchLessonFromText(text);
+  const lesson = notesLessonFromText(text);
   if (isThinTeachLesson(lesson)) {
     return { thin: true, brief: null, packRel: null, lesson };
   }
@@ -764,7 +734,7 @@ async function xSearchCommand(argv = process.argv.slice(3), deps = {}) {
         }
       }
     } else {
-      const lesson = xSearchLessonFromText(xSearchContent(data));
+      const lesson = notesLessonFromText(xSearchContent(data));
       const json = options.json === true;
       if (!json && !isThinTeachLesson(lesson)) {
         applyGate.hintEphemeralApply(output, 'x-search');
