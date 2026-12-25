@@ -52,7 +52,15 @@ function hookPathFor(root) {
   return path.join(root, '.git', 'hooks', 'prepare-commit-msg');
 }
 
-// Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already }.
+// A hook our shell lines would break or silently rewrite: another language, a
+// binary, or a link to a file that lives somewhere else.
+function isForeignHook(hookPath, content) {
+  try { if (fs.lstatSync(hookPath).isSymbolicLink()) return true; } catch { return false; }
+  return content.includes('\0') || (content.startsWith('#!') && !/^#!.*\b(?:ba|da|k|z)?sh\b/.test(content));
+}
+
+// Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already },
+// with `foreign: true` when the person's own hook was left as it is.
 function installSignHook(root = process.cwd()) {
   if (!fs.existsSync(path.join(root, '.git'))) throw new Error('not a git repo (no .git here)');
   const hookPath = hookPathFor(root);
@@ -66,6 +74,7 @@ function installSignHook(root = process.cwd()) {
     return { hookPath, already: false, upgraded: true };
   }
   if (content.includes(MARKER)) return { hookPath, already: true };
+  if (isForeignHook(hookPath, content)) return { hookPath, already: false, foreign: true };
   if (!content) content = '#!/bin/sh\n';
   if (!content.endsWith('\n')) content += '\n';
   content += HOOK_BLOCK;
@@ -116,7 +125,11 @@ function signCommand(sub) {
     console.log(`\n  atris sign: co-author trailer on every commit\n\n  atris sign          install the prepare-commit-msg hook\n  atris sign off      remove it\n  atris sign status   check whether it's installed\n\n  While installed, any commit in a repo with an atris/ folder gets:\n    ${TRAILER}\n`);
     return 2;
   }
-  const { hookPath, already } = installSignHook();
+  const { hookPath, already, foreign } = installSignHook();
+  if (foreign) {
+    console.log(`\n  left your own hook as it is: ${rel(hookPath)}\n    commits here do not credit Atris.\n`);
+    return 1;
+  }
   console.log(already
     ? `\n  already installed: ${rel(hookPath)}\n`
     : `\n  ✓ atris co-author installed: ${rel(hookPath)}\n    every commit here now gets: ${TRAILER}\n`);

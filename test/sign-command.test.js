@@ -82,6 +82,12 @@ test('remove leaves other hook lines, and sign reports help, status, and off', (
   assert.strictEqual(removeSignHook(root).removed, true);
   assert.strictEqual(fs.readFileSync(hookPath, 'utf8'), foreign);
 
+  // Shell lines inside a Python hook would fail every commit, so it stays as it is.
+  const python = '#!/usr/bin/env python3\nprint("mine")\n';
+  fs.writeFileSync(hookPath, python);
+  assert.strictEqual(installSignHook(root).foreign, true);
+  assert.strictEqual(fs.readFileSync(hookPath, 'utf8'), python);
+
   fs.rmSync(hookPath);
   installSignHook(root);
   assert.strictEqual(removeSignHook(root).removed, true);

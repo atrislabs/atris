@@ -369,6 +369,9 @@ function initAtris() {
     if (withSkills || ready.skills.size > 0) {
       console.log(`skills installed (${ready.skills.size})`);
     }
+    if (ready.adapters.has('co-author hook')) {
+      console.log('commits here now credit Atris as co-author. turn that off: atris sign off');
+    }
     if (minimal) {
       console.log('basic files ready (use --with-adapters or --with-skills to add more)');
     }
@@ -1093,8 +1096,8 @@ Read atris/MAP.md. Begin iteration 1.`;
   // Co-author trailer: commits in this workspace credit Atris, same as Claude/Cursor do
   try {
     const { installSignHook } = require('./sign');
-    const { already } = installSignHook();
-    if (!already) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
+    const { already, foreign } = installSignHook();
+    if (!already && !foreign) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
   } catch {} // not a git repo, skip quietly
 
   // Update root CLAUDE.md with Atris block (prepend with markers)
