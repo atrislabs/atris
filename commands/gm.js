@@ -2011,6 +2011,7 @@ module.exports = {
   globalSyncCommands,
   hasFlagOrValue,
   positional,
+  starterMissionTitle,
   taskAssignee,
   taskRef,
   boardCells,
