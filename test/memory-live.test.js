@@ -725,6 +725,7 @@ test('search and ask leave out raw data files unless asked with --all-files', as
   const ask = await run(['ask', 'who is busy'], server);
   assert.equal(ask.code, 0);
   assert.doesNotMatch(ask.text, /left out/, 'a clean answer says nothing extra');
+  assert.match(live.askLines({ answer: 'Pat paid.', found: true, sources: [], raw_data_hidden: 1 }).join('\n'), /1 line from raw data files left out/);
 });
 
 // Seen 2026-11-23: lines saved with `atris memory remember` land on day pages under logs/,
