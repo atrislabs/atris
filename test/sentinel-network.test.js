@@ -224,9 +224,11 @@ test('a card can be checked by anyone without the folder, and any change to it s
   const w = await world(t);
   const { sam, dad, till } = w;
   await sam.check([HARM]);
+  const file = path.join(w.top, 'card.json');
+  await sam.network('card', file);
+  assert.match((await dad.run(verifyCommand, file)).out, /It carries no signature of anybody else who saw it\./);
   await w.believe(sam, dad);
   await dad.sync();
-  const file = path.join(w.top, 'card.json');
   assert.strictEqual((await sam.network('card', file)).code, 0);
   fs.rmSync(w.shared, { recursive: true });
   const nobody = w.person('nobody');
