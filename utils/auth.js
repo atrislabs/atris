@@ -483,6 +483,12 @@ function autoSaveProfile(credentials) {
   }
 }
 
+// The account a login belongs to. The token itself says it best, the id saved
+// beside it can be an older one.
+function accountOf(credentials) {
+  return decodeJwtClaims(credentials?.token)?.sub || credentials?.user_id || null;
+}
+
 function saveCredentials(token, refreshToken, email, userId, provider, extras = {}) {
   if (decodeJwtClaims(token)?.type === 'agent_access') {
     throw new Error('Refusing to save a scoped agent token as the login token; keep it under agent_token');
@@ -738,6 +744,7 @@ async function performTokenRefresh(credentials, apiRequestJson, { validate = tru
     return { ok: false, error: 'missing_refresh_token' };
   }
 
+  let signedIn = accountOf(readStoredCredentialsFile());
   const refreshed = await refreshAccessToken(credentials.refresh_token, credentials.provider, apiRequestJson);
   if (!refreshed.ok) {
     return { ok: false, error: refreshed.error || 'Refresh request failed' };
@@ -750,9 +757,6 @@ async function performTokenRefresh(credentials, apiRequestJson, { validate = tru
 
   const newRefreshToken = refreshed.data?.refresh_token || credentials.refresh_token;
   const refreshUser = refreshed.data?.user || null;
-  const provider = refreshed.data?.provider || credentials.provider;
-  const email = refreshUser?.email || credentials.email;
-  const userId = refreshUser?.id || credentials.user_id;
   const refreshedCredentials = { ...credentials };
   const refreshedExpiry = getTokenExpiryEpochSeconds(accessToken);
   if (credentials.expires_at != null && refreshedExpiry !== null) {
@@ -762,57 +766,39 @@ async function performTokenRefresh(credentials, apiRequestJson, { validate = tru
   // Refreshed tokens must land in the file they were loaded from. Writing a
   // profile's refresh to the global credentials.json leaves the profile token
   // to expire permanently (every ATRIS_PROFILE session then 401s forever).
-  const persistRefreshed = () => {
-    if (credentials.source_profile) {
-      const { source_profile, source, ...rest } = refreshedCredentials;
-      saveProfile(credentials.source_profile, {
-        ...rest,
-        token: accessToken,
-        refresh_token: newRefreshToken,
-        email,
-        user_id: userId,
-        provider,
-        saved_at: new Date().toISOString(),
-      });
-    } else {
-      saveCredentials(accessToken, newRefreshToken, email, userId, provider, refreshedCredentials);
+  // Someone may also have signed in or out while the answer was on its way.
+  // That stays, and this login goes back only into its own saved profile.
+  const persistRefreshed = (who) => {
+    const { source_profile: profile, source, ...rest } = refreshedCredentials;
+    if (!profile && accountOf(readStoredCredentialsFile()) === signedIn) {
+      saveCredentials(accessToken, newRefreshToken, who.email, who.user_id, who.provider, refreshedCredentials);
+      signedIn = accountOf(readStoredCredentialsFile());
+      return loadCredentials();
     }
+    const next = { ...rest, token: accessToken, refresh_token: newRefreshToken, ...who, saved_at: new Date().toISOString() };
+    const own = profile || profileNameFromEmail(who.email);
+    if (profile || (own && accountOf(loadProfile(own)) === accountOf(next))) saveProfile(own, next);
+    return profile ? loadCredentials() : next;
   };
 
-  persistRefreshed();
-  let latestCreds = loadCredentials();
+  const known = {
+    email: refreshUser?.email || credentials.email,
+    user_id: refreshUser?.id || credentials.user_id,
+    provider: refreshed.data?.provider || credentials.provider,
+  };
+  let latestCreds = persistRefreshed(known);
 
   const validation = validate ? await validateAccessToken(accessToken, apiRequestJson) : null;
   let finalUser = refreshUser;
 
   if (validation?.ok && validation.data?.valid) {
     finalUser = validation.data.user || refreshUser || null;
-    const updatedEmail = finalUser?.email || latestCreds?.email || email;
-    const updatedProvider = finalUser?.provider || latestCreds?.provider || provider;
-    const updatedUserId = finalUser?.id || latestCreds?.user_id || userId;
-
-    if (
-      !latestCreds ||
-      updatedEmail !== latestCreds.email ||
-      updatedProvider !== latestCreds.provider ||
-      updatedUserId !== latestCreds.user_id
-    ) {
-      if (credentials.source_profile) {
-        const { source_profile, source, ...rest } = refreshedCredentials;
-        saveProfile(credentials.source_profile, {
-          ...rest,
-          token: accessToken,
-          refresh_token: newRefreshToken,
-          email: updatedEmail,
-          user_id: updatedUserId,
-          provider: updatedProvider,
-          saved_at: new Date().toISOString(),
-        });
-      } else {
-        saveCredentials(accessToken, newRefreshToken, updatedEmail, updatedUserId, updatedProvider, refreshedCredentials);
-      }
-      latestCreds = loadCredentials();
-    }
+    const checked = {
+      email: finalUser?.email || latestCreds?.email || known.email,
+      user_id: finalUser?.id || latestCreds?.user_id || known.user_id,
+      provider: finalUser?.provider || latestCreds?.provider || known.provider,
+    };
+    if (!latestCreds || Object.keys(checked).some((k) => checked[k] !== latestCreds[k])) latestCreds = persistRefreshed(checked);
   }
 
   return {
@@ -1017,6 +1003,7 @@ module.exports = {
   shouldRefreshToken,
   getAtrisDir,
   getCredentialsPath,
+  accountOf,
   saveCredentials,
   saveAgentClientCredentials,
   loadCredentials,

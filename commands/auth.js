@@ -1,4 +1,4 @@
-const { AGENT_TOKEN_EXPIRED_DETAIL, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, validateAccessToken, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, profileNameFromEmail, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
+const { AGENT_TOKEN_EXPIRED_DETAIL, accountOf, assertSafeLoginWrite, decodeJwtClaims, loadCredentials, saveCredentials, saveAgentClientCredentials, preserveAgentClientLogin, deleteCredentials, getCredentialsPath, openBrowser, promptUser, validateAccessToken, displayAccountSummary, ensureValidCredentials, loadProfile, listProfiles, profileNameFromEmail, deleteProfile, saveProfile, getTokenExpiryEpochSeconds, getTerminalSessionId, setSessionProfile, getSessionProfile, cleanStaleSessions, getSessionsDir } = require('../utils/auth');
 const { getAppBaseUrl, getApiBaseUrl, apiRequestJson } = require('../utils/api');
 const { isNonInteractive, wantsJson } = require('../lib/noninteractive');
 const { hasFlag, readFlag } = require('../lib/arg-parser');
@@ -688,6 +688,16 @@ function readPipedLoginInput(timeoutMs = 1500) {
   });
 }
 
+// A token someone hands over. What was saved about the login before goes along
+// only when both belong to the same account. Else a token of somebody else
+// would carry this person's name, also in their saved profile. Whose it is
+// gets filled in when Atris has checked it.
+function saveToken(token, before, refreshToken) {
+  const id = accountOf({ token });
+  const same = before && (before.token === token || (id && id === accountOf(before)));
+  saveCredentials(token, same ? refreshToken : null, same ? before.email : null, id || (same ? before.user_id : null), (same && before.provider) || 'manual');
+}
+
 async function exchangeCliCodeAndSave(code, { asJson = false, note = null, quiet = false } = {}) {
   if (note && !asJson) console.log(note);
   const exchange = await apiRequestJson('/auth/cli/exchange', {
@@ -752,13 +762,7 @@ async function loginAtris(options = {}) {
         const exchanged = await exchangeCliCodeAndSave(directToken, { asJson, note: CODE_NOT_TOKEN_NOTE, quiet: true });
         if (exchanged !== 0) process.exit(exchanged);
       } else if (directToken) {
-        saveCredentials(
-          String(directToken).trim(),
-          existing?.refresh_token || null,
-          existing?.email || null,
-          existing?.user_id || null,
-          existing?.provider || 'manual',
-        );
+        saveToken(String(directToken).trim(), existing, existing?.refresh_token);
       }
       const code = await mintAgentToken(args);
       process.exit(code);
@@ -786,7 +790,7 @@ async function loginAtris(options = {}) {
     }
     if (directToken) {
       const trimmed = directToken.trim();
-      saveCredentials(trimmed, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
+      saveToken(trimmed, existing);
       if (asJson) {
         return printWhoamiPayload(true);
       }
@@ -907,7 +911,7 @@ async function loginAtris(options = {}) {
         process.exit(1);
       }
 
-      saveCredentials(tokenInput, null, existing?.email || null, existing?.user_id || null, existing?.provider || 'manual');
+      saveToken(tokenInput, existing);
       await displayAccountSummary(apiRequestJson);
       console.log('\n✓ Logged in successfully.');
       process.exit(0);
