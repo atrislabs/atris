@@ -29,9 +29,9 @@ If the install is refused with a permission error, run `npx -y atris init` inste
 You should see:
 
 ```text
-atris is set up in this folder.
-
 "map this folder so agents can find things" is ready to start.
+this project: 40 files, code in JavaScript. run the tests with npm test.
+a starter map is in atris/MAP.md. claim this and ask your coding agent to finish it.
 ```
 
 **2. Let your coding tool do the first job**
@@ -42,7 +42,7 @@ Open Claude Code, Codex or Cursor in the same folder and say:
 Claim the first atris task, map this project, commit the map, then mark the task ready with a check.
 ```
 
-The agent fills `atris/MAP.md` with where things live, by file and line.
+The agent checks the starter map in `atris/MAP.md` and adds what each folder is for.
 
 **3. Look, then say yes**
 

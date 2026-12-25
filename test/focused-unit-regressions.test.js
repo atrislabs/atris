@@ -14284,14 +14284,14 @@ test('note refuses empty words, long words and a bad day before calling', async 
 
 // ---- test/readme-engines.test.js ----
 {
-// Regression: the README must document engines and the fleet flight so
+// Regression: the guides must document engines and the fleet flight so
 // operators can discover `atris engine`, `--engine <name>`, and the
 // parallel-build / serial-land fleet run without reading the source.
 
-const README = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+const README = fs.readFileSync(path.join(__dirname, '..', 'docs', 'engines.md'), 'utf8');
 
-test('README has an Engines section', () => {
-  assert.match(README, /^## Engines$/m, 'expected a "## Engines" heading');
+test('the README links the engines and members guides', () => {
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8'), /docs\/engines\.md[\s\S]*docs\/members\.md|docs\/members\.md[\s\S]*docs\/engines\.md/);
 });
 
 test('README documents the engine roster commands', () => {
@@ -14313,11 +14313,11 @@ test('README documents mission run --fleet with an example', () => {
 // and every claim it makes must match the code that enforces it.
 
 const ROOT = path.join(__dirname, '..');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const README = fs.readFileSync(path.join(ROOT, 'docs', 'members.md'), 'utf8');
 const AUTOLAND = fs.readFileSync(path.join(ROOT, 'lib', 'member-autoland.js'), 'utf8');
 
 function landingSection() {
-  const start = README.indexOf('### How member work gets checked and lands');
+  const start = README.indexOf('## How member work gets checked and lands');
   assert.ok(start >= 0, 'expected a "How member work gets checked and lands" heading');
   const rest = README.slice(README.indexOf('\n', start) + 1);
   const next = rest.search(/^#{2,3} /m);
@@ -14325,10 +14325,9 @@ function landingSection() {
 }
 
 test('landing section sits inside the members section', () => {
-  const members = README.indexOf('### Put members to work');
-  const landing = README.indexOf('### How member work gets checked and lands');
-  const chat = README.indexOf('## Chat With Atris 2');
-  assert.ok(members >= 0 && landing > members && landing < chat, 'landing section must follow Put members to work');
+  const members = README.indexOf('# Members');
+  const landing = README.indexOf('## How member work gets checked and lands');
+  assert.ok(members >= 0 && landing > members, 'landing section must follow the members section');
 });
 
 test('README says a check must pass and a different engine reviews', () => {
@@ -18640,12 +18639,12 @@ test('stale completed missions are excluded, open wishes included and closed one
 
 
 const ROOT = path.join(__dirname, '..');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const README = fs.readFileSync(path.join(ROOT, 'docs', 'members.md'), 'utf8');
 const { memberRunVerb, memberWakeVerb } = require('../lib/member-verbs');
 
 function membersSection() {
-  const start = README.indexOf('### Put members to work');
-  assert.ok(start >= 0, 'expected a "Put members to work" heading');
+  const start = README.indexOf('# Members');
+  assert.ok(start >= 0, 'expected a "Members" heading');
   const rest = README.slice(README.indexOf('\n', start) + 1);
   const next = rest.search(/^#{2,3} /m);
   return next >= 0 ? rest.slice(0, next) : rest;

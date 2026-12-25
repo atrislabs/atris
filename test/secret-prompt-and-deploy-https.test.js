@@ -36,7 +36,7 @@ test('a wrong token pasted at login is never saved', () => {
     require('./utils/api').apiRequestJson = async () => ({ ok: false, status: 401 });
     process.stdin.isTTY = true;
     require('./commands/auth').loginAtris({ force: true });`;
-  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.dirname(__dirname), env: { PATH: process.env.PATH, HOME: '/nonexistent' }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.dirname(__dirname), env: { PATH: process.env.PATH, HOME: require('os').tmpdir() }, encoding: 'utf8' });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /SAVED/);
   assert.match(r.stderr, /Nothing was saved/);

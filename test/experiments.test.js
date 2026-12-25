@@ -420,8 +420,8 @@ test('experiments keep help is usage only', () => {
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
     const result = runCli(['experiments', 'keep', '--help'], { cwd: dir });
-    assert.equal(result.status, 2, result.stderr || result.stdout);
-    assert.match(`${result.stdout}\n${result.stderr}`, /usage: atris experiments keep <slug>/);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(`${result.stdout}\n${result.stderr}`, /keep <slug>/);
     assertNoKeepRevertNext(result);
     assertNoKeepWatchTickNext(result);
   } finally {

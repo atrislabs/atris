@@ -154,6 +154,7 @@ test('spaceship planLines talks keep-working English', () => {
   process.env.ATRIS_OPERATOR = 'keshav';
   try {
     // No way to send mail here, so no promise to write.
+    process.env.ATRIS_BACKEND_ROOT = '/dev/null';
     assert.doesNotMatch(planLines([]).join('\n'), /I'll write you/);
     process.env.SPACESHIP_EMAIL_CMD = 'true';
     const text = planLines([]).join('\n');
@@ -169,6 +170,7 @@ test('spaceship planLines talks keep-working English', () => {
     assert.ok(require('../package.json').files.includes('scripts/spaceship.sh'));
   } finally {
     delete process.env.SPACESHIP_EMAIL_CMD;
+    delete process.env.ATRIS_BACKEND_ROOT;
     if (prev === undefined) delete process.env.ATRIS_OPERATOR;
     else process.env.ATRIS_OPERATOR = prev;
   }
@@ -255,6 +257,9 @@ process.exit(process.argv.includes('--help') ? 0 : ${reply.is_error ? 1 : 0});
   assert.match(out.stdout, /Blocked: Claude Code is signed out\n[\s\S]*Next: claude auth login/);
   assert.match(run(['autopilot', '--yes']).stdout, /needs you\)\. Legs run: 1\./);
   assert.equal(run(['run', '--legacy', '--once']).status, 1, 'a signed-out tool is not a passed review');
+
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho "Invalid API key · Please run /login"; exit 1\n', { mode: 0o755 });
+  assert.match(run(['run', 'add subtract']).stdout, /Next: claude auth login/, 'a plain line counts, not only an event');
 
   tool({ result: 'Added subtract.', is_error: false });
   const ok = run(['run', 'add subtract']);

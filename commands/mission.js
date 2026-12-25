@@ -8807,6 +8807,7 @@ function spawnClaudeTick(mission, opts) {
     let usage = null;
     let modelUsage = null;
     let parseErrors = 0;
+    let plainText = '';
     let stderr = '';
     let timedOut = false;
     let aborted = false;
@@ -8858,6 +8859,7 @@ function spawnClaudeTick(mission, opts) {
           }
         } catch {
           parseErrors++;
+          plainText = `${plainText}\n${line}`.trim().slice(-2000);
         }
       }
     });
@@ -8873,6 +8875,8 @@ function spawnClaudeTick(mission, opts) {
       const ok = code === 0 && !isError && !timedOut && !aborted;
       appendProgress(progressMember, `finished: ${ok ? 'ok' : 'failed'}`, mission.id);
       const errStr = stderr.slice(-2000);
+      // A tool that fails before it starts says why in plain text, not in an event.
+      if (!ok && !finalText) finalText = plainText || errStr.trim() || null;
       const authExpired = !ok && missionRunnerAuthExpired(errStr, finalText, stdoutBuf);
       const runUsage = parseRunUsage({ usage, cost_usd: costEstimate, model_usage: modelUsage });
       // Tokens in counts cached reads and cache writes too: all of it is

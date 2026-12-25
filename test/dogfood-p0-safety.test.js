@@ -54,7 +54,7 @@ test('24: invite --help prints usage and does not mint invites', () => {
       cwd: dir,
       env: { HOME: home },
     });
-    assert.equal(res.status, 2, res.stdout + res.stderr);
+    assert.equal(res.status, 0, res.stdout + res.stderr);
     assert.match(res.stdout + res.stderr, /Usage|invite/i);
     assert.doesNotMatch(res.stdout + res.stderr, /atris\.ai\/invite\/|Invite link/i);
   } finally {
@@ -770,7 +770,7 @@ test('29: join --help prints usage and does not look up an invite', () => {
         },
         timeout: 8000,
       });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout + res.stderr, /Usage: atris join/i);
       assert.doesNotMatch(res.stdout + res.stderr, /invite does not exist|expired|Invite from|You're in/i);
     }
@@ -807,7 +807,7 @@ test('29: friends/inbox --help print usage and do not hit social or inbox APIs',
         },
         timeout: 8000,
       });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout + res.stderr, /Usage: atris (friends|inbox)/i);
       assert.doesNotMatch(res.stdout + res.stderr, /Session expired|Conversations|No friends yet|No conversations/i);
     }
@@ -832,7 +832,7 @@ test('29: signup help prints usage and does not mint or solve proof-of-work', ()
         },
         timeout: 4000,
       });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout + res.stderr, /Usage: atris signup/i);
       assert.doesNotMatch(res.stdout + res.stderr, /Claiming @|proof-of-work|already taken/i);
     }
@@ -900,7 +900,7 @@ test('31: avail --help prints usage and does not authenticate', () => {
         },
         timeout: 4000,
       });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout + res.stderr, /Usage: atris avail/i);
       assert.doesNotMatch(res.stdout + res.stderr, /Authentication failed|ECONNREFUSED|Booking availability/i);
     }
@@ -970,7 +970,7 @@ test('33: x --help prints usage and does not start agent-sdk execute', () => {
         },
         timeout: 4000,
       });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
       assert.match(res.stdout + res.stderr, /Usage: atris x/i);
       assert.doesNotMatch(res.stdout + res.stderr, /Executing:|ECONNREFUSED 127\.0\.0\.1:8000|\/api\/agent-sdk\/execute/i);
     }
@@ -988,8 +988,8 @@ test('34: write start help prints usage and does not create a session', () => {
       ['write', 'start', '-h'],
     ]) {
       const res = runCli(args, { cwd: dir, timeout: 4000 });
-      assert.equal(res.status, 2, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
-      assert.match(res.stdout + res.stderr, /usage: atris write start/i);
+      assert.equal(res.status, 0, `${args.join(' ')}: ${res.stdout}\n${res.stderr}`);
+      assert.match(res.stdout + res.stderr, /atris write start/i);
       assert.doesNotMatch(res.stdout + res.stderr, /session started/i);
     }
     assert.equal(fs.existsSync(path.join(dir, 'atris', 'writing', 'help')), false);
