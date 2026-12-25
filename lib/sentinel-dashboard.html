@@ -67,9 +67,10 @@ svg { flex: none; }
 .btn.act { border-color: transparent; background: var(--act); color: var(--on-act); font-weight: 600; }
 .btn.act:hover { background: color-mix(in oklab, var(--act), var(--ink) 14%); }
 [aria-busy="true"] { opacity: .55; pointer-events: none; }
-.link { min-height: 44px; margin: -10px 0; color: var(--ink-2); font-size: 15px; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.link { min-width: 44px; min-height: 44px; margin: -10px 0; color: var(--ink-2); font-size: 15px; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 .link:hover { color: var(--ink); text-decoration-color: currentColor; }
 .acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.card > p + .acts { margin-top: 16px; }
 
 /* ---- cards. What belongs together lies on one of them. */
 .home { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
@@ -80,6 +81,7 @@ svg { flex: none; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .top .read { color: var(--ink-2); font-size: 15px; white-space: nowrap; }
 .top b { color: var(--ink); }
+.top .link { text-align: right; }
 .dim { color: var(--ink-2); }
 
 /* Problems lie in a pile with the first one on top. */
@@ -134,7 +136,7 @@ th:last-child, td:last-child { padding-right: 0; }
 .go:hover .name, .go:hover .says { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
 td.num, .num { color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .name { font-weight: 600; overflow-wrap: anywhere; }
-.state { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; }
+.state { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; white-space: nowrap; }
 .state .i { width: 18px; height: 18px; color: var(--ink-2); }
 .bad.state { font-weight: 600; }
 .state.bad .i, .lines .bad .i { color: var(--act); }
@@ -163,13 +165,15 @@ thead + tbody .kind th { padding-top: 12px; }
 /* lists of short lines */
 .lines li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 12px; padding: 11px 0; font-size: 15px; }
 .lines li + li, .set li + li { border-top: 1px solid var(--line); }
+.card > .lines:first-child li:first-child, .card > .big li:first-child { padding-top: 0; }
 .lines .i { margin-top: 1px; color: var(--ink-2); }
-.lines p { overflow-wrap: anywhere; }
+.lines p, .lines div { overflow-wrap: anywhere; }
+.lines .btn { margin: 10px 0 4px; }
 .lines small, .set small { display: block; color: var(--ink-2); font-size: 15px; }
 .lines .v { color: var(--ink-2); white-space: nowrap; }
 .review .bad .v { color: var(--act-ink); font-weight: 600; }
 .set li { display: flex; justify-content: space-between; gap: 20px; align-items: center; min-height: 58px; padding: 6px 0; font-size: 15px; }
-.set.big li { padding: 16px 0; }
+.set.big li { padding: 16px 0; min-height: 0; }
 .set.big div { max-width: 64ch; }
 .switch { flex: none; position: relative; width: 48px; height: 44px; }
 .switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--rest); transition: background .16s ease-out; }
@@ -185,7 +189,7 @@ thead + tbody .kind th { padding-top: 12px; }
 .web .good circle { stroke: var(--good); }
 .web .me circle { fill: var(--ink); stroke: var(--ink); }
 .web .no { stroke-dasharray: 4 5; }
-.web text { fill: var(--ink); font-size: 14px; font-weight: 600; text-anchor: middle; }
+.web text { fill: var(--ink); font-size: 15px; font-weight: 600; text-anchor: middle; }
 .web .w { fill: var(--ink-2); font-weight: 400; }
 .web .i { color: var(--bg); }
 
@@ -210,9 +214,11 @@ thead + tbody .kind th { padding-top: 12px; }
   .nav [aria-current="page"] { background: none; font-weight: 600; }
   .nav .n { position: absolute; top: 2px; left: calc(50% + 7px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--act); color: var(--on-act); font-size: 13px; line-height: 19px; text-align: center; }
   .page { padding: 24px 20px 120px; }
+  .home > .w7, .home > .w5 { grid-column: span 6; }
+  .draw { width: 112px; height: 112px; }
   #said { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
   h1 { font-size: 29px; }
   .page { padding: 22px 16px 120px; }
   .side { padding: 14px 16px; }
@@ -224,7 +230,7 @@ thead + tbody .kind th { padding-top: 12px; }
   .home > .w7, .home > .w5 { grid-column: span 12; }
   .card { padding: 18px; }
   .pile .card, .pile .card > div { display: block; }
-  .pile .draw { float: right; width: 104px; height: 104px; margin: 0 -8px 6px 10px; }
+  .pile .draw { float: right; margin: 0 -8px 6px 10px; }
   .first { margin-top: 12px; font-size: 21px; }
   .pile .acts { display: grid; clear: both; padding-top: 18px; }
   .days div { padding: 0 2px; }
@@ -380,8 +386,8 @@ async function check(ids) {
   show();
   if (good) tell(`Checked. ${data.title}.`);
 }
-function checkButton(text, ids = data.folders.map((p) => p.id)) {
-  const b = button('check', checking || text, () => check(ids));
+function checkButton(text, ids = data.folders.map((p) => p.id), kind = '') {
+  const b = button('check', checking || text, () => check(ids), kind);
   if (checking) b.setAttribute('aria-busy', 'true');
   return b;
 }
@@ -459,7 +465,7 @@ const readOf = (p) => `${p.read.toLocaleString('en')} of ${p.files.toLocaleStrin
 const folderTable = (list) => table(['Folder', 'Problems', 'Files read', 'Last check', ''], el('tbody', { role: 'rowgroup' }, list.map((p) => row({ class: 'go', on: pressRow(() => go(`folders/${p.id}`)) }, [
   cell('th', 'rowheader', { scope: 'row' }, el('button', { class: 'name', type: 'button', 'data-k': `folder ${p.id}`, on: () => go(`folders/${p.id}`), text: p.name })),
   cell('td', 'cell', null, stateOf(p)),
-  cell('td', 'cell', { 'data-l': 'Files read' }, el('span', { class: 'meter' }, el('i', null, el('b', { size: ['width', `${p.files ? (p.read / p.files) * 100 : 0}%`] })), el('span', { class: 'num', text: readOf(p) }))),
+  cell('td', 'cell', { 'data-l': 'Files read' }, p.files > 0 && el('span', { class: 'meter' }, el('i', null, el('b', { size: ['width', `${(p.read / p.files) * 100}%`] })), el('span', { class: 'num', text: readOf(p) }))),
   cell('td', 'cell', { class: 'num', 'data-l': 'Last check' }, ago(p.checked_at)),
   cell('td', 'cell', { class: 'end' }, icon('right', 'chev')),
 ]))));
@@ -478,7 +484,9 @@ function picture(f) {
   const [first, second] = ends.length > 1 ? ends : [ends[0], ''];
   return [...sheet(first), lines('M42 60h56M42 74h30'), draw('path', { class: 'hot', d: 'M60 84h74a5 5 0 0 1 5 5v44a5 5 0 0 1-5 5H60a5 5 0 0 1-5-5V89a5 5 0 0 1 5-5zM55 97h84' }), second ? draw('text', { class: 'hot', x: 97, y: 124, text: second }) : draw('path', { class: 'hot', 'stroke-width': 3, d: 'M68 107l8 7-8 7M84 121h16' })];
 }
-const calm = (tone) => draw('svg', { class: `draw ${tone === 'good' ? 'fine' : ''}`, viewBox: '0 0 148 148', 'aria-hidden': 'true' }, draw('path', { d: 'M74 16l46 19v36c0 29-19 52-46 63-27-11-46-34-46-63V35z' }), draw('path', { d: tone === 'good' ? 'M54 76l14 14 27-30' : 'M74 48v34M74 98v.1' }));
+const calm = (tone) => draw('svg', { class: `draw ${tone === 'good' ? 'fine' : ''}`, viewBox: '0 0 148 148', 'aria-hidden': 'true' }, tone === 'good'
+  ? draw('path', { d: 'M74 16l46 19v36c0 29-19 52-46 63-27-11-46-34-46-63V35zM54 76l14 14 27-30' })
+  : [draw('path', { class: 'paper', d: 'M44 60V24h48l14 14v22z' }), draw('path', { class: 'soft', d: 'M56 40h26M56 50h38' }), draw('path', { class: 'paper', d: 'M18 46a6 6 0 0 1 6-6h12l10 14h78a6 6 0 0 1 6 6v58a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6z' })]);
 
 // One bar for each kind of problem, the ones that can wait in grey.
 function kindChart() {
@@ -534,19 +542,21 @@ const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switc
 
 const PAGES = {
   home() {
-    const first = data.problems.find((f) => f.urgent);
-    const n = data.problems.filter((f) => f.urgent).length;
-    const [read, files] = ['read', 'files'].map((k) => data.folders.reduce((a, p) => a + p[k], 0).toLocaleString('en'));
+    const urgent = data.problems.filter((f) => f.urgent);
+    const [first] = urgent;
+    const sum = (k) => data.folders.reduce((n, p) => n + p[k], 0);
     const oldest = data.folders.map((p) => p.checked_at || '').sort()[0];
-    const start = data.folders.length ? null : card('', '', null, el('p', { text: 'Sentinel looks after any folder: papers, photos, invoices, a website. Copy this line, paste it into the Terminal app and press enter.' }), el('p', { class: 'acts' }, button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act')));
-    if (start) return [head(data.title), start];
+    // What to do now, on top of the pile: a title, a sentence or two, a drawing and one main button.
+    const lead = (title, say, more, drawing, ...acts) => el('section', { class: `pile ${data.folders.length ? 'w7' : ''}` }, el('div', { class: 'card' }, drawing, el('div', null, title && el('h2', { text: title }), el('p', { class: 'first' }, say), el('p', { text: more }), acts.length > 0 && el('div', { class: 'acts' }, acts))), urgent.slice(1, 3).map(() => el('div', { class: 'under' })));
+    if (!data.folders.length) return [head(data.title), lead('', 'Papers, photos, invoices or a website', 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.', calm(''), button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act'))];
+    const fresh = data.folders.some((p) => p.state !== 'unchecked');
     return [
-      head(data.title, checkButton('Check now'), [['Files read', `${read} of ${files}`], ['Last check', ago(oldest)], ['Automatic check', data.every ? `every ${data.every}` : 'off']]),
+      head(data.title, fresh && checkButton('Check now'), [sum('files') && ['Files read', `${sum('read').toLocaleString('en')} of ${sum('files').toLocaleString('en')}`], ['Last check', ago(oldest)], ['Automatic check', data.every ? `every ${data.every}` : 'off']].filter(Boolean)),
       el('div', { class: 'home' },
-        el('section', { class: 'pile w7' }, first
-          ? el('div', { class: 'card' }, draw('svg', { class: 'draw', viewBox: '0 0 148 148', 'aria-hidden': 'true' }, picture(first)), el('div', null, el('h2', { text: 'Fix this first' }), el('p', { class: 'first' }, called(first)), el('p', { text: asked(first) || [first.risk, ...(first.aside ? first.also : [first.fix])].join(' ') }), el('div', { class: 'acts' }, mainButton(first, 'act'), button('details', 'Show details', () => { open.add(first.id); go('problems', `row ${first.id}`); }))))
-          : el('div', { class: 'card' }, calm(data.tone), el('div', null, el('p', { class: 'first', text: data.tone === 'good' ? 'You have nothing to do now' : 'Some things were not checked' }), el('p', { text: data.tone === 'good' ? 'New files are read at the next check.' : 'Open a folder below to see what is missing.' }))),
-        Array.from({ length: Math.min(2, Math.max(0, n - 1)) }, () => el('div', { class: 'under' }))),
+        first ? lead('Fix this first', called(first), asked(first) || [first.risk, ...(first.aside ? first.also : [first.fix])].join(' '), draw('svg', { class: 'draw', viewBox: '0 0 148 148', 'aria-hidden': 'true' }, picture(first)), mainButton(first, 'act'), button('details', 'Show details', () => { open.add(first.id); go('problems', `row ${first.id}`); }))
+          : data.tone === 'good' ? lead('', 'You have nothing to do now', 'New files are read at the next check.', calm('good'))
+            : fresh ? lead('', 'Sentinel could not check everything', 'Open a folder below to see what is missing.', calm(''))
+              : lead('', 'Let Sentinel read your folders', 'It looks at every file and changes nothing.', calm(''), checkButton('Check now', undefined, 'act')),
         kindChart(),
         card('', 'Folders', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), folderTable(data.folders.slice(0, 6))),
         data.days && dayChart(),
@@ -577,7 +587,7 @@ const PAGES = {
       el('div', { class: 'home' },
         problems.length > 0 && card('', '', null, problems.map((t) => el('p', { text: t }))),
         !members.length && card('', '', null, el('p', { text: 'Nobody else is here yet. On another computer you trust, paste this line into the Terminal app, with the folder you share at the end.' }), el('p', { class: 'acts' }, button('join', 'Copy the line', () => copy('npx -y atris sentinel network join', 'Copied.'), 'act'))),
-        members.length > 0 && card('w7', '', null, el('ul', { class: 'lines' }, members.map((m) => { const [tone] = MOOD[m.state]; return el('li', { class: tone }, icon({ bad: 'alert', good: 'yes' }[tone] || (m.state === 'silent' ? 'clock' : 'gap')), el('p', null, el('b', { text: m.name }), el('small', { text: m.say }), !m.confirmed && el('small', { text: `Call ${m.name} and compare this number: ${m.safety}` })), el('span', { class: 'v', text: ago(m.seen_at) })); }))),
+        members.length > 0 && card('w7', '', null, el('ul', { class: 'lines' }, members.map((m) => { const [tone] = MOOD[m.state]; return el('li', { class: tone }, icon({ bad: 'alert', good: 'yes' }[tone] || (m.state === 'silent' ? 'clock' : 'gap')), el('div', null, el('b', { text: m.name }), el('small', { text: m.say }), m.confirm && [el('small', { text: `Call them. If they see this number too, confirm it: ${m.safety}` }), button(`confirm ${m.id}`, 'Copy the line to confirm', () => copy(m.confirm, 'Copied. Paste it into the Terminal app and press enter.'))]), el('span', { class: 'v', text: ago(m.seen_at) })); }))),
         members.length > 0 && card('w5', '', null, web()),
         warnings.length > 0 && card('', 'Warnings', null, table(['Warning', 'From', 'In your folders', 'When'], el('tbody', { role: 'rowgroup' }, warnings.map((w) => row(null, [cell('th', 'rowheader', { scope: 'row', class: 'name' }, w.say.replace(/\.$/, '')), cell('td', 'cell', { 'data-l': 'From' }, w.from), cell('td', 'cell', { 'data-l': 'Here' }, el('span', { class: `state ${w.here ? 'bad' : ''}` }, icon(w.here ? 'alert' : w.here === 0 ? 'yes' : 'gap'), w.here ? `In ${count(w.here, 'file')}` : w.here === 0 ? 'Not found' : 'Not looked for')), cell('td', 'cell', { class: 'num', 'data-l': 'When' }, ago(w.at))])))))),
     ];
