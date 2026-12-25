@@ -6,7 +6,7 @@
 // ship, the flight released the claim with no reason, and `atris rating` scored
 // good work as a drop while no pull request existed for anyone to review.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/4');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
