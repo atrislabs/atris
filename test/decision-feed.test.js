@@ -636,13 +636,13 @@ test('decide: work in a protected lane is handed over but waits for a person to 
   assert.equal(money.guarded_lane, 'money');
   const sniffed = propose(ctx, { as: 'writer', title: 'Send email to the forty quiet owners' }).card;
   assert.equal(sniffed.guarded_lane, 'customer');
-  // The same words beside the job hold it too: in the reason, behind the tap for details, or put there later.
-  const why = propose(ctx, { as: 'closer', title: 'Tidy the order list', why: 'It gets the late money back' }).card;
+  // The same words hold it from behind the tap for details, or put there later. A lane declared anywhere holds it too.
+  const why = propose(ctx, { as: 'closer', title: 'Tidy the order list', why: 'Human review required, it moves orders.' }).card;
   const detail = propose(ctx, { as: 'closer', title: 'Print a small price card', detail: 'Tidy it first.\n\nThen refund the two late orders.' }).card;
   const later = propose(ctx, { title: 'Write a gift guide' }).card;
   assert.equal(later.guarded_lane, null);
   feed.revise(ctx.root, later.id, { as: 'scout', detail: 'Then a production deploy.', env: ctx.env });
-  assert.deepEqual([why, detail, later].map((card) => cardsOf(ctx, card.source.id)[0].guarded_lane), ['money', 'money', 'deploy']);
+  assert.deepEqual([why, detail, later].map((card) => cardsOf(ctx, card.source.id)[0].guarded_lane), ['declared', 'money', 'deploy']);
   for (const card of [money, sniffed, why, detail, later]) {
     const out = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
     assert.equal(out.outcome.started, false);
@@ -650,6 +650,10 @@ test('decide: work in a protected lane is handed over but waits for a person to 
     assert.equal(heldForPerson(tasks.getTask(ctx.db, card.source.id)), 'protected_lane');
   }
   assert.equal(ctx.spawned.length, 0);
+  // A reason stands on the card for everyone to see, and most speak of money: that alone holds nothing.
+  const reason = propose(ctx, { as: 'closer', title: 'Pack two orders per box', why: 'It saves us money on every payment day' }).card;
+  assert.equal(reason.guarded_lane, null);
+  assert.equal(feed.decide(ctx.root, reason.id, 'approve', { env: ctx.env, deps: ctx.deps }).outcome.started, true);
 });
 
 test('decide: approving finished work goes through the human accept path', (t) => {
