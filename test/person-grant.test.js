@@ -450,6 +450,12 @@ test('words grant: two people on one computer each keep their own reaction, comm
     [[[true, 'You user:ada-1']], [[true, 'Someone on the team user:ada-1', 'You user:ben-2']], [[false, 'Someone on the team user:ben-2']]]);
   const words = ['reply', '--json', '--', card.id, 'What about gift boxes?'];
   assert.deepEqual([(await as(ada, words)).error, (await as(ben, words)).error, (await as(ben, words)).error.code], [undefined, undefined, 'same_reply']);
+  // Everybody's words still read back as "You" to an older app; one that knows who is looking can tell them apart.
+  const read = feed.readCard(ctx.root, card.id, { env: computerEnv(ctx) });
+  assert.deepEqual([read.author, ...read.replies.map((r) => r.author)], [
+    { id: 'user:owner', name: 'You', type: 'user', person: 'user:ada-1', person_name: 'Ada Stone' },
+    { id: 'user:owner', name: 'You', type: 'user', person: 'user:ada-1', person_name: 'Ada Stone' },
+    { id: 'user:owner', name: 'You', type: 'user', person: 'user:ben-2', person_name: 'The Owner' }]);
   const said = room.reply(ctx.root, card.id, 'Send each buyer a note in spring.', { as: 'writer', fromAsk: true, env: ctx.env, deps: ctx.deps }).reply;
   const work = ['work', '--reply', said.id, '--json', '--', card.id];
   const failed = await as(ada, work, { spawnRunner: () => { throw new Error('no runner'); } });
