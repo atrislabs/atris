@@ -11,7 +11,9 @@ const { privateFolder } = require('../lib/compile-cache');
 test('commands keep compiled code, and only in a folder that is this user\'s alone', { skip: !process.getuid }, (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'compile-cache-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const env = { ...process.env, HOME: root, TMPDIR: root, NODE_COMPILE_CACHE: '', NODE_DISABLE_COMPILE_CACHE: '' };
+  const env = { ...process.env, HOME: root, TMPDIR: root };
+  delete env.NODE_COMPILE_CACHE;
+  delete env.NODE_DISABLE_COMPILE_CACHE;
   const run = () => spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'atris.js'), 'task', '--help'], { cwd: root, env, encoding: 'utf8' });
   const first = run();
   assert.equal(first.status, 0, first.stderr);
