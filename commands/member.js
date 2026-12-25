@@ -25,7 +25,7 @@ const {
   missionFileMarkdown, ensureMissionFile, listExistingMemberSlugs, nearestMemberSlug,
   memberRefusalFor, requireRunnableMember, requireMemberDir, loadMemberGoals,
   activeGoal, allExperiments, findExperiment, latestByTime, recentLogLines,
-  extractMarkdownSection, firstUsefulLine, compactSentence, activeRuntimeMissionFromNow, missionPurpose,
+  extractMarkdownSection, firstUsefulLine, compactSentence, isMemberCheckIn, activeRuntimeMissionFromNow, missionPurpose,
   MEMBER_RUN_RUNNABLE_STATUSES, MISSION_TERMINAL_STATUSES, memberRunMissionMap, memberRuntimeMissionLost,
   memberRunRunnableMissionId, memberRunOwnedActiveMissionId, MEMBER_LIVE_MISSION_STATUSES,
   MEMBER_ACTIVE_ACTIVITY_MS, MEMBER_RECENT_ACTIVITY_MS, memberSlugFromRecord, isFleetMember,
@@ -1601,8 +1601,8 @@ function latestActionableUserLine(thread) {
   for (const message of messages.slice().reverse()) {
     if (message?.role !== 'user') continue;
     const text = compactSentence(message.text || message.content || '', 140);
-    if (!text) continue;
-    if (/\b(did you|was it|status|check if|quick check|what happened|what's happening)\b/i.test(text)) continue;
+    if (!text || isMemberCheckIn(text)) continue;
+    if (/\b(did you|was it|check if|quick check|what happened|what's happening)\b/i.test(text)) continue;
     if (/\b(fix|build|add|wire|prove|ship|close|make|implement|update|create)\b/i.test(text)) return text;
   }
   return '';
