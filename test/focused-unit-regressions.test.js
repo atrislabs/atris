@@ -442,6 +442,7 @@ test('hasAgentJargon accepts plain language and respects token boundaries and ca
   for (const text of [
     'People can review the result faster because the summary is clearer.',
     'A well-written result saves time.',
+    'Shoppers on iPhone, iOS and macOS can pay through eBay.',
     'CLI tools help people.',
     'cli-123',
     'XCLI-1234Y',
