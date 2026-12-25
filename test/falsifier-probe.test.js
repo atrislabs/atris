@@ -153,12 +153,27 @@ test('claim never hands back a saved check that ready refuses', () => {
     assert.equal(good.check, "grep -q 'groups win' results/a.md");
     assert.doesNotMatch(good.out, /refused/);
 
+    // A check that hides its own failure loses the part that hides it.
+    for (const [n, saved] of ["grep -q 'groups win' results/a.md || true", "grep -q 'groups win' results/a.md; echo done", 'grep -q groups results/a.md && git diff --exit-code || true'].entries()) {
+      const hidden = suggested(saved, `write finding ${n} so the team can compare`);
+      assert.match(hidden.warning, /passes even when the work is missing/);
+      assert.equal(ready(hidden.ref, saved).status, 1);
+      assert.equal(ready(hidden.ref, hidden.check).status, 0);
+    }
+    for (const check of ['set -e; grep -q win a; echo ok', 'grep -q bad a && exit 1; echo ok', "grep -q '|| true' a", 'grep -q win a # || true', 'set -o errexit; grep -q win a; echo ok']) assert.equal(require('../lib/verifier-quality').strongerCheck(check), null);
+
     // The printed command is pasted into a shell: quotes and $ in the check arrive as they were saved.
     const check = 'grep -q "groups win" results/a.md && test "$(wc -l < results/a.md)" -eq 1 && echo \'fine\'';
     const ref = JSON.parse(run(['task', 'add', 'write what setup D found so the team can compare', '--verify', check, '--json']).stdout).task.display_id;
     const line = run(['task', 'claim', ref, '--as', 'tester']).stdout.match(/then run: (atris task ready .*)$/m)[1];
     const seen = spawnSync('bash', ['-c', `atris() { printf '%s\\n' "$@"; }; ${line}`], { cwd: dir, encoding: 'utf8' });
     assert.equal(seen.stdout.split('\n')[4], check);
+
+    // Filing the job again keeps the first check, and says so.
+    const refile = (title, saved) => JSON.parse(run(['task', 'add', title, '--verify', saved, '--json']).stdout).check_not_saved;
+    refile('write it once so the team can compare', check);
+    assert.equal(refile('write it once so the team can compare', check), null);
+    assert.match(refile('write it once so the team can compare', 'node --test || true'), /was not saved.*its check is still: grep.*hand in with: atris.*--verify "node --test"/);
 
     const folder = JSON.parse(run(['task', 'add', 'make the results folder so the team can compare', '--verify', 'test -e results', '--json']).stdout).task.display_id;
     const json = JSON.parse(run(['task', 'claim', folder, '--as', 'tester', '--json']).stdout);

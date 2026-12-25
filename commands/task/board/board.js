@@ -2,7 +2,7 @@
 
 const { isPlanAwaitingApproval } = require('../../../lib/member-task-pick');
 const { workerEnvMarker } = require('../../../lib/task-core');
-const { weakCheckNotice } = require('../../../lib/verifier-quality');
+const { weakCheckNotice, strongerCheck, quoteCheck } = require('../../../lib/verifier-quality');
 const {
   DIFFICULTY_LEVELS,
   normalizeDifficultyLabel,
@@ -466,6 +466,11 @@ function cmdAdd(args) {
   if (existing) {
     const { projection, outPath } = writeDefaultProjection(taskDb, db);
     const task = compactTaskFromProjection(projection, existing.id);
+    const saved = taskDb.getTask(db, existing.id);
+    const kept = String((saved && saved.metadata && saved.metadata.verify) || '').trim();
+    const checkNotSaved = metadata.verify && metadata.verify !== kept
+      ? `the check you gave was not saved, because this job was already on the list. ${kept ? `its check is still: ${kept}` : 'it has no check'}. whoever does the job can hand in with: atris task ready ${taskRef(task)} --verify ${quoteCheck(strongerCheck(metadata.verify) || metadata.verify)} --result "<result>"`
+      : null;
     if (wantsJson(args)) {
       printJson({
         ok: true,
@@ -473,12 +478,14 @@ function cmdAdd(args) {
         task_id: existing.id,
         inserted: false,
         operator_title_warning: null,
+        check_not_saved: checkNotSaved,
         projection_path: outPath,
         task,
       });
       return;
     }
     console.log(`${taskRef(task)}\t${existing.title}\t(already on the list, reused)`);
+    if (checkNotSaved) console.log(checkNotSaved);
     return;
   }
   const operatorTitleWarning = metadata.why_it_matters ? null : warnIfTaskTitleNeedsOperatorWhy(title);

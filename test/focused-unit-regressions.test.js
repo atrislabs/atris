@@ -11185,8 +11185,9 @@ const { SECRET_RULES, RULES, PII_RULES, CODE_RULES, scanLine } = require('../lib
 const EXPECTED_IDS = [
   'private-key', 'aws-access-key-id', 'github-token', 'slack-token', 'slack-webhook',
   'openai-key', 'anthropic-key', 'google-api-key', 'stripe-key', 'npm-token',
-  'sendgrid-key', 'jwt', 'bearer-token', 'assigned-secret',
-  'connection-string-password', 'assigned-password',
+  'sendgrid-key', 'gitlab-token', 'huggingface-token', 'digitalocean-token', 'shopify-token',
+  'render-key', 'google-client-secret', 'telegram-bot-token', 'atris-key',
+  'jwt', 'bearer-token', 'assigned-secret', 'connection-string-password', 'assigned-password',
 ];
 
 const ALNUM = 'Y7qP2mN8vR4tL6zX9cB3sD5fH1jK0wE2aG9R6tV5mQ8nB4xC';
@@ -11233,7 +11234,7 @@ test('SECRET_RULES leads the combined RULES list, ahead of PII and code rules', 
 
 test('known-provider rules are marked known and are critical; generic ones are not', () => {
   const knownIds = SECRET_RULES.filter((r) => r.known).map((r) => r.id);
-  assert.deepStrictEqual(knownIds, EXPECTED_IDS.slice(0, 11));
+  assert.deepStrictEqual(knownIds, EXPECTED_IDS.slice(0, EXPECTED_IDS.indexOf('jwt')));
   for (const r of SECRET_RULES.filter((x) => x.known)) assert.strictEqual(r.sev, 'critical', r.id);
 
   assert.strictEqual(rule('jwt').sev, 'medium');

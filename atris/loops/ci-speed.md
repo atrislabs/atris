@@ -52,4 +52,8 @@ last green runs from GitHub and compares it with `ci-speed.json`.
 - 2026-12-25: PR 2338. Guess: splitting the slowest browser tests takes the full suite under 75s.
   Real: 82s, 88s and 96s over three runs, so about 6s. Lesson: with the longest tests split, uneven
   part files take their place, and waiting for a machine moves a run by 10s. Time three runs before
-  claiming a win. Next target: `test/gm-phone-session.test.js`, about 55s in one test.
+  claiming a win.
+- 2026-12-25: PR 2338 again. Guess: the 45-card endurance test can keep every card at double page speed.
+  Real: 66s to 35s, and the full suite took 76s and 69s. Lesson: plant faults before trusting a faster
+  clock. Double speed alone missed most jumps in the last frame of a fade, so the test now reads where each
+  card sits. A check that waits is usually faster to speed up than to shorten.
