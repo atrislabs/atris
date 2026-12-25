@@ -274,7 +274,7 @@ function wikiEntities(args = []) {
     { ok: true, action: 'entities', graph_path: graphPath, type: type || null, entities },
     entities.length
       ? entities.map((entity) => `${entity.type || 'concept'}\t${entity.name}`)
-      : ['No wiki graph entities found. Run: atris member wake wiki-miner --execute'],
+      : [`No wiki graph entities found. Run: ${fs.existsSync(path.join('atris', 'team', 'wiki-miner', 'MEMBER.md')) ? '' : 'atris member create wiki-miner && '}atris member wake wiki-miner --execute`],
     asJson,
   );
 }
