@@ -10,7 +10,6 @@ const {
   buildYoutubePayload,
   extractLocalTranscript,
   readLocalCaptionText,
-  shouldRetryWithLocalTranscript,
   formatYoutubeResult,
   fileBriefFromNotes,
   keptPrintedNotes,
@@ -303,17 +302,6 @@ test('youtubeCommand falls back to cloud video after local transcript failure', 
   assert.equal(calls[0].options.body.cache_transcript, false);
   assert.equal(calls[1].options.body.transcript_text, undefined);
   assert.equal(calls[1].options.body.cache_transcript, undefined);
-});
-
-test('shouldRetryWithLocalTranscript only retries YouTube extraction failures', () => {
-  assert.equal(shouldRetryWithLocalTranscript({ ok: false, status: 502, error: 'failed' }), true);
-  assert.equal(shouldRetryWithLocalTranscript({
-    ok: false,
-    status: 400,
-    error: { error: 'YouTube video is not publicly accessible', reason: 'oEmbed blocked' },
-  }), true);
-  assert.equal(shouldRetryWithLocalTranscript({ ok: false, status: 400, error: 'Invalid YouTube URL' }), false);
-  assert.equal(shouldRetryWithLocalTranscript({ ok: false, status: 402, error: 'Insufficient credits' }), false);
 });
 
 test('extractLocalTranscript parses yt-dlp json3 captions', async () => {

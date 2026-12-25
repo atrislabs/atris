@@ -62,7 +62,7 @@ test('a brand new project runs a member job from start to finish', (t) => {
   assert.equal(init.status, 0, init.stderr || init.stdout);
   assert.ok(fs.existsSync(path.join(root, 'atris', 'team', 'executor', 'MEMBER.md')), 'init should seed an executor member');
   git(['add', '-A']);
-  git(['commit', '-qm', 'atris init']);
+  git(['commit', '--allow-empty', '-qm', 'atris init']);
 
   const run = atris([
     'member', 'run', 'executor', 'Write work.txt',

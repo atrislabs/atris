@@ -9,7 +9,6 @@ const {
   ephemeralApplyMessage,
   hintEphemeralApply,
   ensureApply,
-  isFilledHumanApply,
   isLearnerKeepApply,
 } = require('../lib/apply-gate');
 
@@ -109,7 +108,6 @@ test('ensureApply human gate still accepts a real change and receipt', (t) => {
   fs.writeFileSync(path.join(cwd, rel), text);
   const fields = { change: 'commands/youtube.js', receipt: 'node --test test/youtube.test.js' };
   assert.equal(isLearnerKeepApply(fields), false);
-  assert.equal(isFilledHumanApply(fields), true);
   const output = [];
   const status = ensureApply({
     cwd,

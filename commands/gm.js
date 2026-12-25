@@ -2018,6 +2018,14 @@ async function gmCommand(...args) {
 }
 
 module.exports = {
+  AGENTXP_GLOBAL_SYNC_RULE,
+  AGENTXP_LEADERBOARD_URL,
+  flag,
+  globalSyncCommands,
+  hasFlagOrValue,
+  positional,
+  taskAssignee,
+  taskRef,
   boardCells,
   displayCommand,
   ensureStarterMission,

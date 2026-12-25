@@ -123,8 +123,6 @@ function collectWorkspaceSnapshot(root) {
   return snapshot;
 }
 
-const collectBrainSnapshot = collectWorkspaceSnapshot;
-
 function snapshotsDiffer(before, after) {
   if (before.size !== after.size) return true;
   for (const [key, value] of before.entries()) {
@@ -386,25 +384,6 @@ function buildConflictMarkers(localContent = '', remoteContent = '') {
   const localBody = local.endsWith('\n') || local === '' ? local : `${local}\n`;
   const remoteBody = remote.endsWith('\n') || remote === '' ? remote : `${remote}\n`;
   return `<<<<<<< local\n${localBody}=======\n${remoteBody}>>>>>>> cloud\n`;
-}
-
-function listConflictFiles(entries = []) {
-  const lines = [];
-  const count = entries.length;
-  if (count === 0) {
-    lines.push('no sync conflicts need review.');
-    return `${lines.join('\n')}\n`;
-  }
-  lines.push(`${count} file${count === 1 ? '' : 's'} conflict`);
-  entries.forEach((entry, index) => {
-    lines.push(`  ${index + 1}. ${entry.targetRel}`);
-  });
-  lines.push('');
-  lines.push('pick local / cloud / merge per file (interactive), or run:');
-  lines.push('  atris sync --review --take local');
-  lines.push('  atris sync --review --take cloud');
-  lines.push('merge writes standard conflict markers into the file (no .remote dump).');
-  return `${lines.join('\n')}\n`;
 }
 
 function applyReviewChoice(cwd, entry, choice) {
@@ -1024,12 +1003,10 @@ module.exports = {
   buildBusinessSyncPlan,
   buildConflictMarkers,
   canPreviewPush,
-  collectBrainSnapshot,
   collectWorkspaceWarnings,
   collectLocalSyncStatus,
   collectConflictResolutionEntries,
   describeWatchFailure,
-  listConflictFiles,
   parseBusinessSyncArgs,
   readBusinessSlug,
   renderLatestConflictReview,
@@ -1041,6 +1018,7 @@ module.exports = {
   safeLineMerge,
   safeMarkdownMerge,
   shouldIgnoreWatchPath,
+  collectWorkspaceSnapshot,
   snapshotsDiffer,
   writeSyncStatus,
 };

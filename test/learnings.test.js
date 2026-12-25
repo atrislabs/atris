@@ -12,7 +12,6 @@ const {
   addLearning,
   searchLearnings,
   findPruneTargets,
-  removeLearning,
   getStats,
   exportMarkdown,
 } = require('../lib/learnings');
@@ -198,17 +197,6 @@ describe('learnings', () => {
 
       const results = searchLearnings('auth');
       assert.strictEqual(results.length, 1);
-    });
-  });
-
-  describe('removeLearning', () => {
-    it('tombstones a learning so it disappears from results', () => {
-      addLearning({ type: 'pattern', key: 'to-remove', insight: 'bye', confidence: 8, source: 'observed' });
-      assert.strictEqual(loadLearnings().length, 1);
-
-      removeLearning('to-remove', 'pattern');
-      const remaining = loadLearnings().filter(e => e._effectiveConfidence > 0 && e.insight !== '[REMOVED]');
-      assert.strictEqual(remaining.length, 0);
     });
   });
 

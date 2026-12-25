@@ -19,7 +19,6 @@
     "scripts/member-operate.mjs",
     "scripts/spaceship.sh",
     "scripts/agent_worktree.py",
-    "scripts/spaceship.sh",
     "scripts/det/",
     "utils/",
     "lib/",
@@ -72,7 +71,6 @@
     "atris/skills/",
     "!atris/features/README.md",
     "!atris/team/README.md",
-    "!scripts/det/concierge-bakeoff.sh",
     "!scripts/det/cpu-hotspots.js",
     "!scripts/det/ytrail-race.js",
     "!scripts/det/data/xsearch-live-2026-09-29.json"

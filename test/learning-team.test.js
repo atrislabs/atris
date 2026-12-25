@@ -258,3 +258,81 @@ test('saved sources replay without the network', async () => {
   assert.equal(res.ok, true);
   assert.equal(res.notes, 3);
 });
+
+// Two full pages with one exact fact per section, the way `--sources` hands over whole wiki pages.
+function fullPages() {
+  const page = (id, name) => ({
+    id, kind: 'note', date: '2026-11-08', title: `${name} page`, url: `https://example.com/${name}.md`,
+    summary: Array.from({ length: 40 }, (_, i) => `## ${name} section ${i}\n\nThe ${name} setting ${i} was agreed after a long talk and it is now ${i + 100} dollars, kept in ${name}/file-${i}.json for everyone.`).join('\n\n'),
+  });
+  return [page('S1', 'billing'), page('S2', 'support')];
+}
+
+function factsAnswer(noteCount, factsEach, fact) {
+  return JSON.stringify({ notes: Array.from({ length: noteCount }, (_, n) => ({
+    slug: `part-${n}`, title: `Part ${n}`, rule: `Use part ${n}.`, open_when: `you need part ${n}`, sources: [n % 2 ? 'S2' : 'S1'], links: [],
+    points: Array.from({ length: factsEach }, (_, i) => fact(n, i)),
+  })) });
+}
+
+async function learnFromPages(answer) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'learn-pages-'));
+  ensureWikiScaffold(root);
+  const sources = fullPages();
+  fs.writeFileSync(path.join(root, 'pages.json'), JSON.stringify({ sources }));
+  const asked = {};
+  const res = await learn.runLearn(['shop rules', '--sources', 'pages.json'], {
+    cwd: root, now: NOW, output: quietOutput(),
+    distill: async (prompt, options) => { Object.assign(asked, { prompt, options }); return { ok: true, stdout: answer }; },
+  });
+  const wiki = path.join(root, 'atris', 'wiki');
+  const dir = path.join(wiki, 'concepts', 'shop-rules');
+  const notes = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  const brief = fs.readFileSync(path.join(wiki, 'briefs', 'shop-rules.md'), 'utf8');
+  const index = fs.readFileSync(path.join(wiki, 'index.md'), 'utf8').split('\n').find((l) => l.includes('briefs/shop-rules.md'));
+  return { root, res, asked, notes, brief, index, sources };
+}
+
+test('full pages become three notes of exact facts that stay well under the pages', async () => {
+  const run = await learnFromPages(factsAnswer(3, 50, (n, i) => (i % 2 ? `Setting ${n}-${i}: ${i + 100} dollars, shop/file-${n}-${i}.json` : `Mood ${n}-${i}: people seemed broadly happy with how it all went that day`)));
+  assert.equal(run.res.ok, true);
+  assert.equal(run.res.notes, 3);
+  assert.equal(run.asked.options.fullPages, true);
+  const written = [...run.notes, run.brief, run.index].join('').length;
+  const pages = run.sources.reduce((sum, s) => sum + s.summary.length, 0);
+  assert.ok(written < 0.6 * pages, `${written} of ${pages}`);
+  const all = run.notes.join('\n');
+  const exact = (all.match(/^- Setting/gm) || []).length;
+  const vague = (all.match(/^- Mood/gm) || []).length;
+  // Every exact fact stays and only vague ones went.
+  assert.equal(exact, 75);
+  assert.ok(vague < 75, `kept ${vague} vague facts`);
+  assert.ok(run.res.problems.some((p) => /left out \d+ less exact facts/.test(p)));
+  const counts = run.notes.map((n) => (n.match(/^- /gm) || []).length);
+  assert.ok(Math.max(...counts) - Math.min(...counts) <= 3, `facts per note ${counts}`);
+  assert.deepEqual(validateAgentReadableWikiPages(run.root).findings, []);
+});
+
+test('extra notes on full pages hand their facts over instead of losing them', async () => {
+  const run = await learnFromPages(factsAnswer(5, 2, (n, i) => `Price ${n}-${i}: ${n}${i}7 dollars`));
+  assert.equal(run.res.notes, 3);
+  const all = run.notes.join('\n');
+  for (let n = 0; n < 5; n += 1) for (let i = 0; i < 2; i += 1) assert.ok(all.includes(`Price ${n}-${i}: ${n}${i}7 dollars`), `fact ${n}-${i} is missing`);
+});
+
+test('the index line for full pages names what the notes hold and stays short', async () => {
+  const run = await learnFromPages(factsAnswer(3, 30, (n, i) => `Refund window ${'abcdefghijklmnopqrstuvwxyzabcdef'[i]}${n}x: ${i} days`));
+  assert.match(run.index, /Holds .*Refund window/);
+  assert.ok(run.index.length < 600, `${run.index.length} characters`);
+});
+
+test('the full page request never asks the engine to count', async () => {
+  const { asked } = await learnFromPages(factsAnswer(3, 3, (n, i) => `Price ${n}-${i}: ${i} dollars`));
+  assert.doesNotMatch(asked.prompt.split('sources:\n')[0], /at most \d+|\d+ words or fewer/);
+  assert.match(asked.prompt, /billing\/file-39\.json/);
+});
+
+test('a note cut at the fact limit says so', async () => {
+  const { res } = await learnFromPages(factsAnswer(3, 70, (n, i) => `P${n}-${i}: ${i}`));
+  assert.ok(res.problems.some((p) => /had 70 facts; kept the first 60/.test(p)));
+});

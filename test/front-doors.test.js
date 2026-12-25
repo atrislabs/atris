@@ -7,7 +7,6 @@ const { spawnSync } = require('node:child_process');
 
 const {
   pickRunnableMission,
-  isHoursMission,
   runObjective,
   runBudgetSeconds,
   runTickBudget,
@@ -141,12 +140,6 @@ test('atris autopilot status reports not running when idle', () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('isHoursMission names keep-working work', () => {
-  assert.equal(isHoursMission({ objective: 'Explore the world for hours' }), true);
-  assert.equal(isHoursMission({ objective: 'ship the login fix' }), false);
-  assert.equal(isHoursMission({ overnight_loop: { requested_hours: 4 } }), true);
 });
 
 test('spaceship planLines talks keep-working English', () => {

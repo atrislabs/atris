@@ -3,59 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 const { stateHome } = require('../lib/state-home');
-
-function slugify(value, fallback = 'atris-pack') {
-  return String(value || fallback)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || fallback;
-}
-
-function titleFromSlug(slug) {
-  return String(slug || 'atris-pack')
-    .split('-')
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ') || 'Atris Pack';
-}
-
-function takeValue(args, name) {
-  const prefix = `${name}=`;
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = String(args[i]);
-    if (arg.startsWith(prefix)) {
-      args.splice(i, 1);
-      return arg.slice(prefix.length);
-    }
-    if (arg === name) {
-      const value = args[i + 1];
-      if (value === undefined || String(value).startsWith('--')) {
-        throw new Error(`${name} requires a value`);
-      }
-      args.splice(i, 2);
-      return value;
-    }
-  }
-  return null;
-}
-
-function takeFlag(args, name) {
-  const index = args.indexOf(name);
-  if (index === -1) return false;
-  args.splice(index, 1);
-  return true;
-}
-
-function shellQuote(value) {
-  const text = String(value || '.');
-  if (/^[A-Za-z0-9_./:-]+$/.test(text)) return text;
-  return `'${text.replace(/'/g, "'\\''")}'`;
-}
-
-function writeJson(filePath, value) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
-}
+const {
+  shellQuote,
+  slugify,
+  takeFlag,
+  takeValue,
+  titleFromSlug,
+  writeJson,
+} = require('../lib/pack-core');
 
 function isNonEmptyTarget(targetDir) {
   if (!fs.existsSync(targetDir)) return false;

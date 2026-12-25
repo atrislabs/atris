@@ -486,11 +486,6 @@ function initAtris() {
   const gettingStartedFile = path.join(targetDir, 'GETTING_STARTED.md');
   const forAgentsFile = path.join(targetDir, 'FOR_AGENTS.md');
   const personaFile = path.join(targetDir, 'PERSONA.md');
-  const navigatorFile = path.join(teamDir, 'navigator.md');
-  const executorFile = path.join(teamDir, 'executor.md');
-  const validatorFile = path.join(teamDir, 'validator.md');
-  const launcherFile = path.join(teamDir, 'launcher.md');
-  const brainstormerFile = path.join(teamDir, 'brainstormer.md');
 
   const gettingStartedSource = path.join(__dirname, '..', 'GETTING_STARTED.md');
   const forAgentsSource = path.join(__dirname, '..', 'FOR_AGENTS.md');

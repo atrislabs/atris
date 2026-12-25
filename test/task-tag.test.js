@@ -281,7 +281,6 @@ test('fleet staffing skips a task flagged needs-human via metadata.tags', () => 
 
   // The underscore spelling normalizes to the same hold.
   assert.equal(fleet.isSafeLane({ ...base, metadata: { tags: ['needs_human'] } }), false);
-  assert.equal(fleet.isHumanHoldTag('NEEDS-HUMAN'), true);
 
   // The clearer `decision` tag is the same human hold.
   const decision = { ...base, tag: 'web-quality', metadata: { tags: ['decision'] } };

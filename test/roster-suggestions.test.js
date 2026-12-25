@@ -248,20 +248,18 @@ test('no record, a single-worker job, or a job with no roster line has no sugges
   }, { roster: '# roster\n\n## small build\n- devin, model: swe-2-max\n' });
 });
 
-test('the boot line gets a short marker only when a job has a suggestion', async () => {
-  const { bootTeamLine } = require('../lib/team-lineup');
+test('the boot sentence gets a short marker only when a job has a suggestion', async () => {
+  const { bootTeamSentence } = require('../lib/team-lineup');
+  const marker = ' Past runs suggest a better tool for 1 job (see atris engine roster).';
   await withRoom(async ({ root }) => {
-    const plain = bootTeamLine(root, { width: 200, now: new Date(NOW) });
+    const plain = bootTeamSentence(root, { now: new Date(NOW) });
     assert.ok(plain);
-    assert.doesNotMatch(plain, /suggestion/);
+    assert.doesNotMatch(plain, /Past runs suggest/);
     seed(root, 'devin', ['stalled', 'landed', 'stalled'], DEVIN);
     seed(root, 'grok', ['landed', 'landed'], GROK);
-    const marked = bootTeamLine(root, { width: 200, now: new Date(NOW) });
-    assert.ok(marked.endsWith(' · 1 suggestion (atris engine roster)'), marked);
-    assert.equal(marked.replace(' · 1 suggestion (atris engine roster)', ''), plain);
-    // Narrow lines drop the custom jobs but keep the marker.
-    const narrow = bootTeamLine(root, { width: 40, now: new Date(NOW) });
-    assert.match(narrow, / · 1 suggestion \(atris engine roster\)$/);
+    const marked = bootTeamSentence(root, { now: new Date(NOW) });
+    assert.ok(marked.endsWith(marker), marked);
+    assert.equal(marked.replace(marker, ''), plain);
   });
 });
 

@@ -342,7 +342,6 @@ test('ax is a self-contained Atris2 local/cloud agent script', () => {
   assert.match(ax, /function postCodeFastTurn/);
   assert.match(ax, /function modelForMode/);
   assert.match(ax, /function buildRunProfile/);
-  assert.match(ax, /function formatSystemInit/);
   assert.match(ax, /max_turns:\s*local \? \(mode === 'rapid' \? 6 : mode === 'fast' \? 16 : 24\) : 1/);
   assert.match(ax, /'atris:max'/);
   assert.match(ax, /Accept:\s*'text\/event-stream'/);
@@ -502,29 +501,9 @@ test('ax keeps chat context and file-operation proof readable', () => {
     reasoning: 'Atris cloud service; Pro workspace tool loop defaults to low reasoning effort (/audible for 1-turn high)'
   });
   assert.match(ax.formatRunProfile(ax.buildRunProfile({ mode: 'pro', cwd: '/workspace/demo' })), /thinking\s+Atris cloud service/);
-  assert.equal(
-    ax.formatSystemInit({
-      type: 'system_init',
-      model: 'gpt-5.5',
-      tool_runtime: {
-        mode: 'local_workspace',
-        tool_model: 'openai:gpt-5.5',
-        reasoning_effort: 'medium'
-      }
-    }),
-    'local workspace  thinking medium'
-  );
   assert.deepEqual(
     ax.parseSseBlock('data: {"type":"text_delta","content":"ok"}\n\n'),
     { type: 'text_delta', content: 'ok' }
-  );
-  assert.equal(
-    ax.summarizeToolInput({ tool: 'Grep', input: { pattern: 'mode', path: '.' } }),
-    'Grep  mode  in  .'
-  );
-  assert.equal(
-    ax.summarizeToolInput({ tool: 'Read', input: { file_path: 'src/config.js' } }),
-    'Read  src/  config.js'
   );
   assert.equal(ax.formatPathSubject('src/components/Message.tsx'), 'src/components/  Message.tsx');
   assert.equal(

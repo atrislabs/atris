@@ -12,7 +12,6 @@ const path = require('node:path');
 
 const rating = require('../lib/atris-rating');
 const season = require('../lib/gm-season');
-const { bootTeamLine } = require('../lib/team-lineup');
 const { ratingCommand } = require('../commands/rating');
 
 test('99 means 99 of every 100, and the top takes a long clean run', () => {
@@ -82,22 +81,6 @@ test('the league and a card say what each number means', () => {
   assert.match(card, /^ {2}8¢ per finished task on pay-per-use$/m);
   for (const line of [...text.split('\n'), ...card.split('\n')]) assert.ok(line.length <= 80, line);
   assert.doesNotMatch(text + card, /—/);
-});
-
-test('the boot line rates a build engine the combine knows, and nothing else', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-rating-boot-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const line = bootTeamLine(root, {
-    now: new Date('2026-10-29T12:00:00.000Z'),
-    jobs: [
-      { job: 'build', role: 'executor', now_runs: { engine: 'claude', model: 'claude-opus-5-5' } },
-      { job: 'review', role: 'validator', now_runs: { engine: 'claude', model: 'claude-haiku-5-5' } },
-      { job: 'search', role: 'navigator', now_runs: { engine: 'codex', model: 'gpt-6' } },
-    ],
-  });
-  assert.equal(line, 'build opus 5.5 (86 ovr) · review haiku 5.5 · search codex gpt-6');
-  assert.equal(rating.bootRatingText('gpt-6'), '');
-  assert.equal(rating.bootRatingText(null), '');
 });
 
 function seasonOf(plays) {
