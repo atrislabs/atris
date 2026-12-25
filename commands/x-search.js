@@ -468,17 +468,6 @@ function xSearchLessonFromText(text) {
   };
 }
 
-function dateStamp(now) {
-  if (typeof now === 'string' && /^\d{4}-\d{2}-\d{2}/.test(now)) {
-    return now.slice(0, 10);
-  }
-  const parsed = now instanceof Date ? now : new Date(now || Date.now());
-  const value = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-  // Local calendar day. toISOString() is the UTC day, which is already
-  // tomorrow in the evening anywhere west of Greenwich.
-  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
-}
-
 function fileXSearchBrief({ cwd, source, text, now } = {}) {
   try {
     if (!source || !cwd) return null;
@@ -486,7 +475,7 @@ function fileXSearchBrief({ cwd, source, text, now } = {}) {
     if (!fs.existsSync(wikiDir)) return null;
     const rel = xSearchBriefRel(source);
     fs.mkdirSync(path.join(cwd, 'atris', 'wiki', 'briefs'), { recursive: true });
-    const date = dateStamp(now);
+    const date = applyGate.dateStamp(now);
     const heading = String(source).trim().toLowerCase() || 'x search';
     const header = [
       heading,
