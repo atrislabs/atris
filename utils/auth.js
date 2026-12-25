@@ -340,12 +340,20 @@ function setSessionProfile(profileName) {
   return true;
 }
 
+// Linux gives a closed terminal's number to the next one that opens, and stamps
+// it anew. A pick older than the stamp was made in the terminal that closed.
+function fromClosedTerminal(setAt) {
+  const id = getTerminalSessionId();
+  if (!id.startsWith('/dev/pts/')) return false;
+  try { return fs.statSync(id).ctimeMs > Date.parse(setAt); } catch { return false; }
+}
+
 function getSessionProfile() {
   const sessionPath = getSessionFilePath();
   if (!sessionPath || !fs.existsSync(sessionPath)) return null;
   try {
     const data = JSON.parse(fs.readFileSync(sessionPath, 'utf8'));
-    return data.profile || null;
+    return fromClosedTerminal(data.set_at) ? null : data.profile || null;
   } catch {
     return null;
   }

@@ -162,3 +162,17 @@ test('exits 1 and writes nothing when the profile has no login token', () => {
   assert.strictEqual(code, 1);
   assert.strictEqual(fs.existsSync(sessionsDir), false);
 });
+
+test('a new terminal that got a closed one\'s number does not get its account', { skip: !fs.existsSync('/dev/pts/ptmx') }, () => {
+  resetState();
+  const { setSessionProfile, getSessionProfile } = require('../utils/auth');
+  process.env.TERM_SESSION_ID = '/dev/pts/ptmx';
+  try {
+    setSessionProfile('work');
+    assert.strictEqual(getSessionProfile(), 'work');
+    fs.writeFileSync(path.join(sessionsDir, '-dev-pts-ptmx.json'), JSON.stringify({ profile: 'work', set_at: '2001-01-01T00:00:00Z' }));
+    assert.strictEqual(getSessionProfile(), null);
+  } finally {
+    delete process.env.TERM_SESSION_ID;
+  }
+});
