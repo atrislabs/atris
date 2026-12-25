@@ -21,6 +21,11 @@ const HELP = 'atris computer use --help';
 const WAKE_CHECK_MS = 3000;
 const WAKE_CHECKS = 30;
 const RUN_SECONDS = 30;
+const MOST_SECONDS = 120;
+// The server gives your own computer a minute to wake before it answers.
+const WAKE_ANSWER_MS = 100000;
+// A save is looked at first and written second, each with its own 20 seconds.
+const SAVE_ANSWER_MS = 60000;
 // Like ssh: a command that never ran must not look like one that exited 1.
 const NEVER_RAN = 255;
 const TIMED_OUT = 124;
@@ -36,7 +41,7 @@ files
   save <path> "<text>"           save a file (or --from <local file>, or pipe the text in)
 
 commands, on your own and your teams' computers
-  run "<command>"                run it there and exit with its exit code (--timeout <seconds>, default ${RUN_SECONDS})
+  run "<command>"                run it there and exit with its exit code (--timeout <seconds>, ${RUN_SECONDS} unless you say, at most ${MOST_SECONDS})
   wake                           wake it and wait until it is up (--no-wait returns at once)
 
 messages and tasks
@@ -55,70 +60,75 @@ a computer comes from a team you are on or a network: atris network --help`);
 }
 
 const bad = (message, next = HELP, more = {}) => new Refusal(message, { next, ...more });
+const networkName = (n) => `${line(n.name || n.slug)}${n.state === 'waiting' ? ' (waiting for a yes)' : n.paused ? ' (paused)' : ''}`;
 const whose = (c) => (c.kind === 'own' ? 'yours' : c.kind === 'team' ? `your team${c.role ? ` (${line(c.role)})` : ''}`
-  : `shared${c.network ? ` in ${line(c.network.name || c.network.slug)}` : ''}`);
+  : `shared${c.network ? ` in ${networkName(c.network)}` : ''}`);
 const alsoIn = (c) => {
-  const nets = list(c.networks).map((n) => `${line(n.name || n.slug)}${n.state === 'waiting' ? ' (waiting for a yes)' : ''}`);
+  const nets = list(c.networks).map(networkName);
   return nets.length ? `in ${nets.join(', ')}` : '';
 };
 const facts = (c) => dots(whose(c), STATUS[c.status] || line(c.status), alsoIn(c));
+// The short name is easier to type, the id fits only this one.
+const title = (c) => `${line(c.name)}  (${[c.slug, c.id].filter(Boolean).map(line).join(', ')})`;
 
 // ---- which computer ---------------------------------------------------------
 
-const describe = (c) => `${line(c.name)}  (${line(c.id)})  ${facts(c)}`;
+const describe = (c) => `${title(c)}  ${facts(c)}`;
 
 const gone = (no) => {
   if (no.status === 403 || no.status === 404) return [];
   throw no;
 };
 
-// The computers whose short name in one of the caller's networks is this word.
-async function byNetworkName(api, word, all) {
-  const slugs = [...new Set(all.flatMap((c) => [c.network, ...list(c.networks)]).filter(Boolean).map((n) => n.slug).filter(isPiece))];
-  const cards = await Promise.all(slugs.map((slug) => api.call('GET', `/networks/${slug}/computers`).then((d) => list(d.computers), gone)));
-  const ids = new Set(cards.flat().filter((c) => c.slug === word.toLowerCase()).map((c) => c.id));
-  return all.filter((c) => ids.has(c.id) || list(c.networks).some((n) => ids.has(n.id)));
+// Your teams' computers by the names the list leaves out: an older short name
+// of the team, and what its computer is called inside a network.
+async function yoursByAnotherName(api, word, all) {
+  const teams = all.filter((c) => c.kind === 'team');
+  const slugs = [...new Set(teams.flatMap((c) => list(c.networks)).map((n) => n.slug).filter(isPiece))];
+  const [asTeam, ...cards] = await Promise.all([
+    isPiece(word) ? api.call('GET', `/computers/${word.toLowerCase()}`).then((c) => [c], gone) : [],
+    ...slugs.map((slug) => api.call('GET', `/networks/${slug}/computers`).then((d) => [...list(d.computers), ...list(d.waiting)], gone)),
+  ]);
+  const ids = new Set(named(word, cards.flat(), ['name', 'slug']).map((c) => c.id));
+  return [...asTeam, ...teams.filter((c) => list(c.networks).some((n) => ids.has(n.id)))];
 }
 
 // The computer a word means. An id is used as is. Anyone who shares a computer
-// chooses its name, and could choose the short name of your team or of someone
-// else's computer, which the list does not carry. So a word that could be a
-// short name is asked for as one too, and two answers are never guessed between.
+// chooses its name, and could choose the one your team or its computer goes by.
+// So a word that only fits other people's computers is also tried on yours, and
+// two answers are never guessed between.
 async function findComputer(api, given) {
   const word = line(given);
   if (!word) throw bad('say which computer, like: atris computer use mine ls', 'atris computer list');
   if (/^mine$/i.test(word)) return { computer: { id: 'mine', name: 'your computer' }, said: 'mine' };
   if (UUID.test(word)) return { computer: { id: word, name: word }, said: word };
-  const short = isPiece(word);
-  const [all, asTeam] = await Promise.all([
-    api.call('GET', '/computers').then((data) => list(data.computers)),
-    short ? api.call('GET', `/computers/${word.toLowerCase()}`).then((c) => [c], gone) : [],
-  ]);
-  const exact = all.find((c) => c.id === word);
-  if (exact) return { computer: exact, said: word };
-  const hits = [...named(word, all, ['name', 'slug']), ...asTeam];
-  if (short && hits.every((c) => c.kind === 'network')) hits.push(...await byNetworkName(api, word, all));
+  const all = list((await api.call('GET', '/computers')).computers);
+  const hits = named(word, all, ['name', 'slug']);
+  if (!hits.some((c) => c.kind === 'team')) hits.push(...await yoursByAnotherName(api, word, all));
   const computer = only(word, hits.filter((c, i) => hits.findIndex((x) => x.id === c.id) === i), { show: describe, next: 'say it by its id' });
   if (!computer) throw bad(`no computer called "${word}" that you can use`, 'atris computer list', { status: 404, error: 'computer_not_found' });
-  return { computer, said: short ? word : sayable(computer, all) };
+  return { computer, said: isPiece(word) ? word : sayable(computer, all) };
 }
 
 // ---- actions ----------------------------------------------------------------
 
-const may = (c, word) => !Array.isArray(c.can) || c.can.includes(word);
-
-// What to try after the server says no, for one computer.
+// What to try after the server says no, for one computer. An id was never
+// looked up, so what may be done with it is not known here.
 const LOOK = { ls: 'ls', cat: 'ls', save: 'ls', message: 'messages', take: 'tasks', done: 'tasks', fail: 'tasks', decline: 'tasks', cancel: 'tasks' };
-const stepAfter = ({ computer, said, action }) => (error, status) => {
+const NO_STEP = new Set(['secret_path', 'reserved_name']); // the server's sentence is all there is to say
+const stepAfter = ({ computer, said, action, pos }) => (error, status) => {
   const use = `atris computer use ${said}`;
-  const nets = list(computer.networks).filter((n) => isPiece(n.slug));
+  const can = (word) => Array.isArray(computer.can) && computer.can.includes(word);
+  const nets = list(computer.networks).filter((n) => n.state !== 'waiting' && isPiece(n.slug));
   if (error === 'computer_not_found') return 'atris computer list';
-  if (error === 'asleep') return may(computer, 'wake') ? `${use} wake` : `${use} message "please wake it"`;
-  if (error === 'team_only') return `${use} task "<what you need run>"`;
+  if (error === 'asleep') return can('wake') || said === 'mine' ? `${use} wake` : can('message') ? `${use} message "please wake it"` : use;
+  if (error === 'team_only' && action === 'run' && can('message')) return `${use} task "<what you need run>"`;
+  if (error === 'which_network') return `${use} message "<text>" --network ${nets.length ? nets[0].slug : '<network>'}`;
+  if (error === 'not_in_a_network') return said === 'mine' ? 'atris computer list' : `atris network add <network> ${said}`;
+  if (error === 'not_taken') return `${use} take ${pos[0]}`;
   if (error.startsWith('already_')) return `${use} tasks`;
-  if (action === 'message' && status === 400 && nets.length > 1) return `${use} message "<text>" --network ${nets[0].slug}`;
   if (status === 404 && LOOK[action]) return `${use} ${LOOK[action]}`;
-  return status === 403 ? use : '';
+  return status === 403 && !NO_STEP.has(error) ? use : '';
 };
 
 const OFFERS = [
@@ -132,16 +142,22 @@ async function status(x) {
   const c = await x.ask('GET', '');
   if (x.json) { x.out(JSON.stringify(c)); return 0; }
   const can = new Set(Array.isArray(c.can) ? c.can : []);
-  if (can.has('message') || can.has('answer')) can.add('talk');
-  if (can.has('message')) can.delete('answer');
+  // Anyone who sees it in a network may read what is said there, and so may its
+  // own team once it is in one.
+  const inside = c.network ? [c.network] : list(c.networks).filter((n) => n.state !== 'waiting');
+  if (inside.length && (c.network || can.has('wake'))) can.add('talk');
+  const paused = inside.length > 0 && inside.every((n) => n.paused);
+  if (can.has('message') || paused || !inside.length) can.delete('answer');
+  if (paused) { can.delete('message'); if (c.network) can.delete('write'); }
   if (c.status === 'running') can.delete('wake');
-  x.out(`${line(c.name)}  (${line(c.id)})`);
+  x.out(title(c));
   x.out(dots(facts(c), c.brought_by && `brought by ${person(c.brought_by)}`));
   if (line(c.about)) x.out(quote(c.about));
+  if (paused) x.out(`${inside.map((n) => line(n.name || n.slug)).join(', ')}: paused. until it starts again nothing can be said, asked or saved there.`);
   const rows = OFFERS.filter(([word]) => can.has(word));
   if (!rows.length) { x.out('you can see that it is there, and no more. its team decides that.'); return 0; }
   x.out('you can:');
-  const forms = rows.map(([, form]) => `atris computer use ${x.said} ${form}`);
+  const forms = rows.map(([word, form]) => `atris computer use ${x.said} ${form}${word === 'answer' && inside.length > 1 ? ' --network <network>' : ''}`);
   const width = Math.max(...forms.map((form) => form.length));
   rows.forEach(([, , does], i) => x.out(`  ${forms[i].padEnd(width)}  ${does}`));
   return 0;
@@ -203,7 +219,7 @@ async function save(x) {
   if (!path) throw bad('say which file, like: save notes.md "hello"');
   const body = { path, content: await textToSave(x) };
   // Saving the same text twice leaves the same file, so a retry is safe.
-  const data = await x.ask('PUT', '/file', { body, retries: 1, check: `atris computer use ${x.said} cat ${line(path)}` });
+  const data = await x.ask('PUT', '/file', { body, retries: 1, timeoutMs: SAVE_ANSWER_MS, check: `atris computer use ${x.said} cat ${shellWord(line(path))}` });
   if (x.json) x.out(JSON.stringify(data));
   else x.out(`saved ${line(data.path || path)}${data.size == null ? '' : ` (${line(data.size)}b)`} on ${x.name}.`);
   return 0;
@@ -232,19 +248,27 @@ async function run(x) {
   const command = x.command;
   if (!command.trim()) throw bad('say what to run, like: run "ls -la"');
   const timeout = x.flags.timeout == null ? RUN_SECONDS : Number(x.flags.timeout);
-  if (!Number.isInteger(timeout) || timeout < 1) throw bad('--timeout takes a whole number of seconds');
-  const res = await x.ask('POST', '/commands', { body: { command, timeout }, timeoutMs: (timeout + 15) * 1000 });
+  if (!Number.isInteger(timeout) || timeout < 1 || timeout > MOST_SECONDS) {
+    throw bad(`--timeout takes a whole number of seconds, 1 to ${MOST_SECONDS}. start longer work in the background: run "<command> > out.log 2>&1 &"`);
+  }
+  const res = await x.ask('POST', '/commands', {
+    body: { command, timeout }, timeoutMs: (timeout + 15) * 1000, check: 'look at what it did before you run it again',
+  });
   if (x.json) x.out(JSON.stringify(res));
   else {
     const shown = (stream, text) => (text ? stream.write(x.hide(stream.isTTY ? forScreen(String(text)) : String(text))) : null);
     shown(x.deps.stdout || process.stdout, res.stdout);
     shown(x.deps.stderr || process.stderr, res.stderr);
-    if (res.timed_out) x.err(`stopped after ${timeout} seconds. for longer: atris computer use ${x.said} run --timeout ${timeout * 4} "<command>"`);
+    if (res.timed_out) {
+      x.err(`stopped after ${timeout} seconds. ${timeout < MOST_SECONDS ? `for longer: atris computer use ${x.said} run --timeout ${Math.min(timeout * 4, MOST_SECONDS)} "<command>"`
+        : 'that is the longest it can take. start longer work in the background: run "<command> > out.log 2>&1 &"'}`);
+    }
   }
+  // Before the code: a command that was stopped comes back with -1.
+  if (res.timed_out) return TIMED_OUT;
   const code = res.exit_code;
   // A negative code is the signal that stopped it, said the way a shell says it.
   if (Number.isInteger(code) && code !== 0) return Math.min(code < 0 ? 128 - code : code, 255);
-  if (res.timed_out) return TIMED_OUT;
   if (code === 0) return 0;
   if (!x.json) x.err('the server did not say how the command ended');
   return NEVER_RAN;
@@ -252,7 +276,7 @@ async function run(x) {
 
 async function wake(x) {
   const sleep = x.deps.sleep || ((ms) => new Promise((done) => { setTimeout(done, ms); }));
-  let data = await x.ask('POST', '/wake', { check: `atris computer use ${x.said}` });
+  let data = await x.ask('POST', '/wake', { timeoutMs: WAKE_ANSWER_MS, check: `atris computer use ${x.said}` });
   if (!x.flags.no_wait) {
     if (data.status !== 'running' && !x.json) x.out(`waking ${x.name} up.`);
     for (let i = 0; data.status !== 'running' && i < WAKE_CHECKS; i += 1) {
@@ -281,6 +305,7 @@ function messageText(m, now) {
 
 async function messages(x) {
   const query = new URLSearchParams();
+  if (x.flags.limit != null && !/^([1-9]|[1-4]\d|50)$/.test(x.flags.limit)) throw bad('--limit takes a number from 1 to 50');
   if (x.flags.limit != null) query.set('limit', x.flags.limit);
   if (x.flags.before != null) query.set('before', x.flags.before);
   const data = await x.ask('GET', `/messages${query.size ? `?${query}` : ''}`);
@@ -334,7 +359,10 @@ async function tasks(x) {
 async function task(x) {
   const text = x.pos.join(' ');
   if (!text.trim()) throw bad('say what to do, like: task "cut a one minute version"');
-  const data = await x.ask('POST', '/tasks', { body: { text }, check: `atris computer use ${x.said} tasks` });
+  // The same key gives the same task, so this one is retried too.
+  const data = await x.ask('POST', '/tasks', {
+    body: { text }, headers: { 'Idempotency-Key': randomUUID() }, retries: 1, check: `atris computer use ${x.said} tasks`,
+  });
   if (x.json) { x.out(JSON.stringify(data)); return 0; }
   x.out(`gave ${x.name} a task: ${line(data.id)}. someone on its team has to take it.`);
   x.out(`see how it goes: atris computer use ${x.said} tasks`);
@@ -345,7 +373,8 @@ const ENDED = { take: 'taken', done: 'done', fail: 'failed', decline: 'declined'
 async function moveTask(x) {
   const id = piece(x.pos[0], 'task id');
   const text = x.pos.slice(1).join(' ').trim();
-  const data = await x.ask('POST', `/tasks/${id}/${x.action}`, { body: text ? { text } : {}, check: `atris computer use ${x.said} tasks` });
+  // The same step by the same person changes nothing the second time.
+  const data = await x.ask('POST', `/tasks/${id}/${x.action}`, { body: text ? { text } : {}, retries: 1, check: `atris computer use ${x.said} tasks` });
   if (x.json) { x.warn(x.action === 'take'); x.out(JSON.stringify(data)); return 0; }
   if (x.action !== 'take') { x.out(`task ${id}: ${line(data.state) || ENDED[x.action]}.`); return 0; }
   x.warn(true);
@@ -389,7 +418,7 @@ async function computerUseCommand(argv = [], deps = {}) {
     try {
       const { computer, said } = await findComputer(api, given);
       const base = `/computers/${piece(computer.id, 'computer id')}`;
-      const ask = (method, path, options) => api.call(method, `${base}${path}`, { next: stepAfter({ computer, said, action }), ...options });
+      const ask = (method, path, options) => api.call(method, `${base}${path}`, { next: stepAfter({ computer, said, action, pos }), ...options });
       const write = (text) => (deps.stdout || process.stdout).write(api.hide(text));
       // Said once, before anything other people wrote. Not for your own computer.
       const warn = (any) => { if (any && computer.id !== 'mine' && computer.kind !== 'own') (api.json || action === 'cat' ? api.err : api.out)(OTHERS); };
@@ -417,7 +446,7 @@ async function computerListCommand(argv = [], deps = {}) {
       return 0;
     }
     out(`${all.length} computer${all.length === 1 ? '' : 's'} you can use`);
-    for (const c of all) out(`\n${line(c.name)}  (${line(c.id)})\n  ${facts(c)}\n  you can: ${abilities(c.can, c.folder != null)}`);
+    for (const c of all) out(`\n${title(c)}\n  ${facts(c)}\n  you can: ${abilities(c.can, c.folder != null)}`);
     out(`\nuse one, for example: atris computer use ${sayable(all[0], all)}`);
     return 0;
   });

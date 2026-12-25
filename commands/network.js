@@ -59,21 +59,38 @@ async function findNetwork(api, given, joining = false) {
   if (!hit) hit = choose(word, list((await api.call('GET', joining ? '/networks' : '/networks/mine')).networks));
   if (!hit && !short) throw bad(`no network called "${word}" that ${joining ? 'is open to join' : 'you are in'}`, 'atris network', { status: 404, error: 'network_not_found' });
   const slug = hit ? hit.slug : short;
-  return { slug, name: hit ? line(hit.name) : slug, at: `/networks/${piece(slug, 'network')}` };
+  return { slug, joining, name: hit ? line(hit.name) : slug, at: `/networks/${piece(slug, 'network')}` };
+}
+
+// Your teams' computers in a network you are not in yourself. The list there is
+// closed to you, but a team can always change its own computer or take it out.
+async function yoursThere(api, network, word) {
+  const teams = list((await api.call('GET', '/computers')).computers).filter((c) => c.kind === 'team');
+  const here = teams.flatMap((c) => list(c.networks).filter((n) => n.slug === network.slug && isPiece(n.id)).map((n) => ({ ...c, id: n.id })));
+  const cards = await Promise.all(here.map((c) => api.call('GET', `${network.at}/computers/${c.id}`)));
+  return choose(word, cards) || cards[here.indexOf(choose(word, here))] || null;
 }
 
 // A computer or group in a network. Waiting computers count too.
 async function findInside(api, network, given, what) {
-  const data = await api.call('GET', `${network.at}/${what}s`, { next: stepAfter(network) });
   const word = line(given);
-  const hit = choose(word, [...list(data[`${what}s`]), ...list(data.waiting)]);
+  let yours = null;
+  const data = await api.call('GET', `${network.at}/${what}s`, { next: stepAfter(network) }).catch(async (no) => {
+    if (what === 'computer' && (no.status === 403 || no.status === 404)) yours = await yoursThere(api, network, word).catch(() => null);
+    if (!yours) throw no;
+    return {};
+  });
+  const here = [...list(data[`${what}s`]), ...list(data.waiting)];
+  // A group's short name starts with its network's. Leaving that out is fine.
+  const hit = yours || choose(word, here) || (what === 'group' && here.find((g) => g.slug === `${network.slug.slice(0, 20)}-${word.toLowerCase()}`));
   if (!hit) throw bad(`no ${what} called "${word}" in ${network.name}`, `atris network show ${network.slug}`, { status: 404, error: `${what}_not_found` });
   return { ...hit, at: `${network.at}/${what}s/${piece(hit.slug || hit.id, what)}` };
 }
 
-const stepAfter = ({ slug }) => (error, status) => {
+const stepAfter = ({ slug, joining }) => (error, status) => {
   if (error === 'members_only') return `atris network join ${slug}`;
-  if (error === 'invite_only') return 'ask someone in it for an invite link, then: atris network join <invite link>';
+  // A private network is never told apart from one that is not there.
+  if (error === 'network_not_found' && joining) return 'ask someone in it for an invite link, then: atris network join <invite link>';
   if (error === 'computer_not_found' || error === 'not_yours_to_share') return 'atris computer list';
   if (error === 'no_computer') return 'atris computer create --help';
   if (error === 'invalid_level') return HELP;
@@ -92,7 +109,7 @@ const role = (you) => {
   const word = line(you.role) || 'member';
   return `you are ${word === 'owner' ? 'the' : /^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
 };
-const networkFacts = (n) => dots(n.member_count == null ? '' : count(Number(n.member_count) || 0, 'member'), JOIN[n.join] || line(n.join), role(n.you));
+const networkFacts = (n) => dots(n.member_count == null ? '' : count(Number(n.member_count) || 0, 'member'), JOIN[n.join] || line(n.join), n.paused && 'paused', role(n.you));
 const levelWords = (level) => LEVELS[level] || line(level);
 
 function computerLines(c) {
@@ -129,7 +146,8 @@ async function show(x) {
   const [members, agents, computers, groups] = rest;
   if (x.json) {
     x.out(JSON.stringify({
-      network: view, members: members.members, agents: agents.agents, computers: computers.computers, waiting: computers.waiting, groups: groups.groups,
+      network: view, members: members.members, agents: agents.agents, joined: agents.joined,
+      computers: computers.computers, waiting: computers.waiting, groups: groups.groups,
       you: { can_add_computer: Boolean(computers.you && computers.you.can_add), can_add_group: Boolean(groups.you && groups.you.can_add) }, could_not_read: unread,
     }));
     return 0;
@@ -139,15 +157,22 @@ async function show(x) {
     x.out(view.you.requested ? '\nan admin has to say yes before you can see inside.' : `\njoin it to see inside: atris network join ${slug}`);
     return 0;
   }
+  if (view.paused) x.out('\nthe people who run it paused it. you can read what is here, and nothing can be said, joined or added until they start it again.');
   const section = (part, title, rows, ...after) => {
     if (unread[part]) { x.out(`\n${title}: could not be read. ${unread[part]}`); return; }
     x.out(['', `${title} (${rows.length})`, ...rows.flat(), ...after.filter(Boolean)].join('\n'));
   };
-  const bots = list(agents.agents);
-  const names = new Set(bots.map((a) => a.username).filter(Boolean));
+  // Two kinds: those that came in with an account of their own, which the member
+  // list has too, and those an admin added, which have none.
+  const joined = list(agents.joined);
+  const added = list(agents.agents);
+  const names = new Set(joined.map((a) => a.username).filter(Boolean));
   const row = (p, ...more) => `  ${dots(person(p), line(p.role), ...more, line(p.headline))}`;
   section('members', unread.agents ? 'people and agents' : 'people', list(members.members).filter((m) => !names.has(m.username)).map((m) => row(m)));
-  section('agents', 'agents', bots.map((a) => row(a, a.made_by && `made by ${person(a.made_by)}`)));
+  section('agents', 'agents', [
+    ...joined.map((a) => row(a, a.made_by && `made by ${person(a.made_by)}`)),
+    ...added.map((a) => `  ${dots(line(a.name), `added by ${line(a.added_by) || 'a member'}`, a.ai_name && `runs on ${line(a.ai_name)}`, a.state === 'paused' && 'paused', line(a.good_at))}`),
+  ], added.length && `  ask one that was added in a post there, like: ${line(added[0].ask_it) || `@${line(added[0].name)}`} <your question>`);
   const inside = list(computers.computers);
   const waiting = list(computers.waiting);
   section('computers', 'computers', inside.map(computerLines),
@@ -211,7 +236,7 @@ async function joinGroup(x, action) {
 async function leave(x) {
   if (x.pos[1]) return joinGroup(x, 'leave');
   const network = await findNetwork(x, x.pos[0]);
-  if (!x.flags.yes) throw bad(`this takes you out of ${network.name} and every group in it. nothing was done`, `atris network leave ${network.slug} --yes`);
+  if (!x.flags.yes) throw bad(`this takes you out of ${network.name} and every group in it, and any computer you put in leaves too. nothing was done`, `atris network leave ${network.slug} --yes`);
   const data = await x.call('POST', `${network.at}/leave`, { next: stepAfter(network), check: 'atris network' });
   x.out(x.json ? JSON.stringify(data) : `you left ${network.name}.`);
   return 0;
@@ -230,7 +255,7 @@ async function group(x) {
 // ---- computers in a network -------------------------------------------------
 
 function settings(x, network, card) {
-  x.out(`${line(card.name)} in ${network.name}${card.state === 'waiting' ? ', waiting for a network admin to say yes' : ''}`);
+  x.out(`${label(card)} in ${network.name}${card.state === 'waiting' ? ', waiting for a network admin to say yes' : ''}`);
   x.out(`  everyone there can ${levelWords(card.everyone)} (${line(card.everyone)})`);
   for (const p of list(card.people)) x.out(`  ${person(p)} can ${levelWords(p.level)} (${line(p.level)})`);
 }
@@ -247,7 +272,8 @@ async function add(x) {
   const { name, about: text, everyone } = x.flags;
   const card = await x.call('POST', `${network.at}/computers`, {
     body: { computer: computer.id, ...(name && { name }), ...(text && { about: text }), ...(everyone && { everyone }) },
-    next: stepAfter(network), check: `atris network show ${network.slug}`,
+    // One that is already in answers the same, so a dropped answer is asked for again.
+    retries: 1, next: stepAfter(network), check: `atris network show ${network.slug}`,
   });
   if (x.json) { x.out(JSON.stringify(card)); return 0; }
   settings(x, network, card);
@@ -270,7 +296,7 @@ async function change(x) {
   const { name, about: text, everyone, people } = x.flags;
   const body = { ...(name && { name }), ...(text && { about: text }), ...(everyone && { everyone }), ...(people && { people: peopleChange(people) }) };
   const asked = Object.keys(body).length > 0;
-  const data = await x.call(asked ? 'PATCH' : 'GET', card.at, { ...(asked && { body }), next: stepAfter(network), check: `atris network change ${network.slug} ${card.slug}` });
+  const data = await x.call(asked ? 'PATCH' : 'GET', card.at, { ...(asked && { body }), retries: 1, next: stepAfter(network), check: `atris network change ${network.slug} ${card.id}` });
   if (x.json) x.out(JSON.stringify(data));
   else settings(x, network, data);
   return 0;
@@ -285,7 +311,8 @@ async function decide(x) {
   const network = await findNetwork(x, x.pos[0]);
   const card = await findInside(x, network, x.pos[1], 'computer');
   const [method, path, said] = DECIDE[x.action];
-  const data = await x.call(method, `${card.at}${path}`, { next: stepAfter(network), check: `atris network show ${network.slug}` });
+  const next = (error, status) => (error === 'already_in' ? `atris network remove ${network.slug} ${card.id}` : stepAfter(network)(error, status));
+  const data = await x.call(method, `${card.at}${path}`, { next, check: `atris network show ${network.slug}` });
   x.out(x.json ? JSON.stringify(data) : said(line(card.name), network.name));
   return 0;
 }
