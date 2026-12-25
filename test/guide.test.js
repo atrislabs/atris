@@ -115,6 +115,14 @@ test('matchIntent finds everyday requests by token overlap', () => {
     ['run a campaign', 'run_a_campaign'],
     ['this is a long goal', 'run_a_campaign'],
     ['set the goal', 'set_goal'],
+    ['how do I add a team member', 'add_a_member'],
+    ['how do i update atris', 'update_atris'],
+    ['how do I sign in', 'sign_in'],
+    ['how do I create a task', 'create_a_task'],
+    ['show me all my tasks', 'list_tasks'],
+    ['is my computer set up right', 'check_setup'],
+    ['how do I see all commands', 'list_commands'],
+    ['how do I get started', 'set_up_folder'],
   ];
   cases.forEach(([phrase, expected]) => {
     assert.equal(matchIntent(phrase).intent?.id, expected, phrase);
