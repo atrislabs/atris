@@ -68,6 +68,10 @@ test('member run defaults to a worktree only inside a git repo', () => {
   const { buildMemberRunStartArgs } = require('../commands/member');
   const inRepo = buildMemberRunStartArgs('maze', 'work', [], __dirname);
   assert.ok(inRepo.includes('--worktree'), 'git repo → isolated worktree by default');
+  // A business's cloud computer: git, but the folder above the project is not ours to write in.
+  const canMakeCopies = (root) => require('../lib/worktree-core').canMakeCopies(root, { mayWrite: () => false });
+  assert.ok(!buildMemberRunStartArgs('maze', 'work', [], __dirname, { canMakeCopies }).includes('--worktree'), 'no room for a copy → the project itself');
+  assert.ok(buildMemberRunStartArgs('maze', 'work', ['--worktree'], __dirname, { canMakeCopies }).includes('--worktree'), 'a copy asked for is still asked for');
   const plainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-nogit-'));
   try {
     const noRepo = buildMemberRunStartArgs('maze', 'work', [], plainDir);

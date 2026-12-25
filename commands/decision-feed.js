@@ -30,7 +30,8 @@ function parse(args) {
   const positional = [];
   const flags = {};
   const story = [];
-  const waiting = args.find((arg) => !String(arg).startsWith('-')) === 'waiting';
+  const sub = args.find((arg) => !String(arg).startsWith('-'));
+  const waiting = sub === 'waiting';
   let json = false;
   for (let i = 0; i < args.length; i += 1) {
     const token = String(args[i]);
@@ -40,7 +41,8 @@ function parse(args) {
     if (token === '--') { positional.push(...args.slice(i + 1).map(String)); break; }
     const eq = token.indexOf('=');
     const name = token.startsWith('--') && eq > 0 ? token.slice(0, eq) : token;
-    if (VALUE_FLAGS.has(name)) {
+    // "say please send the list --to Bob" is all words: --to is an option of move and of nothing else, --seen of decide.
+    if (VALUE_FLAGS.has(name) || (sub === 'move' && name === '--to') || (sub === 'decide' && name === '--seen')) {
       const value = eq > 0 && token.startsWith('--') ? token.slice(eq + 1) : args[i + 1];
       if (!(eq > 0 && token.startsWith('--'))) i += 1;
       if (value === undefined) throw new feed.FeedError(400, `${name} needs a value`);
@@ -52,6 +54,44 @@ function parse(args) {
   }
   if (story.length) flags.story = story;
   return { positional, flags, json };
+}
+
+// What the Atris app sends with a grant for its words (backend services/element_act.py), and all a grant opens here:
+// capitals stand for the person's own words, [ ] for what may be left out. A yes or no on one card has a grant of its own.
+const GRANT_SHAPES = ['say [--ask] TEXT', 'reply CARD TEXT', 'react CARD EMOJI', 'work --reply [--retry] CARD', 'discuss [--retry] CARD',
+  'talk CARD TEXT', 'talk --choose CARD', 'theme set TEXT', 'member on NAME', 'member off NAME', 'settings set default-engine MODEL',
+  'notes forget NOTE', 'ping [--reason]', 'ping [--reason] MEMBER', 'clear --confirm', 'dismiss --undo CARD', 'pass CARD...'].map((shape) => shape.split(' '));
+
+function fits(shape, { positional, flags }) {
+  const plain = shape.filter((part) => !/^\[?--/.test(part));
+  return (shape.at(-1).endsWith('...') ? positional.length >= plain.length : positional.length === plain.length)
+    && plain.every((part, i) => /^[A-Z]/.test(part) || part === positional[i])
+    && shape.every((part) => !part.startsWith('--') || flags[part.slice(2)] !== undefined)
+    && Object.keys(flags).every((flag) => shape.includes(`--${flag}`) || shape.includes(`[--${flag}]`));
+}
+
+// A grant comes with the command and is never one of its words: it is taken out wherever it sits, after -- too.
+function takeGrant(args) {
+  const words = [];
+  let grant = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const token = String(args[i]);
+    if (token === '--person-grant' && args[i + 1] === undefined) throw new feed.FeedError(400, '--person-grant needs a value');
+    if (token === '--person-grant') { i += 1; grant = String(args[i]); }
+    else if (token.startsWith('--person-grant=')) grant = token.slice('--person-grant='.length);
+    else words.push(token);
+  }
+  return { words, grant };
+}
+
+// The environment to run these words in as the person the Atris server says sent exactly them (lib/person-grant.js).
+async function asPerson(grant, words, parsed, { cwd, env, deps }) {
+  if (!GRANT_SHAPES.some((shape) => fits(shape, parsed))) throw grantRefused('This approval is not for this command, so nothing changed.');
+  return require('../lib/person-grant').actAs(grant, words, { env, root: feed.projectRoot(cwd), deps });
+}
+
+function grantRefused(message) {
+  return new feed.FeedError(403, message, { code: 'person_grant' });
 }
 
 // What powered a role's post: --engine "<words>" when given (empty says nothing),
@@ -85,10 +125,14 @@ const HELP = [
   '                          [--engine "<what powers this, like Claude Code on Sam\'s Mac>"]   on propose, revise, talk --as,',
   '                          reply --as and emit --as: shown under the role\'s name. Without it the feed fills it only from what this',
   '                          shell shows (a tool\'s own marker, like Claude Code or Codex, and this computer\'s name); --engine "" says nothing',
-  '       atris feed decide <card> approve|dismiss [--note "<text>"] [--person-grant <grant>]',
-  '                          (--person-grant: a tap in the Atris app, proven by the Atris server for this one card; it lets a',
-  '                          person decide on a computer whose commands run as an agent, and works once)',
-  '       atris feed dismiss <card> [<card> ...] [--undo] [--person-grant <grant> for one card]',
+  '       atris feed decide <card> approve|dismiss [--note "<text>"] [--seen <stamp>] [--person-grant <grant>]',
+  '                          (--seen: the stamp of the card as you read it, from --json. An approve is refused if it changed since.)',
+  '                          (--person-grant: what a person did in the Atris app, proven by the Atris server. It lets them do what',
+  '                          only a person may, on a computer whose commands run as an agent, and works once. Here, and on a dismiss',
+  '                          of one card, it is for that card and that choice, with no note. On say, reply, react, work, discuss, talk,',
+  '                          ping, pass, clear, dismiss --undo, theme set, member on|off, notes forget and settings set default-engine',
+  '                          it is for exactly the words the app sent. No other command takes one)',
+  '       atris feed dismiss <card> [<card> ...] [--undo] [--person-grant <grant>]',
   '                          (takes cards off your feed: an idea or question waiting for you is dismissed as with decide;',
   '                          any other card is hidden for you only and shows under --filter dismissed. --undo brings it back)',
   '       atris feed unqueue <card>   take approved work off the waiting line; the card comes back to you, approve again to re-add it',
@@ -389,12 +433,15 @@ function printText(command, out, { streamed = false } = {}) {
 }
 
 async function run(args = [], context = {}) {
-  const env = context.env || process.env;
+  let env = context.env || process.env;
   const deps = context.deps || {};
   const write = context.write || ((text) => process.stdout.write(text));
+  let words;
+  let grant;
   let parsed;
   try {
-    parsed = parse(args);
+    ({ words, grant } = takeGrant(args));
+    parsed = parse(words);
   } catch (error) {
     console.error(`error: ${error.message}`);
     return 2;
@@ -407,6 +454,9 @@ async function run(args = [], context = {}) {
   }
   let command = sub;
   try {
+    // Before anything is read or changed. A yes or no on one card has a grant for that card, checked where it is decided.
+    const oneCard = sub === 'decide' || (sub === 'dismiss' && !flags.undo && positional.length === 2);
+    if (grant !== null && !oneCard) env = await asPerson(grant, words, parsed, { cwd: context.cwd || process.cwd(), env, deps });
     if (sub === 'doctor') {
       const out = await team().doctor(context.cwd || process.cwd(), { env, deps, call: !flags['no-call'] });
       if (json) console.log(JSON.stringify(out, null, 2));
@@ -480,14 +530,16 @@ async function run(args = [], context = {}) {
     } else if (sub === 'decide') {
       const [, card, choice] = positional;
       if (!card || !choice) throw new feed.FeedError(400, 'usage: atris feed decide <card> approve|dismiss [--note "<text>"]');
+      // The server checked the card and the choice, never a note: anything on the way could have written one.
+      if (grant !== null && flags.note !== undefined) throw grantRefused('This approval is for the yes or no alone, so it takes no note. Nothing changed.');
       // A campaign question answered here also reaches the campaign's cloud copy when it has one.
       const campaigns = require('../lib/campaign-feed');
       // --person-grant: the Atris app's tap, checked with the Atris server first (lib/person-grant.js).
-      const personGrant = flags['person-grant'] === undefined ? null
-        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: card, action: choice, root, deps });
+      const personGrant = grant === null ? null
+        : await require('../lib/person-grant').redeem(grant, { cardId: card, action: choice, root, deps });
       out = !personGrant && campaigns.isCardId(card) && choice === 'approve' && flags.note
         ? await campaigns.answerAskSynced(root, card, flags.note, { env, deps })
-        : feed.decide(root, card, choice, { note: flags.note, env, deps, personGrant });
+        : feed.decide(root, card, choice, { note: flags.note, seen: flags.seen, env, deps, personGrant });
     } else if (sub === 'pass') {
       // --cards '[{"id": "...", "seen": false}]' lets the screen say which cards were never on screen.
       let items = positional.slice(1);
@@ -497,11 +549,8 @@ async function run(args = [], context = {}) {
       out = feed.passCards(root, items, { env });
     } else if (sub === 'dismiss') {
       const ids = positional.slice(1);
-      if (flags['person-grant'] !== undefined && (flags.undo === true || ids.length !== 1)) {
-        throw new feed.FeedError(403, 'This approval is for one card, so nothing changed.', { code: 'person_grant' });
-      }
-      const personGrant = flags['person-grant'] === undefined ? null
-        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: ids[0], action: 'dismiss', root, deps });
+      const personGrant = grant === null || !oneCard ? null
+        : await require('../lib/person-grant').redeem(grant, { cardId: ids[0], action: 'dismiss', root, deps });
       out = feed.dismissCards(root, ids, { env, deps, undo: flags.undo === true, personGrant });
     } else if (sub === 'unqueue') {
       out = feed.unqueueCard(root, positional[1], { env });
@@ -667,6 +716,9 @@ async function run(args = [], context = {}) {
     } else {
       command = 'unknown';
       throw new feed.FeedError(400, `unknown feed command: ${sub}. see: atris feed --help`);
+    }
+    if ((sub === 'theme' || sub === 'settings') && positional[1] === 'set') {
+      team().recordChange(root, feed.viewerOf(env), sub === 'theme' ? `goal: ${out.theme.text}` : `settings: ${positional.slice(2).join(' ')}`);
     }
     if (json) console.log(JSON.stringify(out, null, 2));
     else printText(command, out);

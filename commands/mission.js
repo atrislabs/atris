@@ -8196,6 +8196,7 @@ function buildTickPrompt(mission, tickIndex, maxTicks, frozen, pings = [], cwd =
   const preloadedContextLines = buildPreloadedMemberContextLines(mission, cwd);
   // The person is waiting on this member's answer in the feed: that comes first.
   const feedTalkLines = require('../lib/feed-core').talkBriefLines(cwd, mission.owner);
+  const cardNotes = require('../lib/feed-core').claimedCardNotes(mission.objective);
   const lines = [
     // Seen 2026-11-17: "61/60" set the mission's whole-life count over this run's guard,
     // which reads as a run past its limit. Say each number for what it is.
@@ -8212,6 +8213,7 @@ function buildTickPrompt(mission, tickIndex, maxTicks, frozen, pings = [], cwd =
     `**Last status:** ${mission.status}`,
     `**Last tick:** ${mission.last_tick_at || 'never'}`,
     ...missionBudgetPromptLines(mission),
+    ...(cardNotes.length ? ['', '## Notes on this idea', ...cardNotes] : []),
     ...checkFeedbackLines,
     ...turnDownLines,
     ...(sharedProcess ? ['', sharedProcess] : []),
@@ -9634,15 +9636,17 @@ async function executeMissionRunTicksPhase(context) {
 
     // Freeze run-start contract (verifier, lane). Stored on receipts, not the mission record.
     const storedVerifier = effectiveMissionVerifier(mission);
+    const runWorktreeBefore = gitWorktreeSnapshot(cwd);
+    // The default check asks git. In a folder without git it can only fail, whatever the work was worth.
+    const defaultCheck = verifyEach && runWorktreeBefore.reason !== 'not-git-worktree';
     const frozen = {
-      verifier: storedVerifier || (verifyEach ? resolveDefaultVerifier(cwd, { allowBroadSuite: false }) : ''),
+      verifier: storedVerifier || (defaultCheck ? resolveDefaultVerifier(cwd, { allowBroadSuite: false }) : ''),
       lane: mission.lane || 'workspace',
       runner: runtimeMission.runner || 'manual',
       model: runtimeMission.model || null,
       ...(runnerOverride ? { stored_runner: mission.runner || null, stored_model: mission.model || null } : {}),
       started_at: stampIso(),
     };
-    const runWorktreeBefore = gitWorktreeSnapshot(cwd);
     const runWorktreeBaseline = loadMissionWorktreeBaseline(mission.id, cwd);
     const cadence = cadenceOverride || mission.cadence || 'manual';
     let cadenceSeconds = parseCadenceSeconds(cadence);

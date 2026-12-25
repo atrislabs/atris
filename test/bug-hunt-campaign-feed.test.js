@@ -361,6 +361,16 @@ test('bug 5a: atris feed reply on a cloud-synced campaign ask sends the answer t
   assert.deepEqual(getCampaign(ctx.store, 'cmp-cloud-ask').asks, []);
   const localAnswers = ctx.store.read('cmp-cloud-ask').filter((e) => e.type === 'ask_answered');
   assert.deepEqual(localAnswers.map((e) => e.origin), ['cloud']);
+
+  // Somebody the Atris server checked is not whoever is signed in here: their answer is kept here, as theirs.
+  ctx.store.append({ campaign_id: 'cmp-cloud-ask', type: 'ask_opened', actor: 'mission-lead', data: { ask_id: 'a-other', question: 'Invite the testers?' } });
+  assert.equal((await syncCampaign(ctx.store, 'cmp-cloud-ask', cloudDeps)).ok, true);
+  const other = await runFeedCmd(ctx.root, ['reply', '--json', '--person-grant', `${'A'.repeat(32)}~${'B'.repeat(43)}`, '--', 'campaign:cmp-cloud-ask:ask:a-other', 'Invite ten.'],
+    ctx.agentEnv, { ...ctx.deps, cloud: cloudDeps, redeemGrant: async (body) => ({ ...body, ok: true, user_id: 'ben-2', business_id: '' }) });
+  assert.equal(JSON.parse(other.out).via, 'local', other.out);
+  assert.equal(ctx.store.read('cmp-cloud-ask').at(-1).data.person, 'user:ben-2');
+  assert.equal((await syncCampaign(ctx.store, 'cmp-cloud-ask', cloudDeps)).held, 1);
+  assert.ok(!cloud.requests.some((r) => r.path.includes('a-other')));
 });
 
 test('bug 5b: failed campaign ask answer never writes social.json and never hides the open ask', async (t) => {
