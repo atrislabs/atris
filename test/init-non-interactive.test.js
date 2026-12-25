@@ -176,16 +176,33 @@ test('init twice leaves one Project Context section per member card', (t) => {
   t.after(() => cleanupTempDir(dir));
   const card = (m) => path.join(dir, 'atris', 'team', m, 'MEMBER.md');
   fs.writeFileSync(path.join(dir, 'package.json'), '{}');
-  for (const m of ['executor', 'navigator']) { // shipped cards lack a Workflow heading, so seed one
-    fs.mkdirSync(path.dirname(card(m)), { recursive: true });
-    fs.writeFileSync(card(m), '---\n\n## Workflow\n');
-  }
   const [first, second] = [1, 2].map(() => runInit(['--yes', '--verbose'], { cwd: dir }));
   assert.match(first.stdout, /Injected project patterns/);
   assert.doesNotMatch(second.stdout, /Injected project patterns/);
   for (const m of ['executor', 'navigator', 'validator']) {
     assert.equal(fs.readFileSync(card(m), 'utf8').match(/^## Project Context$/gm).length, 1, m);
   }
+  const updates = [1, 2].map(() => runCli(['update', '--yes'], { cwd: dir }));
+  assert.doesNotMatch(updates[0].stdout, /Kept team/);
+  assert.match(updates[1].stdout, /Already up to date/);
+  const skill = path.join('atris', 'skills', 'atris', 'SKILL.md');
+  assert.equal(fs.readFileSync(path.join(dir, skill), 'utf8'), fs.readFileSync(path.resolve(__dirname, '..', skill), 'utf8'));
+});
+
+test('notes and plain requests from a subfolder reach the project, a nested repo stays its own', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const [sub, nested] = ['src', 'vendor'].map((name) => path.join(dir, name));
+  for (const folder of [dir, sub, nested]) fs.mkdirSync(folder, { recursive: true });
+  for (const cwd of [dir, nested]) spawnSync('git', ['init', '-q'], { cwd });
+  runInit(['--yes'], { cwd: dir });
+  assert.match(runCli(['log', 'a subfolder note'], { cwd: sub }).stdout, /captured I1/);
+  assert.match(runCli(['make the export faster'], { cwd: sub }).stdout, /saved to your inbox: make the export faster/);
+  runCli(['log', 'a nested note'], { cwd: nested });
+  const digest = runCli(['logs'], { cwd: dir }).stdout;
+  for (const kept of ['a subfolder note', 'make the export faster']) assert.ok(digest.includes(kept), digest);
+  assert.doesNotMatch(digest, /nested note/);
+  assert.equal(fs.existsSync(path.join(sub, 'atris')), false);
 });
 
 test('force init and update preserve extra members in an existing workspace', () => {

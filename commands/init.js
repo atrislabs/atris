@@ -196,13 +196,18 @@ const PROJECT_CONTEXT_BLOCK = /^## Project Context\n(?:(?!## |---\n)[^\n]*\n)*(?
 
 // Put `section` in a member file exactly once. A block already there (from an earlier init, or
 // shipped in the template) is replaced, extra copies are dropped, and only a file with none
-// gets it inserted ahead of the `## <before>` heading.
-function upsertProjectContext(content, section, before) {
+// gets it inserted, in place of the rule ahead of its first `##` section.
+function upsertProjectContext(content, section) {
   let found = false;
   const replaced = content.replace(PROJECT_CONTEXT_BLOCK, () => (found ? '' : ((found = true), section)));
   if (found) return replaced;
-  const at = content.indexOf(`---\n\n## ${before}`);
+  const at = content.indexOf('---\n\n## ');
   return at === -1 ? content : content.slice(0, at) + section + content.slice(at + 5);
+}
+
+// A member card as shipped: what init inserted is not a change the project made.
+function withoutProjectContext(content) {
+  return content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n');
 }
 
 /**
@@ -239,7 +244,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marki
 `;
     
     // Insert after the Activation Prompt section
-    const updated = upsertProjectContext(executorContent, testSection, 'Workflow');
+    const updated = upsertProjectContext(executorContent, testSection);
     if (updated !== executorContent) { fs.writeFileSync(executorFile, updated); changed += 1; }
   }
   } catch {}
@@ -261,7 +266,7 @@ When planning tasks, consider the project structure and conventions above.
 
 `;
     
-    const updated = upsertProjectContext(navigatorContent, projectNote, 'Workflow');
+    const updated = upsertProjectContext(navigatorContent, projectNote);
     if (updated !== navigatorContent) { fs.writeFileSync(navigatorFile, updated); changed += 1; }
   }
   } catch {}
@@ -281,7 +286,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify ch
 
 `;
     
-    const updated = upsertProjectContext(validatorContent, validationNote, '');
+    const updated = upsertProjectContext(validatorContent, validationNote);
     if (updated !== validatorContent) { fs.writeFileSync(validatorFile, updated); changed += 1; }
   }
   } catch {}
@@ -1142,4 +1147,4 @@ Read atris/MAP.md. Begin iteration 1.`;
   }
 }
 
-module.exports = { initAtris, detectProjectContext };
+module.exports = { initAtris, detectProjectContext, withoutProjectContext };
