@@ -12,7 +12,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn } = require('node:child_process');
 
-const { maxLegsFlag } = require('../commands/autopilot-front');
+const { legPlan, maxLegsFlag } = require('../commands/autopilot-front');
 
 test('maxLegsFlag parses --iterations=N and --iterations N', () => {
   assert.equal(maxLegsFlag(['--auto', '--iterations=1']), 1);
@@ -28,6 +28,7 @@ test('autopilot member leg drives unchecked work', async (t) => {
   const memberDir = path.join(root, 'atris', 'team', 'demo');
   fs.mkdirSync(memberDir, { recursive: true });
   fs.writeFileSync(path.join(memberDir, 'MEMBER.md'), '---\nname: demo\n---\n');
+  assert.deepEqual(legPlan(root, 60, 'claude').args, ['member', 'run', 'demo', '--engine', 'claude', '--minutes', '5']);
   const server = http.createServer((req, res) => {
     if (req.url !== '/api/atris2/turn') { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
