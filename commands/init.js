@@ -3,7 +3,6 @@ const { ensureProjectTasteFile } = require('../lib/taste-notes');
 const { syncAllHarnessHooks } = require('../lib/harness-hooks');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
-const { ensureExperimentsFramework } = require('./experiments');
 const { ensureWorkspaceBrain } = require('../lib/workspace-scaffold');
 const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
 const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines } = require('../lib/opening-lines');
@@ -583,15 +582,11 @@ function initAtris() {
     markReady('workspace', `features/_templates/${name}`, `✓ Created features/_templates/${name} (fallback)`);
   });
 
-  // Create experiments directory and packaged validation harness
-  const experimentSetup = ensureExperimentsFramework(process.cwd(), { silent: true });
-  experimentSetup.created.forEach((item) => ready.workspace.add(item));
-  if (experimentSetup.created.length > 0) {
-    detail(`✓ Prepared atris/experiments/ (${experimentSetup.created.length} item${experimentSetup.created.length === 1 ? '' : 's'})`);
-  } else {
-    detail('✓ atris/experiments/ already ready');
+  // Only the folder: `atris experiments` adds its own files on first use.
+  if (!fs.existsSync(path.join(targetDir, 'experiments'))) {
+    fs.mkdirSync(path.join(targetDir, 'experiments'), { recursive: true });
+    markReady('workspace', 'atris/experiments/', '✓ Created atris/experiments/');
   }
-
 
   // Copy team members (MEMBER.md format: directory per member with skills/tools/context)
   if (withTeam) {

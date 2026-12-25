@@ -18,8 +18,6 @@ tags:
 
 Look for `atris/team/{member}/` (or `team/{member}/`) in the current repo. If the member has a `WAKE.md`, follow it exactly: it overrides this skill. If not, run the default tick below and offer to write a `WAKE.md` from it.
 
-Wake-enabled lanes as of 2026-06-12: `neo` (atrisos-backend), `frontend-core-systems` (atrisos-web), `ios-engineer` (terrace), `mission-lead` (project-obelisk).
-
 ## The tick
 
 1. **Boot**: read `MEMBER.md`, `goals.md`, latest log in `logs/`, and `atris/MAP.md`.

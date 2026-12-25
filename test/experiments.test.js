@@ -77,12 +77,14 @@ function prepareEndstateWorkspace(dir) {
   }
 }
 
-test('init creates experiments framework assets', () => {
+test('init leaves an empty experiments folder and the first experiments command fills it', () => {
   const dir = makeTempDir();
   try {
     initWorkspace(dir);
 
     const experimentsDir = path.join(dir, 'atris', 'experiments');
+    assert.deepEqual(fs.readdirSync(experimentsDir), []);
+    runCli(['experiments', 'validate'], { cwd: dir });
     assert.ok(fs.existsSync(path.join(experimentsDir, 'README.md')));
     assert.ok(fs.existsSync(path.join(experimentsDir, 'validate.py')));
     assert.ok(fs.existsSync(path.join(experimentsDir, '_template', 'pack', 'program.md')));

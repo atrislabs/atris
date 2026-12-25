@@ -162,7 +162,7 @@ these are banned for Atris surfaces, derived from the interview:
 | hero + 3 cards + footer | the template. every AI does this. |
 | gradient text on headlines | looks impressive, means nothing |
 | rounded-rect with drop shadow | safe, forgettable, templated |
-| all-caps tracked labels | keshav hates it. not warm. |
+| all-caps tracked labels | reads cold, not warm. |
 
 ---
 
