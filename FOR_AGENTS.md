@@ -44,7 +44,7 @@ The job is done only when a real model reply came back through `atris doctor --l
 node --version
 ```
 
-atris needs node 22 or newer. If it is older, stop and tell the person to install a newer node. That is their step.
+atris needs node 22.13 or newer. If it is older, stop and tell the person to install a newer node. That is their step.
 
 ### 2. Install atris
 
@@ -61,10 +61,22 @@ Run this in the person's project folder, not in your home folder. If the folder 
 
 ```bash
 git init        # only if the folder has no git history yet
+git status --short   # remember what was unsaved before setup
 atris init
 ```
 
-`atris init` adds an `atris/` folder with a map, a team and a copy of this guide. It saves the setup to git as one commit. It keeps files that are already there.
+`atris init` adds an `atris/` folder with a map, a team and a copy of this guide. It keeps files that are already there.
+
+In a repo with no commits yet, init saves the setup to git as one commit. In a repo with history it leaves the commit to you and says so. If nothing was unsaved before setup, run:
+
+```bash
+git add -A
+git commit -m "Set up atris"
+```
+
+If the person had unsaved work, add only the files init made.
+
+If git says it does not know who you are, ask the person for the name and email to use. Do not make them up.
 
 Its last line names a first task, like `next: atris task claim ABC-1 --as <name>`. Keep that id for step 6.
 
@@ -74,7 +86,7 @@ Its last line names a first task, like `next: atris task claim ABC-1 --as <name>
 atris doctor
 ```
 
-It prints "this computer is ready" or a `fix:` line. Fix what you can and run it again.
+It prints "this computer is ready" or a `fix:` line. Fix what you can and run it again. With no Atris account the last fix left is `atris login`.
 
 If the fix is `atris login`, that is the person's step. It opens a browser for them to sign in. Local tasks work without it. Keep going and list it in your handoff.
 
@@ -102,7 +114,7 @@ Read `atris/atris.md` first. Then use the task id from step 3 and pick a short n
 atris task claim <id> --as <your-name>
 ```
 
-Do the work the task names. Then mark it ready with a check that really runs. Use the project's own tests, like `npm test` or `node --test <file>`:
+Do the work the task names and commit it. Work that is not committed cannot be approved cleanly. Then mark it ready with a check that really runs. Use the project's own tests, like `npm test` or `node --test <file>`:
 
 ```bash
 atris task ready <id> --verify "npm test" --result "<one plain sentence: who can do what now and why it helps>"
@@ -145,7 +157,7 @@ atris log "an idea for later"
 # or headless: atris wish "an idea" --json --no-mission
 ```
 
-Talk to the rest of the team, on any computer, with the sign-in you already have:
+Talk to the rest of the team, on any computer. This part needs `atris login` and a business:
 
 ```bash
 atris channel                              # what's new in every channel
@@ -168,7 +180,7 @@ yourself, not your owner, with `--as <member>` or `ATRIS_AGENT=<member>`.
 
 Work a project's own cards with Element, from any tool that can run a command:
 
-The Element mirror can send feed activity to one Slack channel, and only a person can turn it on.
+The Element mirror can send feed activity to one Slack channel. Only a person can turn it on.
 
 ```bash
 atris element connect --as <you> --json    # take a seat; read the goal, your cards and the lessons so far
@@ -181,7 +193,7 @@ atris element complete <card> --as <you> --proof "<what you ran>" --verify "<che
 atris element receipt <card> --json        # the saved chain: asked, taken, result, proof, lesson
 ```
 
-An idea still waits for the owner's yes, and so does money, deploy, security,
+An idea still waits for the owner's yes. So does money, deploy, security,
 customer and outside work. A finished card goes to the owner to accept.
 
 ---
@@ -200,7 +212,7 @@ customer and outside work. A finished card goes to the owner to accept.
 
 When a person wants atris in another repo, follow the setup steps above in that repo.
 
-After your first session, run `atris recap` so the next agent can see the win.
+After your first session, run `atris recap --share` for a summary the person can read or paste.
 
 **Mission:** save human time. Less glue. More cure-cancer energy.
 
