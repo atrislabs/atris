@@ -345,10 +345,11 @@ const VIEWS = {
   },
   network() {
     const n = data.network;
-    const mood = { good: ['Looks good', 'good'], needs: ['Needs help', 'now'], part: ['Partly checked', ''], quiet: ['Silent', ''], new: ['Not confirmed', ''], broken: ['Do not trust', 'now'] };
+    const mood = { needs: ['Needs help', 'now'], broken: ['Do not trust', 'now'], silent: ['Silent'], unconfirmed: ['Not confirmed'] };
     const out = n.problems.map((t) => el('p', { class: 'under', text: t }));
-    out.push(...sheet('Members', ['Who', 'How they are doing', 'Last seen'], n.members.map((m) => ({ k: m.id, name: m.name, cells: [td('', tag(...(mood[m.state] || [m.state])), el('small', { text: m.say })), td('side nowrap', upper(ago(m.seen_at)))], inside: () => el('div', { class: 'facts' }, el('div', null, el('h3', { text: m.confirmed ? 'You compared this number by phone' : `Call ${m.name} and compare this number` }), el('p', { text: m.safety }))) }))));
-    if (n.warnings.length) out.push(el('h2', { class: 'part', text: 'Warnings' }), ...sheet('Warnings', ['Warning', 'From', 'On this computer', 'When'], n.warnings.map((w, i) => ({ k: `w${i}`, name: w.say, cells: [td('', w.from), td('', w.here ? tag(count(w.here, 'file'), 'now') : 'Not found'), td('side nowrap', upper(ago(w.at)))] }))));
+    if (!n.members.length) return [...out, ...calm('Nobody else is here yet', 'On another computer you trust, open the Terminal app, paste this line and add the folder you share.', button('join', 'Copy the line for the other computer', () => copy('npx -y atris sentinel network join', 'Copied. Add the shared folder at the end.'), 'main'))];
+    out.push(...sheet('Members', ['Who', 'How they are doing', 'Last heard from'], n.members.map((m) => ({ k: m.id, name: m.name, cells: [td('state', tag(...(mood[m.state] || [WORDS[m.state], LOOKS[m.state]])), el('small', { text: m.say })), td('side nowrap', upper(ago(m.seen_at)))], inside: () => el('div', null, el('div', { class: 'facts' }, el('div', null, el('h3', { text: m.confirmed ? 'You compared this number by phone' : `Call ${m.name} and compare this number` }), el('p', { text: m.safety })))) }))));
+    if (n.warnings.length) out.push(el('h2', { class: 'part', text: 'Warnings' }), ...sheet('Warnings', ['Warning', 'From', 'On this computer', 'When'], n.warnings.map((w, i) => ({ k: `w${i}`, name: w.say, cells: [td('', upper(w.from)), td('', w.here ? tag(`In ${count(w.here, 'file')}`, 'now') : w.here === 0 ? 'Not found' : 'Not looked for'), td('side nowrap', upper(ago(w.at)))] }))));
     return out;
   },
 };
