@@ -55,6 +55,8 @@ function detectProjectContext(projectRoot = process.cwd()) {
     'go.mod': 'go',
     'Cargo.toml': 'rust',
     'pom.xml': 'java',
+    'build.gradle': 'java',
+    'build.gradle.kts': 'java',
     'composer.json': 'php',
     'mix.exs': 'elixir',
     'dub.json': 'd',
@@ -159,6 +161,13 @@ function detectProjectContext(projectRoot = process.cwd()) {
   if (detected.type !== 'unknown' && testCommands[detected.type]) {
     detected.testCommand = testCommands[detected.type];
   }
+
+  const has = (rel) => fs.existsSync(path.join(projectRoot, rel));
+  // Ruby projects with a test/ folder use Rails tests or minitest, not rspec.
+  if (detected.type === 'ruby' && has('test') && !has('spec')) {
+    detected.testCommand = has('bin/rails') ? 'bin/rails test' : 'bundle exec rake test';
+  }
+  if (detected.type === 'java' && !has('pom.xml')) detected.testCommand = has('gradlew') ? './gradlew test' : 'gradle test';
 
   // Check if it's a knowledge base (only markdown files, no code)
   if (detected.type === 'unknown' && detected.fileStructure.length === 0) {
