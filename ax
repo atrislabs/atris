@@ -5547,6 +5547,11 @@ async function main() {
     console.log(formatUsage());
     return;
   }
+  // Alone, this is a question about the tool. It used to go to the model as a message.
+  if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
+    console.log(`ax (atris v${require('./package.json').version})`);
+    return;
+  }
 
   // --business <slug>: chat against that business's cloud workspace. The flag
   // takes a value, so splice the pair out before building the prompt.
