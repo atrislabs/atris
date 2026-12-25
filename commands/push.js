@@ -5,7 +5,7 @@ const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
 const { loadBusinesses, saveBusinesses, businessMatchesSlug } = require('./business');
 const { writeBaseContents, removeBaseContents } = require('../lib/company-brain-sync');
-const { loadManifest, saveManifest, buildManifest, computeLocalHashes, isIgnoredSyncPath, filterSyncFiles } = require('../lib/manifest');
+const { loadManifest, saveManifest, buildManifest, computeLocalHashes, isIgnoredSyncPath, filterSyncFiles, mayStillExist } = require('../lib/manifest');
 const { normalizeWikiOnlyPrefix } = require('../lib/wiki');
 const { emitSyncEvent, startTimer } = require('../lib/sync-telemetry');
 const { assertSafeWorkspaceRoot } = require('../lib/workspace-safety');
@@ -643,12 +643,13 @@ async function pushAtris() {
       // every CLAUDE.md push will be flagged as drift forever.
       const SERVER_HIDDEN_BASENAMES = new Set(['CLAUDE.md']);
       const cloudPathSet = new Set(Object.keys(cloudHashes));
+      const stillThere = mayStillExist(snapshotResult.data);
       for (const p of Object.keys(manifestFiles)) {
         if (onlyPrefixes && !onlyPrefixes.some((pref) => p.startsWith(pref))) continue;
         const idx = p.lastIndexOf('/');
         const base = idx === -1 ? p : p.slice(idx + 1);
         if (SERVER_HIDDEN_BASENAMES.has(base)) continue;
-        if (!cloudPathSet.has(p)) {
+        if (!cloudPathSet.has(p) && !stillThere(p)) {
           driftFiles.push(p);
         }
       }
