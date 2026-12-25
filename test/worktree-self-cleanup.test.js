@@ -5,7 +5,7 @@
 // saves an abandoned copy's unsaved work to its branch on origin before
 // removing it. No step may lose work.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/2');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

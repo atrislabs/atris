@@ -1,7 +1,7 @@
 'use strict';
 
 // Typing, the team, the job deck and card recovery on the real phone page in Chrome.
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/2');
 const assert = require('node:assert/strict');
 const trace = require('../scripts/gm-phone-trace');
 

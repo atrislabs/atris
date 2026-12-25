@@ -23,9 +23,9 @@ Run `node --test test/release-preflight.test.js` to check both passing and faili
 
 ## Choosing CI tests
 
-`scripts/ci-test-plan.js` (`comparisonBase`, `buildMatrix`) finds changes in pull requests and queued commits and divides the selected files among workers. If the target advanced, the planner uses the tested pull request merge's base only when GitHub identifies that exact merge and Git proves the earlier base is its ancestor. If it cannot prove the base it runs all eight groups.
+`scripts/ci-test-plan.js` (`comparisonBase`, `buildMatrix`) finds changes in pull requests and queued commits and divides the selected files among workers. If the target advanced, the planner uses the tested pull request merge's base only when GitHub identifies that exact merge and Git proves the earlier base is its ancestor. If it cannot prove the base it runs all twenty groups.
 
-`scripts/ci-impact-check.js` (`plan`) maps changed files to tests and explains when the full suite is needed. `.github/workflows/ci.yml` requires planning, tests and deck lint to pass. Scheduled and manual runs use all eight full-suite groups.
+`scripts/ci-impact-check.js` (`plan`) maps changed files to tests and explains when the full suite is needed. `.github/workflows/ci.yml` requires planning, tests and deck lint to pass. Scheduled and manual runs use all twenty full-suite groups.
 
 The slow-answer and lost-answer retry checks in `test/gm-phone-hands.test.js` and the team-table, long-name and engine-swap viewport checks in `test/gm-phone.test.js` run at most two independent Chrome sessions at a time per check. Each case still uses its own browser and local test server.
 
@@ -37,7 +37,7 @@ The calm-line checks in `test/gm-phone.test.js` overlap motion and reduced motio
 
 The detached mission check in `test/mission-status.test.js` uses a one-second cadence. The real child still runs past its first cycle and exits when its saved budget runs out.
 
-`test/mission-status.test.js`, `test/held-autosweep.test.js` and `test/task-ready-work-root.test.js` use `test/helpers/test-part.js`, with sibling part files spreading their cases round-robin across the eight full-suite workers. Local and focused pull-request checks still run each parent file whole.
+Big suites (`test/mission-status.test.js`, `test/autoland.test.js`, the `test/gm-phone*.test.js` browser suites and others) use `test/helpers/test-part.js`, with sibling part files sharing their cases over the full-suite workers. A part file with its own entry in `test/ci-file-durations.json` is balanced by it. Local and focused pull-request checks still run each parent file whole. `test/gm-phone-session.test.js` lands 45 cards on a merge check and 100 on the daily run and locally.
 
 The phone checks for words kept after a failed send, replies that keep the card's action, and returning to the orb in `test/gm-phone.test.js` run up to two card cases together. Each still has its own Chrome session and desk.
 
@@ -101,7 +101,7 @@ The task list limit cases in `test/commands-6.test.js` create the first row thro
 ## Balanced GitHub test groups and review resilience
 
 - `scripts/ci-ordered-tests.js:10` reports one timing per test file in Actions. Node 22 and early Node 24 report the file under `file`, newer versions also supply `entryFile`. Check the runner with `node --test test/ci-test-shard.test.js`.
-- `scripts/ci-test-shard.js:15` discovers the Node 24 default test patterns, excluding node_modules. `scripts/ci-test-shard.js:22` assigns every discovered file once, largest measured cost first, to the lightest of eight groups using `test/ci-file-durations.json`. `scripts/ci-ordered-tests.js` runs the assigned files through the Node test API in that order instead of the CLI's alphabetical order. The same file isolation, command-test splitting, and failure status remain. `test/ci-test-shard.test.js` compares eight real child runs with native discovery.
+- `scripts/ci-test-shard.js:15` discovers the Node 24 default test patterns, excluding node_modules. `scripts/ci-test-shard.js:22` assigns every discovered file once, largest measured cost first, to the lightest of twenty groups using `test/ci-file-durations.json`. `scripts/ci-ordered-tests.js` runs the assigned files through the Node test API in that order instead of the CLI's alphabetical order. The same file isolation, command-test splitting, and failure status remain. `test/ci-test-shard.test.js` compares eight real child runs with native discovery.
 - `scripts/gm-phone-layout.js` waits for the phone layout to settle before measuring it. `test/gm-phone-session.test.js:10` keeps all 100 cards in one browser session in a separate file so it can run alongside the other phone health checks.
 - **Unavailable second review:** `commands/mission.js` records a passed build check followed by an unavailable reviewer as `review unavailable`; `lib/roster-runs.js`, `lib/roster-suggest.js`, `lib/roster-swap.js`, and `lib/router-brain.js` display or exclude it from builder scoring. Regression: `test/mission-review-unavailable.test.js`.
 - **Member work prompt:** `commands/mission.js` builds the engine-independent work prompt (`test/mission-tick-prompt.test.js` checks job-first startup and retained boundaries).

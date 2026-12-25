@@ -8,6 +8,9 @@ const weights = require('../test/ci-file-durations.json');
 
 const sha = /^[0-9a-f]{40}$/;
 const groupBudgetMs = 30000;
+// The complete suite: enough machines that the longest single test sets the
+// pace, not the queue of files behind it.
+const fullGroups = 20;
 
 function comparisonBase(root, eventName, event, env = process.env) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -49,7 +52,7 @@ function comparisonBase(root, eventName, event, env = process.env) {
 function buildMatrix(selection, eventName, durations = weights) {
   if (selection.full) {
     const mode = eventName === 'pull_request' ? 'quick' : 'full';
-    const count = mode === 'quick' ? 3 : 8;
+    const count = mode === 'quick' ? 3 : fullGroups;
     return { mode, matrix: { include: Array.from({ length: count }, (_, i) => ({ group: `${i + 1}/${count}`, files: [] })) } };
   }
   const files = [...new Set(selection.files)];
@@ -84,4 +87,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { comparisonBase, buildMatrix };
+module.exports = { comparisonBase, buildMatrix, fullGroups };

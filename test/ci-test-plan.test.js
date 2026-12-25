@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { buildMatrix, comparisonBase } = require('../scripts/ci-test-plan');
+const { buildMatrix, comparisonBase, fullGroups } = require('../scripts/ci-test-plan');
 
 test('a small selection uses one runner and heavier selections distribute every test once', () => {
   const files = Array.from({ length: 16 }, (_, i) => `test/feature-${i}.test.js`);
@@ -23,11 +23,11 @@ test('a small selection uses one runner and heavier selections distribute every 
   }
 });
 
-test('pull requests use quick fallback while the queue and scheduled or manual runs use all eight shards', () => {
+test('pull requests use quick fallback while the queue and scheduled or manual runs use every shard', () => {
   const fallback = { full: true, files: [], reason: 'unmapped change' };
   for (const event of ['pull_request', 'merge_group', 'schedule', 'workflow_dispatch']) {
     const { mode, matrix } = buildMatrix(fallback, event, {});
-    const count = event === 'pull_request' ? 3 : 8;
+    const count = event === 'pull_request' ? 3 : fullGroups;
     assert.equal(mode, event === 'pull_request' ? 'quick' : 'full');
     assert.deepEqual(matrix.include.map(row => row.group), Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
   }
@@ -107,7 +107,7 @@ test('the command writes a complete fallback plan when a pull request comparison
   const lines = fs.readFileSync(output, 'utf8').trim().split('\n');
   assert.ok(lines.includes('mode=full'));
   const matrix = JSON.parse(lines.find(line => line.startsWith('matrix=')).slice('matrix='.length));
-  assert.equal(matrix.include.length, 8);
+  assert.equal(matrix.include.length, fullGroups);
 });
 
 test('the required GitHub check rejects every non-success outcome for every job it needs', () => {

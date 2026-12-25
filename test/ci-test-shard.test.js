@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { discover, assign, splitParent } = require('../scripts/ci-test-shard');
+const { fullGroups } = require('../scripts/ci-test-plan');
 
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-test-groups-'));
@@ -74,26 +75,59 @@ for (let i = 0; i < 12; i++) test('case ' + i, () => console.log('case-ran ' + i
 
 test('recorded GitHub costs are balanced without losing a discovered file', () => {
   const files = discover(path.join(__dirname, '..'));
-  const shards = assign(files, 8, undefined, { split: true });
+  const shards = assign(files, fullGroups, undefined, { split: true });
   assert.deepEqual(shards.flatMap(s => s.files).sort(), files);
   const costs = shards.map(s => s.milliseconds);
   assert.ok(Math.max(...costs) / Math.min(...costs) < 1.05, costs.join(', '));
-  // Largest first onto the lightest shard puts the eight heaviest unsplit
-  // files on eight different shards. Split families are checked separately:
-  // their parent no longer carries the whole-file cost on one worker.
-  const durations = require('./ci-file-durations.json');
   const splitParents = new Set(files.map(f => splitParent(f)).filter(Boolean));
-  const expensive = Object.keys(durations)
-    .filter(f => files.includes(f) && !splitParent(f) && !splitParents.has(f))
-    .sort((x, y) => durations[y] - durations[x])
-    .slice(0, 8);
-  assert.equal(expensive.length, 8);
-  assert.equal(new Set(expensive.map(f => shards.findIndex(s => s.files.includes(f)))).size, expensive.length, expensive.join(', '));
-  for (const family of ['autoland', 'commands-6', 'first-minute', 'held-autosweep', 'mission-status', 'task-ready-work-root']) {
-    const parts = files.filter(f => new RegExp(`(^|/)${family}(?:\\.part-\\d+)?\\.test\\.js$`).test(f));
-    assert.equal(parts.length, 8);
-    assert.equal(new Set(parts.map(f => shards.findIndex(s => s.files.includes(f)))).size, 8, parts.join(', '));
+  assert.ok(splitParents.size >= 6);
+  for (const parent of splitParents) {
+    const parts = files.filter(f => f === parent || splitParent(f) === parent);
+    assert.equal(new Set(parts.map(f => shards.findIndex(s => s.files.includes(f)))).size, parts.length, parts.join(', '));
+    // One missing or misnumbered part would drop its share of the tests.
+    const total = parts.length;
+    const own = fs.readFileSync(path.join(__dirname, '..', parent), 'utf8');
+    assert.ok(own.includes(`.splitTests('1/${total}'`), `${parent} has ${total} files`);
+    for (let i = 2; i <= total; i++) {
+      const file = parent.replace(/\.test\.([cm]?[jt]s)$/, `.part-${i}.test.$1`);
+      assert.ok(fs.readFileSync(path.join(__dirname, '..', file), 'utf8').includes(`runPart('../${path.basename(parent)}', '${i}/${total}')`), file);
+    }
   }
+});
+
+test('parts with their own recorded costs use them and the parent carries the rest', () => {
+  const files = ['test/big.test.js', 'test/big.part-2.test.js', 'test/big.part-3.test.js'];
+  const weights = { 'test/big.test.js': 9000, 'test/big.part-2.test.js': 2000, 'test/big.part-3.test.js': 1000 };
+  const costs = (w) => Object.fromEntries(assign(files, 3, w, { split: true }).map(s => [s.files[0], s.milliseconds]));
+  assert.deepEqual(costs(weights), { 'test/big.test.js': 6000, 'test/big.part-2.test.js': 2000, 'test/big.part-3.test.js': 1000 });
+  // One part without a record: the file is shared out evenly, as before.
+  delete weights['test/big.part-3.test.js'];
+  assert.deepEqual(costs(weights), { 'test/big.test.js': 3000, 'test/big.part-2.test.js': 3000, 'test/big.part-3.test.js': 3000 });
+});
+
+test('a split file runs every test and describe block in exactly one part', (t) => {
+  const root = fixture(t);
+  write(root, 'helper.cjs', fs.readFileSync(path.join(__dirname, 'helpers/test-part.js')));
+  write(root, 'test/big.test.js', `
+const test = require('../helper.cjs').splitTests('1/3', { first: /shared/ });
+const ran = (name) => () => console.log('ran ' + name);
+test('one', ran('one'));
+test('shared a', ran('shared a'));
+test.describe('group', () => { test('inside a', ran('inside a')); test('inside shared b', ran('inside shared b')); });
+test('two', ran('two'));
+test('shared c', ran('shared c'));
+test.suite('group two', () => { test('inside c', ran('inside c')); });
+`);
+  const seen = [];
+  const env = { ...process.env, ATRIS_TEST_SPLIT: '1' };
+  delete env.NODE_TEST_CONTEXT;
+  for (let i = 1; i <= 3; i++) {
+    if (i > 1) write(root, `test/big.part-${i}.test.js`, `require('../helper.cjs').runPart('./test/big.test.js', '${i}/3');\n`);
+    const run = spawnSync(process.execPath, [i === 1 ? 'test/big.test.js' : `test/big.part-${i}.test.js`], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    seen.push([...run.stdout.matchAll(/^(?:# )?ran (.*)$/gm)].map(m => m[1]));
+  }
+  assert.deepEqual(seen, [['shared a', 'shared c'], ['one', 'two'], ['inside a', 'inside shared b', 'inside c']]);
 });
 
 test('unsplit groups count a split parent at its whole-file cost', () => {
