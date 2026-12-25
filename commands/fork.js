@@ -83,12 +83,21 @@ async function forkAtris() {
   }, null, 2));
 
   // Write all template files to disk
-  let written = 0;
-  console.log('');
+  // Check every path before writing any, so a refused template leaves no files.
+  const writes = [];
   for (const file of files) {
     if (!file.path || file.content === null || file.content === undefined) continue;
     const relPath = file.path.replace(/^\//, '');
-    const filePath = path.join(targetDir, relPath);
+    const filePath = path.resolve(targetDir, relPath);
+    if (!filePath.startsWith(targetDir + path.sep)) {
+      console.error(`\n  Template "${template}" has a file path outside the new folder. No template files were written.`);
+      process.exit(1);
+    }
+    writes.push({ file, relPath, filePath });
+  }
+  let written = 0;
+  console.log('');
+  for (const { file, relPath, filePath } of writes) {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, file.content);
     console.log(`  + ${relPath}`);
