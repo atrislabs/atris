@@ -108,6 +108,14 @@ test('atris clean --dry-run --json and default clean report categorized git dirt
   assert.match(textClean.stdout, /atris clean --apply/);
   assert.equal(fs.existsSync(path.join(dir, 'backend/services/trace_capture.py')), true);
   assert.equal(fs.existsSync(path.join(dir, 'synth.html')), true);
+
+  // A claim in the task store counts as stale: TODO.md shows no claim date.
+  runCli(['task', 'new', 'old job'], dir, home);
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(home, '.atris', 'tasks.db'));
+  db.prepare("UPDATE tasks SET status = 'claimed', claimed_by = 'ana', claimed_at = ?").run(Date.now() - 5 * 86400000);
+  db.close();
+  assert.match(runCli(['clean'], dir, home).stdout, /1 stale task .*\n.*old job/);
 });
 
 test('atris clean --apply --json vaults dirty files, cleans tree to remaining_dirty: 0, writes catalog, and restores via CLI', (t) => {

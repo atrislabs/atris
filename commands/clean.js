@@ -232,7 +232,7 @@ function cleanAtris(options = {}) {
   results.vault = vaultOutcome;
 
   // 1. Check for stale tasks in TODO.md
-  const staleTasks = findStaleTasks(atrisDir);
+  const staleTasks = [...findStaleTasks(atrisDir), ...staleClaimedTasks(atrisDir)];
   results.staleTasks = staleTasks;
 
   // 2. Find and HEAL broken MAP.md references
@@ -636,6 +636,19 @@ function findStaleTasks(atrisDir) {
   }
 
   return staleTasks;
+}
+
+// The same rule for tasks kept in the task store. TODO.md is a drawing of that
+// store and shows no claim dates, so it cannot answer this.
+function staleClaimedTasks(atrisDir, now = Date.now()) {
+  try {
+    const taskDb = require('../lib/task-db');
+    if (!fs.existsSync(taskDb.getDbPath())) return [];
+    const workspaceRoot = taskDb.workspaceRoot(path.dirname(path.resolve(atrisDir)));
+    return taskDb.listTasks(taskDb.open(), { workspaceRoot, status: 'claimed' })
+      .map((row) => ({ title: row.title, claimed: row.claimed_by, daysSinceClaim: Math.floor((now - row.claimed_at) / 86400000) }))
+      .filter((task) => task.daysSinceClaim > 3);
+  } catch { return []; }
 }
 
 /**
