@@ -50,7 +50,7 @@ h1 { font-size: 34px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015
 .tabs button { min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--ink-2); font-size: 15px; font-weight: 500; white-space: nowrap; }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); }
-.tabs span { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 400; }
+.tabs span { margin-left: 2px; font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 400; }
 
 /* Lines and words start where the title starts. Only the shade of a row
    reaches 14px further out. */
@@ -336,7 +336,7 @@ const VIEWS = {
       cells: [
         td('wide', r.what),
         td('state', tag(r.state, r.on && 'good'), r.say && el('small', { text: r.say })),
-        td('wide', r.act ? button(`act ${r.id}`, r.act.label, (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return sentence(`${now.name}: ${now.state.toLowerCase()}. ${now.say}`.trim()); })) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, 'Copied. Paste it into the Terminal app and press enter.')) : ''),
+        td('wide', r.act ? button(`act ${r.id}`, r.act.label, (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return sentence(`${now.name}: ${now.state.toLowerCase()}. ${now.say}`.trim()); })) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say)) : ''),
       ],
     })));
   },
@@ -384,7 +384,7 @@ function draw() {
   $('when').textContent = whenLine();
   $('again').hidden = !data.folders.length;
   const size = { todo: data.todo.length, folders: data.folders.length };
-  $('tabs').replaceChildren(...Object.keys(NAMES).filter((k) => k !== 'network' || data.network).map((k) => el('button', { type: 'button', role: 'tab', id: `tab-${k}`, 'data-k': `tab ${k}`, 'aria-selected': String(k === view), 'aria-controls': 'view', tabindex: k === view ? '0' : '-1', on: () => { view = k; draw(); } }, NAMES[k], size[k] ? el('span', { class: k === 'todo' ? '' : 'less', text: size[k] }) : null)));
+  $('tabs').replaceChildren(...Object.keys(NAMES).filter((k) => k !== 'network' || data.network).map((k) => el('button', { type: 'button', role: 'tab', id: `tab-${k}`, 'data-k': `tab ${k}`, 'aria-selected': String(k === view), 'aria-controls': 'view', tabindex: k === view ? '0' : '-1', on: () => { view = k; draw(); } }, NAMES[k], size[k] ? el('span', { class: k === 'todo' ? '' : 'less', text: ` ${size[k]}` }) : null)));
   $('view').setAttribute('aria-labelledby', `tab-${view}`);
   $('view').replaceChildren(...VIEWS[view]().filter(Boolean));
   // The button that was pressed may be gone with its row.
