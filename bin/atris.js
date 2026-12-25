@@ -17,6 +17,8 @@ process.on('unhandledRejection', (err) => {
   }
 }
 
+require('../lib/compile-cache').useCompileCache();
+
 // Boot hooks must answer before general startup loads or prints anything.
 if (process.argv[2] === 'boot') {
   require('../lib/boot-hook').runBootCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });

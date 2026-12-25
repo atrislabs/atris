@@ -40,9 +40,9 @@ function refExists(root, ref) {
   return runGit(['rev-parse', '--verify', '--quiet', ref], { cwd: root, check: false }).status === 0;
 }
 
-function baseBranch(root, override = '') {
+function baseBranch(root, override = '', { localFirst = false } = {}) {
   if (override && refExists(root, override)) return override;
-  const mainline = defaultMainlineBase(root);
+  const mainline = defaultMainlineBase(root, { localFirst });
   if (mainline !== 'HEAD') return mainline;
   for (const candidate of ['main', 'master']) {
     if (refExists(root, candidate)) return candidate;
@@ -338,7 +338,10 @@ function resolveSha(root, ref) {
 //   active, has unlanded commits, younger than TTL
 //   due, has unlanded commits, older than TTL; --reap collects it
 function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base: baseOverride = '', now = Date.now(), light = false } = {}) {
-  const base = baseBranch(root, baseOverride);
+  // The light board is the count on the start screen. Every agent session
+  // prints it, so it trusts the saved main branch name instead of asking the
+  // remote over the network.
+  const base = baseBranch(root, baseOverride, { localFirst: light });
   if (!base) throw noBaseError(root);
 
   const branches = [];
