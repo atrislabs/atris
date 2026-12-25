@@ -47,6 +47,7 @@ Commands:
 
 Options:
   --json                 Print machine-readable output
+  --dry-run              tick/run: say what would run, start and save nothing
   --no-claude            Do not spawn Claude-backed mission work
   --no-verify            Skip verifier command
   --verify "<cmd>"       Verifier for changed-work ticks (default: npm test if package.json exists, else none)
@@ -81,10 +82,11 @@ function emit(obj, asJson) {
 
 // --- engine: run one mission-run-due tick via the real CLI ---
 
-function runMissionEngine(root, { noClaude = false, timeoutMs = 600000 } = {}) {
+function runMissionEngine(root, { noClaude = false, dryRun = false, timeoutMs = 600000 } = {}) {
   const cliPath = path.join(__dirname, '..', 'bin', 'atris.js');
   const args = ['mission', 'run', '--due', '--max-ticks', '1', '--complete-on-pass', '--json'];
   if (noClaude) args.push('--no-claude');
+  if (dryRun) args.push('--dry-run');
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd: root,
     encoding: 'utf8',
@@ -135,9 +137,9 @@ function runAutopilotTick(root, { timeoutMs = 600000 } = {}) {
 // (atris campaign tick). A campaign mission can outlast a mission tick, so it gets
 // up to 50 minutes; the campaign run lock keeps two drivers off one campaign.
 const CAMPAIGN_TICK_MS = 50 * 60 * 1000;
-function runCampaignEngine(root, { timeoutMs = CAMPAIGN_TICK_MS } = {}) {
+function runCampaignEngine(root, { dryRun = false, timeoutMs = CAMPAIGN_TICK_MS } = {}) {
   const cliPath = path.join(__dirname, '..', 'bin', 'atris.js');
-  const result = spawnSync(process.execPath, [cliPath, 'campaign', 'tick', '--json'], {
+  const result = spawnSync(process.execPath, [cliPath, 'campaign', 'tick', '--json', ...(dryRun ? ['--dry-run'] : [])], {
     cwd: root,
     encoding: 'utf8',
     timeout: timeoutMs,
@@ -174,6 +176,22 @@ function runEngine(root, { noClaude = false, autopilotFallback = true, campaigns
     return { ...ap, fell_back_from: 'no_due_mission' };
   }
   return mission;
+}
+
+// Same choice as runEngine, asked read-only: what would this tick work on?
+function previewEngine(root, { noClaude, autopilotFallback, campaigns }) {
+  if (campaigns && !noClaude) {
+    const campaign = runCampaignEngine(root, { dryRun: true });
+    if (!campaign.ok) return { actor: campaign.actor, ok: false, what: campaign.stderr.trim() || 'campaigns could not be read' };
+    if (!campaign.idle) return { actor: campaign.actor, ok: true, what: `push campaign ${campaign.payload.picked}` };
+  }
+  const { payload, ...mission } = runMissionEngine(root, { noClaude, dryRun: true });
+  if (!mission.ok) return { actor: mission.actor, ok: false, what: mission.stderr.trim() || 'missions could not be read' };
+  if (payload.mission) return { actor: mission.actor, ok: true, what: `run mission ${payload.mission.id}: ${payload.mission.objective}` };
+  if (pulse.shouldFallbackToAutopilot({ missionReason: mission.reason, autopilotFallback, noClaude })) {
+    return { actor: 'autopilot', ok: true, what: 'let autopilot pick or write a goal, since no mission is due' };
+  }
+  return { actor: 'none', ok: true, what: 'do nothing, since no mission is due' };
 }
 
 function gitChangedFiles(root) {
@@ -246,6 +264,13 @@ function tickCommand(args, root = process.cwd()) {
   const noClaude = hasFlag(args, '--no-claude');
   const noVerify = hasFlag(args, '--no-verify');
   const verifyCmd = noVerify ? null : readFollowingFlag(args, '--verify', pulse.defaultVerifyCmd(root));
+  const engineOptions = { noClaude, autopilotFallback: !hasFlag(args, '--no-autopilot'), campaigns: !hasFlag(args, '--no-campaigns') };
+  if (hasFlag(args, '--dry-run')) {
+    const { ok, actor, what } = previewEngine(root, engineOptions);
+    if (!ok) process.exitCode = 1;
+    if (!asJson) process.stdout.write(ok ? `pulse dry run: would ${what}. Nothing was started or saved.\n` : `pulse dry run failed: ${what}\n`);
+    return emit({ ok, action: 'pulse_tick', dry_run: true, actor, what, verify_cmd: verifyCmd }, asJson);
+  }
   const startedAt = Date.now();
 
   // Detect a previous tick that died mid-run before we take the lock.
@@ -321,7 +346,7 @@ function tickCommand(args, root = process.cwd()) {
     // filesystem snapshot when git is absent.
     const isRepo = fs.existsSync(path.join(root, '.git'));
     const before = isRepo ? gitSnapshot(root) : pulse.fsSnapshot(root);
-    engine = runEngine(root, { noClaude, autopilotFallback: !hasFlag(args, '--no-autopilot'), campaigns: !hasFlag(args, '--no-campaigns') });
+    engine = runEngine(root, engineOptions);
     const after = isRepo ? gitSnapshot(root) : pulse.fsSnapshot(root);
     // This tick's ACTUAL contribution: files it newly dirtied, or a new commit.
     // Pre-existing dirt is excluded so reward isn't re-credited every tick.
