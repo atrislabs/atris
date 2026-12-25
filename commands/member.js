@@ -8417,6 +8417,32 @@ function memberLoopTimingPlan(name, args, { execute, confirmed }) {
   return { ticksFlag, hourly, forever, intervalMs, durationMs, ticks, runId, startedAt, ttlMs };
 }
 
+// Loop phase: --dry-run says what the loop would do and touches nothing.
+function memberLoopDryRun(name, plan, { asJson, aliveMode, execute }) {
+  const { goal } = memberGoalPlaneStatus(name);
+  const mission = memberLiveMission(name, memberRunMissionMap());
+  const payload = {
+    ok: true,
+    action: aliveMode ? 'alive' : 'loop',
+    dry_run: true,
+    member: name,
+    mode: execute ? 'execute' : 'plan',
+    forever: plan.forever,
+    ticks: plan.forever ? null : plan.ticks,
+    interval_ms: plan.intervalMs,
+    goal: goal || null,
+    mission_id: mission?.id || null,
+  };
+  const every = `${plan.intervalMs / 1000}s apart`;
+  printJsonOrText(payload, [
+    `Dry run: ${name} would ${execute ? 'work' : 'plan, without doing the work,'} for ${plan.forever ? `ticks ${every} until stopped` : `${plan.ticks} tick${plan.ticks === 1 ? '' : `s ${every}`}`}.`,
+    `Goal: ${goal?.title || 'none yet'}`,
+    `Mission: ${mission?.objective || 'none running'}`,
+    'Nothing was started or saved.',
+  ], asJson);
+  return payload;
+}
+
 // Loop phase: refuse to execute without the autonomy confirmation, with a receipt saying why.
 function memberLoopRefuseUnconfirmed(name, paths, { asJson, startedAt }) {
   const receiptPath = writeMemberLoopReceipt(name, {
@@ -8744,6 +8770,10 @@ async function memberLoop(name, ...args) {
   const autoAcceptLimit = Math.max(1, Math.floor(Number(readNumberFlag(args, '--auto-accept-limit', 8))));
   const sharedCheckout = hasFlag(args, '--shared-checkout');
   const options = { asJson, aliveMode, execute, confirmed, force, agent, model, operateMaxWall, autoAcceptLimit, sharedCheckout };
+  const setupOnly = ['--install', '--uninstall', '--status', '--stop'].some((flag) => hasFlag(args, flag));
+  if (hasFlag(args, '--dry-run') && !setupOnly) {
+    return memberLoopDryRun(name, memberLoopTimingPlan(name, args, { execute, confirmed }), options);
+  }
   const paths = memberLoopPaths(name);
   fs.mkdirSync(paths.stateDir, { recursive: true });
 
@@ -11851,6 +11881,7 @@ async function memberCommand(subcommand, ...args) {
       console.log('  atris member alive --all --install --hourly --forever --dry-run');
       console.log('  atris member alive growth --minutes 480 --interval 900 --execute --confirm-autonomy-policy --json');
       console.log('  atris member loop growth --ticks 2 --interval 0 --json');
+      console.log('  atris member alive growth --execute --confirm-autonomy-policy --dry-run   (says what would run, starts nothing)');
       console.log('  atris member tick growth --json');
       console.log('  atris member status growth');
       console.log('  atris member status --all');

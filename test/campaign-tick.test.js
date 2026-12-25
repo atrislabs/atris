@@ -95,6 +95,8 @@ test('tick takes turns: the next tick pushes a campaign that has not had a turn 
   clock = 2000;
   const two = await run(store, home, ['tick', '--max-steps', '1'], deps());
   assert.match(two.out, /advancing cmp-second/, 'the campaign listed first must not starve the second');
+  const preview = await run(store, home, ['tick', '--dry-run'], deps());
+  assert.match(preview.out, /would advance cmp-first/, 'a dry run names the pick without spending its turn');
   clock = 3000;
   const three = await run(store, home, ['tick', '--max-steps', '1'], deps());
   assert.match(three.out, /advancing cmp-first/, 'turns come back around');
