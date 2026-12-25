@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const { changedFiles } = require('./ci-quick-check');
-const { assign } = require('./ci-test-shard');
+const { assign, discover, withParts } = require('./ci-test-shard');
 const weights = require('../test/ci-file-durations.json');
 
 const sha = /^[0-9a-f]{40}$/;
@@ -11,6 +11,9 @@ const groupBudgetMs = 30000;
 // The complete suite: enough machines that the longest single test sets the
 // pace, not the queue of files behind it.
 const fullGroups = 20;
+// The quick pull request screen, and the most a focused selection may use.
+const quickGroups = 6;
+const mostSelectedGroups = 20;
 
 function comparisonBase(root, eventName, event, env = process.env) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -52,14 +55,14 @@ function comparisonBase(root, eventName, event, env = process.env) {
 function buildMatrix(selection, eventName, durations = weights) {
   if (selection.full) {
     const mode = eventName === 'pull_request' ? 'quick' : 'full';
-    const count = mode === 'quick' ? 3 : fullGroups;
+    const count = mode === 'quick' ? quickGroups : fullGroups;
     return { mode, matrix: { include: Array.from({ length: count }, (_, i) => ({ group: `${i + 1}/${count}`, files: [] })) } };
   }
   const files = [...new Set(selection.files)];
   if (!files.length) throw new Error('no tests selected');
   const totalMs = files.reduce((sum, file) => sum + (durations[file] > 0 ? durations[file] : 1000), 0);
-  const count = Math.min(8, files.length, Math.ceil(totalMs / groupBudgetMs));
-  const include = assign(files, count, durations).map((shard, i) => ({ group: `${i + 1}/${count}`, files: shard.files }));
+  const count = Math.min(mostSelectedGroups, files.length, Math.ceil(totalMs / groupBudgetMs));
+  const include = assign(files, count, durations, { split: true }).map((shard, i) => ({ group: `${i + 1}/${count}`, files: shard.files }));
   return { mode: 'selected', matrix: { include } };
 }
 
@@ -77,6 +80,8 @@ function main() {
       selection.reason = `could not prove the comparison base: ${err.message.split('\n')[0]}`;
     }
     if (base) selection = require('./ci-impact-check').plan(root, changedFiles(root, base));
+    // Big suites run as their part files, so no machine gets a whole one.
+    if (!selection.full) selection.files = withParts(selection.files, discover(root));
   }
   // The quick PR fallback needs a verified comparison base. An unreadable
   // base always runs the full suite.
@@ -87,4 +92,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { comparisonBase, buildMatrix, fullGroups };
+module.exports = { comparisonBase, buildMatrix, fullGroups, quickGroups };

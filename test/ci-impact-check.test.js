@@ -123,3 +123,27 @@ test('the real group compares its combined head to the base across two pull requ
   assert.match(broken.text, /Cannot find module.*lib\/alpha/i);
   assert.notEqual(runQueue(root, 'missing-base-ref').status, 0);
 });
+
+test('a focused selection hands out split files as their parts and every case runs once', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-split-selection-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  write(root, 'test/helpers/test-part.js', fs.readFileSync(path.join(__dirname, 'helpers/test-part.js'), 'utf8'));
+  write(root, 'test/big.test.js', "const test = require('./helpers/test-part').splitTests('1/3');\nfor (let i = 0; i < 5; i++) test(`case ${i}`, () => require('node:fs').appendFileSync('ran.txt', `${i}\\n`));\n");
+  for (const i of [2, 3]) write(root, `test/big.part-${i}.test.js`, `require('./helpers/test-part').runPart('../big.test.js', '${i}/3');\n`);
+  const { discover, withParts } = require('../scripts/ci-test-shard');
+  const { buildMatrix } = require('../scripts/ci-test-plan');
+  const files = withParts(['test/big.test.js'], discover(root));
+  assert.equal(files.length, 3);
+  const { matrix } = buildMatrix({ full: false, files }, 'pull_request', { 'test/big.test.js': 90000 });
+  assert.equal(matrix.include.length, 3);
+  // The workflow is the one caller that hands out parts, so it must ask for the split.
+  const workflow = fs.readFileSync(path.join(__dirname, '../.github/workflows/ci.yml'), 'utf8');
+  const script = /selected\) node -e '([^']+)'/.exec(workflow)[1].replace('./scripts/ci-impact-check', path.join(__dirname, '../scripts/ci-impact-check'));
+  for (const row of matrix.include) {
+    const env = { ...process.env, FILES: JSON.stringify(row.files) };
+    delete env.NODE_TEST_CONTEXT;
+    const run = spawnSync(process.execPath, ['-e', script], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  }
+  assert.deepEqual(fs.readFileSync(path.join(root, 'ran.txt'), 'utf8').trim().split('\n').sort(), ['0', '1', '2', '3', '4']);
+});
