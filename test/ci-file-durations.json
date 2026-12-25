@@ -683,7 +683,7 @@
   "test/gm-phone-motion.part-8.test.js": 20000,
   "test/gm-phone-motion.part-9.test.js": 14579,
   "test/gm-phone-motion.test.js": 186000,
-  "test/gm-phone-session.test.js": 60397,
+  "test/gm-phone-session.test.js": 40000,
   "test/gm-phone.part-2.test.js": 22587,
   "test/gm-phone.part-3.test.js": 39372,
   "test/gm-phone.part-4.test.js": 28183,
