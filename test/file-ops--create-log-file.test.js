@@ -77,6 +77,10 @@ test('carries In Progress, Backlog, and Inbox items forward from the previous da
   assert.match(content, /## In Progress 🔄\n\n- \*\*T12:\*\* ship the thing\n\n---/);
   assert.match(content, /## Backlog\n\n- backlog item one\n\n---/);
   assert.match(content, /## Inbox\n\n- \*\*I3:\*\* inbox idea\n/);
+
+  // Also after days with no journal, such as a weekend.
+  createLogFile(logFile, '2026-03-13');
+  assert.match(fs.readFileSync(logFile, 'utf8'), /- \*\*I3:\*\* inbox idea\n/);
 });
 
 test('writes an empty template when the previous log exists but has no carry sections', (t) => {
