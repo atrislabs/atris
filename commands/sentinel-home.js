@@ -28,7 +28,8 @@ const HELP = {
   it reads the files in it and tells you in plain words what is dangerous
   and what to do. then it checks again every day. it changes nothing and
   needs no AI. your files stay on this computer. for an app, the names of
-  its outside parts are looked up in a public list of known holes.
+  its outside parts are looked up in a public list of known holes. parts of
+  your own, from a private registry, git or a folder, are left out.
 
     atris sentinel protect ~/Documents        this folder, or name several
     atris sentinel protect                    the folder you are in

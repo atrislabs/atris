@@ -168,7 +168,7 @@ function holdForBranch(branch) {
 async function runWatchCheck(root, { upload = true, deps = {} } = {}) {
   const watch = require('../lib/sentinel-watch');
   const events = require('../lib/sentinel-events');
-  const result = await watch.runWatch(root, { base: deps.osvBase || process.env.ATRIS_OSV_BASE || watch.OSV_BASE, ...(deps.request ? { request: deps.request } : {}), ...(deps.maxLockfileBytes ? { maxBytes: deps.maxLockfileBytes } : {}) });
+  const result = await watch.runWatch(root, { base: deps.osvBase || process.env.ATRIS_OSV_BASE || watch.OSV_BASE, ...(deps.homeDir ? { homeDir: deps.homeDir } : {}), ...(deps.env ? { env: deps.env } : {}), ...(deps.request ? { request: deps.request } : {}), ...(deps.maxLockfileBytes ? { maxBytes: deps.maxLockfileBytes } : {}) });
   const evs = watch.toEvents(result, { repo: deps.repo });
   let branch = null;
   try { branch = watch.branchState(root, { run: deps.run }); } catch { branch = { git: true, onDefault: false, liveFingerprints: null }; }
@@ -183,10 +183,13 @@ async function runWatchCheck(root, { upload = true, deps = {} } = {}) {
       // complete scan.
       const read = new Set(result.lockfiles.map((l) => l.file));
       const branchHold = holdForBranch(branch);
-      const why = { unread: 0, branch: 0 };
+      const own = new Set(result.leftOut.map((p) => events.fingerprint('threat', p.ecosystem, p.name, p.version)));
+      const why = { unread: 0, branch: 0, own: 0 };
       // Locations not read this run are kept by reportFindings itself. Here:
-      // an old record with no lockfile list plus the branch rule.
+      // a part that was left out, an old record with no lockfile list, and the
+      // branch rule.
       const hold = (fp, prev) => {
+        if (own.has(fp)) { why.own += 1; return true; }
         const lfs = prev && Array.isArray(prev.lockfiles) && prev.lockfiles.length ? prev.lockfiles : null;
         if (!lfs && result.incomplete) { why.unread += 1; return true; }
         if (branchHold && branchHold(fp)) { why.branch += 1; return true; }
@@ -195,6 +198,7 @@ async function runWatchCheck(root, { upload = true, deps = {} } = {}) {
       res = await events.reportFindings(root, 'threat', evs, { token: upload ? tokenFor(deps) : '', base: deps.base, env: deps.env || process.env, upload, hold, meta: watch.lockfilesByFingerprint(result), read });
       res.heldUnread = why.unread + (res.heldLocations || 0);
       res.heldBranch = why.branch;
+      res.heldOwn = why.own;
     } catch (e) { res = { ok: false, reason: e.message }; }
   }
   const record = addToRecord(root, (rec, o) => rec.entryFromWatch(root, result, { ...o, branch }), deps);
@@ -205,6 +209,8 @@ function heldLines(upload, branch) {
   const L = [];
   const u = (upload && upload.heldUnread) || 0;
   const b = (upload && upload.heldBranch) || 0;
+  const o = (upload && upload.heldOwn) || 0;
+  if (o) L.push(`  ${o} earlier threat${o === 1 ? ' is about a part that was' : 's are about parts that were'} left out this time. ${o === 1 ? 'it stays' : 'they stay'} open on your dashboard`);
   if (u) L.push(`  ${u} earlier threat${u === 1 ? ' was' : 's were'} in a lockfile this check did not read. ${u === 1 ? 'it stays' : 'they stay'} open on your dashboard`);
   if (b) {
     const target = (branch && branch.defaultBranch) || 'the default branch';
@@ -238,7 +244,7 @@ async function watchCommand(argv, deps = {}) {
     try { fix = watch.applyFix(root, result, { run: deps.run, allowMajor: Boolean(opts.allowMajor) }); } catch (e) { fix = { ok: false, reason: String(e.message || e).split('\n')[0] }; }
   }
   if (opts.json) {
-    console.log(JSON.stringify({ ok: !result.offline && !result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'), checked: !result.offline, ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
+    console.log(JSON.stringify({ ok: result.checked && !result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'), ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
   } else {
     console.log(watch.renderReport(result));
     if (upload.skipped !== 'offline') sayUpload(upload, 'threat');
@@ -263,8 +269,8 @@ async function watchCommand(argv, deps = {}) {
     console.log('');
   }
   if (fix && !fix.ok) return 1;
-  // 3: the check could not run, so it is neither a pass nor a finding.
-  if (result.offline) return 3;
+  // 3: nothing was compared, so it is neither a pass nor a finding.
+  if (!result.checked) return 3;
   return result.affected.some((a) => a.severity === 'critical' || a.severity === 'high') ? 1 : 0;
 }
 
