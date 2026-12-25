@@ -278,7 +278,7 @@ test('over http: malformed phone requests return 4xx and leave the session alive
       assert.equal(await raw(target), 400);
     }
     for (const body of ['{', 'null', '[]', '"x"']) assert.equal(await raw('/action', body), 400);
-    assert.equal(await raw('/action', JSON.stringify({ padding: 'x'.repeat(5000) })), 413);
+    assert.equal(await raw('/action', JSON.stringify({ padding: 'x'.repeat(20000) })), 413);
     assert.equal((await h.call('GET', '/state')).status, 200);
     assert.equal((await h.call('GET', '/state?label=%23%5C')).status, 200);
     assert.equal(h.ran.length, 0);
@@ -458,17 +458,17 @@ test('over http: an empty queue tap gets a question card at once; its answer goe
     assert.equal(q.kind, 'question');
     assert.equal(q.options.length, 3);
     // two parts: the question, and what is going on with why the answer matters
-    assert.equal(q.title, 'what matters most for this project this month?');
+    assert.equal(q.title, 'what one move would make today a breakthrough?');
     assert.equal(q.body, 'installs dropped to 1,511 last week, down from 1,640.');
     // same token, origin, and json checks as every other post
-    assert.equal((await post({ card_id: q.id, option_id: 'money' }, { token: 'nope' })).status, 403);
-    assert.equal((await post({ card_id: q.id, option_id: 'money' }, { origin: 'http://evil.example' })).status, 403);
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' }, { token: 'nope' })).status, 403);
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' }, { origin: 'http://evil.example' })).status, 403);
     assert.equal((await post({ card_id: q.id, option_id: 'nope' })).json.reason, 'bad_option');
-    const answered = await post({ card_id: q.id, option_id: 'money' });
+    const answered = await post({ card_id: q.id, option_id: 'unblock' });
     assert.equal(answered.status, 200);
     assert.notEqual(answered.json.card.id, q.id, 'the answer is the next card');
-    assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(ledgerFile)), root).focus.label, 'making money from it');
-    assert.equal((await post({ card_id: q.id, option_id: 'money' })).json.reason, 'gone', 'that card is gone now');
+    assert.equal(gmBet.readFocus(gmBet.focusPath(path.dirname(ledgerFile)), root).coo_open.label, 'unblock what is stuck');
+    assert.equal((await post({ card_id: q.id, option_id: 'unblock' })).json.reason, 'gone', 'that card is gone now');
     assert.equal(calls.length, 1, 'still the one generation in the background');
   } finally {
     await h.close();
@@ -516,7 +516,7 @@ test('page: one renderer: draw(card) is the only place a card is drawn, and ever
   assert.match(script, /var rest = card\.options\.filter\(function \(o\) \{ return !o\.cell && flips\.indexOf\(o\) < 0; \}\);\n\s+var quiet = function \(o\) \{ return !o\.style \|\| o\.style === 'quiet'; \};/);
   // a deck card's previous and next are the card's own options too, drawn at the top beside its place
   assert.match(script, /var flips = card\.count \? card\.options\.filter\(function \(o\) \{ return o\.action === 'flip' && !o\.cell; \}\) : \[\];/);
-  assert.match(script, /if \(card\.input\) b\.appendChild\(inputLine\(card\.input\)\);/);
+  assert.match(script, /if \(card\.input\) b\.appendChild\(inputLine\(card\.input, card\)\);/);
   // an idea in a choice: a big title and one plain line of why
   assert.match(script, /btn\.appendChild\(el\('span', 't', o\.label\)\);\n\s+if \(o\.detail\) btn\.appendChild\(el\('span', 'w', o\.detail\)\);/);
   assert.match(html, /\.option \.t \{[^}]*font-size: 20px;/);
@@ -857,9 +857,9 @@ test('page: a card\'s box is its input: a quiet line that turns into the field i
   const html = phonePage('NONCE');
   const script = html.split('<script nonce="NONCE">')[1].split('</script>')[0];
   assert.match(script, /var open = wrap\.appendChild\(el\('button', 'quiet', input\.label \|\| 'or say something'\)\);/);
-  assert.match(script, /typeHere\(open, input\.placeholder \|\| 'say something', input\.max \|\| 280, function \(text, field\) \{ send\(field, \{ text: text \}, null\); \}\);/);
+  assert.match(script, /typeHere\(open, input\.placeholder \|\| 'say something', input\.max \|\| 2000, function \(text, field\) \{ send\(field, \{ text: text \}, null\); \}\);/);
   // an option that takes words (something else) turns into the field the same way
-  assert.match(script, /if \(o\.type\) \{ typeHere\(btn, o\.type\.placeholder \|\| o\.label, o\.type\.max \|\| 280, function \(text, field\) \{ send\(field, \{ option_id: o\.id, text: text \}, o\); \}\); return; \}/);
+  assert.match(script, /if \(o\.type\) \{ typeHere\(btn, o\.type\.placeholder \|\| o\.label, o\.type\.max \|\| 2000, function \(text, field\) \{ send\(field, \{ option_id: o\.id, text: text \}, o\); \}\); return; \}/);
   // the field takes the tapped button's own height to the subpixel, so nothing under it moves
   assert.match(script, /field\.style\.height = btn\.getBoundingClientRect\(\)\.height \+ 'px';/);
   // the same words carry the same id on every try, so a retry never sends twice
@@ -889,7 +889,7 @@ test('over http: say something goes through the same token and json checks', asy
     const shown = (await post({ orb: true })).json.card;
     assert.equal((await post({ card_id: shown.id, text: 'hi' }, { token: 'nope' })).status, 403);
     assert.equal((await post({ card_id: shown.id, text: 'hi' }, { origin: 'http://evil.example' })).status, 403);
-    assert.equal((await post({ card_id: shown.id, text: 'x'.repeat(281) })).json.reason, 'too_long');
+    assert.equal((await post({ card_id: shown.id, text: 'x'.repeat(2001) })).json.reason, 'too_long');
     assert.equal((await post({ card_id: shown.id, text: '  ' })).json.reason, 'empty');
     const ok = await post({ card_id: shown.id, text: 'more people using it, in schools' });
     assert.deepEqual([ok.status, ok.json.ack], [200, 'got it: more people using it, in schools.']);
@@ -1007,7 +1007,7 @@ test('page: only the orb, its cards, and the working count; big type and no plum
   // the old decision sheet is gone from the phone: no only-you link, no review asks, no target strip
   for (const gone of ['open-only', 'id="sheet"', 'only you', "'/state'", "'/action'", 'toast', 'oldest', 'target']) assert.equal(html.includes(gone), false, gone);
   // the footer: the working count, or the team when nothing runs, and the small need-you line while yeses wait
-  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><\/div>/);
+  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><button type="button" class="quiet" id="orb-model" title="model powering the orb" hidden><\/button><\/div>/);
   // no small text anywhere on the page
   const sizes = [...html.matchAll(/font-size: (\d+)px/g)].map(m => Number(m[1]));
   assert.ok(sizes.length > 3);
@@ -1074,7 +1074,7 @@ test('page: while the next card is on its way the dots keep moving; on the calm 
   assert.match(html, /body\.waiting \.bet \{ position: absolute;/);
   assert.match(html, /\.stage \{ transform-origin: 50% 0; transition: transform 0\.6s cubic-bezier\(0\.65, 0, 0\.35, 1\); \}/);
   // its box is open from the start and stays open, without taking the cursor
-  assert.match(script, /if \(box\(\)\.getAttribute\('data-kind'\) === 'wait'\) typeHere\(open, input\.placeholder \|\| 'add a note for this idea', input\.max \|\| 280, function \(text, field\) \{ sendNote\(field, text\); \}, true\);/);
+  assert.match(script, /if \(box\(\)\.getAttribute\('data-kind'\) === 'wait'\) typeHere\(open, input\.placeholder \|\| 'add a note for this idea', input\.max \|\| 2000, function \(text, field\) \{ sendNote\(field, text\); \}, true\);/);
   assert.match(script, /if \(stay \|\| input\.value\.trim\(\) \|\| field\.classList\.contains\('chosen'\) \|\| !field\.isConnected\) return;/);
   assert.match(script, /if \(stay\) return field;\n\s+dimOthers\(field\);\n\s+input\.focus\(\);/);
   // a note names the calm line and carries its own send id; the card stays, and only its live words change
@@ -1503,7 +1503,7 @@ test('browser: on the calm line the owner types, the idea lands and waits; words
     });
     // the one generic question is answered, so a tap with nothing ready is the calm line
     desk.next();
-    desk.answer({ choice: 'money' });
+    desk.answer({ choice: 'unblock' });
     assert.equal(desk.next().kind, 'wait');
     // the drafting that began before the answer stopped, and a fresh one knows it
     await new Promise(r => setImmediate(r));

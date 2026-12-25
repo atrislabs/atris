@@ -708,7 +708,7 @@ test('browser: a paste longer than the box holds says so under the card, and the
   const out = await trace.onPhone(desk, CHROME, async (p, send) => {
     await p.tap('#bet .sayline .quiet');
     await wait(200);
-    await send('Input.insertText', { text: 'a long note about the twelve schools. '.repeat(11) });
+    await send('Input.insertText', { text: 'a long note about the twelve schools. '.repeat(60) });
     await wait(100);
     const full = await p.run("({ length: document.querySelector('#bet .field input').value.length, note: document.querySelector('#bet .act .note').textContent })");
     for (let i = 0; i < 5; i++) await press(send, 'Backspace', 8);
@@ -717,8 +717,8 @@ test('browser: a paste longer than the box holds says so under the card, and the
     return { full, room };
   });
   const show = JSON.stringify(out, null, 1);
-  assert.deepEqual(out.full, { length: 280, note: 'that is as much as fits in the box.' }, show);
-  assert.deepEqual(out.room, { length: 275, note: '' }, show);
+  assert.deepEqual(out.full, { length: 2000, note: 'that is as much as fits in the box.' }, show);
+  assert.deepEqual(out.room, { length: 1995, note: '' }, show);
 });
 
 test('browser: a button looks pressed the moment it is pressed, and comes back when the press lifts away', { skip, timeout: 90000 }, async () => {
