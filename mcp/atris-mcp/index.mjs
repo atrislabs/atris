@@ -317,8 +317,9 @@ export function campaignArgs(name, args = {}) {
   return { error: `unknown tool: ${name}` };
 }
 
-// The programs a signal can stop, each with a promise for its end. They go with
-// this server, however it ends.
+// The programs a signal can stop, each with a promise for its end. They stop
+// when the client leaves and when this server is told to stop. Only a server
+// killed outright (SIGKILL) leaves one behind, and that one runs to its end.
 const running = new Map();
 
 // Every write from here is an agent's: the CLI never records it as a person.
@@ -377,7 +378,8 @@ export async function handleCampaignTool(name, args = {}) {
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 // Run through npx there is no `atris` to type in a terminal.
 const ATRIS = /[\\/]_npx[\\/]/.test(CLI) ? 'npx -y atris' : 'atris';
-// Claude Code refuses an answer over 25,000 tokens. Fifty findings are about 8,000.
+// Claude Code turns down an answer over 25,000 tokens. Fifty findings are about
+// 21,000 characters, which leaves room for long names.
 const PAGE = 50;
 
 const answer = (data, isError = false) => ({ content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], ...(isError ? { isError } : {}) });
