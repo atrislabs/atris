@@ -213,12 +213,32 @@ test('trusted publish workflow uses OIDC without npm token secrets', () => {
   assert.match(workflow, /npm ci/);
   assert.match(workflow, /Release gate/);
   assert.match(workflow, /node -c commands\/mission\.js/);
-  assert.match(workflow, /node --test test\/mission-status\.test\.js test\/check-command-regression\.test\.js test\/repo-shape\.test\.js/);
+  assert.match(workflow, /ATRIS_TEST_SPLIT=1 node --test test\/mission-status\.test\.js test\/mission-status\.part-\*\.test\.js test\/check-command-regression\.test\.js test\/repo-shape\.test\.js/);
   assert.match(workflow, /node scripts\/check-command-regression\.js/);
   assert.match(workflow, /npm run publish:release -- --dry-run/);
-  assert.match(workflow, /npm run publish:release/);
+  assert.match(workflow, /npm run publish:release -- --no-wait/);
   assert.match(workflow, /timeout-minutes:\s*15/);
   assert.match(workflow, /Block duplicate npm versions/);
   assert.doesNotMatch(workflow, /NODE_AUTH_TOKEN|NPM_TOKEN|NPM_CONFIG_TOKEN/);
 });
 
+
+test('the hosted release looks for the new version once instead of holding the job for two minutes', () => {
+  const originalStdoutWrite = process.stdout.write;
+  const run = (args) => {
+    let accepted = false, looks = 0, slept = 0;
+    process.stdout.write = () => true;
+    try {
+      const status = publishAtrisRelease(args, (cmd, [action, ...rest]) => {
+        if (action === 'publish') { accepted = true; assert.ok(!rest.includes('--no-wait')); return { status: 0, stdout: '+ atris@9.9.9' }; }
+        if (accepted) looks += 1;
+        return { status: 1, stderr: 'npm error code E404\n' };
+      }, { version: '9.9.9', verificationSleep: () => { slept += 1; } });
+      return { status, looks, slept };
+    } finally {
+      process.stdout.write = originalStdoutWrite;
+    }
+  };
+  assert.deepEqual(run(['--no-wait']), { status: 0, looks: 1, slept: 0 });
+  assert.deepEqual(run([]), { status: 0, looks: 9, slept: 8 });
+});

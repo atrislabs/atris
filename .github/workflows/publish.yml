@@ -13,9 +13,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    # a publish takes about 2 minutes, then reads the exact version back for
-    # 2 more. npm accepting the package is the finish line; showing it can take
-    # an hour (3.83.3 and 3.83.4 took 55 minutes), so that wait lives below.
+    # a publish takes about a minute. npm accepting the package is the finish
+    # line; showing it can take an hour (3.83.3 and 3.83.4 took 55 minutes),
+    # so that wait lives in the job below and never holds this one.
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -45,7 +45,9 @@ jobs:
           ATRIS_ALLOW_COMMAND_REMOVALS: "_start"
         run: |
           node -c commands/mission.js
-          node --test test/mission-status.test.js test/check-command-regression.test.js test/repo-shape.test.js
+          # The same tests as before. ATRIS_TEST_SPLIT shares mission-status over
+          # its part files, so they run side by side instead of one by one.
+          ATRIS_TEST_SPLIT=1 node --test test/mission-status.test.js test/mission-status.part-*.test.js test/check-command-regression.test.js test/repo-shape.test.js
           node scripts/check-command-regression.js
           npm run publish:release -- --dry-run
 
@@ -65,7 +67,7 @@ jobs:
       - name: Publish with npm trusted publishing
         run: |
           npm config delete //registry.npmjs.org/:_authToken || true
-          npm run publish:release
+          npm run publish:release -- --no-wait
 
   mcp-registry:
     # The MCP registry reads mcpName from the npm package, so it needs npm to

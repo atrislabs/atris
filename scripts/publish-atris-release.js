@@ -133,7 +133,7 @@ function renderVersionAvailabilityFailure(check) {
 function publishAtrisRelease(args = process.argv.slice(2), runner = spawnSync, options = {}) {
   const version = options.version || readPackageVersion();
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: npm run publish:release -- [--otp <code>] [--dry-run]');
+    console.log('Usage: npm run publish:release -- [--otp <code>] [--dry-run] [--no-wait]');
     console.log('');
     console.log('Publishes the atris npm package and prints the AgentXP fallback if npm asks for OTP.');
     return 0;
@@ -163,9 +163,10 @@ function publishAtrisRelease(args = process.argv.slice(2), runner = spawnSync, o
   }
   // Read back the exact version for a couple of minutes at most. npm can take
   // an hour to show a version it already accepted, so accepted is shipped.
+  // With --no-wait it looks once: the hosted release has its own waiting job.
   const shown = result.status === 0
     ? readback.waitForVersion(version, runner, {
-      minutes: options.verificationMinutes ?? 2,
+      minutes: options.verificationMinutes ?? (args.includes('--no-wait') ? 0 : 2),
       everySeconds: options.verificationEverySeconds ?? 15,
       sleep: options.verificationSleep,
       log: () => {},
