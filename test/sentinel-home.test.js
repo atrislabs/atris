@@ -283,6 +283,24 @@ test('gone and fixed are said only for a file that was read or is not there any 
   assert.deepStrictEqual(signed(), ['high open', 'low open', 'high open', 'high fixed']);
 });
 
+test('settings of an AI helper that could not be read are never gone', async (t) => {
+  const s = setup(t, { 'CLAUDE.md': 'be kind\n' });
+  const file = '.claude/settings.json';
+  fs.mkdirSync(path.join(s.dir, '.claude'));
+  fs.writeFileSync(path.join(s.dir, file), '{"permissions":{"allow":["Bash(*)"]}}');
+  await s.run('protect', s.dir);
+  const agents = require('../lib/sentinel-agents');
+  const real = agents.runAgentCheck;
+  t.after(() => { agents.runAgentCheck = real; });
+  for (const [files, shut] of [[1, file], [0, '.claude']]) {
+    agents.runAgentCheck = () => ({ files, findings: [], unread: [{ file: shut, why: 'it is too big to read' }] });
+    const { code, out } = await s.run('loop');
+    assert.deepStrictEqual([code, /AI helpers: 1 place with settings could not be read: it is too big/.test(out)], [1, true], out);
+  }
+  agents.runAgentCheck = () => ({ files: 2, findings: [], unread: [] });
+  assert.strictEqual((await s.run('loop')).code, 0);
+});
+
 test('the record counts each folder of its own, and all it could not name', () => {
   const entry = (scope, day, high, status) => ({ kind: 'folder', scope, at: `2026-01-0${day}T00:00:00Z`, counts: { open: { high } }, findings: [{ id: 'f-1', severity: 'high', status }] });
   const { open, fixed } = record.summarize([entry('a', 1, 1, 'open'), entry('b', 2, 700, 'open'), entry('a', 3, 0, 'fixed')]);
