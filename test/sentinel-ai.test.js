@@ -136,6 +136,12 @@ test('switched off half way, it keeps what was proven and goes on later', async 
   const rest = await s.look();
   assert.strictEqual(rest.findings.length, 20);
   assert.strictEqual(rest.area.missing, undefined);
+  // One message that makes the program fail holds up nobody else.
+  s.says = (user) => (/crash/.test(user) ? null : reader(user));
+  fs.writeFileSync(path.join(s.dir, 'x.eml'), `${PLAIN}crash\n`);
+  for (let i = 20; i < 24; i += 1) fs.writeFileSync(path.join(s.dir, `${i}.eml`), TRICK.replace('client', `client ${i}`));
+  const after = await s.look();
+  assert.deepStrictEqual([after.findings.length, after.area.missing], [24, '1 file got no clear answer']);
 });
 
 test('nothing leaves this computer without a yes, and then no papers of your own and no secrets', async (t) => {
@@ -187,7 +193,7 @@ test('an agent can answer through a folder, and two that agree make it urgent', 
   assert.strictEqual((await s.run('add')).code, 0);
   const both = (await s.look()).findings;
   assert.deepStrictEqual(both.map((f) => [f.file, f.level, f.detail]), [['a.eml', 'danger', 'two AIs say so, without seeing each other']]);
-  assert.match(both[0].why, /The agent at box: .* Tiny on this computer: /);
+  assert.match(both[0].why, /Agent at box: .* Tiny on this computer: /);
   assert.strictEqual((await s.run('remove', 'Tiny')).code, 0);
   assert.strictEqual((await s.look()).findings[0].level, 'look');
 });

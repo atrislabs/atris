@@ -99,7 +99,7 @@ async function helperFor(word, o, deps) {
   const inside = (a, b) => a === b || a.startsWith(b + path.sep);
   const clash = health.readProjects(deps).projects.find((p) => inside(real, p.path) || inside(p.path, real));
   if (clash) throw new Error(`Sentinel looks after ${clash.name}, and the questions must lie outside of it. choose another folder`);
-  return { helper: ai.made({ kind: 'box', name: `The agent at ${cleanName(path.basename(real), 40)}`, where: 'drop box', folder: real }) };
+  return { helper: ai.made({ kind: 'box', name: `Agent at ${cleanName(path.basename(real), 40)}`, where: 'drop box', folder: real }) };
 }
 
 function askYes(question, deps) {
