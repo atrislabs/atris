@@ -270,13 +270,13 @@ async function loopCommand(argv, deps = {}) {
     } else {
       let results;
       try { results = await round(projects, deps, { mark: held.mark, progress: !o.timer && !o.json && !o.only }); } finally { held.free(); }
-      // The page asks for one folder and wants to know if the check took place.
-      if (o.only) return results.every((r) => r.health && r.health.areas[0].state === 'checked') ? 0 : 2;
       const fresh = results.flatMap((r) => { const ids = new Set(r.health ? r.health.fresh : []); return r.health ? r.health.findings.filter((f) => ids.has(f.id) && f.level === 'danger').map((f) => ({ r, f })) : []; });
       if (o.timer || o.stay) for (const { r, f } of fresh.slice(0, 3)) (deps.notify || notify)(`Sentinel: ${r.project.name}`, f.title);
       if (o.json) console.log(JSON.stringify(page.state(deps), null, 2));
       else if (o.timer) console.log(`${new Date().toISOString()} checked ${health.one(results.length, 'folder')}, ${health.one(fresh.length, 'new problem')}${results.map((r) => (r.summary.state === 'unchecked' ? `. ${r.project.name}: ${r.summary.say}` : '')).join('')}`);
-      else console.log(page.renderText(page.state(deps)));
+      else if (!o.only) console.log(page.renderText(page.state(deps)));
+      // Whoever asks for one folder by its id wants to know if the check took place.
+      if (o.only) return results.every((r) => r.health && r.health.areas[0].state === 'checked') ? 0 : 2;
       if (!o.stay) return codeOf(results.map((r) => r.summary.state));
     }
     console.log('  checking again in an hour. press ctrl-c to stop.');
