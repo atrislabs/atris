@@ -41,6 +41,9 @@ function writeDefaultProjection(taskDb, db, options = {}) {
   const output = JSON.stringify(projection, null, 2) + '\n';
   let shouldWrite = true;
   try {
+    // An empty database in a fresh clone is not news that every task is gone.
+    if (!projection.tasks.length && fs.existsSync(outPath)
+      && require('../../../lib/first-minute').unloadedTodo(root || process.cwd())) return { projection, outPath };
     shouldWrite = fs.readFileSync(outPath, 'utf8') !== output;
   } catch {
     shouldWrite = true;

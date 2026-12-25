@@ -819,8 +819,9 @@ function cmdNextTruth(args) {
   }
 
   if (!task) {
-    console.log(noOpenTasksMessage(scope));
-    console.log(`next: ${command}`);
+    const todo = taskQueueScopeIsEmpty(scope) ? require('../../../lib/first-minute').unloadedTodo(workspaceRoot) : null;
+    console.log(todo ? todo.message : noOpenTasksMessage(scope));
+    console.log(`next: ${todo ? todo.command : command}`);
     return;
   }
   console.log(`next: ${command}`);
