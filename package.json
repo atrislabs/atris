@@ -1,6 +1,6 @@
 {
   "name": "atris",
-  "version": "3.103.0",
+  "version": "3.103.1",
   "description": "The operating system for agent teams: shared memory, workspaces, and tools that run entire operations across code, research, and business.",
   "mcpName": "io.github.atrislabs/atris",
   "main": "bin/atris.js",
@@ -71,7 +71,6 @@
     "atris/skills/",
     "!atris/features/README.md",
     "!atris/team/README.md",
-    "!scripts/det/concierge-bakeoff.sh",
     "!scripts/det/cpu-hotspots.js",
     "!scripts/det/ytrail-race.js",
     "!scripts/det/data/xsearch-live-2026-09-29.json"

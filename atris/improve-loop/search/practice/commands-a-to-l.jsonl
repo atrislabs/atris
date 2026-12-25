@@ -1,0 +1,60 @@
+{"say": "why does an agent sign in with its own key instead of the owner's login", "accept": ["commands/agent-signin.js"]}
+{"say": "where do we turn on timed check-ins for one agent and see what they cost", "accept": ["commands/agent-always-on.js"]}
+{"say": "agent client secret", "accept": ["commands/agent-client.js", "utils/agent-client.js"]}
+{"say": "how do I copy an agent's whole home folder from the server to my machine", "accept": ["commands/agent-home.js", "lib/agent-home.js"]}
+{"say": "how do we work out which team members are stuck, resting or waiting on me", "accept": ["commands/agents.js"]}
+{"say": "where do we compare local business files with the cloud and fix the drift", "accept": ["commands/align.js"]}
+{"say": "rotate developer api key", "accept": ["commands/api-key.js", "lib/developer-api.js"]}
+{"say": "how does chatting with my personal computer wait for a started job to finish", "accept": ["commands/ask.js"]}
+{"say": "booking hours calendar holds", "accept": ["commands/avail.js"]}
+{"say": "credit balance dollars", "accept": ["commands/balance.js", "lib/developer-api.js"]}
+{"say": "connect slack or hubspot to a business", "accept": ["commands/business-connect.js"]}
+{"say": "business scoreboard revenue visitors", "accept": ["commands/business-scoreboard.js"]}
+{"say": "buy tickets approval", "accept": ["commands/buy.js", "lib/commerce.js", "atris/skills/commerce/SKILL.md"]}
+{"say": "what turns one line of text into a branded picture", "accept": ["commands/card.js", "lib/card.js"]}
+{"say": "private copy agent chats", "accept": ["commands/chat-save.js", "lib/chat-history.js"]}
+{"say": "github actions local runner", "accept": ["commands/ci.js", "lib/ci-runner.js"]}
+{"say": "where are the questions that ask the operator how they like to work", "accept": ["lib/clarity.js", "commands/clarity.js"]}
+{"say": "heal broken map references", "accept": ["commands/clean.js", "lib/map-refs.js", "commands/doc-health.js"]}
+{"say": "delete orphan cloud files", "accept": ["commands/cloud.js"]}
+{"say": "backtest promote process", "accept": ["commands/compile.js"]}
+{"say": "how do I use my own claude subscription on the cloud computer", "accept": ["commands/computer-login.js"]}
+{"say": "open mission decisions", "accept": ["commands/decide.js", "lib/mission-human-asks.js"]}
+{"say": "lint slide deck layout", "accept": ["commands/deck.js", "lib/deck-review.js", "lib/deck-schema.js", "scripts/lint-all-decks.js"]}
+{"say": "extract brand colors", "accept": ["commands/design.js", "lib/design-api.js"]}
+{"say": "how do we score whether the docs are stale", "accept": ["commands/doc-health.js"]}
+{"say": "installed node version check", "accept": ["commands/doctor.js"]}
+{"say": "what makes up the dream cards the model writes overnight", "accept": ["commands/dream.js"]}
+{"say": "where do we count how often a self driving tick needs a human", "accept": ["commands/drive.js"]}
+{"say": "follow live engine log", "accept": ["commands/engine-watch.js"]}
+{"say": "swap roster lead model", "accept": ["commands/engine.js", "lib/roster-swap.js"]}
+{"say": "where can I see the public places an agent can enter and their rules", "accept": ["commands/environments.js"]}
+{"say": "cloud error stack traces", "accept": ["commands/errors.js"]}
+{"say": "feedback reproduction brief", "accept": ["lib/feedback-triage.js", "commands/feedback.js"]}
+{"say": "suggest video edits frames", "accept": ["commands/film.js"]}
+{"say": "how does the daily report get onto every running business computer", "accept": ["commands/fleet-report.js"]}
+{"say": "fork workspace template", "accept": ["commands/fork.js"]}
+{"say": "signups paying countries numbers", "accept": ["commands/growth.js"]}
+{"say": "why does my test suite wait for free memory before starting", "accept": ["lib/heavy-gate.js", "commands/heavy.js", "lib/engine-resource.js"]}
+{"say": "hire agent monthly budget", "accept": ["commands/hire.js"]}
+{"say": "what builds the oldest waiting idea every ten minutes", "accept": ["commands/idea.js", "lib/idea-tick.js"]}
+{"say": "send an imessage", "accept": ["commands/integrations.js", "lib/integrations-core.js", "atris/skills/imessage/SKILL.md"]}
+{"say": "how do we interview an expert and turn it into a new team member", "accept": ["commands/interview.js"]}
+{"say": "where do we decide a finished worktree is safe to remove", "accept": ["lib/worktree-core.js", "commands/land.js", "commands/worktree.js"]}
+{"say": "mark lesson resolved", "accept": ["commands/lesson.js"]}
+{"say": "where do we ask what two things could become together", "accept": ["commands/link.js"]}
+{"say": "unhandled mentions inbox", "accept": ["commands/listen.js"]}
+{"say": "journal changed both on the web and here, which copy wins?", "accept": ["commands/log-sync.js"]}
+{"say": "stale wiki pages report", "accept": ["commands/loop.js", "lib/wiki.js"]}
+{"say": "why does checking a change stage it for another lane instead of pushing it", "accept": ["commands/check.js", "lib/check-plan.js"]}
+{"say": "which command is the single front door for starting the improvement loop overnight", "accept": ["commands/loop-front.js", "commands/pulse.js"]}
+{"say": "blood donation appointment", "accept": []}
+{"say": "bluetooth pairing screen", "accept": []}
+{"say": "where do we compute loyalty points at checkout", "accept": []}
+{"say": "seat map for flights", "accept": []}
+{"say": "warehouse shipping labels", "accept": []}
+{"say": "how does the thermostat pick a target temperature", "accept": []}
+{"say": "crossword puzzle generator", "accept": []}
+{"say": "drone flight path planner", "accept": []}
+{"say": "why does the video call drop when screen sharing starts", "accept": []}
+{"say": "vaccination records import", "accept": []}

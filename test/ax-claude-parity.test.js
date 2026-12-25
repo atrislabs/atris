@@ -14,6 +14,7 @@ const axSessions = require('../lib/ax-sessions');
 const axContext = require('../lib/ax-context');
 const axExt = require('../lib/ax-ext');
 const axCommands = require('../lib/ax-commands');
+const axTrust = require('../lib/ax-trust');
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -215,12 +216,9 @@ rl.on('line', (line) => {
     mcpServers: { demo: { command: process.execPath, args: [mockServer] } },
   }), 'utf8');
 
+  axTrust.trustFolder(dir);
   const configs = axExt.loadMcpServerConfigs(dir);
   assert.equal(configs.length, 1);
-  const tools = await axExt.listMcpServerTools(configs[0]);
-  assert.equal(tools.length, 1);
-  assert.equal(tools[0].qualifiedName, 'mcp__demo__ping');
-
   const callRes = await axExt.callMcpServerTool(configs[0], 'ping', { who: 'atris' });
   assert.equal(callRes.status, 'ok');
   assert.equal(callRes.result.content[0].text, 'pong:atris');
@@ -231,6 +229,7 @@ rl.on('line', (line) => {
       PreToolUse: [{ matcher: 'bash', command: 'echo "blocked by policy" >&2; exit 2' }],
     },
   }), 'utf8');
+  axTrust.trustFolder(dir);
   assert.ok(axExt.loadHooksConfig(dir).PreToolUse);
   const blocked = await axExt.runLifecycleHooks('PreToolUse', { op: 'bash', tool: 'local_file_op' }, { cwd: dir });
   assert.equal(blocked.blocked, true);
@@ -388,6 +387,7 @@ test('settings.json allow/deny rules and [a]lways approval persistence govern lo
   fs.writeFileSync(path.join(dir, '.env'), 'SECRET=1\n', 'utf8');
   fs.writeFileSync(path.join(dir, 'ok.txt'), 'hi\n', 'utf8');
 
+  axTrust.trustFolder(dir);
   const loaded = axLocalTools.loadPermissionSettings(dir);
   assert.ok(loaded.allow.includes('bash(echo:*)'));
   assert.ok(loaded.deny.includes('bash(curl:*)'));

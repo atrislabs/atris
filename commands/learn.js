@@ -55,7 +55,6 @@ function showRecent(limit = 20) {
     for (const e of entries) {
       const conf = e._effectiveConfidence;
       const bar = conf >= 7 ? '●' : conf >= 4 ? '◐' : '○';
-      const date = (e.ts || '').split('T')[0];
       console.log(`  ${bar} [${conf}/10] ${e.key}: ${e.insight}`);
       if (e.files && e.files.length > 0) {
         console.log(`         files: ${e.files.join(', ')}`);

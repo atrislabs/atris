@@ -124,7 +124,7 @@ rg "launchpadCommand|collectLaunchpad|chooseNextAction|renderLaunchpad|suggested
 
 **Purpose:** Load Atris context - MAP.md, journal, tasks - and display system status
 
-- **Entry point:** `commands/activate.js:158-306` (activateAtris function)
+- **Entry point:** `commands/activate.js:267-294` (activateAtris function)
 - **Routing:** `bin/atris.js:1146-1147`
 - **Help:** `bin/atris.js` (`showActivateHelp`) prints usage before context loading or journal creation
 - **Regression:** `test/commands-2.test.js:1499-1513` covers activate help without context panels or temp state creation; `test/activate-boot.test.js` covers the boot brief + sync-status line

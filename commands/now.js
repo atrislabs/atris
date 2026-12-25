@@ -10,10 +10,8 @@ const {
   speakFirstMinute,
   speakKeepWorkingMinute,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 
-const NOW_PATH = path.join('atris', 'now.md');
-const TASK_EPISODES_PATH = path.join('.atris', 'state', 'task_episodes.jsonl');
-const CAREER_XP_RECEIPTS_PATH = path.join('.atris', 'state', 'career_xp_receipts.jsonl');
 const MISSION_RUNS_PATH = path.join('atris', 'runs');
 const EXECUTABLE_TASK_STATUSES = new Set(['open', 'claimed']);
 const TASK_RECEIPT_EVENTS = new Set(['proof_ready', 'reviewed', 'completed']);
@@ -249,10 +247,6 @@ function collectTaskReceiptsToday(root = process.cwd(), date = new Date()) {
   }
 
   return Array.from(byKey.values());
-}
-
-function countTaskReceiptsToday(root = process.cwd(), date = new Date()) {
-  return collectTaskReceiptsToday(root, date).length;
 }
 
 function compactLine(value) {
@@ -589,15 +583,6 @@ function printNowJson(payload) {
   console.log(JSON.stringify(payload, null, 2));
 }
 
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
-}
-
 function nowJsonPayload(root = process.cwd()) {
   const fresh = isFreshWorkspace(root);
   const screen = buildFirstMinute({ root, fresh });
@@ -724,7 +709,6 @@ module.exports = {
   countJournalCompletedReceipts,
   countOpenWorkItems,
   countOpenTodoItems,
-  countTaskReceiptsToday,
   compactMissionCommand,
   compactCommitSubject,
   truncateLine,

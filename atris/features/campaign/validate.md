@@ -32,11 +32,11 @@ Run each in a fresh temp workspace (`atris init`), with real members, not mocks.
 
 ## First Real Run
 
-The first campaign, "Campaign ships across Atris" (`first-campaign.md`), is itself the proof: it is done when its judge passes. After that, run one real campaign on Pallet recruiting with Keshav's approval:
+The first campaign, "Campaign ships across Atris" (`first-campaign.md`), is itself the proof: it is done when its judge passes. After that, run one real campaign on a customer's recruiting with Keshav's approval:
 
 - Title: "Which sourcing channel actually produces hires?"
 - Raw material: the read-only recruiting ingest (`atrisos-backend/backend/services/recruiting_intelligence_ingest.py`).
-- Judge: predicted hire rate by channel checked against Greenhouse outcomes the team did not see.
+- Judge: predicted hire rate by channel checked against hiring outcomes the team did not see.
 - No candidate gets contacted. Any outreach step is an Ask.
 
 Record the receipt path here when it runs.

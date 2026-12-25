@@ -14,32 +14,17 @@ const MEMORY_LAYERS = [
 const SOURCE_DIRS = ['bin', 'commands', 'lib', 'utils', 'scripts'];
 const SOURCE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.sh', '.md']);
 
-const STOPWORDS = new Set([
-  'a', 'an', 'and', 'are', 'as', 'at', 'for', 'from', 'in', 'is', 'it',
-  'of', 'on', 'or', 'the', 'to', 'where', 'who',
-]);
+const STOPWORDS = new Set(`a about after all an and any are as at be before but by can code did do does each file for from
+  get gets has have how i if in into is it its make me my new no not of on one or our out own part
+  so that the their them then there they thing this to up us use used was we what when where which
+  while who why will with without work works you your`.split(/\s+/));
 
-const SYNONYM_MAP = {
-  billing: ['credits', 'stripe', 'subscription', 'connect', 'treasury'],
-  payments: ['credits', 'stripe', 'subscription', 'connect', 'treasury'],
-  payment: ['credits', 'stripe', 'subscription', 'connect', 'treasury'],
-  money: ['credits', 'stripe', 'subscription', 'connect', 'treasury'],
-  auth: ['oauth', 'identity', 'jwt', 'security', 'access'],
-  login: ['auth', 'oauth', 'identity', 'jwt', 'security', 'access'],
-  email: ['mail', 'inbox', 'ses', 'agent-mail', 'atrismail', 'postman'],
-  agents: ['agent', 'pulse', 'autopilot', 'fleet', 'member', 'persona', 'architect'],
-  database: ['db', 'schema', 'migration', 'supabase', 'sql'],
-  db: ['database', 'schema', 'migration', 'supabase', 'sql'],
-  slack: ['messaging', 'integration', 'integrations'],
-  messaging: ['slack', 'integration', 'integrations'],
-  pulse: ['autopilot', 'proactive-ops', 'autonomous'],
-  autonomous: ['pulse', 'autopilot', 'proactive-ops'],
-  browser: ['scraper', 'automation', 'browser-lead'],
-  tools: ['tool', 'toolkit', 'skill', 'skills'],
-  toolkit: ['tool', 'tools', 'skill', 'skills'],
-  apps: ['app', 'builder', 'workflow', 'create-app', 'app-pm', 'block-builder'],
-  workflow: ['app', 'apps', 'builder', 'create-app', 'app-pm', 'block-builder'],
-};
+// How much a word counts by where it is found, and how much of the question a
+// file must cover before it is worth showing.
+const WEIGHT = { path: 6, map: 3, head: 3, body: 0.5 };
+const RELEVANT = { source: 0.38, notes: 0.62, map: 0.62 };
+const SOURCE_SHOWN = 3;
+const HEAD_CHARS = 1200;
 
 function showSearchHelp() {
   console.log('Usage: atris search <keyword> [--raw] [--memory-only]');
@@ -73,15 +58,45 @@ function queryTerms(query) {
     } else if (token.length > 3) {
       terms.add(`${token}s`);
     }
-    for (const synonym of SYNONYM_MAP[token] || []) {
-      terms.add(synonym);
-    }
   }
 
   return Array.from(terms)
     .filter(Boolean)
     .sort((a, b) => b.length - a.length || a.localeCompare(b));
 }
+
+// The distinct words that carry the question, cut to a simple stem.
+function queryWords(query) {
+  const words = normalizeText(query).replace(/['\u2019]s\b/g, '').split(/[^a-z0-9]+/)
+    .filter(word => word.length > 1 && !STOPWORDS.has(word))
+    .map(stem);
+  return [...new Set(words)];
+}
+
+function stem(word) {
+  if (word.length < 5) return word.length === 4 ? word.replace(/([^s])s$/, '$1') : word;
+  const cut = word.replace(/ies$/, 'y').replace(/([^su])s$/, '$1').replace(/(?:ing|ed|er|ation)$/, '');
+  const base = cut.length < 3 ? word : cut;
+  return base.replace(/([^aeiouls])\1$/, '$1').replace(/(..)[ey]$/, '$1');
+}
+
+const ENDING = /^(?:.?(?:e|y|s|es|ies|ied|ed|er|ers|ing|ings|ation|ations|or|ors))?$/;
+
+// Counts a word at the start of a word or of a camelCase part, with any simple ending.
+function countWord(text, lower, word) {
+  let count = 0;
+  for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
+    if (/[a-z]/i.test(text[at - 1] || '') && !(/[A-Z]/.test(text[at]) && /[a-z]/.test(text[at - 1]))) continue;
+    const rest = text.slice(at + word.length, at + word.length + 12).match(/^[a-z]*/)[0];
+    if (ENDING.test(rest)) count += 1;
+  }
+  return count;
+}
+
+const countWords = (text, words) => {
+  const lower = text.toLowerCase();
+  return words.map(word => countWord(text, lower, word));
+};
 
 function hasTerm(value, terms) {
   const text = normalizeText(value);
@@ -162,16 +177,20 @@ function emptyLayerResult(key, dir) {
     key,
     dir,
     exists: false,
+    total: 0,
+    ranked: [],
     fileHits: [],
     lineHits: [],
   };
 }
 
-function scanFiles(root, key, dirLabel, files, terms) {
+function scanFiles(root, key, dirLabel, files, terms, words) {
   const result = {
     key,
     dir: dirLabel,
     exists: files.length > 0,
+    total: 0,
+    ranked: [],
     fileHits: [],
     lineHits: [],
   };
@@ -190,8 +209,15 @@ function scanFiles(root, key, dirLabel, files, terms) {
     const fileRecency = recencyMs(relativePath, stat);
     const pathMatched = hasTerm(relativePath, terms);
     const fileLineHits = [];
+    const body = countWords(content, words);
+    const named = countWords(relativePath, words);
+    if (body.some(Boolean) || named.some(Boolean)) {
+      const top = /\.md$/i.test(relativePath) ? (content.match(/^(?:#|name:|description:).*$/gm) || []).join('\n') : content.slice(0, HEAD_CHARS);
+      result.ranked.push({ file: relativePath, recencyMs: fileRecency, length: content.length, body, path: named, head: countWords(top, words), lines: fileLineHits });
+    }
+    result.total += 1;
 
-    content.split(/\r?\n/).forEach((line, index) => {
+    if (pathMatched || hasTerm(content, terms)) content.split(/\r?\n/).forEach((line, index) => {
       if (!hasTerm(line, terms)) return;
       const hit = {
         layer: key,
@@ -219,25 +245,25 @@ function scanFiles(root, key, dirLabel, files, terms) {
   return result;
 }
 
-function scanLayer(root, layer, terms) {
+function scanLayer(root, layer, terms, words) {
   const dir = path.join(root, layer.dir);
   if (!fs.existsSync(dir)) {
     return emptyLayerResult(layer.key, layer.dir.split(path.sep).join('/'));
   }
-  return scanFiles(root, layer.key, layer.dir.split(path.sep).join('/'), listMarkdownFiles(dir), terms);
+  return scanFiles(root, layer.key, layer.dir.split(path.sep).join('/'), listMarkdownFiles(dir), terms, words);
 }
 
 // The map layer covers the boot map and the notes file that holds its deep refs.
-function scanMap(root, terms) {
+function scanMap(root, terms, words) {
   const files = existingMapDocs(root).map((doc) => path.join(root, doc));
   if (!files.length) return emptyLayerResult('map', 'atris/MAP.md');
-  return scanFiles(root, 'map', 'atris/MAP.md', files, terms);
+  return scanFiles(root, 'map', 'atris/MAP.md', files, terms, words);
 }
 
-function scanSource(root, terms) {
+function scanSource(root, terms, words) {
   const files = listSourceFiles(root);
   if (!files.length) return emptyLayerResult('source', 'bin,commands,lib,utils,scripts');
-  return scanFiles(root, 'source', 'bin,commands,lib,utils,scripts', files, terms);
+  return scanFiles(root, 'source', 'bin,commands,lib,utils,scripts', files, terms, words);
 }
 
 function compareByRecency(a, b) {
@@ -250,25 +276,72 @@ function sortedFileHits(layerResult) {
   return [...(layerResult.fileHits || [])].sort(compareByRecency);
 }
 
-function sortedLineHits(layerResult) {
-  return [...(layerResult.lineHits || [])].sort(compareByRecency);
-}
-
 function layerKeys(results) {
   return Object.keys(results.layers || {});
 }
 
+// Scores every file by how much of the question it covers. Rare words count
+// more, and so do words in the path, the map rows that name the file and the
+// top of the file. A score of 1 means every word is a strong match.
+function rankLayers(layers, words) {
+  const all = Object.values(layers);
+  const total = all.reduce((sum, layer) => sum + layer.total, 0);
+  const rare = words.map((_, i) => {
+    const found = all.reduce((sum, layer) => sum + layer.ranked.filter(f => f.body[i] || f.path[i]).length, 0);
+    return Math.log(1 + (total - found + 0.5) / (found + 0.5));
+  });
+  const whole = rare.reduce((a, b) => a + b, 0) || 1;
+  const cover = (strength) => rare.reduce((sum, r, i) => sum + r * strength(i), 0) / whole;
+
+  // A map row covers what it says, and lends its words to the files it names.
+  const rows = [];
+  const lent = new Map();
+  for (const hit of layers.map ? layers.map.lineHits : []) {
+    const counts = countWords(hit.content, words);
+    const files = [...new Set((hit.content.match(/[\w.@-]+(?:\/[\w.@-]+)+/g) || []))];
+    const spread = 1 / (1 + hit.content.length / 1500);
+    rows.push({ ...hit, files, score: cover(i => (counts[i] ? 1 : 0)) * spread });
+    files.forEach((file, at) => {
+      const sum = lent.get(file) || words.map(() => 0);
+      lent.set(file, sum.map((n, i) => Math.max(n, counts[i] ? spread / (1 + at / 2) : 0)));
+    });
+  }
+  for (const layer of all) {
+    const mean = layer.ranked.reduce((sum, f) => sum + f.length, 0) / (layer.ranked.length || 1);
+    for (const f of layer.ranked) {
+      const map = lent.get(f.file) || [];
+      const long = 0.15 + 0.85 * f.length / mean;
+      f.score = cover((i) => {
+        const n = WEIGHT.path * Math.min(1, f.path[i]) + WEIGHT.map * (map[i] || 0)
+          + WEIGHT.head * Math.min(2, f.head[i]) + WEIGHT.body * f.body[i] / long;
+        return n / (n + 3);
+      });
+    }
+    layer.ranked.sort((a, b) => b.score - a.score || compareByRecency(a, b));
+  }
+  if (layers.map) layers.map.rows = rows.sort((a, b) => b.score - a.score || compareByRecency(a, b));
+}
+
+// Files worth showing for a layer, best first. One word is covered or it is not.
+function relevant(results, key, need = RELEVANT.notes) {
+  const layer = results.layers[key];
+  if (!layer) return [];
+  return layer.ranked.filter(f => f.score >= (results.words.length > 1 ? need : 0.01));
+}
+
 function collectSearchResults(root, query, options = {}) {
   const terms = queryTerms(query);
+  const words = queryWords(query);
   const layers = {};
   for (const layer of MEMORY_LAYERS) {
-    layers[layer.key] = scanLayer(root, layer, terms);
+    layers[layer.key] = scanLayer(root, layer, terms, words);
   }
   if (!options.memoryOnly) {
-    layers.map = scanMap(root, terms);
-    layers.source = scanSource(root, terms);
+    layers.map = scanMap(root, terms, words);
+    layers.source = scanSource(root, terms, words);
   }
-  return { query, terms, layers, memoryOnly: Boolean(options.memoryOnly) };
+  rankLayers(layers, words);
+  return { query, terms, words, layers, memoryOnly: Boolean(options.memoryOnly) };
 }
 
 function featurePath(file) {
@@ -290,12 +363,12 @@ function ownerPath(root, file) {
 }
 
 function selectedFeature(results) {
-  const hit = sortedFileHits(results.layers.features || emptyLayerResult('features', 'atris/features'))[0];
+  const hit = relevant(results, 'features')[0];
   return hit ? featurePath(hit.file) : 'none';
 }
 
 function selectedOwner(root, results) {
-  for (const hit of sortedFileHits(results.layers.team || emptyLayerResult('team', 'atris/team'))) {
+  for (const hit of relevant(results, 'team')) {
     const member = ownerPath(root, hit.file);
     if (member) return member;
   }
@@ -303,22 +376,31 @@ function selectedOwner(root, results) {
 }
 
 function selectedWiki(results) {
-  const hit = sortedFileHits(results.layers.wiki || emptyLayerResult('wiki', 'atris/wiki'))[0];
+  const hit = relevant(results, 'wiki')[0];
   return hit ? hit.file : 'gap - not indexed yet';
 }
 
-function selectedMap(results) {
-  if (!results.layers.map) return null;
-  const hit = sortedLineHits(results.layers.map)[0] || sortedFileHits(results.layers.map)[0];
-  if (!hit) return 'none';
-  return hit.line ? `${hit.file}:${hit.line}` : hit.file;
+function selectedMap(root, results) {
+  const row = results.layers.map.rows[0];
+  if (!row || row.score < (results.words.length > 1 ? RELEVANT.map : 0.01)) return 'none';
+  const file = row.files.find(name => !name.includes('..') && fs.existsSync(path.join(root, name)));
+  return `${row.file}:${row.line}${file ? ` -> ${file}` : ''}`;
+}
+
+// The line in a file that says the most about the question.
+function bestLine(file, words) {
+  let best = null;
+  let most = 0;
+  for (const hit of file.lines) {
+    const count = countWords(hit.content, words).filter(Boolean).length;
+    if (count > most) [best, most] = [hit, count];
+  }
+  return best ? `${file.file}:${best.line}` : file.file;
 }
 
 function selectedSource(results) {
-  if (!results.layers.source) return null;
-  const hit = sortedLineHits(results.layers.source)[0] || sortedFileHits(results.layers.source)[0];
-  if (!hit) return 'none';
-  return hit.line ? `${hit.file}:${hit.line}` : hit.file;
+  const files = relevant(results, 'source', RELEVANT.source).slice(0, SOURCE_SHOWN);
+  return files.map(file => bestLine(file, results.words)).join(', ') || 'none';
 }
 
 function hitCount(layerResult) {
@@ -344,11 +426,11 @@ function renderCompactSearch(root, results) {
     `Owner: ${selectedOwner(root, results)}`,
     `Wiki: ${selectedWiki(results)}`,
   ];
-  if (results.layers.map) lines.push(`Map: ${selectedMap(results)}`);
+  if (results.layers.map) lines.push(`Map: ${selectedMap(root, results)}`);
   if (results.layers.source) lines.push(`Source: ${selectedSource(results)}`);
 
-  const journalHits = sortedLineHits(results.layers.logs || emptyLayerResult('logs', 'atris/logs'));
-  if (totalHitCount(results) === 0) {
+  const journalHits = relevant(results, 'logs').flatMap(file => file.lines);
+  if (journalHits.length === 0 && lines.every(line => /: (none|gap - not indexed yet)$/.test(line))) {
     lines.push('No matches found.');
   }
   if (journalHits.length === 0) {
@@ -452,6 +534,5 @@ function searchCommand(args = [], options = {}) {
 
 module.exports = {
   searchCommand,
-  showSearchHelp,
   collectSearchResults,
 };

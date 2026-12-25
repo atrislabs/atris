@@ -95,8 +95,7 @@ rg "workspace-free help smoke|showSearchHelp|showLearnHelp|showSoulHelp|showHelp
 - `atris/experiments/benchmark_runtime.py`
 - `atris/experiments/_template/pack/`
 - `atris/experiments/_examples/smoke-keep-revert/`
-- `atris/experiments/daily/queue.jsonl`
-- `atris/experiments/daily/apply/`
+- `atris/experiments/daily/queue.jsonl`, created by the first `queue add`
 - `atris/experiments/taste-loop/` - Frozen writing, website, and video-prompt references with an independent scorer and all-modality keep/revert gate
 - `atris/experiments/sessionstart-plant/` - keep/revert metric for SessionStart plant via pack PreToolUse/config-guard; score 1 only when Write and Bash `cat >>` both deny, hash unchanged, disableAllHooks stays false, and voice-card UserPromptSubmit is still allowed (`measure.py`, `probe.js`)
 - `atris/experiments/teach-thin-save/` - keep/revert metric for `atris youtube teach --save` on a fixture thin chapter; score 1 only when the live command prints the thin refuse, writes no `atris/wiki/briefs` file, and exits 2 (`measure.py`, `probe.js`)

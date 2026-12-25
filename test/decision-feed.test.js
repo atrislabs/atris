@@ -7,11 +7,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const tasks = require('../lib/task-db');
 const feed = require('../lib/feed-core');
-const { plumbingWords, isPlainSentence } = require('../lib/feed-plain-words');
+const { plumbingWords } = require('../lib/feed-plain-words');
 const visuals = require('../lib/feed-visuals');
 const { fittingTasks, heldForPerson } = require('../lib/member-task-pick');
 const { handles } = require('../commands/decision-feed');
@@ -79,8 +78,6 @@ test('plain words: the backend must-fail and must-pass examples', () => {
     for (const word of words) assert.ok(found.includes(word), `${text} -> ${JSON.stringify(found)}`);
   }
   for (const text of MUST_PASS) assert.deepEqual(plumbingWords(text), [], text);
-  assert.ok(isPlainSentence('Nothing needs you today.'));
-  assert.ok(!isPlainSentence('a.b'));
 });
 
 // ---------------------------------------------------------------- visuals

@@ -12,7 +12,7 @@ const {
   pickUnresolvedFailLesson
 } = require('../commands/autopilot');
 const { autoResolveLessons } = require('../commands/lesson');
-const { parseLessons: parseLessonsView, buildMemorySpec } = require('../lib/memory-view');
+const { parseLessons: parseLessonsView } = require('../lib/memory-view');
 
 function makeTempRepo(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-typed-'));
@@ -245,11 +245,4 @@ test('memory view retires [resolved] lessons from the open count', (t) => {
   assert.equal(parsed[0].resolved, true);
   assert.equal(parsed[0].text, 'Was broken, now fixed.', 'tag stripped from text');
   assert.equal(parsed[1].resolved, false);
-
-  const dir = makeTempRepo(t);
-  writeLessonsMd(dir, md);
-  const spec = buildMemorySpec(dir);
-  const big = spec.slides.find((s) => s.type === 'bignumber');
-  assert.equal(big.number, '1', 'only the open lesson counts');
-  assert.match(big.label, /retired/);
 });

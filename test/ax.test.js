@@ -259,7 +259,6 @@ test('ax returns the prompt when the result event lands, without waiting for the
 test('ax exposes Atris Rapid as a cheap pickable tier', () => {
   assert.equal(ax.modelForMode('rapid'), 'atris:rapid');
   assert.equal(ax.tierLabel('rapid'), 'Atris Rapid');
-  assert.equal(ax.chatTierCommand('/rapid'), 'rapid');
 
   const payload = ax.buildPayload('say hello in one line', {
     mode: 'rapid',
@@ -325,17 +324,7 @@ test('ax never shows model ids to the user and swaps tiers in chat', () => {
   const profileText = ax.formatRunProfile(ax.buildRunProfile({ mode: 'max', cwd: '/tmp/project' }), { color: false });
   assert.doesNotMatch(profileText, modelPattern);
 
-  assert.equal(
-    ax.formatSystemInit({ tool_runtime: { mode: 'workspace_tools', tool_model: 'gpt-5.5', reasoning_effort: 'high' } }),
-    'workspace tools  thinking high'
-  );
-
   assert.equal(ax.tierLabel('max'), 'Atris 2 Max');
-  assert.equal(ax.chatTierCommand('/max'), 'max');
-  assert.equal(ax.chatTierCommand(' /FAST '), 'fast');
-  assert.equal(ax.chatTierCommand('/pro'), 'pro');
-  assert.equal(ax.chatTierCommand('build /max speed'), null);
-  assert.equal(ax.chatTierCommand('max'), null);
 
   assert.equal(ax.formatPrompt('max'), 'max › ');
   assert.equal(ax.formatPrompt(), '› ');

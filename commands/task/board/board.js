@@ -2,6 +2,7 @@
 
 const { isPlanAwaitingApproval } = require('../../../lib/member-task-pick');
 const { workerEnvMarker } = require('../../../lib/task-core');
+const { weakCheckNotice } = require('../../../lib/verifier-quality');
 const {
   DIFFICULTY_LEVELS,
   normalizeDifficultyLabel,
@@ -500,6 +501,7 @@ function cmdAdd(args) {
   });
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
   const task = compactTaskFromProjection(projection, result.id);
+  const checkWarning = weakCheckNotice(metadata.verify);
   if (wantsJson(args)) {
     printJson({
       ok: true,
@@ -507,12 +509,14 @@ function cmdAdd(args) {
       task_id: result.id,
       inserted: result.inserted !== false,
       operator_title_warning: operatorTitleWarning,
+      check_warning: checkWarning,
       projection_path: outPath,
       task,
     });
     return;
   }
   console.log(`${taskRef(task)}\t${title}`);
+  if (checkWarning) console.log(checkWarning);
   if (!metadata.verify) console.log(`this task has no check yet, so it cannot be marked ready without one; add one when ready: atris task ready ${taskRef(task)} --verify "<command>" --result "<result>"`);
 }
 
@@ -623,6 +627,7 @@ function delegateTask(args, options = {}) {
     handoff,
     proposed_member_command: metadata.proposed_member_command || null,
     operator_title_warning: operatorTitleWarning,
+    check_warning: weakCheckNotice(metadata.verify),
     projection_path: outPath,
     task,
   };
@@ -638,6 +643,7 @@ function cmdDelegate(args) {
   console.log(`delegated ${taskRef(payload.task)} -> ${payload.owner}${tagText} via=${payload.via}`);
   if (payload.executed_by) console.log(`executed_by: ${payload.executed_by}`);
   if (payload.proposed_member_command) console.log(`member: ${payload.proposed_member_command}`);
+  if (payload.check_warning) console.log(payload.check_warning);
   console.log(`claim: ${payload.handoff.command}`);
   if (payload.handoff.swarlo) console.log(`swarlo: ${payload.handoff.swarlo.channel}/${payload.handoff.swarlo.action}`);
 }
@@ -936,12 +942,15 @@ function cmdClaim(args) {
   const result = taskDb.claimTask(db, { id: taskId, claimedBy: String(owner), ...(leaseMinutes == null ? {} : { leaseMinutes: Number(leaseMinutes), leasePid: Number(leasePid) }) });
   if (result.claimed) {
     const { projection, outPath } = writeDefaultProjection(taskDb, db);
+    const claimed = taskDb.getTask(db, taskId);
+    const notice = weakCheckNotice(claimed.metadata && claimed.metadata.verify);
     if (wantsJson(args)) {
       printJson({
         ok: true,
         action: 'claimed',
         task_id: taskId,
         owner: String(owner),
+        check_warning: notice,
         projection_path: outPath,
         task: compactTaskFromProjection(projection, taskId),
       });
@@ -950,8 +959,9 @@ function cmdClaim(args) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId));
     console.log(`claimed ${ref} as ${owner}`);
     // The same command `atris task next` prints, so the two never disagree.
-    const ready = deskNextCommand([taskDb.getTask(db, taskId)].map(task => ({ ...task, display_id: ref })));
-    console.log(`Next: do the work, commit it, then run: ${/^atris task ready/.test(ready) ? ready
+    if (notice) console.log(notice);
+    const ready = deskNextCommand([claimed].map(task => ({ ...task, display_id: ref })));
+    console.log(`Next: do the work, commit it unless this job says not to, then run: ${/^atris task ready/.test(ready) ? ready
       : `atris task ready ${ref} --verify "<a check that fails if the work is missing>" --result "<what someone can do now and why it helps>"`}`);
   } else {
     const recoveryCommand = result.reason === 'already_claimed' && result.claimed_by

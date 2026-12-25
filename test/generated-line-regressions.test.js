@@ -1715,10 +1715,10 @@ test('a changed source file without validation is insufficient proof', () => {
 
 // ---- test/team-lineup--mut-L24-7.test.js ----
 {
-const { bootTeamLine } = require('../lib/team-lineup');
+const { bootTeamSentence } = require('../lib/team-lineup');
 
 test('a job with no available engine does not advertise a tool', () => {
-  const line = bootTeamLine('.', {
+  const line = bootTeamSentence('.', {
     width: 200,
     jobs: [{ job: 'build', engine: null, model: null, runs: null, backup_runs: null, now_runs: null }],
     now: new Date('2026-09-27T12:00:00Z'),
@@ -2084,31 +2084,6 @@ test('renewing a lead whose assignment ends today omits a zero-day duration', ()
   });
   const renewal = result.stale.find((item) => item.job === 'review').text;
   assert.doesNotMatch(renewal, /--days\b/);
-});
-}
-
-// ---- test/team-lineup--mut-L74-3.test.js ----
-{
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
-
-test('boot lineup keeps a custom job when the full line exactly fits', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-lineup-exact-fit-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-
-  const expected = 'build codex · docs codex';
-  const actual = bootTeamLine(root, {
-    width: expected.length,
-    now: new Date('2025-01-15T12:00:00.000Z'),
-    jobs: [
-      { job: 'build', now_runs: { engine: 'codex' } },
-      { job: 'docs', now_runs: { engine: 'codex' } },
-    ],
-  });
-
-  assert.equal(actual, expected);
 });
 }
 
@@ -3041,41 +3016,19 @@ test('build reports a missing build script when other scripts exist', async () =
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
+const { bootTeamSentence } = require('../lib/team-lineup');
 
 test('boot line omits the claude tool prefix for its model label', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-lineup-label-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  assert.equal(bootTeamLine(root, {
+  assert.equal(bootTeamSentence(root, {
     now: new Date('2025-01-15T12:00:00.000Z'),
     jobs: [{
       job: 'build',
       now_runs: { engine: 'claude', model: 'claude-opus-5-5' },
     }],
-  }), 'build opus 5.5');
-});
-}
-
-// ---- test/team-lineup--mut-L74-7.test.js ----
-{
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
-
-test('bootTeamLine includes custom jobs when they fit alongside built-in jobs', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-lineup-mut-L74-7-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-
-  assert.equal(bootTeamLine(root, {
-    width: 69,
-    now: new Date('2025-01-15T12:00:00.000Z'),
-    jobs: [
-      { job: 'build', now_runs: { engine: 'codex' } },
-      { job: 'deploy', now_runs: { engine: 'codex' } },
-    ],
-  }), 'build codex · deploy codex');
+  }), 'The agents run on these AI tools and models: opus 5.5 writes the changes.');
 });
 }
 
@@ -3892,46 +3845,6 @@ test('an in-progress endgame task counts as attempted with no completed tasks or
   });
 
   assert.strictEqual(data.tasksAttempted, 1);
-});
-}
-
-// ---- test/team-lineup--mut-L69-7.test.js ----
-{
-require('./helpers/clean-temp');
-
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
-
-test('a custom job without a saved key still advertises its running tool', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-custom-job-'));
-  const line = bootTeamLine(root, {
-    now: new Date('2026-09-27T12:00:00.000Z'),
-    jobs: [{ job: 'small build', now_runs: { engine: 'codex' } }],
-  });
-
-  assert.match(line, /small build\s+codex/);
-});
-}
-
-// ---- test/team-lineup--mut-L70-6.test.js ----
-{
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
-
-test('bootTeamLine shows a resolved built-in job without custom jobs', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-lineup-built-in-'));
-  try {
-    assert.equal(bootTeamLine(root, {
-      now: new Date('2025-01-15T12:00:00.000Z'),
-      jobs: [{ job: 'build', now_runs: { engine: 'codex' } }],
-    }), 'build codex');
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 }
 
@@ -5161,7 +5074,7 @@ test('an existing site accepts HTTP 200 when enabling spa routing without a warn
 
 // ---- test/team-lineup--mut-L31-0.test.js ----
 {
-const { bootTeamLine } = require('../lib/team-lineup');
+const { bootTeamSentence } = require('../lib/team-lineup');
 
 test('boot summary keeps the selected model when its label differs from the tool', () => {
   const runs = {
@@ -5169,30 +5082,11 @@ test('boot summary keeps the selected model when its label differs from the tool
     effort: 'medium', effort_source: 'roster',
     text: 'codex (gpt-6-astra, medium)',
   };
-  const line = bootTeamLine('/unused', {
+  const line = bootTeamSentence('/unused', {
     width: 200,
     jobs: [{ job: 'build', engine: 'codex', runs, now_runs: runs, status: 'picked', lead: 'first' }],
   });
   assert.match(line, /\bgpt-6-astra\b/);
-});
-}
-
-// ---- test/team-lineup--mut-L68-6.test.js ----
-{
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
-
-test('boot lineup shows a keyed build job exactly once', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'team-lineup-mut-L68-6-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-
-  assert.equal(bootTeamLine(root, {
-    now: new Date('2025-01-15T12:00:00Z'),
-    width: 1000,
-    jobs: [{ job: 'build', key: 'custom-build', now_runs: { engine: 'codex' } }],
-  }), 'build codex');
 });
 }
 
@@ -13790,10 +13684,8 @@ test('blanks generic moves in the table only', () => {
   assert.equal(by('New').tableMove, 'Message them yourself');
 });
 
-test('hides unnamed Stripe customers unless searched for, and counts views without them', () => {
+test('counts views without unnamed Stripe customers', () => {
   const people = m.buildPeople(map([{ t: 'p', n: 'Stripe customer cus_123' }, { t: 'p', n: 'Ada' }]), NOW);
-  assert.deepEqual(m.viewRows(people.rows, 'all', '').map((row) => row.name), ['Ada']);
-  assert.deepEqual(m.viewRows(people.rows, 'all', 'stripe').map((row) => row.name), ['Stripe customer cus_123']);
   assert.deepEqual(m.viewCounts(people.rows), { all: 1, talk: 0, warm: 0, pay: 0 });
 });
 
@@ -15283,68 +15175,6 @@ test('audit preserves the supplied frontmatter name', (t) => {
 });
 }
 
-// ---- test/memory-view--mut-L97-7.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('field note headings prefer the learning key over its type', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-heading-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  fs.writeFileSync(path.join(root, 'atris', 'learnings.jsonl'), JSON.stringify({
-    key: 'verify-before-shipping',
-    type: 'pitfall',
-    insight: 'Run the check before shipping.',
-  }) + '\n');
-
-  const spec = buildMemorySpec(root);
-  const notes = spec.slides.find((slide) => slide.heading === 'Notes from the field');
-  assert.deepEqual(notes, {
-    type: 'columns',
-    heading: 'Notes from the field',
-    columns: [{ h: 'verify before shipping', b: 'Run the check before shipping.' }],
-  });
-});
-}
-
-// ---- test/memory-view--mut-L55-7.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('saved field notes retain their insight in the displayed column', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-insight-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  const insight = 'Check the saved receipt before repeating a repair.';
-  fs.writeFileSync(path.join(root, 'atris', 'learnings.jsonl'), JSON.stringify({
-    ts: '2026-06-18T10:00:00.000Z',
-    type: 'note',
-    key: 'repair-receipt',
-    insight,
-  }) + '\n');
-
-  const column = buildMemorySpec(root).slides.find((slide) => slide.type === 'columns');
-  assert.strictEqual(column.columns[0].b, insight);
-});
-}
-
-// ---- test/memory-view--mut-L88-0.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('an unresolved failed lesson has urgent severity in recent updates', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-severity-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
-    '- **[2026-04-01] parser-failure** - fail - Validate input before parsing.\n');
-
-  const spec = buildMemorySpec(root);
-  const updates = spec.slides.find((slide) => slide.type === 'panel');
-  assert.strictEqual(updates.panel.rows[0].sev, 0);
-});
-}
-
 // ---- test/serve-cmd--mut-L110-4.test.js ----
 {
 const { applyOp } = require('../commands/serve');
@@ -15568,76 +15398,6 @@ test('an explicit business overrides the current workspace business', (t) => {
   const options = parseLiveOptions(['requested-business', '--once'], dir);
 
   assert.equal(options.slug, 'requested-business');
-});
-}
-
-// ---- test/memory-view--mut-L56-7.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('recent lesson headings preserve the words in the saved identifier', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-heading-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
-    '- **[2026-06-18] verify-saved_input** - pass - Check the saved input.\n');
-
-  const spec = buildMemorySpec(root);
-  const recentLessons = spec.slides.find((slide) => slide.type === 'columns');
-  assert.match(recentLessons.columns[0].h, /\bverify\b/);
-});
-}
-
-// ---- test/memory-view--mut-L61-7.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('a custom workspace brand is preserved in the memory page', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-brand-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-
-  const spec = buildMemorySpec(root, { brand: 'Cedar' });
-
-  assert.strictEqual(spec.brand.name, 'Cedar');
-});
-}
-
-// ---- test/memory-view--mut-L87-7.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('recent updates preserve the verdict of an unresolved failed lesson', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lesson-verdict-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'),
-    '- **[2026-04-02] parser-check** - fail - Check the parser.\n');
-
-  const spec = buildMemorySpec(root);
-  const updates = spec.slides.find((slide) => slide.type === 'panel');
-  assert.strictEqual(updates.panel.rows[0].value, 'fail');
-});
-}
-
-// ---- test/memory-view--mut-L89-0.test.js ----
-{
-const { buildMemorySpec } = require('../lib/memory-view');
-
-test('only the newest lesson is active in recent updates', (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-active-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(root, 'atris'));
-  fs.writeFileSync(path.join(root, 'atris', 'lessons.md'), [
-    '- **[2026-06-18] small-changes** - pass - Keep changes small.',
-    '- **[2026-06-19] check-output** - pass - Check the output.',
-    '',
-  ].join('\n'));
-
-  const spec = buildMemorySpec(root);
-  const rows = spec.slides.find((slide) => slide.type === 'panel').panel.rows;
-
-  assert.strictEqual(rows[0].active, true);
-  assert.strictEqual(rows[1].active, false);
 });
 }
 

@@ -1,0 +1,60 @@
+{"say": "why did my open task disappear from the list after two weeks", "accept": ["lib/task-list-keeper.js"]}
+{"say": "where do we decide a pull request is too old and should be closed", "accept": ["lib/pr-sweep.js", "commands/land.js"]}
+{"say": "how does the overnight heartbeat know the last tick died halfway", "accept": ["lib/pulse.js"]}
+{"say": "why did the site upload refuse my page for being over 2 mb", "accept": ["lib/site-publish.js"]}
+{"say": "what stops an agent from pushing or publishing before the owner has said yes", "accept": ["lib/yes-lock.js"]}
+{"say": "gh works in my shell but the hourly scheduled job says it is not installed", "accept": ["lib/tool-path.js"]}
+{"say": "how do tests avoid writing into my real ~/.atris task database", "accept": ["lib/state-home.js"]}
+{"say": "what keeps pull from wiping my whole home directory", "accept": ["lib/workspace-safety.js", "commands/pull.js"]}
+{"say": "can the person who built a task also approve it", "accept": ["lib/review-integrity.js"]}
+{"say": "why does a proof like \"looks good to me\" get rejected when finishing a task", "accept": ["lib/task-proof.js"]}
+{"say": "where is it decided that a bare test -f check is too weak to count", "accept": ["lib/verifier-quality.js"]}
+{"say": "how does an update know whether I edited a file or it is still the one we shipped", "accept": ["lib/shipped-files.js"]}
+{"say": "how do we avoid a full npm install for every new working copy", "accept": ["lib/worktree-space.js"]}
+{"say": "which tasks always wait for a human because they touch money or deploys", "accept": ["lib/protected-lane.js", "lib/auto-accept-certified.js"]}
+{"say": "how does the server prove that a real person tapped yes in the app and not an agent", "accept": ["lib/person-grant.js"]}
+{"say": "where do we work out which engine model has a newer version and tell the owner", "accept": ["lib/roster-stale.js"]}
+{"say": "how does a cheap model gather context before the expensive one starts working", "accept": ["lib/roster-prep.js"]}
+{"say": "what happens when someone pastes a public github link to see a map of their repo", "accept": ["lib/try-repo.js"]}
+{"say": "how does the audit handle a website, server and phone app that live in separate repos", "accept": ["lib/sentinel-places.js"]}
+{"say": "how do we check that nobody edited or deleted old entries in the security log", "accept": ["lib/sentinel-record.js", "commands/sentinel-record.js"]}
+{"say": "why did my commit get blocked saying the wiki is local only", "accept": ["scripts/pre-commit"]}
+{"say": "what makes sure a release does not silently lose commands users already have", "accept": ["scripts/check-command-regression.js"]}
+{"say": "published to npm but the new version is not visible yet, what waits for it", "accept": ["scripts/npm-publish-readback.js"]}
+{"say": "how do we measure how many tokens an agent burns just starting up", "accept": ["scripts/boot-tokens.js"]}
+{"say": "how are test files divided across machines on github actions", "accept": ["scripts/ci-test-shard.js", "scripts/ci-test-plan.js", "atris/refs/map/release-and-tests.md"]}
+{"say": "qr code generator", "accept": ["lib/qr.js"]}
+{"say": "post quantum readiness", "accept": ["lib/sentinel-quantum.js", "commands/sentinel-powers.js"]}
+{"say": "vulnerable dependency lockfile check", "accept": ["lib/sentinel-watch.js"]}
+{"say": "block secret exfiltration hook", "accept": ["lib/sentinel-guard.js", "lib/sentinel-guard-install.js"]}
+{"say": "sentinel upload consent", "accept": ["lib/sentinel-consent.js"]}
+{"say": "scan for committed secrets", "accept": ["lib/security-scan.js", "commands/security-review.js"]}
+{"say": "brand colors fonts config", "accept": ["lib/theme.js", "commands/theme.js"]}
+{"say": "unzip archive reader", "accept": ["lib/zip.js"]}
+{"say": "google slides deck builder", "accept": ["lib/slides-deck.js", "commands/deck.js"]}
+{"say": "animated card video frames", "accept": ["lib/reel.js", "commands/reel.js"]}
+{"say": "focus session lengths", "accept": ["lib/ninety-nine.js", "commands/ninety-nine.js"]}
+{"say": "department groups of members", "accept": ["lib/team-pods.js", "commands/team.js", "lib/team-pods-auto.js"]}
+{"say": "command usage log trimming", "accept": ["lib/usage.js"]}
+{"say": "aligned terminal table columns", "accept": ["lib/text-table.js"]}
+{"say": "turn off interactive prompts", "accept": ["lib/noninteractive.js"]}
+{"say": "fake tweet quote check", "accept": ["lib/x-post-check.js"]}
+{"say": "youtube timestamped notes", "accept": ["lib/youtube-core.js", "commands/youtube.js", "scripts/det/ytnotes"]}
+{"say": "push pull telemetry event", "accept": ["lib/sync-telemetry.js"]}
+{"say": "delete leftover temp task rows", "accept": ["lib/task-prune.js"]}
+{"say": "reward constants tamper check", "accept": ["lib/reward-config.js"]}
+{"say": "atris co-author trailer", "accept": ["scripts/prepare-commit-msg", "scripts/commit-msg"]}
+{"say": "stash backup merged branch cleanup", "accept": ["lib/zen-apply.js", "commands/zen.js"]}
+{"say": "feed soak test", "accept": ["scripts/feed-soak.js"]}
+{"say": "raw html email send gate", "accept": ["lib/outbound-send-gate.js", "scripts/outbound-artifact-gate.js", "atris/policies/outbound-artifact-gate.md"]}
+{"say": "split huge file into folders", "accept": ["lib/split-file.js"]}
+{"say": "kubernetes pod autoscaling rules", "accept": []}
+{"say": "where do we calculate sales tax for a shopping cart", "accept": []}
+{"say": "bluetooth device pairing", "accept": []}
+{"say": "how does the video player pick a subtitle language", "accept": []}
+{"say": "hotel room booking calendar", "accept": []}
+{"say": "why does the multiplayer lobby matchmaking time out", "accept": []}
+{"say": "terraform state bucket", "accept": []}
+{"say": "patient prescription refill reminders", "accept": []}
+{"say": "graphql schema resolvers", "accept": []}
+{"say": "where is the drone flight altitude limit set", "accept": []}

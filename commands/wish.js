@@ -1,5 +1,6 @@
 'use strict';
 
+const { unquote } = require('../lib/arg-parser');
 const { isFreshWorkspace, speakFirstMinute } = require('../lib/first-minute');
 const {
   analyzeWishParts,
@@ -192,14 +193,6 @@ function appendFilledAnswerSlot(root, context) {
     kind: 'slot',
     filled_slots: [context.filled_slot],
   });
-}
-
-function unquote(value) {
-  const text = String(value);
-  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 function parseFlagArgs(args, valueFlagNames = []) {

@@ -795,7 +795,7 @@ function runDigest(root, args, { forceSend = false } = {}) {
   const storied = digestStoryRows(accepted, acceptedTasks).slice(3);
   if (storied.length > 0) {
     let printedStoryHeader = false;
-    for (const { item, story } of storied) {
+    for (const { story } of storied) {
       if (!printedStoryHeader) {
         console.log('');
         printedStoryHeader = true;

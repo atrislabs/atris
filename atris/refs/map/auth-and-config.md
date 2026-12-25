@@ -104,7 +104,6 @@ rg "checkForUpdates|autoUpdate|shouldAutoUpdate|helpRequested|help invocations s
 - `test/api-redirect.test.js:88`: real local-server tests preserve same-origin credentials and refuse another port before any request reaches it, covering API bearer tokens, refresh tokens, client secrets, design and site uploads.
 - Lines 84-147: `apiRequestJson()`: Generic API: auto-sets Bearer token, User-Agent, X-Atris-Client headers, JSON body serialization
 - Lines 149-239: `streamProChat()`: SSE streaming for chat (text/event-stream)
-- Lines 241-293: `spawnClaudeCodeSession()`: Non-streaming backend call
 
 **Auth endpoints used:**
 

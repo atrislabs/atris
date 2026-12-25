@@ -7,7 +7,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { pickRunnableMission, runBudgetSeconds } = require('./run-front');
+const { pickRunnableMission, runBudgetSeconds, readValueFlag, positiveNumber } = require('./run-front');
 const { wantsJson, hasYesFlag, yesCommand } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
@@ -68,16 +68,6 @@ function clearStaleStop(root, startRequestedAtMs) {
 function pidAlive(pid) {
   if (!Number.isFinite(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
-function readValueFlag(args, name) {
-  const index = args.indexOf(name);
-  return index >= 0 && index + 1 < args.length ? args[index + 1] : null;
-}
-
-function positiveNumber(value) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 // `--iterations=N` or `--iterations N`, the leg cap legacy callers pass.

@@ -41,7 +41,7 @@ function makeFolder(binding) {
 
 const REGISTRY = {
   'atris-labs': { business_id: LABS_ID, name: 'Atris Labs', slug: 'atris-labs' },
-  pallet: { business_id: '789ff587-e197-48c4-b5b8-0acb5af783ff', name: 'Pallet', slug: 'pallet' },
+  acme: { business_id: '00000000-0000-4000-8000-000000000002', name: 'Acme', slug: 'acme' },
 };
 
 const POSTS = {
@@ -116,9 +116,9 @@ test('channel is a known command and shows in help --all', async () => {
 
 test('business: --business wins over env, binding, and the registered list', () => {
   const cwd = makeFolder({ business_id: 'bound-id', slug: 'bound' });
-  const got = resolveChannelBusiness({ business: 'pallet' }, { env: { ATRIS_BUSINESS: 'atris-labs' }, cwd, homeDir: makeHome(REGISTRY) });
-  assert.equal(got.id, '789ff587-e197-48c4-b5b8-0acb5af783ff');
-  assert.equal(got.slug, 'pallet');
+  const got = resolveChannelBusiness({ business: 'acme' }, { env: { ATRIS_BUSINESS: 'atris-labs' }, cwd, homeDir: makeHome(REGISTRY) });
+  assert.equal(got.id, '00000000-0000-4000-8000-000000000002');
+  assert.equal(got.slug, 'acme');
 });
 
 test('business: env ATRIS_BUSINESS wins over the folder binding', () => {
@@ -146,7 +146,7 @@ test('business: several registered and nothing chosen refuses in one plain sente
   assert.ok(got.error);
   assert.match(got.error, /--business <slug>/);
   assert.match(got.error, /ATRIS_BUSINESS/);
-  assert.match(got.error, /atris-labs, pallet/);
+  assert.match(got.error, /atris-labs, acme/);
   assert.equal(got.error.split('\n').length, 1);
 });
 

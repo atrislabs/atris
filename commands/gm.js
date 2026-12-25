@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const { stateHome } = require('../lib/state-home');
 const { hasFlag: hasExactFlag } = require('../lib/arg-parser');
+const { hasFlagOrValue, slugify } = require('../lib/xp-core');
 
 const AGENTXP_LEADERBOARD_URL = 'https://api.atris.ai/api/agentxp/leaderboard';
 const AGENTXP_GLOBAL_SYNC_RULE = 'Run atris login, then sync. Owner-provided sync tokens are guided-demo fallback only.';
@@ -166,26 +167,12 @@ function flag(args, name) {
   return null;
 }
 
-// This command treats --name=value as flag presence as well as a standalone flag.
-function hasFlagOrValue(args, name) {
-  return hasExactFlag(args, name) || args.some(arg => arg.startsWith(`${name}=`));
-}
-
 function positional(args) {
   return args.filter((arg, index) => {
     if (arg.startsWith('--')) return false;
     if (index > 0 && args[index - 1].startsWith('--')) return false;
     return true;
   });
-}
-
-function slugify(value) {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/@.*$/, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
 }
 
 function taskRef(task) {
@@ -2018,6 +2005,15 @@ async function gmCommand(...args) {
 }
 
 module.exports = {
+  AGENTXP_GLOBAL_SYNC_RULE,
+  AGENTXP_LEADERBOARD_URL,
+  flag,
+  globalSyncCommands,
+  hasFlagOrValue,
+  positional,
+  starterMissionTitle,
+  taskAssignee,
+  taskRef,
   boardCells,
   displayCommand,
   ensureStarterMission,

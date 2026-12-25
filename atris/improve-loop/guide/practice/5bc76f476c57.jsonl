@@ -1,0 +1,158 @@
+{"say":"grab whatever matters most on the listings site and start on it","accept":["next_work","prioritize_work"]}
+{"say":"get rid of leftover files nobody uses anymore in the warehouse project","accept":["clean_up"]}
+{"say":"which file has the text for our donation thank you email","accept":["find_or_explain"]}
+{"say":"I have this idea, a little page where buyers type in their budget and it shows which neighborhoods fit. can you make it happen","accept":["build_an_idea"]}
+{"say":"give me the shift handover. whats done, whats still open","accept":["catch_up"]}
+{"say":"I dont have time for the brochure page, give it to whoever on the team is best at design and let me see where it stands","accept":["hand_off_work"]}
+{"say":"i sell houses im not a programmer. stop with the tech talk and keep answers short from here on out","accept":["speak_plainly"]}
+{"say":"we need another person on the ai team, somebody who only does grant writing. call her or him Penny","accept":["add_a_member"]}
+{"say":"who is covering the loading dock saturday, marcus or dee","accept":[]}
+{"say":"book me a van for the food pantry run on the 14th","accept":[]}
+{"say":"running a double shift tonight, can you just work on the inventory tracker for the next 3-4 hrs without me","accept":["keep_going"]}
+{"say":"find one small thing on the volunteer signup page that could be better and fix it, make sure it still works after","accept":["improve_one_thing"]}
+{"say":"how does the dock scheduling part of this thing actually work, and where does it live","accept":["find_or_explain"]}
+{"say":"every monday at 6am go through the stock count sheet and flag anything under 20 units","accept":["schedule_work"]}
+{"say":"can u check the listings page for broken photos every night from now on","accept":["schedule_work"]}
+{"say":"Big one: get the listings page loading in under 2 seconds. i dont care how many tries it takes, set a limit on spend and keep at it until its actually true","accept":["run_a_campaign"]}
+{"say":"ok the open house page looks good to me, put it up","accept":["land_change"]}
+{"say":"is anybody else already working in donors.csv.js? dont want to step on toes before i edit it","accept":["who_else_is_changing_it"]}
+{"say":"bill is getting high. whats the way to make this run on the one thats included","accept":["use_fewer_credits"]}
+{"say":"have codex do the reviews from now on instead of whats there now","accept":["change_roster"]}
+{"say":"you write too much. shorter and in normal english please, always","accept":["speak_plainly"]}
+{"say":"the target is zero late trucks by march, make sure all the work points at that","accept":["set_goal"]}
+{"say":"pretty sure im on an old version of atris, get me the latest one","accept":["update_atris"]}
+{"say":"how do i get an employee to stop showing up late without making it a big thing","accept":[]}
+{"say":"is it gonna rain on saturday, i have an open house","accept":[]}
+{"say":"haha good one. ok thanks, have a good night","accept":[]}
+{"say":"translate \"please wear closed toe shoes\" into spanish for a sign","accept":[]}
+{"say":"we've got too many irons in the fire. look at where we're at with the spring gala site and tell me what deserves attention first","accept":["prioritize_work"]}
+{"say":"I'm at open houses til 5. keep plugging away on the site while im gone and text me updates as you go","accept":["keep_going"]}
+{"say":"been out since thursday with my kid sick, what did i miss on the project","accept":["catch_up"]}
+{"say":"is the donation form actually ready? be honest about what could go wrong","accept":["check_the_work"]}
+{"say":"send my changes to the main copy pls, but hold it if its something risky","accept":["land_change"]}
+{"say":"I only touched the zip code filter, can you run just the tests for that and not the whole lot","accept":["test_change"]}
+{"say":"me and my assistant keep overwriting each other. can you work in a seperate copy so nothing collides","accept":["start_own_copy"]}
+{"say":"so what kind of stuff can you even do for me","accept":["show_capabilities"]}
+{"say":"did the inspector email me back about the Oak Ave property","accept":[]}
+{"say":"how much was our electric bill at the warehouse last month","accept":[]}
+{"say":"dont start anything yet but of the donor page, the volunteer form and the newsletter signup, which should we tackle first and why","accept":["prioritize_work"]}
+{"say":"where is the page that shows the square footage on a listing? i need to know which file","accept":["find_or_explain"]}
+{"say":"note to self, forklift certs page should show expiry dates someday","accept":["remember_this","create_a_task"]}
+{"say":"double check the new receiving screen before i show my boss","accept":["check_the_work","test_change"]}
+{"say":"did my edit to the pallet label code break anything? run the tests but dont push","accept":["test_change"]}
+{"say":"message just the designer: logo on the yard signs page needs to be bigger","accept":["tell_one_member"]}
+{"say":"order 40 more rolls of stretch wrap from our usual supplier","accept":[]}
+{"say":"whats a fair commission split for a new agent","accept":[]}
+{"say":"ok im at my desk with coffee, what should you get started on? just pick something and go","accept":["next_work"]}
+{"say":"theres a bunch of old junk in this folder, drafts from last year, duplicate flyers pages etc. can you tidy it","accept":["clean_up"]}
+{"say":"dont do anything w this now but dont let me forget we want a spanish version of the intake form","accept":["remember_this","create_a_task"]}
+{"say":"i wish our drivers could scan a code at the dock and it logs them in with the time. build that for me?","accept":["build_an_idea"]}
+{"say":"I need mis-picks in the picking simulator under 1%. prove its failing now, then grind on it until it hits the number","accept":["run_a_campaign"]}
+{"say":"we're a nonprofit and i'm burning through credits, switch to the cheaper model for this project","accept":["use_fewer_credits"]}
+{"say":"which AI is doing the building and which one is doing the review right now","accept":["show_roster"]}
+{"say":"new here, my nephew installed this. what would i use you for at a small brokerage","accept":["show_capabilities"]}
+{"say":"something is off with atris on the warehouse laptop, nothing starts. can you figure out whats wrong with the install","accept":["check_setup"]}
+{"say":"write me a nice thank you note to a donor who gave 500 bucks","accept":[]}
+{"say":"can you call the title company and ask where the closing papers are","accept":[]}
+{"say":"clean up the audio on the voicemail greeting i recorded on my phone","accept":[]}
+{"say":"sign into the MLS for me and pull the comps on a 3 bed ranch","accept":[]}
+{"say":"jot this down for later: the Maple St seller wants the photos swapped before the relaunch","accept":["remember_this"]}
+{"say":"pass the barcode bug to someone else on the team, you're busy enough","accept":["hand_off_work"]}
+{"say":"who's responsible for what around here? feels like nobody owns the volunteer stuff","accept":["show_or_set_up_team"]}
+{"say":"just made an empty folder called spring-food-drive, get it ready so you can work in there","accept":["set_up_folder"]}
+{"say":"its saying im logged out?? get me back into my account","accept":["sign_in"]}
+{"say":"my back is killing me after unloading today lol","accept":[]}
+{"say":"what time does the board meeting start tomorrow","accept":[]}
+{"say":"make the pick list tool a little bit better today. your choice what, just one thing","accept":["improve_one_thing"]}
+{"say":"want a sign up sheet thing for food drive shifts where people pick a slot and it closes when full","accept":["build_an_idea"]}
+{"say":"look over what you did on the rent calculator and tell me if its safe to go out or if theres anything that worries you","accept":["check_the_work"]}
+{"say":"push the shift calendar fix out if it passes everything","accept":["land_change"]}
+{"say":"check if theres an open pull request touching listing-card.tsx","accept":["who_else_is_changing_it"]}
+{"say":"let the reviewer know the grant report page changed its totals, and tell me if they saw it","accept":["tell_one_member"]}
+{"say":"i want the whole crew on this at once, one lead and a few workers splitting up the warehouse map rebuild","accept":["coordinate_swarm"]}
+{"say":"what we're aiming for this quarter is 200 new monthly donors through the site. keep that in front of you on everything","accept":["set_goal"]}
+{"say":"put on the to do list: fix the phone number on the contact page of the rentals site","accept":["create_a_task"]}
+{"say":"show me everything on the board and whose name is on it","accept":["list_tasks"]}
+{"say":"print out every single command atris has so i can tape it by the desk","accept":["list_commands"]}
+{"say":"move my 2pm showing to thursday and let the buyers know","accept":[]}
+{"say":"whats the going mortgage rate today for a 30 year fixed","accept":[]}
+{"say":"how many pallets fit in a 53 foot trailer","accept":[]}
+{"say":"do we have to file a 990 if we took in under 50k","accept":[]}
+{"say":"I have back to back patients checking in all afternoon. can you just stay at it without me and message me with progress","accept":["keep_going"]}
+{"say":"make this repo a tiny bit better today, your pick","accept":["improve_one_thing"]}
+{"say":"which file handles the rss feed for the podcast? i keep opening the wrong one","accept":["find_or_explain"]}
+{"say":"how is this project laid out, i inherited it monday and im lost","accept":["find_or_explain"]}
+{"say":"jot this down for later: the insurance eligiblity api times out after 10s on mondays","accept":["remember_this"]}
+{"say":"is this safe to put in front of the clinic staff or are there problems","accept":["check_the_work"]}
+{"say":"pay the invoice from our shredding company","accept":[]}
+{"say":"what now","accept":["next_work","prioritize_work"]}
+{"say":"im going to bed, stay on the claims importer til morning and ping me as you go","accept":["keep_going"]}
+{"say":"theres so much junk in this folder, old intake form drafts, dupes, test exports from march. get rid of what we dont need","accept":["clean_up"]}
+{"say":"where does the code that sends appointment reminders live","accept":["find_or_explain"]}
+{"say":"get p99 on /v2/appointments under 200ms. i dont know how, might take days, keep trying stuff til the number is really there but dont blow the budget","accept":["run_a_campaign"]}
+{"say":"how do i make this cost less, we're a small clinic","accept":["use_fewer_credits"]}
+{"say":"can someone else take the flaky webhook test off my plate","accept":["hand_off_work"]}
+{"say":"whos in charge of what on this project? feels like nobody owns security","accept":["show_or_set_up_team"]}
+{"say":"i want a different model doing the reviews from now on, put codex on it","accept":["change_roster"]}
+{"say":"i need a new teammate on here, a bookkeeper type who watches our invoices code","accept":["add_a_member"]}
+{"say":"put this on the list: dropdown on the referral form cuts off long doctor names","accept":["create_a_task","remember_this"]}
+{"say":"show me everything on our plate and whose doing it","accept":["list_tasks"]}
+{"say":"whats the weather tmrw, wondering if patients will cancel","accept":[]}
+{"say":"ok im back from standup with 20 free min, just grab whatever matters most and get going on it","accept":["next_work"]}
+{"say":"can you do the episode transcript cleanup every friday without me asking","accept":["schedule_work"]}
+{"say":"make me a little waitlist thing that texts the next person when someone cancels","accept":["build_an_idea"]}
+{"say":"big one: test suite goes from 14 min to under 3. set up a pass/fail measure and grind on it until it passes","accept":["run_a_campaign"]}
+{"say":"i was out thurs and fri, what did i miss on the scheduler project","accept":["catch_up"]}
+{"say":"give me the short version of what got done since yesterday and whats still open","accept":["catch_up"]}
+{"say":"let the designer know the logo on the booking page is the old one","accept":["tell_one_member"]}
+{"say":"get a bunch of agents on the ehr migration at the same time with one of them running the show","accept":["coordinate_swarm"]}
+{"say":"it says im logged out, let me back in","accept":["sign_in"]}
+{"say":"did the lab ever email me back about the fax number","accept":[]}
+{"say":"move my 3pm with the insurance rep to friday","accept":[]}
+{"say":"good mic under $150 for a noisy room?","accept":[]}
+{"say":"find some small thing in the show notes generator that could be better, fix it, and make sure it still works","accept":["improve_one_thing"]}
+{"say":"don't let me forget we promised the front desk a printable day sheet. not now, just park it somewhere","accept":["remember_this","create_a_task"]}
+{"say":"get this fix merged, the front desk is waiting on it","accept":["land_change"]}
+{"say":"this is burning through my credits, switch to the cheaper model for this project","accept":["use_fewer_credits"]}
+{"say":"send a message to the qa agent: skip the fax module this week. and tell me if it saw it","accept":["tell_one_member"]}
+{"say":"how long do we legally have to keep patient records in ohio","accept":[]}
+{"say":"order more exam table paper, we're almost out","accept":[]}
+{"say":"every weekday at 6am go through the overnight error logs and fix whatever is easy","accept":["schedule_work"]}
+{"say":"i want a page where patients can move their own appointment instead of calling us. not sure how it should work exactly, can you figure it out w me and make it","accept":["build_an_idea"]}
+{"say":"give the rate limiter diff a hard second look b4 i ask my team lead","accept":["check_the_work"]}
+{"say":"push my changes to intake_form.tsx up but only if everything passes","accept":["land_change"]}
+{"say":"i only touched the date parser, run whatever tests that could break, not the whole suite","accept":["test_change"]}
+{"say":"did my edit to copay_calc.py break anything? run the relevant tests","accept":["test_change","check_the_work"]}
+{"say":"other people are messing with this repo today, work on the retry logic in a separate checkout so we dont step on each other","accept":["start_own_copy"]}
+{"say":"which ai is doing the code review and which one is writing the code","accept":["show_roster"]}
+{"say":"your answers read like a design doc. short and normal words please, always","accept":["speak_plainly"]}
+{"say":"the thing we are aiming for this quarter is 40% fewer no shows. keep everything pointed at that","accept":["set_goal"]}
+{"say":"something's off with my install, nothing runs right on this new laptop. can you see whats wrong","accept":["check_setup"]}
+{"say":"three things for the team to build at once, transcripts, search, and the sponsor page. split it across several workers and have a lead keep it straight","accept":["coordinate_swarm"]}
+{"say":"lol my cohost just showed up 40 min late again","accept":[]}
+{"say":"text tomorrow's 9am patient that the office is closed monday","accept":[]}
+{"say":"find me a hotel near the podcasting conference in march, two nights","accept":[]}
+{"say":"clean the audio on ep 41, theres a hum the whole way through","accept":[]}
+{"say":"before you touch anything, tell me what you think deserves our attention this week for the podcast site","accept":["prioritize_work"]}
+{"say":"had a shower thought, what if the podcast site made short clips from each episode by itself. build that","accept":["build_an_idea"]}
+{"say":"can you look over what you just wrote in refunds.py and tell me if anything could bite us","accept":["check_the_work"]}
+{"say":"looks good, ship it","accept":["land_change"]}
+{"say":"any open PRs touching config/routes.yaml","accept":["who_else_is_changing_it"]}
+{"say":"give the episode page redesign to whoever on the team is best at it and let me see where it goes","accept":["hand_off_work"]}
+{"say":"what kinda stuff can you help me with? i run a clinic office and do a podcast on the side","accept":["show_capabilities","list_commands"]}
+{"say":"print every single command this thing has, i like reading the manual","accept":["list_commands"]}
+{"say":"is it kafka or rabbitmq that keeps messages after theyre read","accept":[]}
+{"say":"how many downloads did the last episode get on spotify","accept":[]}
+{"say":"what does idempotent mean, a guest used it and i nodded along","accept":[]}
+{"say":"theres like 6 half finished things in the billing service. which one should I actually care about first and why","accept":["prioritize_work"]}
+{"say":"tidy up the repo pls","accept":["clean_up"]}
+{"say":"is anybody else in the middle of editing scheduler.py right now?? dont want merge conflicts again","accept":["who_else_is_changing_it"]}
+{"say":"do we have anyone covering docs or is that a gap","accept":["show_or_set_up_team"]}
+{"say":"talk to me like im the front desk not an engineer, from now on","accept":["speak_plainly"]}
+{"say":"just made an empty folder called clinic-tools, get it ready so you can work in here","accept":["set_up_folder"]}
+{"say":"open a ticket for the double booking bug, someone can get to it later","accept":["create_a_task","remember_this"]}
+{"say":"whats on my calendar thursday afternoon, i think i double booked a guest and a vendor call","accept":[]}
+{"say":"whats the difference between a 99213 and a 99214","accept":[]}
+{"say":"whats a normal no show rate for a small family practice","accept":[]}
+{"say":"my team at work is short staffed and my manager wont hire, how do i bring it up in our 1:1","accept":[]}
+{"say":"thanks, that was a long day","accept":[]}
