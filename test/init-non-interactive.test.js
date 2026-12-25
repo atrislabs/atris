@@ -263,3 +263,15 @@ test('first-use command after init talks like first-minute instead of MAP homewo
     cleanupTempDir(dir);
   }
 });
+
+test('a folder you may not write to gets one plain line', { skip: process.getuid?.() === 0 }, () => {
+  const dir = makeTempDir();
+  try {
+    fs.chmodSync(dir, 0o555);
+    const res = runCli(['add a login page'], { cwd: dir });
+    assert.match(res.stderr, /^✗ no access to .*atris: permission denied\.\n$/);
+  } finally {
+    fs.chmodSync(dir, 0o755);
+    cleanupTempDir(dir);
+  }
+});

@@ -6,6 +6,16 @@ process.on('unhandledRejection', (err) => {
   process.exit(1);
 });
 
+// A file or folder this person may not touch is a plain answer, not a stack
+// trace. Anything else still prints its stack, and a mission run that keeps its
+// own record of a crash still gets to write it.
+process.on('uncaughtException', (err) => {
+  if (process.listenerCount('uncaughtException') > 1) return;
+  const why = { EACCES: 'permission denied', EPERM: 'permission denied', EROFS: 'this disk is read-only' }[err?.code];
+  console.error(why && err.path ? `✗ no access to ${err.path}: ${why}.` : err?.stack || err);
+  process.exit(1);
+});
+
 // node:sqlite (task state) ships unflagged in Node 22.13. On older Node the
 // first require crashes with ERR_UNKNOWN_BUILTIN_MODULE before any help prints.
 {
@@ -1482,6 +1492,7 @@ function runMinimalInit({ silent = false } = {}) {
     encoding: 'utf8',
     stdio: silent ? ['ignore', 'pipe', 'pipe'] : 'inherit',
   });
+  if (result.status !== 0 && result.stderr) process.stderr.write(result.stderr);
   return Number.isInteger(result.status) ? result.status : 1;
 }
 
