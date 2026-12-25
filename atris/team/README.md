@@ -30,6 +30,7 @@ Who does what. Each line says what a member owns and when to open its file. Each
 ## Improving the system
 
 - Ships one small verified improvement each tick with a receipt. Open [auto-improver](auto-improver/MEMBER.md) when you run the improvement loop.
+- Keeps the checks fast, cheap and honest. Open [ci-keeper](ci-keeper/MEMBER.md) when a pull request waits on a slow check.
 - Suggests better member behavior without applying risky changes. Open [improver](improver/MEMBER.md) when a member keeps making the same mistake.
 - Finds new features by combining proven ones and sends true gaps to the owner. Open [alpha-judge](alpha-judge/MEMBER.md) when you look for the next feature.
 - Ships one durable overnight artifact per tick under a hard cost lock. It is experimental. Open [opus-overnight](opus-overnight/MEMBER.md) for overnight runs.

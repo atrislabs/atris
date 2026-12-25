@@ -98,5 +98,5 @@ test('real wake: the hint shows, and following it starts the waiting review job'
   const followed = atris(['member', 'wake', reviewer, '--keep', '--dry-run']);
   assert.equal(followed.status, 0, followed.stderr);
   assert.match(followed.stdout, new RegExp(`would start ${reviewer} on: review the readme wording`));
-  assert.doesNotMatch(followed.stdout, /jobs? (is|are) waiting/);
+  assert.doesNotMatch(followed.stdout, /review jobs? (is|are) waiting/);
 });

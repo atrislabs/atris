@@ -1,6 +1,6 @@
 {
   "name": "atris",
-  "version": "3.102.5",
+  "version": "3.103.0",
   "description": "The operating system for agent teams: shared memory, workspaces, and tools that run entire operations across code, research, and business.",
   "mcpName": "io.github.atrislabs/atris",
   "main": "bin/atris.js",
@@ -19,7 +19,6 @@
     "scripts/member-operate.mjs",
     "scripts/spaceship.sh",
     "scripts/agent_worktree.py",
-    "scripts/spaceship.sh",
     "scripts/det/",
     "utils/",
     "lib/",

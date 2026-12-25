@@ -442,6 +442,7 @@ test('hasAgentJargon accepts plain language and respects token boundaries and ca
   for (const text of [
     'People can review the result faster because the summary is clearer.',
     'A well-written result saves time.',
+    'Shoppers on iPhone, iOS and macOS can pay through eBay.',
     'CLI tools help people.',
     'cli-123',
     'XCLI-1234Y',
@@ -17736,6 +17737,29 @@ test('heldForPerson empty and error cases: returns empty string for empty object
 
   assert.throws(() => heldForPerson(null), { name: 'TypeError' });
   assert.throws(() => heldForPerson(undefined), { name: 'TypeError' });
+});
+
+test('work a person explicitly names human-only is held, even when assigned to the member', () => {
+  const { skipReason } = require('../lib/member-task-pick');
+  const plan = { assigned_to: 'builder', verify: 'node --test test/x.test.js' };
+  const named = [
+    { status: 'open', title: 'Sign the vendor contract', tag: 'human-only', metadata: { ...plan } },
+    { status: 'open', title: 'Sign the vendor contract', tags: ['Human_Only'], metadata: { ...plan } },
+    { status: 'open', title: 'Sign the vendor contract', metadata: { ...plan, tags: ['humanonly'] } },
+    { status: 'open', title: 'Sign the vendor contract #human-only', metadata: { ...plan } },
+    { status: 'claimed', claimed_by: 'builder', title: 'Sign the vendor contract', tag: 'human-only', metadata: { ...plan } },
+  ];
+  for (const task of named) {
+    assert.strictEqual(heldForPerson(task), 'needs_human', JSON.stringify(task));
+    assert.strictEqual(
+      skipReason(task, 'build', { member: 'builder', recoverClaimed: true }),
+      'needs_human',
+      JSON.stringify(task),
+    );
+  }
+  for (const tag of ['human', 'human-review', 'only']) {
+    assert.strictEqual(heldForPerson({ title: 'Sign the vendor contract', tag }), '', tag);
+  }
 });
 }
 
