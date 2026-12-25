@@ -73,6 +73,11 @@ test('what one member finds the others look for, with who said it and never what
   // One member is worth a look, two are not left lying around.
   const first = await dad.check([], mail);
   assert.deepStrictEqual(first.r.findings.map((f) => [f.level, f.title, f.file, f.detail]), [['look', 'Sam warned about a file inside this one', 'mail/pack.zip', 'inside it: a program is dressed up as a document']]);
+  // The rest of a zip may be the only copy of something.
+  assert.match(first.r.findings[0].fix, /The rest may be fine, so do not delete all of it\.$/);
+  const known = (sha, inside) => net.checkWarned({}, mail, [{ ...HARM, file: 'mail/pack.zip', sha, inside }], dad.deps).findings[0];
+  assert.deepStrictEqual([known(BAD, 'a.pdf').level, known(BAD, 'a.pdf').inside, known(BAD, 'a.pdf').fix], ['danger', 'a.pdf', 'Do not open a.pdf in it. Delete only that file and keep the rest.']);
+  assert.strictEqual(known(print('x'), 'b.pdf').level, 'look', 'the rules here saw another file in the zip');
   assert.strictEqual(first.r.area.say, 'compared 2 files with 1 warning from Sam');
   assert.deepStrictEqual(net.netState(dad.deps).warnings.map((x) => [x.from, x.here]), [['Sam', [{ project: 'papers', file: 'mail/pack.zip' }]]]);
   const same = seenOf({ 'scan.pdf': { sha: BAD } });
