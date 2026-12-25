@@ -14,6 +14,7 @@ const consent = require('../lib/sentinel-consent');
 const guard = require('../lib/sentinel-guard');
 const guardInstall = require('../lib/sentinel-guard-install');
 const watch = require('../lib/sentinel-watch');
+const health = require('../lib/sentinel-health');
 const events = require('../lib/sentinel-events');
 const agents = require('../lib/sentinel-agents');
 const cloud = require('../lib/sentinel-cloud');
@@ -226,6 +227,103 @@ test('watch: when the suggested version is still affected with no fix, no versio
   assert.strictEqual(a.fixed, null);
   assert.match(a.fixNote, /no safe version yet/);
   assert.match(watch.renderReport(result), /no safe version yet/);
+});
+
+// ------------------------------------------------------------ names of your own parts
+
+// Every name with acme in it is the project's own. little-known is public, but not a name that everybody knows.
+const lock3 = (packages) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, ...Object.fromEntries(Object.entries(packages).map(([k, v]) => [`node_modules/${k}`, { version: '1.0.0', ...v }])) } });
+const AT = 'https://npm.acme.example/x.tgz';
+const OWN = [
+  { list: 'npm', sent: ['little-known'], own: ['@acme-ui/kit', '@acme/shop', 'acme-git', 'acme-inside', 'acme-list'], files: {
+    'package.json': '{"name":"@acme/web"}', '.npmrc': '@acme-ui:registry = https://npm.acme.example/\n',
+    'package-lock.json': lock3({ 'little-known': { resolved: 'https://registry.npmjs.org/x' }, '@acme/shop': { resolved: 'https://registry.npmjs.org/x' }, '@acme-ui/kit': {}, 'acme-list': { resolved: AT }, 'acme-git': { resolved: 'git+ssh://git@github.com/a/b.git#1' }, 'acme-git/node_modules/acme-inside': { inBundle: true } }) } },
+  { list: 'npm 6', sent: ['little-known'], own: ['acme-inside', 'acme-list'], files: { 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { 'little-known': { version: '1.0.0' }, 'acme-list': { version: '1.0.0', resolved: AT, dependencies: { 'acme-inside': { version: '1.0.0', bundled: true } } } } }) } },
+  { list: 'npm from the home folder', sent: ['lodash'], own: ['acme-any'], home: { '.npmrc': 'registry="https://npm.acme.example/"\n' }, files: { 'package-lock.json': lock3({ 'acme-any': {}, lodash: {} }) } },
+  { list: 'yarn 1', sent: ['little-known'], own: ['@acme/kit', 'acme-git', 'acme-list'], files: { '.yarnrc': '"@acme:registry" "https://npm.acme.example/"\n',
+    'yarn.lock': `little-known@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/x"\n\nacme-list@^1.0.0:\n  version "1.0.0"\n  resolved "${AT}#1"\n\nacme-git@acme/b:\n  version "1.0.0"\n  resolved "https://codeload.github.com/acme/b/tar.gz/1"\n\n"@acme/kit@^1.0.0":\n  version "1.0.0"\n` } },
+  { list: 'yarn 4', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.yarnrc.yml': 'npmScopes:\n  acme:\n    npmAlwaysAuth: true\n    npmRegistryServer: "https://npm.acme.example"\n',
+    'yarn.lock': `"little-known@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "little-known@npm:1.0.0"\n\n"acme-list@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "acme-list@npm:1.0.0::__archiveUrl=${encodeURIComponent(AT)}"\n\n"@acme/kit@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "@acme/kit@npm:1.0.0"\n` } },
+  { list: 'pnpm', sent: ['little-known'], own: ['@acme/kit', 'acme-list', 'acme-named'], files: { 'pnpm-workspace.yaml': "registries:\n  default: https://registry.npmjs.org/\n  '@acme': https://npm.acme.example/\n",
+    'pnpm-lock.yaml': `packages:\n\n  little-known@1.0.0:\n    resolution: {integrity: x}\n\n  acme-git@https://codeload.github.com/a/b/tar.gz/1:\n    resolution: {tarball: https://codeload.github.com/a/b/tar.gz/1}\n    version: 1.0.0\n\n  acme-list@1.0.0:\n    resolution: {integrity: x, tarball: ${AT}}\n\n  acme-named@work:1.0.0:\n    resolution: {integrity: x}\n\n  '@acme/kit@1.0.0':\n    resolution: {integrity: x}\n\nsnapshots:\n\n  acme-list@1.0.0(little-known@1.0.0):\n    dependencies:\n      little-known: 1.0.0\n` } },
+  { list: 'pip, which never says which part is from where', sent: ['PyYAML'], own: ['acme-tool'], files: { 'requirements.txt': '--extra-index-url https://pypi.acme.example/simple\nPyYAML==5.3\nacme-tool==1.0\n' } },
+  { list: 'pip with a public second place', sent: ['little-known'], own: [], files: { 'requirements.txt': 'little-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
+  { list: 'pip from the home folder', sent: [], own: ['acme-tool'], home: { '.config/pip/pip.conf': '[global]\nindex-url = https://pypi.org/simple\nextra-index-url =\n    https://pypi.acme.example/simple\n' }, files: { 'requirements.txt': 'acme-tool==1.0\n' } },
+  { list: 'poetry', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'poetry.lock': '[[package]]\nname = "little-known"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "acme-list"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.acme.example/simple"\n\n[[package]]\nname = "acme-git"\nversion = "1.0"\n\n[package.source]\ntype = "git"\nurl = "https://pypi.org/a/b.git"\n' } },
+  { list: 'uv', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'uv.lock': [['acme-app', 'editable = "."'], ['acme-git', 'git = "https://github.com/a/b?rev=1#2"'], ['acme-list', 'registry = "https://pypi.acme.example/simple"'], ['little-known', 'registry = "https://pypi.org/simple"']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0"\nsource = { ${at} }\n\n[package.metadata]\nname = "x"\n\n`).join('') } },
+  { list: 'pipenv', sent: ['little-known'], own: ['acme-list'], files: { 'Pipfile.lock': JSON.stringify({ _meta: { sources: [{ name: 'pypi', url: 'https://pypi.org/simple' }, { name: 'acme', url: 'https://$U:$P@pypi.acme.example/simple' }] }, default: { 'little-known': { version: '==1.0', index: 'pypi' }, 'acme-app': { path: '.', version: '==1.0' } }, develop: { 'acme-list': { version: '==1.0', index: 'acme' } } }) } },
+  { list: 'cargo', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'Cargo.lock': [['acme-app', ''], ['acme-git', 'git+https://github.com/a/b#1'], ['acme-list', 'sparse+https://cargo.acme.example/index/'], ['little-known', 'registry+https://github.com/rust-lang/crates.io-index']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0.0"\n${at && `source = "${at}"\n`}\n`).join('') } },
+  { list: 'bun', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.npmrc': '@acme:registry=https://npm.acme.example/\n', 'bun.lock': `{\n  "packages": {\n    "little-known": ["little-known@1.0.0", "", {}, "x"],\n\n    "a/acme-list": ["acme-list@1.0.0", "${AT}", {}, "x"],\n\n    "@acme/kit": ["@acme/kit@1.0.0", "", {}, "x"],\n\n    "acme-web": ["acme-web@workspace:web"],\n  }\n}\n` } },
+  { list: 'go', sent: ['golang.org/x/text'], own: ['git.acme.example/tool', 'github.com/acme/lib'], env: { GOPRIVATE: '*.acme.example' }, files: { 'go.mod': 'module github.com/acme/app\n', 'go.sum': ['golang.org/x/text', 'github.com/acme/lib', 'git.acme.example/tool'].map((m) => `${m} v1.0.0 h1:x=\n`).join('') } },
+  { list: 'ruby', sent: ['rack'], own: ['acme-gem', 'acme-git', 'acme-here'], files: { 'Gemfile.lock': 'GIT\n  remote: https://rubygems.org/a/b\n  specs:\n    acme-git (1.0)\n\nPATH\n  remote: .\n  specs:\n    acme-here (1.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.1)\n\nGEM\n  remote: https://gems.acme.example/\n  specs:\n    acme-gem (1.0)\n' } },
+];
+function ownProject({ files, home = {} }) {
+  const [root, homeDir] = [tmp('sps-own-'), tmp('sps-home-')];
+  for (const [f, text] of Object.entries(files)) write(root, f, text);
+  for (const [f, text] of Object.entries(home)) write(homeDir, f, text);
+  const sent = [];
+  const answer = fakeOsv({ 'GHSA-dddd-0000-0001': advisory('GHSA-dddd-0000-0001', 'acme-any', ['1.0.0'], '1.0.1') });
+  const request = (method, url, o) => { sent.push(...((o.body || {}).queries || []).map((q) => q.package.name)); return answer(method, url, o); };
+  return { root, homeDir, env: { HOME: homeDir, PATH: process.env.PATH }, sent, request, base: 'http://osv.test', osvBase: 'http://osv.test' };
+}
+
+test('watch: the names of your own parts stay here, whatever kind of list they are in', async () => {
+  for (const c of OWN) {
+    const p = ownProject(c);
+    const r = await watch.runWatch(p.root, { ...p, env: { ...p.env, ...c.env } });
+    assert.deepStrictEqual([p.sent.sort(), r.leftOut.map((x) => x.name).sort()], [c.sent, c.own], c.list);
+    if (c.own.length) assert.match(watch.renderReport(r), /left out: \d.* stay/, c.list);
+  }
+});
+
+test('watch: a finding about a part that is now left out stays, and a check that compared nothing is no pass', async () => {
+  const srv = await fakeServer();
+  try {
+    const p = ownProject({ files: { 'package.json': '{}', 'index.js': '', 'package-lock.json': lock3({ 'acme-any': {}, lodash: { resolved: 'https://registry.npmjs.org/x' } }) } });
+    const deps = { ...p, token: 'tok', base: srv.api, recordHome: p.homeDir };
+    const check = async () => { const r = await powers.runWatchCheck(p.root, { deps }); return [r.result.affected.length, r.upload.heldOwn, r.record.entries[0].counts.held]; };
+    const folder = async () => { const h = await health.checkProject({ id: 'shop', name: 'shop', path: p.root }, p, { second: false }); return { open: h.findings.filter((f) => f.id[0] === 'p').length, ...h.areas.find((a) => a.id === 'parts') }; };
+    assert.deepStrictEqual([await check(), (await folder()).open], [[1, 0, 0], 1], 'nothing said yet that it is your own');
+    write(p.homeDir, '.npmrc', 'registry=https://npm.acme.example/\n');
+    assert.deepStrictEqual(await check(), [0, 1, 1]);
+    const some = await folder();
+    assert.deepStrictEqual([some.open, some.state], [1, 'checked']);
+    assert.match(some.missing, /^1 outside part from a place of your own was left out, so its name stays on this computer$/);
+    write(p.root, 'package-lock.json', lock3({ 'acme-any': {} }));
+    assert.strictEqual((await folder()).state, 'unchecked');
+    const none = await capture(() => powers.watchCommand([p.root, '--no-upload'], p));
+    assert.strictEqual(none.code, 3);
+    assert.match(none.out, /nothing was compared[^]*"mirrors": \["npm\.acme\.example"\]/);
+    assert.doesNotMatch(none.out, /no known attacks/);
+    write(p.homeDir, '.atris/sentinel/settings.json', '{"mirrors":["https://npm.acme.example/"]}');
+    assert.strictEqual((await check())[0], 1, 'a place that only passes on public parts can be named');
+  } finally { await srv.close(); }
+});
+
+test('watch: what could not be compared is told, and a list with fingerprints is left to its own tool', async () => {
+  const pinned = `little-known==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
+  for (const [file, text, sent, loose, state] of [
+    ['requirements.lock', pinned, ['little-known'], 0, 'checked'],
+    ['requirements/dev.txt', Buffer.from('\uFEFFlittle-known==1.0\r\nblack\r\n', 'utf16le'), ['little-known'], 1, 'checked'],
+    ['docs/shop-requirements.txt', 'The shop must open\nLogin (by phone)\n', [], 0, undefined],
+    ['requirements.txt', 'flask\nfastapi[all]>=0.1  # web\nacme @ git+https://github.com/a/b\nuvicorn==0.30.*\n-r other.txt\n', [], 4, 'unchecked'],
+    ['package.json', '{"dependencies":{"a":"^1"},"devDependencies":{"b":"*"}}', [], 2, 'unchecked'],
+    ['pyproject.toml', '[project]\ndependencies = [\n  "a[b]>=1", # "c"\n  \'d\',\n]\n', [], 2, 'unchecked'],
+    ['ios/Package.resolved', '{"pins":[]}', [], 0, 'unchecked'],
+    ['package-lock.json', '{"packages":{<<<<<<< HEAD', [], 0, 'unchecked'],
+  ]) {
+    const p = ownProject({ files: { 'index.js': '', [file]: text } });
+    const r = await watch.runWatch(p.root, p);
+    const { state: is, say } = (await health.checkProject({ id: 'shop', name: 'shop', path: p.root }, { ...p, request: fakeOsv({}) }, { second: false })).areas.find((a) => a.id === 'parts') || {};
+    assert.deepStrictEqual([p.sent, watch.looseParts(r), is], [sent, loose, state], file);
+    assert.strictEqual(/^nothing was compared\. .*(?:no exact version|could not be read|Package\.resolved)/.test(say), state === 'unchecked', say);
+  }
+  const p = ownProject({ files: { 'requirements.lock': pinned } });
+  const hole = advisory('GHSA-eeee-0000-0001', 'little-known', ['1.0.0'], '1.0.1');
+  hole.affected[0].package.ecosystem = 'PyPI';
+  const r = await watch.runWatch(p.root, { ...p, request: fakeOsv({ [hole.id]: hole }) });
+  assert.match(watch.applyFix(p.root, r).manual[0].why, /holds a fingerprint of every part/);
+  assert.doesNotMatch(watch.renderReport(r), /run atris sentinel watch --fix/);
 });
 
 // ------------------------------------------------------------ dashboard refusals (audit 11)

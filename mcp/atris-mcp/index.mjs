@@ -184,7 +184,7 @@ export const SENTINEL_TOOLS = [
   },
   {
     name: 'sentinel_check',
-    description: `check one protected folder again now and tell how it is doing. it can take minutes when many files are new. it changes nothing in the folder and saves the result for the dashboard. for an app, the names of its outside parts are looked up in a public list of known holes. a folder that is not protected yet is refused, since only the person can add one. ${HONEST} ${UNTRUSTED} ${PERSON_DECIDES}`,
+    description: `check one protected folder again now and tell how it is doing. it can take minutes when many files are new. it changes nothing in the folder and saves the result for the dashboard. for an app, the names of its outside parts are looked up in a public list of known holes, except parts of its own from a private registry, git or a folder. a folder that is not protected yet is refused, since only the person can add one. ${HONEST} ${UNTRUSTED} ${PERSON_DECIDES}`,
     inputSchema: { type: 'object', properties: { folder: FOLDER }, required: ['folder'] },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
