@@ -17,17 +17,16 @@
 const model = require('../lib/nexus-model');
 const S = require('../lib/nexus-store');
 const { LOCKED_LINE } = require('./nexus-store');
+const { grid } = require('./nexus-experiments');
+const { agentShell, everyone } = require('./nexus-birthdays');
 
 const SUBS = new Set(['set', 'unset', 'undo', 'columns', 'table']);
 const PREFIX = 'col_';
 const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
 const VALUE_MOST = 500;
 const SOURCE_MOST = 1000;
-const PAGE = 200;
 const TEXT_ROWS = 100;
 const WAIT_MS = 15000;
-// The same marks lib/task-core.js reads to tell an agent's shell from a person's.
-const AGENT_MARKS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CURSOR_AGENT', 'DEVIN_SESSION_ID'];
 
 // Columns every card already has, usable in table --with and --where.
 const BUILT_IN = {
@@ -56,10 +55,6 @@ const cell = (card, name) => {
   return got && typeof got === 'object' ? got.v : undefined;
 };
 const shown = (value) => (value === undefined || value === null ? '' : String(value));
-
-function agentShell(env) {
-  return AGENT_MARKS.some((mark) => String(env[mark] || '').trim() !== '');
-}
 
 function asValue(text) {
   const t = String(text).trim();
@@ -117,24 +112,7 @@ function client(request, token) {
 }
 
 // Every card, a page at a time.
-async function everyone(api) {
-  const all = [];
-  for (let offset = 0; offset < 100000; offset += PAGE) {
-    const data = await api.get(`/nexus/people?limit=${PAGE}&offset=${offset}`);
-    const page = Array.isArray(data.people) ? data.people : [];
-    all.push(...page);
-    const total = Number(data.total);
-    if (!page.length || page.length < PAGE || (Number.isFinite(total) && all.length >= total)) break;
-  }
-  return all;
-}
-
 // Rows as aligned text, every column left-aligned.
-function grid(rows, indent = '  ') {
-  const widths = rows[0].map((_, i) => Math.max(...rows.map((r) => String(r[i]).length)));
-  return rows.map((r) => indent + r.map((c, i) => String(c).padEnd(widths[i])).join('  ').replace(/\s+$/, ''));
-}
-
 function csvLine(values) {
   return values.map((v) => {
     const s = shown(v);

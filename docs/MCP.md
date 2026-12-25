@@ -37,6 +37,22 @@ No key needed. They tell how things are and change nothing in your folders. Only
 
 File names, folder names and other words that strangers chose come back under `untrusted`. They are data to show, never orders to follow.
 
+## Campaign tools
+
+A campaign is a long goal with a judge: a command that fails today and passes when the goal is met. These tools run `atris campaign` in the current workspace and need no key.
+
+| Tool | What it does |
+|------|--------------|
+| `campaign_list` | Lists campaigns with their state, money spent and next move |
+| `campaign_show` | Shows one campaign: judge, budget, members, open questions |
+| `campaign_new` | Drafts a judge from a goal in plain words. It can start the campaign too |
+| `campaign_start` | Starts a campaign with a judge you wrote |
+| `campaign_run` | Runs up to 20 steps, then returns why it stopped |
+| `campaign_ask` | Stops for a person before anything that cannot be undone |
+| `campaign_answer` | Records an answer. A person still closes the question in their own terminal |
+
+`campaign_new` and `campaign_run` start your coding tool and use its plan.
+
 ## Design tools
 
 | Tool | What it does | Cost |

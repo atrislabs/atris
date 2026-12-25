@@ -1,0 +1,80 @@
+{"say": "ok im back from the morning bake, just get going on whatever matters most", "accept": ["next_work"]}
+{"say": "i dont know what to ask for honestly. pick something useful for the bakery site and do it", "accept": ["next_work", "improve_one_thing"]}
+{"say": "whats next", "accept": ["next_work", "prioritize_work"]}
+{"say": "Theres the online order form, the wholesale price list and the christmas page all half done. Which one should we tackle first and why?", "accept": ["prioritize_work"]}
+{"say": "before you touch anything tell me what you think is most important this week", "accept": ["prioritize_work"]}
+{"say": "im going to bed, up at 3 for the sourdough. can you carry on without me overnight and text me how its going", "accept": ["keep_going"]}
+{"say": "dont stop, keep plugging away at it all afternoon while i do the wedding cake", "accept": ["keep_going"]}
+{"say": "find one little thing on our website thats not great and make it better", "accept": ["improve_one_thing"]}
+{"say": "can you just polish something small today, your choice, and make sure it actually works after", "accept": ["improve_one_thing"]}
+{"say": "this folder is a disaster, theres like 5 old versions of the menu in here. can you tidy up", "accept": ["clean_up"]}
+{"say": "get rid of the junk files we dont use anymore pls", "accept": ["clean_up"]}
+{"say": "where do the opening hours live? i need to change sunday", "accept": ["find_or_explain"]}
+{"say": "which file has the cake prices in it", "accept": ["find_or_explain"]}
+{"say": "my nephew built this thing and i have no clue how its laid out. can you walk me through what part does what", "accept": ["find_or_explain"]}
+{"say": "what is orders-export.csv for and what uses it", "accept": ["find_or_explain"]}
+{"say": "jot this down so we dont forget, the flour supplier wants the new logo on the order sheet", "accept": ["remember_this", "create_a_task"]}
+{"say": "not now but at some point id like gift cards on the site. keep that somewhere", "accept": ["remember_this", "create_a_task"]}
+{"say": "Every monday at 6am can you update the specials page from specials.txt", "accept": ["schedule_work"]}
+{"say": "i want you to check the order form still works every night, automaticaly, without me asking", "accept": ["schedule_work"]}
+{"say": "I have an idea!! customers pick a cake size, flavour and message and see the price right away. can you make that happen?", "accept": ["build_an_idea"]}
+{"say": "i wish people could preorder their croissants the night before instead of ringing me at 5am", "accept": ["build_an_idea"]}
+{"say": "make me a simple page where the cafes i sell to can put in their weekly bread order", "accept": ["build_an_idea"]}
+{"say": "I want the site to load in under 2 seconds on a phone. I dont care how many tries it takes, set yourself a spending limit and keep at it until you can prove its there", "accept": ["run_a_campaign"]}
+{"say": "big one for you: every single order has to come through with no mistakes in the totals. work out how to measure it, then keep trying til it passes", "accept": ["run_a_campaign"]}
+{"say": "was away for 4 days at my sisters, what did i miss on the project", "accept": ["catch_up"]}
+{"say": "give me the short version of what got done yesterday and if anything needs me", "accept": ["catch_up"]}
+{"say": "hows it all going", "accept": ["catch_up"]}
+{"say": "can you look over the new checkout page before customers see it? im nervous about it", "accept": ["check_the_work"]}
+{"say": "is the holiday menu page good to go or is something going to blow up on me", "accept": ["check_the_work"]}
+{"say": "double check what you just did please, last time the prices came out wrong", "accept": ["check_the_work", "test_change"]}
+{"say": "looks lovely, put it live", "accept": ["land_change"]}
+{"say": "Ok im happy with the new allergen labels, go ahead and send them through as long as nothing is broken", "accept": ["land_change"]}
+{"say": "i changed one line in prices.json, can you run just the checks for that, dont publish it yet", "accept": ["test_change"]}
+{"say": "did my edit to the delivery fee break anything? quick test only", "accept": ["test_change", "check_the_work"]}
+{"say": "is anybody else already working on menu.html? dont want us stepping on each other", "accept": ["who_else_is_changing_it"]}
+{"say": "my nephew might be in the middle of editing the order form too, can you see if he has something open on it before i start", "accept": ["who_else_is_changing_it"]}
+{"say": "work on the new homepage off to the side somewhere so you dont mess up what my nephew is doing", "accept": ["start_own_copy"]}
+{"say": "this is costing me too much, can you use the cheaper one for the bakery stuff", "accept": ["use_fewer_credits"]}
+{"say": "im burning thru credits like crazy, make it stop eating so many", "accept": ["use_fewer_credits"]}
+{"say": "give the newsletter signup job to whoever on the team is best at that and let me see where it ends up", "accept": ["hand_off_work"]}
+{"say": "can someone else take over the photo gallery? you have enough on", "accept": ["hand_off_work"]}
+{"say": "let the designer know the logo needs to be brown not black, and tell me if they saw it", "accept": ["tell_one_member"]}
+{"say": "pass a message to the reviewer: skip the wholesale page til friday", "accept": ["tell_one_member"]}
+{"say": "who do i have working for me in here and what is each one in charge of", "accept": ["show_or_set_up_team"]}
+{"say": "do we have anyone covering customer questions? if not help me sort that out", "accept": ["show_or_set_up_team", "add_a_member"]}
+{"say": "get the whole gang on this at once, valentines page has to be finished by tonight. one in charge and the rest splitting it up", "accept": ["coordinate_swarm"]}
+{"say": "which ai is actually doing the writing and which one does the checking?", "accept": ["show_roster"]}
+{"say": "I'd rather claude did the building from now on instead of whatever is doing it now", "accept": ["change_roster"]}
+{"say": "i sell bread, i dont understand half of what you say. talk to me like a normal person from now on, and keep it short", "accept": ["speak_plainly"]}
+{"say": "what were aiming for is 50 online orders a week by easter. keep everything pointed at that", "accept": ["set_goal"]}
+{"say": "so what can you actually do for a little bakery like mine?", "accept": ["show_capabilities"]}
+{"say": "hi, my friend told me to install this. what kind of things do people ask you", "accept": ["show_capabilities"]}
+{"say": "i made a new empty folder called bakery-website, get it ready so you can work in there", "accept": ["set_up_folder"]}
+{"say": "id like a new helper on the team who only looks after the recipe pages, call her Crumb", "accept": ["add_a_member"]}
+{"say": "put fix the broken map on the contact page on the to do list", "accept": ["create_a_task"]}
+{"say": "show me everything still on the list and whos doing what", "accept": ["list_tasks"]}
+{"say": "it says im logged out?? how do i get back in to my atris account", "accept": ["sign_in"]}
+{"say": "i think my atris is an old version, can you get the new one", "accept": ["update_atris"]}
+{"say": "somethings not right with atris on the shop laptop, can you see if its installed properly and what i need to fix", "accept": ["check_setup"]}
+{"say": "is there a full list of every command i can type? want to print it and stick it by the till", "accept": ["list_commands"]}
+{"say": "did the flour supplier email me back about the late delivery", "accept": []}
+{"say": "whats on my calendar saturday, i think i have two wedding cakes", "accept": []}
+{"say": "how many grams of starter for 12 loaves at 75% hydration", "accept": []}
+{"say": "my croissants came out flat this morning, what did i do wrong", "accept": []}
+{"say": "text my morning girl and tell her to come in at 5 instead of 6", "accept": []}
+{"say": "is it going to rain for the farmers market tomorrow", "accept": []}
+{"say": "order me 10 more bags of bread flour from the usual place", "accept": []}
+{"say": "how do i clean burnt sugar off a sheet pan", "accept": []}
+{"say": "what time does the bank close today", "accept": []}
+{"say": "haha you're funnier than my husband", "accept": []}
+{"say": "do i need to charge sales tax on a dozen muffins to go?", "accept": []}
+{"say": "how much did we take in on the till last week", "accept": []}
+{"say": "set a timer for 25 minutes, scones are in", "accept": []}
+{"say": "can you reply to that one star review and say sorry about the stale bagel", "accept": []}
+{"say": "whats a good name for a pistachio and rose bun", "accept": []}
+{"say": "translate 'closed for the holidays' into spanish for my door sign", "accept": []}
+{"say": "what should i pay a part time baker with 2 years experience", "accept": []}
+{"say": "book me a table for 4 friday night somewhere nice", "accept": []}
+{"say": "thanks love, thats all for today", "accept": []}
+{"say": "my oven is showing error E4, what does that mean", "accept": []}

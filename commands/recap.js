@@ -13,6 +13,7 @@ const {
   speakKeepWorkingMinute,
   taskCommand,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 const { isRealTestRunnerProof, quoteVerifierCommand } = require('../lib/verifier-quality');
 const { buildAgentToday, renderAgentToday, hasActivity, ranAgent } = require('../lib/agent-today');
 
@@ -254,15 +255,6 @@ function recapSoftTitle(title, maxWords = 5) {
   if (!words.length) return '';
   const text = words.slice(0, maxWords).join(' ').replace(/[.,;:!?]+$/g, '');
   return `"${text.toLowerCase()}"`;
-}
-
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
 }
 
 function pickSpokenInProgress(items) {

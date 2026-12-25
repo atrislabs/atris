@@ -17,7 +17,7 @@ test('complete stderr at the output limit is not marked truncated', async () => 
     const output = await applyOp(dir, {
       type: 'bash',
       command: `${quote(process.execPath)} ${quote(script)}`,
-    });
+    }, { allowBash: true });
     assert.equal(output.result.stderr_truncated, false);
   } finally {
     if (previousHome === undefined) delete process.env.HOME;
