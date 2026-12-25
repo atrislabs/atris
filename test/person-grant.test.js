@@ -27,9 +27,9 @@ function server({ now = () => Date.now() } = {}) {
   const calls = [];
   return {
     calls,
-    mint(cardId, action, { ttlMs = 120 * 1000, userId = PERSON, businessId = 'biz-1', digest } = {}) {
+    mint(cardId, action, { ttlMs = 120 * 1000, userId = PERSON, businessId = 'biz-1', digest, name } = {}) {
       const grant = `${crypto.randomBytes(24).toString('base64url')}~${crypto.randomBytes(32).toString('base64url')}`;
-      grants.set(grant, { cardId, action, digest, userId, businessId, expires: now() + ttlMs, used: false });
+      grants.set(grant, { cardId, action, digest, userId, businessId, name, expires: now() + ttlMs, used: false });
       return grant;
     },
     mintFor(words, options) { return this.mint('', 'act', { ...options, digest: digestOf(words) }); },
@@ -39,7 +39,7 @@ function server({ now = () => Date.now() } = {}) {
       if (!found || found.used) return { ok: false };
       found.used = true; // burned on any use, as the server does
       if (now() >= found.expires || found.cardId !== body.card_id || found.action !== body.action || found.digest !== body.digest) return { ok: false };
-      return { ok: true, user_id: found.userId, business_id: found.businessId, card_id: found.cardId, action: found.action, ...(found.digest ? { digest: found.digest } : {}) };
+      return { ok: true, user_id: found.userId, business_id: found.businessId, card_id: found.cardId, action: found.action, ...(found.digest ? { digest: found.digest } : {}), ...(found.name ? { name: found.name } : {}) };
     },
   };
 }
@@ -101,6 +101,8 @@ test('person grant: a checked tap from the app approves as the signed-in person,
   assert.equal(payload.via, 'person_grant');
   assert.match(payload.person_grant, /^[0-9a-f]{12}$/);
   assert.ok(!event.payload.includes(grant.split('~')[0]), 'the grant itself is never kept');
+  const told = require('../lib/feed-team').readEvents(ctx.root).at(-1);
+  assert.deepEqual([told.member, told.person], ['Someone on the team', `user:${PERSON}`]);
 });
 
 test('person grant: with no grant the agent session is refused as before', async (t) => {
@@ -214,23 +216,40 @@ test('person grant: dismiss from the app records the person\'s dismissal; a gran
   assert.equal(waiting(ctx, other).needs_decision, true, 'the other card is untouched');
 });
 
-test('person grant: the check always goes to the Atris server, whatever the environment says', async (t) => {
-  const seen = [];
-  const realFetch = globalThis.fetch;
-  const saved = { api: process.env.ATRIS_API_URL, backend: process.env.ATRIS_BACKEND_URL };
-  process.env.ATRIS_API_URL = 'http://127.0.0.1:9/api';
-  process.env.ATRIS_BACKEND_URL = 'http://127.0.0.1:9';
-  globalThis.fetch = async (url, init) => {
-    seen.push({ url: String(url), redirect: init.redirect });
-    return new Response(JSON.stringify({ detail: 'no' }), { status: 403, headers: { 'Content-Type': 'application/json' } });
-  };
-  t.after(() => {
-    globalThis.fetch = realFetch;
-    if (saved.api === undefined) delete process.env.ATRIS_API_URL; else process.env.ATRIS_API_URL = saved.api;
-    if (saved.backend === undefined) delete process.env.ATRIS_BACKEND_URL; else process.env.ATRIS_BACKEND_URL = saved.backend;
+// The check in a process of its own, whose every connection comes to this computer whatever it asked for. The good
+// answers are read with our throwaway certificate beside Node's own, which nothing can add to.
+const CHECK = `const [, lib, port, cert] = process.argv, tls = require('node:tls'), https = require('node:https'), { connect } = tls, { Agent } = https;
+tls.connect = (options, ...rest) => connect({ ...options, host: '127.0.0.1', port }, ...rest);
+if (cert) https.Agent = class extends Agent { constructor(o) { super({ ...o, ca: [...o.ca, require('node:fs').readFileSync(cert)] }); } };
+require(lib).redeem('A'.repeat(32) + '~' + 'B'.repeat(43), { cardId: 'task:x', action: 'approve' }).then((p) => console.log(p.user_id), (e) => console.log(e.status));`;
+
+test('person grant: the check goes straight to the Atris server and believes no other, whatever the environment says', async (t) => {
+  const { execFile, spawnSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'grant-check-'));
+  const [key, cert] = [path.join(dir, 'key.pem'), path.join(dir, 'cert.pem')];
+  const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=api.atris.ai', '-keyout', key, '-out', cert], { encoding: 'utf8' });
+  assert.equal(made.status, 0, made.stderr);
+  const yes = JSON.stringify({ ok: true, user_id: PERSON, card_id: 'task:x', action: 'approve' });
+  const asked = [];
+  let answer = (res) => res.end(yes);
+  const atris = require('node:https').createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => { asked.push(`${req.method} ${req.headers.host}${req.url}`); answer(res); });
+  const proxy = require('node:net').createServer((socket) => { asked.push('through a proxy'); socket.destroy(); });
+  for (const each of [atris, proxy]) await new Promise((ready) => { each.listen(0, '127.0.0.1', ready); });
+  t.after(() => { atris.close(); proxy.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  const check = (env, trusted = '') => new Promise((done) => {
+    execFile(process.execPath, ['-e', CHECK, require.resolve('../lib/person-grant'), String(atris.address().port), trusted], { env: { ...process.env, ...env } }, (_, out) => done(out.trim()));
   });
-  await assert.rejects(personGrant.redeem(`${'A'.repeat(32)}~${'B'.repeat(43)}`, { cardId: 'task:x', action: 'approve' }), (e) => e.status === 403);
-  assert.deepEqual(seen, [{ url: 'https://api.atris.ai/api/element/decision-grants/redeem', redirect: 'error' }]);
+  const [other, through] = [atris, proxy].map((each, i) => `http${i ? '' : 's'}://127.0.0.1:${each.address().port}`);
+  assert.equal(await check({ ATRIS_API_URL: `${other}/api`, ATRIS_BACKEND_URL: other, NODE_TLS_REJECT_UNAUTHORIZED: '0', NODE_EXTRA_CA_CERTS: cert }), '503');
+  assert.equal(await check({ HTTPS_PROXY: through, https_proxy: through, NODE_USE_ENV_PROXY: '1' }), '503');
+  assert.deepEqual(asked, [], 'a server that is not Atris is told nothing, and no proxy is used');
+  for (const [said, expected] of [
+    [(res) => res.end(yes), PERSON],
+    [(res) => (asked.length % 2 ? res.end(yes) : res.writeHead(307, { Location: '/yes' }).end()), '403'],
+    [(res) => res.end(yes.padEnd(1e6)), '503'],
+    [(res) => res.writeHead(502).end(yes), '503'],
+  ]) { answer = said; assert.equal(await check({}, cert), expected); }
+  assert.deepEqual(asked, Array(4).fill('POST api.atris.ai/api/element/decision-grants/redeem'), 'a redirect is not followed');
 });
 
 test('person grant: approving finished work runs the accept check as the person, without the agent markers', async (t) => {
@@ -270,13 +289,12 @@ test('person grant: a grant minted for another business is refused when this wor
   assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null);
 });
 
-test('words grant: every feed command only a person may run works with a grant for exactly its words, and keeps who that was', async (t) => {
+test('words grant: every command the app sends works with a grant for exactly its words, and keeps who that was', async (t) => {
   const ctx = project(t);
   const cloud = server();
   Object.assign(ctx.deps, { spawnHost: () => null, spawnTagged: () => null,
     answer: () => 'I can start now.\nCHOICES ["Start now", "Wait a week"]\nREVISE {"title": "Call the five oldest leads"}' });
-  const [idea, other, one, two, line] = ['Call the ten oldest leads', 'Print a small price card', 'Plan the winter market', 'Thank the first buyers', 'Write a gift guide'].map((title) => propose(ctx, { title }));
-  for (const card of [one, two, line]) feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const [idea, other] = ['Call the ten oldest leads', 'Print a small price card'].map((title) => propose(ctx, { title }));
   ctx.db.prepare('UPDATE tasks SET created_at = created_at - 60000').run(); // old enough to be scrolled past
   const post = room.say(ctx.root, { text: 'I want buyers to come back', env: ctx.env, deps: ctx.deps }).card;
   const said = room.reply(ctx.root, post.id, 'Send each buyer a note in spring.', { as: 'writer', fromAsk: true, env: ctx.env, deps: ctx.deps }).reply;
@@ -296,7 +314,6 @@ test('words grant: every feed command only a person may run works with a grant f
     [['member', 'off', '--json', '--', 'closer'], (b) => b.on === 2],
     [['member', 'on', '--json', '--', 'closer'], (b) => b.on === 3],
     [['settings', 'set', 'default-engine', '--json', '--', 'claude'], (b) => b.default_engine === 'claude'],
-    [['settings', 'set', 'standing-yes', 'off', '--json'], (b) => b.standing_yes.on === false],
     [['notes', 'forget', '--json', '--', taught.id], (b) => b.forgot.id === taught.id],
     [['say', '--json', '--', 'Two lines\nand a \u{1F525}'], (b) => b.card.title === 'Two lines and a \u{1F525}' && b.card.author.name === 'You'],
     [['say', '--ask', '--json', '--', 'Who can call them on Friday?'], (b) => b.card.kind === 'ask'],
@@ -304,32 +321,28 @@ test('words grant: every feed command only a person may run works with a grant f
     [['react', '--json', '--', post.id, '\u{1F525}'], (b) => b.card.reactions[0].mine === true],
     [['work', '--reply', said.id, '--json', '--', post.id], (b) => b.work.member === 'writer'],
     [['discuss', '--json', '--', post.id], (b) => b.started],
+    [['discuss', '--retry', '--json', '--', post.id], (b) => b.replayed],
     [['talk', '--json', '--', idea.id, 'Can you start tomorrow?'], (b) => b.reply.from.id === 'agent:scout' && b.card.title === 'Call the five oldest leads' && b.card.can_decide],
     [['talk', '--choose', 'c1', '--json', '--', idea.id], (b) => b.message.text === 'Start now' && b.message.from.name === 'You'],
-    [['talk', '--member', 'closer', '--json', '--', idea.id, 'What would you charge?'], (b) => b.said.author.name === 'You' && b.reply.author.id === 'agent:closer' && b.card.can_decide],
     [['ping', '--reason', 'refresh', '--json', '--', 'writer'], (b) => b.pinged === 1],
-    [['more', '--json'], (b) => b.pinged > 0],
-    [['pass', '--json', '--', idea.id], (b) => b.passed === 1],
-    [['dismiss', '--json', '--', other.id, post.id], (b) => b.dismissed.length === 2],
+    [['ping', '--json'], (b) => b.pinged > 0],
+    [['pass', '--json', '--', idea.id, other.id], (b) => b.passed === 2 && !feed.dismissCards(ctx.root, [post.id], { env: ctx.env }).skipped.length],
     [['dismiss', '--undo', '--json', '--', post.id], (b) => b.restored[0] === post.id],
-    [['move', line.id, '--to', '1', '--json'], (b) => b.position === 1],
-    [['unqueue', '--json', '--', line.id], (b) => b.card.needs_decision],
-    [['repair', '--json'], (b) => b.ok],
-    [['setup', '--json'], (b) => b.asks.waiting],
-    [['setup', 'skip', '--json'], (b) => b.skipped],
-    [['start', '--json', '--', ctx.root], (b) => b.folder === ctx.root],
   ]) await only(words, worked);
 
   // A post stays "You" on this computer. Beside it is who the server said it was, and never on a teammate's words.
   const saved = (name) => JSON.parse(fs.readFileSync(path.join(ctx.root, '.atris', 'state', 'feed', name), 'utf8'));
   const message = ctx.db.prepare("SELECT payload FROM task_events WHERE event_type = 'message'").all().map((row) => JSON.parse(row.payload));
+  const link = saved('work.json')[post.id][0];
   const notes = room.readNotes(ctx.root);
   const comments = Object.values(room.readSocial(ctx.root)).flatMap((entry) => entry.replies || []);
   for (const record of [
     notes.find((note) => note.text.startsWith('Two lines')), comments.find((reply) => reply.text === 'What about gift boxes?'),
-    saved('work.json')[post.id][0], saved('discussions.json')[post.id].rounds[0], message.find((m) => m.content === 'Start now').feed,
+    { ...link, via: 'person_grant' }, saved('discussions.json')[post.id].rounds[0], message.find((m) => m.content === 'Start now').feed,
   ]) assert.deepEqual([record.person, record.via, /^[0-9a-f]{12}$/.test(record.person_grant)], [`user:${PERSON}`, 'person_grant', true], JSON.stringify(record));
-  assert.equal(Object.values(tasks.getTask(ctx.db, other.source.id).metadata.feed.decisions)[0].by, `user:${PERSON}`, 'a decision among several is that person\'s');
+  assert.equal(link.via, 'button', 'how the work was asked for is its own thing');
+  assert.deepEqual(require('../lib/feed-team').readEvents(ctx.root).filter((e) => e.type === 'changed').map((e) => [e.text, e.member, e.person]), [
+    ['goal: Reach one hundred happy buyers', 'Someone on the team', `user:${PERSON}`], ['settings: default-engine claude', 'Someone on the team', `user:${PERSON}`]]);
   for (const record of [...notes, ...comments, ...message.map((m) => m.feed)]) if (/^agent:/.test(record.by) || record.from === 'member') assert.equal(record.person, undefined, JSON.stringify(record));
   await only(['clear', '--confirm', '--json'], (b) => b.cleared);
 });
@@ -338,6 +351,7 @@ test('words grant: other words, another business, a second or late use, or a com
   const ctx = project(t);
   const cloud = server();
   const card = propose(ctx);
+  const other = propose(ctx, { as: 'writer', title: 'Thank the first ten buyers' });
   fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
   fs.writeFileSync(path.join(ctx.root, '.atris', 'business.json'), JSON.stringify({ business_id: 'biz-1' }));
   const say = ['say', '--json', '--', 'Thank the first ten buyers'];
@@ -354,11 +368,12 @@ test('words grant: other words, another business, a second or late use, or a com
     ['a second use', [say, spent]],
     ['a late one', [say, cloud.mintFor(say, { ttlMs: 0 })]],
     ['a yes on a card', [next, cloud.mint(card.id, 'approve')]],
-    ['deciding a card', own(['decide', card.id, 'approve', '--json'])],
-    ['dismissing one card', own(['dismiss', card.id, '--json'])],
-    ['speaking as a teammate', own(['say', '--as', 'scout', '--json', '--', 'I found two new buyers.'])],
-    ['the background half', own(['discuss', '--run', '--json', '--', card.id, 'abc'])],
-    ['a command that is for anyone', own(['cards', '--json'])],
+    ['a yes with a note', [['decide', card.id, 'approve', '--note', 'And pay the printer', '--json'], cloud.mint(card.id, 'approve')]],
+    // What the app never sends, all of it open to a person at this computer or to anyone.
+    ...[['decide', card.id, 'approve'], ['dismiss', card.id], ['dismiss', card.id, other.id], ['say', '--as', 'scout', 'I found two buyers.'], ['say', 'Two', 'words'],
+      ['discuss', '--run', card.id, 'abc'], ['discuss', '--stream', card.id], ['ping', '--stream'], ['talk', '--stream', card.id, 'Hello'], ['talk', '--member', 'closer', card.id],
+      ['settings', 'set', 'standing-yes', 'on'], ['settings', 'set', 'member-engine', 'scout', 'claude'], ['pass', '--cards', '[]', card.id], ['clear'], ['cards'], ['more'],
+      ['move', card.id, '--first'], ['unqueue', card.id], ['repair'], ['setup'], ['setup', 'skip'], ['start', ctx.root]].map((words) => [words.join(' '), own(['--json', ...words])]),
     ['an answer for other words', own(next), { digest: digestOf(say) }],
     ['an answer that names no words', own(next), { digest: undefined }],
     ['an answer for a card', own(next), { card_id: card.id }],
@@ -369,6 +384,8 @@ test('words grant: other words, another business, a second or late use, or a com
     assert.equal(kept(ctx), before, why);
   }
   assert.equal((await send(ctx, next, cloud.mintFor(next), { redeemGrant: async () => { throw new Error('offline'); } })).body.error.status, 503);
+  const personal = await send(ctx, next, cloud.mintFor(next, { businessId: '' }), cloud);
+  assert.match(personal.body.error.message, /^This folder is set up for a business, so an approval from the Element of your own computer does not work here\./);
   assert.equal(kept(ctx), before);
 });
 
@@ -384,7 +401,7 @@ test('words grant: the digest is fixed, and only the environment that command wa
     const grant = cloud.mintFor(words);
     const own = await personGrant.actAs(grant, words, { env, deps: cloud });
     assert.deepEqual(cloud.calls.at(-1), { grant, card_id: '', action: 'act', digest });
-    assert.deepEqual(feed.viewerOf(own), { agent: '', person: 'user:owner', actor: `user:${PERSON}`, via: 'person_grant', grant_ref: digestOf([grant]).slice(0, 12) });
+    assert.deepEqual(feed.viewerOf(own), { agent: '', person: 'user:owner', actor: `user:${PERSON}`, via: 'person_grant', grant_ref: digestOf([grant]).slice(0, 12), name: '' });
     assert.deepEqual({ ...own }, env, 'nothing in it says so, so a child inherits nothing');
     for (const copy of [env, { ...own }, Object.create(own)]) assert.equal(feed.viewerOf(copy).agent, 'ATRIS_AGENT_ID');
     const child = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'atris.js'), 'feed', 'say', '--json', '--', 'Hello'], { cwd: ctx.root, env: own, encoding: 'utf8' });
@@ -399,9 +416,7 @@ test('words grant: teammates answer in the background and in the person\'s own p
   Object.assign(ctx.deps, {
     spawnHost: (_root, ...round) => { halves.push(['discuss', '--run', '--json', '--', ...round]); },
     spawnTagged: (_root, ...round) => { halves.push(['discuss', '--run', '--tagged', '--json', '--', ...round]); },
-    answer: (prompt) => (/You are Atris, the host/.test(prompt) ? 'PICK writer: the words'
-      : /thinking up ideas/.test(prompt) ? 'IDEA\nTITLE: Print a small price card\nWHY: Clear prices sell more\nEND\n'
-        : `${/You are (\w+)/.exec(prompt)[1]} would ask three buyers about it first.`),
+    answer: (prompt) => (/You are Atris, the host/.test(prompt) ? 'PICK writer: the words' : `${/You are (\w+)/.exec(prompt)[1]} would ask three buyers about it first.`),
   });
   const sent = async (...words) => { const out = await send(ctx, words, cloud.mintFor(words), cloud); assert.equal(out.code, 0, out.text); return out.body; };
   const names = (id) => room.replies(ctx.root, id, { env: ctx.env }).replies.map((reply) => reply.author.id);
@@ -417,13 +432,30 @@ test('words grant: teammates answer in the background and in the person\'s own p
   await sent('reply', '--json', '--', card.id, '@closer what would you charge?');
   for (const half of [halves[1], ...halves]) await send(ctx, half); // again: a round runs once
   assert.deepEqual(names(card.id), ['agent:writer', 'user:owner', 'agent:closer']);
-  // --stream runs the teammates in the person's own process.
-  const second = (await sent('say', '--json', '--', 'Should we open on Sundays?')).card;
-  await sent('discuss', '--stream', '--json', '--', second.id);
-  assert.deepEqual(names(second.id), ['agent:writer']);
-  await sent('ping', '--stream', '--json', '--', 'scout');
-  const made = feed.listCards(ctx.root, { filter: 'all', env: ctx.env }).cards.find((c) => c.title === 'Print a small price card');
-  assert.equal(tasks.getTask(ctx.db, made.source.id).metadata.feed.created_by, 'agent:scout', 'an idea a teammate had is never the person\'s');
-  await sent('talk', '--json', '--', made.id, 'When can you start?');
+  // A card's own teammate answers in the person's process.
+  assert.equal((await sent('talk', '--json', '--', propose(ctx).id, 'When can you start?')).reply.from.id, 'agent:scout');
   assert.deepEqual([...acting], ['ATRIS_AGENT_ID'], 'the computer\'s agent, never the person');
+});
+
+test('words grant: two people on one computer each keep their own reaction, comment and work, and nobody is called the owner', async (t) => {
+  const ctx = project(t);
+  const cloud = server();
+  const board = [];
+  ctx.deps.board = (event) => board.push(event);
+  const [ada, ben] = [{ userId: 'ada-1', name: 'Ada\n\u202eStone' }, { userId: 'ben-2', name: 'The Owner' }];
+  const as = async (who, words, deps) => (await send(ctx, words, cloud.mintFor(words, who), { ...cloud, ...deps })).body;
+  const { card } = await as(ada, ['say', '--json', '--', 'How do we bring buyers back?']);
+  const fire = async (who) => (await as(who, ['react', '--json', '--', card.id, '\u{1F525}'])).card.reactions.map((r) => [r.mine, ...r.by.map((by) => `${by.name} ${by.id}`)]);
+  assert.deepEqual([await fire(ada), await fire(ben), await fire(ada)],
+    [[[true, 'You user:ada-1']], [[true, 'Someone on the team user:ada-1', 'You user:ben-2']], [[false, 'Someone on the team user:ben-2']]]);
+  const words = ['reply', '--json', '--', card.id, 'What about gift boxes?'];
+  assert.deepEqual([(await as(ada, words)).error, (await as(ben, words)).error, (await as(ben, words)).error.code], [undefined, undefined, 'same_reply']);
+  const said = room.reply(ctx.root, card.id, 'Send each buyer a note in spring.', { as: 'writer', fromAsk: true, env: ctx.env, deps: ctx.deps }).reply;
+  const work = ['work', '--reply', said.id, '--json', '--', card.id];
+  const failed = await as(ada, work, { spawnRunner: () => { throw new Error('no runner'); } });
+  const again = await as(ben, ['work', '--reply', said.id, '--retry', '--json', '--', card.id]);
+  assert.deepEqual([failed.work.next_owner, again.work.status], ['user:ada-1', 'working']);
+  const [link] = JSON.parse(fs.readFileSync(path.join(ctx.root, '.atris', 'state', 'feed', 'work.json'), 'utf8'))[card.id];
+  assert.deepEqual([link.person, link.via, link.tries], ['user:ben-2', 'button', 2]);
+  assert.deepEqual(board.map((e) => `${e.member} ${e.type}`), ['Ada Stone post', 'Ada Stone reply', 'Someone on the team reply', 'writer reply']);
 });

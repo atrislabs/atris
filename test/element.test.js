@@ -235,7 +235,7 @@ test('element claim keeps what is the owner\'s: ideas, protected work, another h
   await captureRun(['connect', '--as', 'devin', '--json'], o);
 
   // An idea the team thought up still waits for the owner's yes.
-  const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep payment receipts accurate', env: ctx.agentEnv });
+  const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep receipts accurate', env: ctx.agentEnv });
   const early = await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o);
   assert.equal(early.code, 1);
   assert.match(JSON.parse(early.stdout).error.message, /waits for the owner's yes/);
@@ -621,7 +621,7 @@ test('element: an outside helper card, once the owner said yes, is not asked aga
   const ctx = project(t);
   const o = { cwd: ctx.root, env: ctx.agentEnv, deps: ctx.deps };
   await captureRun(['connect', '--as', 'codex', '--json'], o);
-  const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep payment receipts accurate', env: ctx.agentEnv });
+  const idea = feed.proposeCard(ctx.root, { as: 'codex', title: 'Check the billing webhook', why: 'Keep receipts accurate', env: ctx.agentEnv });
   const yes = feed.decide(ctx.root, idea.card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   assert.equal(yes.outcome.reason, 'waits_for_outside_helper');
   // Let the normal launch window expire. The helper still owns the handoff without a local queue entry.

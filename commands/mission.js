@@ -8196,7 +8196,7 @@ function buildTickPrompt(mission, tickIndex, maxTicks, frozen, pings = [], cwd =
   const preloadedContextLines = buildPreloadedMemberContextLines(mission, cwd);
   // The person is waiting on this member's answer in the feed: that comes first.
   const feedTalkLines = require('../lib/feed-core').talkBriefLines(cwd, mission.owner);
-  const cardLines = require('../lib/feed-core').claimedCardBrief(mission.objective);
+  const cardNotes = require('../lib/feed-core').claimedCardNotes(mission.objective);
   const lines = [
     // Seen 2026-11-17: "61/60" set the mission's whole-life count over this run's guard,
     // which reads as a run past its limit. Say each number for what it is.
@@ -8213,7 +8213,7 @@ function buildTickPrompt(mission, tickIndex, maxTicks, frozen, pings = [], cwd =
     `**Last status:** ${mission.status}`,
     `**Last tick:** ${mission.last_tick_at || 'never'}`,
     ...missionBudgetPromptLines(mission),
-    ...(cardLines.length ? ['', '## What the owner approved', ...cardLines] : []),
+    ...(cardNotes.length ? ['', '## Notes on this idea', ...cardNotes] : []),
     ...checkFeedbackLines,
     ...turnDownLines,
     ...(sharedProcess ? ['', sharedProcess] : []),

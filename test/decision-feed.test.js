@@ -636,7 +636,14 @@ test('decide: work in a protected lane is handed over but waits for a person to 
   assert.equal(money.guarded_lane, 'money');
   const sniffed = propose(ctx, { as: 'writer', title: 'Send email to the forty quiet owners' }).card;
   assert.equal(sniffed.guarded_lane, 'customer');
-  for (const card of [money, sniffed]) {
+  // The same words beside the job hold it too: in the reason, behind the tap for details, or put there later.
+  const why = propose(ctx, { as: 'closer', title: 'Tidy the order list', why: 'It gets the late money back' }).card;
+  const detail = propose(ctx, { as: 'closer', title: 'Print a small price card', detail: 'Tidy it first.\n\nThen refund the two late orders.' }).card;
+  const later = propose(ctx, { title: 'Write a gift guide' }).card;
+  assert.equal(later.guarded_lane, null);
+  feed.revise(ctx.root, later.id, { as: 'scout', detail: 'Then a production deploy.', env: ctx.env });
+  assert.deepEqual([why, detail, later].map((card) => cardsOf(ctx, card.source.id)[0].guarded_lane), ['money', 'money', 'deploy']);
+  for (const card of [money, sniffed, why, detail, later]) {
     const out = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
     assert.equal(out.outcome.started, false);
     assert.equal(out.outcome.reason, 'guarded_lane');
@@ -753,6 +760,16 @@ function backdatePass(ctx, cardId, minutes) {
     return m;
   }, { touch: false });
 }
+
+test('cli: --to is an option of move alone; in a post it is one of the words', async (t) => {
+  const ctx = project(t);
+  const { run } = require('../commands/decision-feed');
+  const cli = async (line) => JSON.parse((await captured(() => run([...line.split(' '), '--json'], { cwd: ctx.root, env: ctx.env, deps: ctx.deps }))).text);
+  assert.equal((await cli('say please send the list --to Bob now')).card.title, 'please send the list --to Bob now');
+  const line = ['Plan the winter market', 'Thank the first buyers', 'Write a gift guide'].map((title) => propose(ctx, { title }).card.id);
+  for (const id of line) feed.decide(ctx.root, id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal((await cli(`move ${line[2]} --to 1`)).position, 1);
+});
 
 test('queue: ideas first (never passed, then fewest passes, oldest first so new ideas land at the end), then unread results oldest first', (t) => {
   const ctx = project(t);
