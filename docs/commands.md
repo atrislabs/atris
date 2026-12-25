@@ -42,6 +42,9 @@ Everything runs without an Atris account unless its row or line says "needs `atr
 | `atris trust` | See an account's trust and the friends you share; `vouch` or `unvouch` for someone. Needs `atris login`. |
 | `atris experiments` | Run small experiments and compare results |
 | `atris computer card` | Show or write the local owner/computer card |
+| `atris computer list` | Every computer you can use: your own, your teams' and the ones shared with you in a network. Shows which are awake and what you can do with each. Needs `atris login`. |
+| `atris computer use <computer> <action>` | Use one of them by name: `ls`, `cat`, `save`, `run`, `wake`, `message`, `messages`, `task`, `tasks`. A task takes `take`, `done`, `fail`, `decline` or `cancel`. `run` exits with the command's own exit code. Needs `atris login`. |
+| `atris network` | The networks you are in. `show` one with its people, agents, computers and groups; `add`, `change` or `remove` your team's computer; `approve` or `decline` a waiting one; `group` makes a group; `join` and `leave`. Needs `atris login`. |
 | `atris computer pr <owner/repo> "<task>"` | A cloud computer does the task on a new branch and opens a pull request. It never merges. Needs `atris login`. |
 | `atris release` | Draft or publish a version bump, tag, GitHub release, and launch post |
 | `atris slop` | Deterministic slop detector: frontend/prose tells, plus `slop dead --exports` for dead code |

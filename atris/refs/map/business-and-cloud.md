@@ -173,6 +173,21 @@ rg "liveCommand|runFreshnessCycle|collectSnapshot" commands/live.js  # Keep busi
 
 **Search:** `rg "buildComputerCard|computerCard" commands/computer.js lib/computer-core.js`
 
+## Feature: Any Computer By Name And Networks (`atris computer list`, `atris computer use`, `atris network`)
+
+**Purpose:** Reach every computer the signed-in person or agent may use (their own, their teams', shared in a network) and manage what a network holds: people, agents, computers and groups.
+
+- **Entry points:** `runComputer` in `commands/computer.js` hands `list` and `use` to `commands/computer-use.js` before its own option reader; `bin/atris.js` sends `network` to `commands/network.js`
+- **Shared client:** `lib/network-api.js`: `withApi` signs in once and hides the token. It prints every refusal as the server's own message plus one next step; `readWords` reads an action's words; `strip`, `line` and `quote` make other people's text safe to print; `sayable` decides whether a name may appear inside a printed command
+- **Which computer:** `findComputer` in `commands/computer-use.js` takes `mine`, an id, a name, a network short name or a team's short name. Two matches are listed and nothing is done
+- **Commands:** `run` in `commands/computer-use.js` exits with the remote exit code, 255 when the command never ran, 124 when it was stopped for taking too long; `readRun` keeps the command's own options apart
+- **Networks:** `show`, `add`, `change`, `decide`, `group` and `join` in `commands/network.js`. An invite link goes to `join` in `commands/social.js`, the same steps as `atris join <link>`
+- **Repeats:** only reads, saving a file and messages (same `Idempotency-Key`) are sent again after a dropped answer; a task or a command never is
+- **Owner's lock:** `computerUse` in `lib/yes-lock.js` reads the first words the same way: looking is free, `run` and `wake` are spend, the rest is send
+- **Tests:** `test/computer-use.test.js`, `test/network-command.test.js`; `test/helpers/network-stand-in.js` is a stand-in server. Run it by hand and it prints the variables to try the commands against it
+
+**Search:** `rg "withApi|readWords|findComputer|readRun|sayable|networkCommand|computerUseCommand" commands lib test`
+
 ## Feature: Pull Request From A Task (`atris computer pr`)
 
 **Purpose:** A GitHub repo and a plain-words task go in; the business computer does the work on a new branch, opens one pull request, and the command prints the link. It never merges.
