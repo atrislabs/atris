@@ -40,6 +40,7 @@ of them prints the server's answer. to use a computer: atris computer use --help
 // ---- finding things ---------------------------------------------------------
 
 const label = (x) => `${line(x.name)}  (${line(x.slug)})`;
+const dashed = (name) => line(name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 // A short name or id belongs to one thing only, so it wins. A name may not.
 const choose = (word, entries) => entries.find((x) => x.slug === word.toLowerCase() || x.id === word)
@@ -80,8 +81,8 @@ async function findInside(api, network, given, what) {
     return {};
   });
   const here = [...list(data[`${what}s`]), ...list(data.waiting)];
-  // A group's short name starts with its network's. Leaving that out is fine.
-  const hit = yours || choose(word, here) || (what === 'group' && here.find((g) => g.slug === `${network.slug.slice(0, 20)}-${word.toLowerCase()}`));
+  // goa-days is fine for the group Goa days. Its whole short name has its network's in front and ends in a few random letters.
+  const hit = yours || choose(word, here) || (what === 'group' && only(word, here.filter((g) => dashed(g.name) === word.toLowerCase()), { show: label, next: 'say it by the short name in brackets' }));
   if (!hit) throw bad(`no ${what} called "${word}" in ${network.name}`, `atris network show ${network.slug}`, { status: 404, error: `${what}_not_found` });
   return { ...hit, at: `${network.at}/${what}s/${piece(hit.slug || hit.id, what)}` };
 }

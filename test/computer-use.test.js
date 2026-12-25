@@ -205,6 +205,7 @@ test('a refusal says what the server said and the one next step', async (t) => {
     [403, 'not_yours', ['cancel', 't9'], 'atris computer use acme'],
     [403, 'secret_path', ['cat', '.env'], ''],
     [403, 'reserved_name', ['save', 'CLAUDE.md', 'hi'], ''],
+    [403, 'type_not_allowed', ['save', 'run.sh', 'hi'], ''],
     [429, 'too_fast', ['ls'], ''],
   ]) {
     s.refuse(/^(GET|POST|PUT) \/computers\/0b0c[^/]+\//, status, { detail: { error, message: `The server on ${error}.` } });

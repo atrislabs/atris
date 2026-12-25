@@ -59,7 +59,7 @@ test('atris network lists yours, and show lists its people, agents, computers an
   assert.match(out, /agents \(2\)\n {2}Packer \(@packer\) · member · made by Maya \(@maya\) · Books trains\n {2}Scout · added by Maya · runs on Claude · Finds places to eat\n {2}ask one that was added in a post there, like: @Scout <your question>\n/);
   assert.match(out, /computers \(1\)\n {2}Maya's studio {2}\(mayas-studio\)\n {4}awake · brought by Maya \(@maya\) · everyone here can send it messages and tasks\n {4}> Cuts our trip videos\.\n {4}> next: atris/);
   assert.match(out, /waiting for a yes \(1\)[^]*atris network approve india-trip lees-lab \(or decline\)\n/);
-  assert.match(out, /groups \(1\)\n {2}Goa days {2}\(india-trip-goa-days\)\n {4}3 members · anyone here can join\n/);
+  assert.match(out, /groups \(1\)\n {2}Goa days {2}\(india-trip-goa-days-x7k2\)\n {4}3 members · anyone here can join\n/);
   const json = JSON.parse((await network(s, 'https://atris.ai/n/india-trip', '--json')).out);
   assert.deepEqual([json.network.slug, json.members.length, json.agents[0].name, json.joined[0].username, json.computers.length, json.waiting.length, json.groups.length], ['india-trip', 3, 'Scout', 'packer', 1, 1, 1]);
   assert.ok(!/paused/.test(`${mine.out}${out}`));
@@ -137,7 +137,7 @@ test('groups inside a network are made, joined and left', async (t) => {
   assert.match((await network(s, 'group', 'india-trip', 'Old town', '--about', 'walks', '--invite-only')).out, /^made Old town in India Trip\.\n$/);
   assert.deepEqual(last(s), ['POST /networks/india-trip/groups', { name: 'Old town', join: 'invite', description: 'walks' }]);
   assert.equal((await network(s, 'join', 'india-trip', 'Goa days')).out, 'you are in Goa days, in India Trip.\n');
-  assert.deepEqual(last(s), ['POST /networks/india-trip/groups/india-trip-goa-days/join', {}]);
+  assert.deepEqual(last(s), ['POST /networks/india-trip/groups/india-trip-goa-days-x7k2/join', {}]);
   assert.equal((await network(s, 'leave', 'india-trip', 'goa-days')).out, 'you left Goa days.\n');
   s.seen.length = 0;
   const whole = await network(s, 'leave', 'india-trip');

@@ -122,7 +122,7 @@ async function findComputer(api, given, { yours = false } = {}) {
 // What to try after the server says no, for one computer. An id was never
 // looked up, so what may be done with it is not known here.
 const LOOK = { ls: 'ls', cat: 'ls', save: 'ls', message: 'messages', take: 'tasks', done: 'tasks', fail: 'tasks', decline: 'tasks', cancel: 'tasks' };
-const NO_STEP = new Set(['secret_path', 'reserved_name']); // the server's sentence is all there is to say
+const NO_STEP = new Set(['secret_path', 'reserved_name', 'type_not_allowed']); // the server's sentence is all there is to say
 const stepAfter = ({ computer, said, action, pos }) => (error, status) => {
   const use = `atris computer use ${said}`;
   const can = (word) => Array.isArray(computer.can) && computer.can.includes(word);
