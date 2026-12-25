@@ -83,6 +83,8 @@ test('what one member finds the others look for, with who said it and never what
   await w.believe(dad, till);
   const both = net.checkWarned({}, same, [], dad.deps).findings[0];
   assert.deepStrictEqual([both.level, both.title], ['danger', 'Sam and Shop till warned about this file']);
+  const copies = net.checkWarned({}, seenOf(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${i}.pdf`, { sha: BAD }]))), [], dad.deps).findings;
+  assert.deepStrictEqual(copies.map((f) => f.detail), ['a program is dressed up as a document, in 40 files']);
   // A person who says it is fine takes the warning back, and that stays to be read.
   const { project } = await sam.check([HARM]);
   health.markFine(project.id, HARM.id, true, sam.deps);
@@ -159,7 +161,7 @@ test('an attack on the shared folder ends in a plain sentence and never takes a 
     for (const p of st.problems) assert.match(p, /^[A-Z"].*[."]$/s, 'a whole sentence');
     assert.strictEqual(net.checkWarned({}, seenOf({ x: { sha: BAD } }), [], w.dad.deps).findings.length, 1, 'the warning still counts');
     assert.ok(!st.members.some((m) => m.name !== 'Sam' && m.confirmed));
-    assert.strictEqual((await w.dad.network()).code, 0);
+    assert.notStrictEqual((await w.dad.network()).code, 2);
     assert.strictEqual(fs.statSync(path.join(w.dad.deps.homeDir, '.atris', 'sentinel', 'network', 'key.json')).mode & 0o077, 0);
   });
 });

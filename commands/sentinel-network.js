@@ -142,7 +142,7 @@ const COMMANDS = {
     if (!net.netState(deps)) throw new Error('this Sentinel is not in a network');
     const { left } = await net.leave(deps);
     if (o.json) console.log(JSON.stringify({ left }, null, 2));
-    else console.log(['  this Sentinel left the network. its key and the numbers you compared are forgotten.', ...(left.length ? ['  the shared folder could not be reached, so these files are still in it:', ...left.map((f) => `    ${f}`)] : ['  its files are gone from the shared folder. the others keep what they already heard.'])].join('\n'));
+    else console.log(['  this Sentinel left the network. its key and the numbers you compared are forgotten.', ...(!left ? ['  its notes were damaged, so it could not find its files in the shared folder. they are still there.'] : left.length ? ['  the shared folder could not be reached, so these files are still in it:', ...left.map((f) => `    ${f}`)] : ['  its files are gone from the shared folder. the others keep what they already heard.'])].join('\n'));
     return 0;
   },
 };
@@ -157,7 +157,7 @@ async function networkCommand(argv = [], deps = {}) {
     const st = await net.sync(deps);
     if (o.json) console.log(JSON.stringify(st, null, 2));
     else console.log(st ? render(st) : '\n  this Sentinel is not in a network yet. a network is a few people who trust\n  each other. when one finds something harmful, the others look for it too.\n\n  start one in a folder you share: atris sentinel network start <folder> --name Sam\n');
-    return 0;
+    return st && st.problems.length ? 1 : 0;
   } catch (e) { console.error(`  ${e.message}`); return 2; }
 }
 
