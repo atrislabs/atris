@@ -41,7 +41,7 @@ falls back to a plain code block (no error), so validate. Colors/accents are hex
 
 ### metric: a stat card
 ```metric
-{"label":"MRR from paying customers","value":"$20K+","accent":"#f0a13a"}
+{"label":"Orders this week","value":"128","accent":"#f0a13a"}
 ```
 `label`, `value` (string), optional `accent`. Put several in a row; they stack as cards.
 

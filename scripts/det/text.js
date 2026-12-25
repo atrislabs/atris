@@ -80,7 +80,8 @@ function readStdin() {
 
 const MODES = ['dedupe', 'sort', 'rsort', 'count', 'slug', 'trim'];
 
-async function main() {
+// Shared by date.js, hash.js and json.js: one mode word in, stdin through run(), stdout out.
+async function runModeCli(run, MODES) {
   const mode = process.argv.slice(2).find((a) => !a.startsWith('-'));
   if (!mode || !MODES.includes(mode)) {
     process.stderr.write(`unknown mode: ${mode || '(none)'}\nmodes: ${MODES.join(' | ')}\n`);
@@ -96,7 +97,7 @@ async function main() {
 }
 
 if (require.main === module) {
-  main();
+  runModeCli(run, MODES);
 }
 
-module.exports = { run, slugify, MODES };
+module.exports = { run, slugify, MODES, readStdin, runModeCli };

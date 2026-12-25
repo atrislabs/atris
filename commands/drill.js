@@ -104,7 +104,7 @@ async function withSandboxProcessState(sandboxPath, envPatch, fn) {
   }
 }
 
-async function callInitAtris(sandboxPath) {
+async function callInitAtris() {
   const { initAtris } = require('./init');
   const oldArgv = process.argv;
   process.argv = [process.execPath, 'atris', 'init', '--yes'];
@@ -128,7 +128,7 @@ async function createSandbox(ctx) {
     ATRIS_TASKS_DB: path.join(ctx.sandboxPath, '.atris', 'state', 'drill-tasks.db'),
     NODE_NO_WARNINGS: '1',
   }, async () => {
-    await callInitAtris(ctx.sandboxPath);
+    await callInitAtris();
   });
   runGit(['add', '-A'], { cwd: ctx.sandboxPath });
   runGit(['commit', '-m', 'initial sandbox'], { cwd: ctx.sandboxPath });

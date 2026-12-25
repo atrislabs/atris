@@ -277,7 +277,7 @@ The core is pure: the schema, `fold(events) → state`, and `decide(state) → n
 | Judge | `evaluate(campaign) → reading` | metric expression, verify command, measure script, human review |
 | Budget | `reserve(amount)`, `spend(amount)`, `left()` | none (subscriptions), tokens, Atris credits, dollars (backend `budget_hold`), subscription quota |
 | Sync | `push(events)`, `pull(since)` | backend HTTP, none (local only), file export |
-| Screen | `subscribe(events)` | CLI, desktop lab, GM mode, Pallet dashboard, Slack, voice |
+| Screen | `subscribe(events)` | CLI, desktop lab, GM mode, customer dashboard, Slack, voice |
 | Standard | `check(mission) → findings` | PERSONA, ANTISLOP, member lessons, review desk |
 
 This is the same shape Atris already uses for engines (`lib/engine-registry.js`, `atris/ROSTER.md`). Because the core is pure, the golden test logs prove every adapter combination behaves the same.
@@ -475,7 +475,7 @@ Done means: a person can start, watch, coach, and finish a campaign from the CLI
 ## Decisions (Keshav, 2026-10-15)
 
 1. **Lead.** Picked during campaign creation by the Orb: a member good at long work. Any fitting member can lead (not everyone is an orchestrator).
-2. **First campaign.** "Campaign ships across Atris," run by hand first. Pallet recruiting next; "get me $5" once asks are solid.
+2. **First campaign.** "Campaign ships across Atris," run by hand first. A customer's recruiting next; "get me $5" once asks are solid.
 3. **Budget.** Optional, default none. Unit is a plug: tokens, Atris credits, dollars, or quota.
 4. **Proposals.** The lead can approve or veto. Members may create missions after doing work, never to waste.
 5. **Who the human talks to.** The Orb. Many Orbs allowed.
@@ -503,11 +503,11 @@ Wish becomes the verb that decides: is this one mission, or a campaign? If it is
 
 Each screen draws the same struct its own way. GM mode already has a spec (`atris-desktop-v2/atris/features/franchise-mode/idea.md`) whose rule applies here: "a game in structure, not in naming." The struct name stays plain; screens add flavor.
 
-| | Lab (Vibe Research) | GM mode | Plain app (Pallet) |
+| | Lab (Vibe Research) | GM mode | Plain app (customer) |
 |---|---|---|---|
 | Campaign | a research quest | the season | a campaign |
 | Mission | one walk through the lab | one game | one run |
-| Judge | the bench's measure script | the scoreboard | a metric in Greenhouse |
+| Judge | the bench's measure script | the scoreboard | a metric in the hiring system |
 | Asks | the no-reload step | approve a trade | an approval card |
 | Budget | fuel | salary cap | budget |
 | Events | rooms lighting up | the play-by-play | the activity feed |
@@ -544,14 +544,14 @@ From Keshav's essay "How to be more ambitious: a tutorial for humans with models
 
 ---
 
-## Next Campaign: Pallet Recruiting
+## Next Campaign: Customer Recruiting
 
-Pallet (`~/arena/empire/atris-customers/pallet`) has a Head of Talent hiring 10+ people a month, with Greenhouse and BrightHire data. The backend already has a read-only recruiting ingest (`atrisos-backend/backend/services/recruiting_intelligence_ingest.py`) that recently began counting prospects separately from applicants.
+One customer hires steadily and keeps its data in a hiring system and an interview recorder. The backend already has a read-only recruiting ingest (`atrisos-backend/backend/services/recruiting_intelligence_ingest.py`) that recently began counting prospects separately from applicants.
 
 Candidate first campaign: "Which sourcing channel actually produces hires?"
 
-- Raw material: Greenhouse and BrightHire, already wired.
-- Outside judge: whether a candidate was hired, in Greenhouse. Predict, then check against candidates the team has not seen.
+- Raw material: the customer's hiring and interview systems.
+- Outside judge: whether a candidate was hired, in the hiring system. Predict, then check against candidates the team has not seen.
 - No-reload line: messaging a real candidate is an Ask.
 - Routine work (pipeline dashboard, interview summaries, onboarding) stays as missions and skills. A campaign goes on top only when there is a question to answer or an outcome to drive.
 
@@ -567,7 +567,7 @@ Other campaigns the same struct covers: an outbound GTM push (seats: scout, clos
 - Quest was the first favorite and fits the lab skin, but in the CLI it already means something smaller than a mission (`commands/xp.js` "Next quest", `commands/business-sync.js` "quest gate"), and operators never say it.
 - Goal and Mission are already overloaded three ways each.
 - Wish is a verb, not a struct.
-- Two independent read-only engine asks agreed, after reading Pallet, the backend recruiting ingest, the business templates, and GM mode:
+- Two independent read-only engine asks agreed, after reading the customer's workspace, the backend recruiting ingest, the business templates, and GM mode:
   - Argon (agy, `gemini-4-argon-high`): Campaign. Receipt: `atris-desktop-v2/atris/runs/engine-ask-20261015080631446-61103-69690e5f.json`.
   - Astra (codex, `gpt-6-astra`): Campaign. Receipt: `atris-desktop-v2/atris/runs/engine-ask-20261015080633336-61764-5e9e94e9.json`.
 - Risk both flagged: Campaign can sound like a short marketing push, and it collides with Rainmaker's cold-email lists (`atrisos-backend/backend/routers/business/rainmaker.py`, `routers/command_center_router.py`). Fix: rename those lists to "sequence" or "outreach batch," and support `standing: true`.

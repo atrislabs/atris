@@ -436,5 +436,6 @@ module.exports = {
   agentHomeCommand,
   isHomeCommand,
   movesForward,
+  plural,
   resolveAgentRef,
 };

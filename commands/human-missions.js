@@ -23,6 +23,7 @@ const {
   speakKeepWorkingMinute,
   speakNothingRunning,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 
 const PACKAGE_PATH = path.join(__dirname, '..', 'package.json');
 const HUMAN_STATES = Object.freeze({
@@ -721,15 +722,6 @@ async function approveCommand(args, options = {}) {
     return 0;
   }
   return changeCurrentMission('approve', {}, args, options);
-}
-
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
 }
 
 async function stopCommand(args, options = {}) {
