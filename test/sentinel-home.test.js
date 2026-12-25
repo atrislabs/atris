@@ -279,6 +279,12 @@ test('gone and fixed are said only for a file that was read or is not there any 
   assert.deepStrictEqual(signed(), ['high open', 'low open', 'low fixed']);
 });
 
+test('the record counts each folder of its own, and all it could not name', () => {
+  const entry = (scope, day, high, status) => ({ kind: 'folder', scope, at: `2026-01-0${day}T00:00:00Z`, counts: { open: { high } }, findings: [{ id: 'f-1', severity: 'high', status }] });
+  const { open, fixed } = record.summarize([entry('a', 1, 1, 'open'), entry('b', 2, 700, 'open'), entry('a', 3, 0, 'fixed')]);
+  assert.deepStrictEqual([open.high, fixed.high], [700, 1]);
+});
+
 test('trouble with one folder is told there and never stops the others', async (t) => {
   const s = setup(t);
   const [a, b] = ['a', 'b'].map((n) => { fs.mkdirSync(path.join(s.homeDir, n)); fs.writeFileSync(path.join(s.homeDir, n, 'x.txt'), 'soup\n'); return path.join(s.homeDir, n); });
