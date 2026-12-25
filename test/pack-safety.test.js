@@ -58,7 +58,7 @@ function seedWorkspace(dir) {
   write(path.join(atrisDir, 'features', 'orb', 'proof', 'nested', 'deep', 'out.json'), '{"ok":true}\n');
   write(path.join(atrisDir, 'features', 'orb', 'shot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
   // customer folders are not knowledge
-  write(path.join(atrisDir, 'pallet', 'contract.md'), 'private\n');
+  write(path.join(atrisDir, 'customer-a', 'contract.md'), 'private\n');
   write(path.join(atrisDir, 'deals', 'pipeline.md'), 'private\n');
   return atrisDir;
 }
@@ -167,7 +167,7 @@ test('packet allowlist ships the knowledge spine and nothing else', () => {
     assert.match(reasons.get('atris/status/'), /runtime exhaust/);
     assert.match(reasons.get('atris/.atris/'), /runtime exhaust/);
     assert.match(reasons.get('atris/node_modules/'), /runtime exhaust/);
-    assert.match(reasons.get('atris/pallet/'), /not in the pack allowlist/);
+    assert.match(reasons.get('atris/customer-a/'), /not in the pack allowlist/);
     assert.match(reasons.get('atris/deals/'), /not in the pack allowlist/);
     assert.match(reasons.get('atris/features/orb/package-lock.json'), /lockfile/);
     assert.match(reasons.get('atris/features/orb/proof/'), /proof artifacts are excluded/);
