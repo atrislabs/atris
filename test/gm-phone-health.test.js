@@ -4,7 +4,7 @@
 // at 200% zoom, and what it does when the Mac sleeps or the server stops.
 // The browser tests drive the real page in headless Chrome.
 
-const test = require('./helpers/test-part').splitTests('1/4', { first: /screen reader|focus ring|every Tab stop|when a tap does not go through/ });
+const test = require('./helpers/test-part').splitTests('1/6', { first: /screen reader|focus ring|every Tab stop|when a tap does not go through/ });
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
