@@ -27,8 +27,11 @@ async function setup(t, files, { check, timer } = {}) {
   const live = await page.serve({ deps, timer, show: () => {}, check: check || (() => health.checkProject(project, deps)) });
   t.after(async () => { await live.close(); fs.rmSync(homeDir, { recursive: true, force: true }); });
   const post = async (what, body) => { const r = await fetch(`${live.url}${what}`, { method: 'POST', headers: { Origin: new URL(live.url).origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: project.id, ...body }) }); return { code: r.status, ...(await r.json()) }; };
-  const rows = () => page.pageData(page.state(deps)).todo;
-  return { homeDir, dir, deps, project, live, post, rows };
+  const rows = () => page.pageData(page.state(deps)).problems;
+  // Changes the saved result of the check, as a later check would.
+  const saved = path.join(homeDir, '.atris', 'sentinel', 'health', `${project.id}.json`);
+  const edit = (fn) => { const h = JSON.parse(fs.readFileSync(saved)); fn(h); fs.writeFileSync(saved, JSON.stringify(h)); };
+  return { homeDir, dir, deps, project, live, post, rows, edit };
 }
 
 test('a name a stranger chose never speaks for the person', async (t) => {
@@ -51,7 +54,7 @@ test('a file moved away is off the list at once and comes back as it was, never 
   fs.utimesSync(file, 1.5e9, 1.5e9);
   const { id } = s.rows().find((r) => r.name === 'invoice.pdf');
   const moved = await s.post('aside', { finding: id });
-  assert.deepStrictEqual([moved.code, moved.todo.map((r) => r.name), moved.headline, moved.moved.map((m) => m.name)], [200, ['wifi.txt'], '1 thing needs you.', ['invoice.pdf']], 'also while another check runs');
+  assert.deepStrictEqual([moved.code, moved.problems.map((r) => r.name), moved.title, moved.moved.map((m) => m.name)], [200, ['wifi.txt'], '1 problem to fix', ['invoice.pdf']], 'also while another check runs');
   assert.match((await s.post('aside', { finding: id })).error, /^that file is not there any more$/);
   const slot = moved.moved[0].id;
   // The old folder is now a link to where programs start by themselves.
@@ -67,11 +70,9 @@ test('a file moved away is off the list at once and comes back as it was, never 
   assert.deepStrictEqual([st.mode & 0o777, st.mtimeMs, fs.readFileSync(file).equals(PROGRAM)], [0o664, 1.5e12, true]);
   assert.ok(s.rows().some((r) => r.name === 'invoice.pdf'), 'and it is on the list again');
   // A zip with one bad file in it holds the person's own files too.
-  const p = path.join(s.homeDir, '.atris', 'sentinel', 'health', `${s.project.id}.json`);
-  const h = JSON.parse(fs.readFileSync(p));
-  h.findings.find((f) => f.id === id).inside = 'Downloads/invoice.pdf.exe';
-  fs.writeFileSync(p, JSON.stringify(h));
-  assert.strictEqual(s.rows().find((r) => r.id === id).aside, false);
+  s.edit((h) => { h.findings.find((f) => f.id === id).inside = 'Downloads/invoice.pdf.exe'; });
+  const row = s.rows().find((r) => r.id === id);
+  assert.deepStrictEqual([row.name, row.aside, /Delete it/.test(row.fix)], ['invoice.pdf.exe in invoice.pdf', false, true]);
   assert.match((await s.post('aside', { finding: id })).error, /yours to keep/);
 });
 
@@ -113,50 +114,68 @@ test('a button answers with how things are now, not with what was hoped for', as
   assert.deepStrictEqual([on.code, on.error, row(on).on, every], [400, 'this computer has no timer', false, '']);
   const [{ id }] = s.rows();
   const asked = await s.post('asked', { finding: id });
-  assert.ok(Date.now() - new Date(asked.todo[0].asked) < 60000);
+  assert.ok(Date.now() - new Date(asked.problems[0].asked) < 60000);
   assert.ok(page.state(s.deps).projects[0].asked[id], 'and it is kept for the next time');
   const gone = await s.post('asked', { finding: 'nothing' });
-  assert.deepStrictEqual([gone.code, gone.todo.length], [400, 1]);
+  assert.deepStrictEqual([gone.code, gone.problems.length], [400, 1]);
 });
 
-test('the rows say what was checked, what was not, and for which folder', async (t) => {
+test('a folder is never called better than what was checked', async (t) => {
   const s = await setup(t, { 'a.txt': 'soup\n' });
   const st = page.state(s.deps);
   const [p] = st.projects;
-  const f = (id, rule, level) => ({ id, rule, level, title: `T ${id}`, file: `deep/${id}.txt`, why: '', fix: '', todo: '', detail: `D ${id}`, line: 0 });
-  Object.assign(p, { state: 'part', say: 'Nothing to fix in the 1 of 50 files it could read.', worth_a_look: [f('m', 'macro-inside', 'look')], checked: [{ id: 'files', name: 'Files', state: 'checked', say: 'read 1 of 50 files', read: 1, files: 50, unread: { packed: 49 } }, { id: 'parts', name: 'Outside parts', state: 'unchecked', say: 'could not reach the public list' }], not_checked: ['49 7z and rar files'] });
-  assert.strictEqual(page.headline(st), 'Nothing to fix in what was checked. 1 thing is worth a look.');
-  st.projects.push({ ...p, id: 'other', state: 'needs', say: '2 things to fix now.', worth_a_look: [], fix_now: [f('s', 'secret-key', 'danger'), f('d', 'program-in-disguise', 'danger'), f('h', 'parts:known-hole', 'danger')], checked_at: '2026-01-02T03:04:05.000Z' });
-  assert.strictEqual(page.headline(st), '3 things need you, 1 is worth a look.');
+  const f = (id, rule, level) => ({ id, ids: [id], also: [], by: [], rule, level, title: `T ${id}`, file: `deep/${id}.txt`, why: '', fix: '', detail: `D ${id}`, line: 0 });
+  assert.deepStrictEqual([page.pageData(st).title, page.pageData(st).tone], ['No problems found', 'good']);
+  Object.assign(p, { state: 'part', say: 'Nothing to fix in the 1 of 50 files it could read.', worth_a_look: [f('m', 'macro-inside', 'look')], checked: [{ id: 'files', name: 'Files', state: 'checked', say: 'read 1 of 50 files', read: 1, files: 50, unread: { packed: 49 } }, { id: 'parts', name: 'Outside parts', state: 'unchecked', say: 'could not reach the public list' }] });
+  assert.deepStrictEqual([page.headline(st), page.pageData(st).title, page.pageData(st).tone], ['Nothing to fix in what was checked. 1 thing is worth a look.', 'No problems in what was checked', 'idle']);
+  st.projects.push({ ...p, id: 'other', state: 'needs', worth_a_look: [], fix_now: [f('s', 'secret-key', 'danger'), f('d', 'program-in-disguise', 'danger'), f('h', 'parts:known-hole', 'danger')], checked_at: '2026-01-02T03:04:05.000Z' });
   const d = page.pageData(st);
-  assert.deepStrictEqual(d.todo.map((r) => [r.name, r.level]), [['d.txt', 'danger'], ['s.txt', 'danger'], ['D h', 'danger'], ['m.txt', 'look']], 'what someone put there first, then what was left open');
-  const [one, two] = d.folders;
-  assert.deepStrictEqual([one.note, one.gaps, two.checked_at], ['Nothing to fix in the 1 of 50 files it could read.', true, '2026-01-02T03:04:05.000Z']);
+  assert.deepStrictEqual([d.title, d.problems.map((r) => [r.id, r.kind, r.urgent])], ['3 problems to fix', [['d', 'trap', true], ['s', 'secret', true], ['h', 'app', true], ['m', 'trap', false]]], 'what someone put there first, then what was left open');
+  assert.deepStrictEqual(d.kinds.map((k) => [k.id, k.now, k.look]), [['trap', 1, 1], ['secret', 1, 0], ['app', 1, 0]], 'nobody looked at AI helpers, so there is no zero for them');
+  const [worst, part] = d.folders;
+  assert.deepStrictEqual([worst.word, worst.checked_at, part.word, part.note], ['3 to fix', '2026-01-02T03:04:05.000Z', 'Not fully checked', 'Nothing to fix in the 1 of 50 files it could read.']);
+  assert.deepStrictEqual(part.review.map((a) => [a.name, a.value, a.note]), [['Files', '1 not urgent', 'Read 1 of 50 files. Not read: 49 7z and rar files.'], ['Add-ons', 'Not checked', 'Could not reach the public list.']]);
   assert.strictEqual(d.sees, 'Your files stay on this computer.');
   const wide = page.pageData({ ...st, network: { members: [] }, ai: { helpers: [{ name: 'Far', where: 'far.example', passed: true, say: '' }] } });
-  assert.match(wide.sees, /^Your network sees how many things/, 'no promise that an AI on another computer breaks');
-  assert.deepStrictEqual(one.parts.map((a) => [a.result, a.say]), [['1 worth a look', 'Read 1 of 50 files. Not read: 49 7z and rar files.'], ['Not checked', 'Could not reach the public list.']]);
+  assert.match(wide.sees, /^Your network sees how many problems/, 'no promise that an AI on another computer breaks');
 });
 
-test('one harmful file is one thing to do, whoever warned about it', async (t) => {
+test('one thing to deal with is one row, however many rules fired', async (t) => {
   const s = await setup(t, { 'invoice.pdf': PROGRAM, 'wifi.txt': 'password: Tr0ub4dor-Kestrel\n' });
-  const p = path.join(s.homeDir, '.atris', 'sentinel', 'health', `${s.project.id}.json`);
-  const h = JSON.parse(fs.readFileSync(p));
-  const say = (id, rule, level, file, title, why, more) => ({ id, rule, level, file, title, why, fix: '', todo: '', detail: '', line: 0, ...more });
-  h.findings.unshift(say('f-1', 'lookalike-site', 'danger', 'invoice.pdf', 'A web address uses look-alike letters', 'z', { detail: 'it says "a"' }), say('n-1', 'network:file', 'danger', 'invoice.pdf', 'Ana warned about this file', 'x'), say('i-1', 'ai:trick', 'look', 'invoice.pdf', 'This document looks like a trick', 'Qwen: Pay now.'),
-    say('n-2', 'network:site', 'look', 'wifi.txt', 'Ana warned about a site', 'y'), say('f-2', 'program-in-disguise', 'danger', 'invoice.pdf', 'A program', 'w', { inside: 'other.exe' }), say('f-3', 'password', 'danger', 'invoice.pdf', 'A password', 'v'));
-  h.areas.push({ id: 'network', name: 'Warnings from others', state: 'checked', say: 'compared 2 files' });
-  fs.writeFileSync(p, JSON.stringify(h));
+  const say = (id, rule, level, file, title, more) => ({ id, rule, level, file, title, why: 'w', fix: 'Do it.', todo: '', detail: '', line: 0, first_seen: '2026-01-02T03:04:05.000Z', ...more });
+  s.edit((h) => {
+    h.findings.unshift(say('f-1', 'lookalike-site', 'danger', 'invoice.pdf', 'A web address uses look-alike letters', { detail: 'it says "a"' }), say('n-1', 'network:file', 'danger', 'invoice.pdf', 'Ana warned about this file'), say('i-1', 'ai:trick', 'look', 'invoice.pdf', 'This document looks like a trick', { why: 'Qwen: Pay now.' }),
+      say('n-2', 'network:site', 'look', 'wifi.txt', 'Ana warned about a site', { site: 'bad.example' }), say('f-2', 'program-in-disguise', 'danger', 'invoice.pdf', 'A program', { inside: 'other.exe' }), say('f-3', 'password', 'danger', 'invoice.pdf', 'A password is written in a file', { line: 4 }), say('f-4', 'password', 'danger', 'invoice.pdf', 'A password is written in a file', { line: 9 }),
+      say('p-1', 'parts:known-hole', 'danger', 'package-lock.json', 'An outside part of this app has a known hole', { detail: 'lodash 4.17.15' }), say('p-2', 'parts:known-hole', 'danger', 'old/package-lock.json', 'An outside part of this app has a known hole', { detail: 'tar 1.0.0', fix: 'Update tar.' }));
+    h.areas.push({ id: 'network', name: 'Warnings from others', state: 'checked', say: 'compared 2 files' }, { id: 'parts', name: 'Outside parts', state: 'checked', say: 'compared 2 outside parts' });
+  });
   const st = page.state(s.deps);
-  assert.strictEqual(page.headline(st), '4 things need you, 1 is worth a look.');
-  const { todo } = page.pageData(st);
-  const [row] = todo.filter((r) => r.also.length);
-  assert.deepStrictEqual(todo.map((r) => r.title).sort(), ['A password', 'A password is written in a file', 'A program', 'A program is dressed up as a document', 'Ana warned about a site'], 'a password and another file in the same zip are other problems');
-  assert.deepStrictEqual([row.title, row.also], ['A program is dressed up as a document', ['A web address uses look-alike letters: it says "a".', 'Ana warned about this file.', 'Qwen: Pay now.']]);
+  assert.strictEqual(page.headline(st), '5 things need you, 1 is worth a look.');
+  const { problems, folders } = page.pageData(st);
+  assert.deepStrictEqual(problems.map((r) => r.name + r.says), ['other.exe in invoice.pdf: a program', 'invoice.pdf is a program, not a document', 'invoice.pdf holds 2 passwords', 'wifi.txt holds a password', 'papers uses lodash 4.17.15 and 1 more add-on with known holes', 'wifi.txt links to a site that Ana warned about']);
+  const [, row, , , parts] = problems;
+  assert.deepStrictEqual([row.also, row.since, parts.also], [['A web address uses look-alike letters: it says "a".', 'Ana warned about this file.', 'Qwen: Pay now.'], '2026-01-02T03:04:05.000Z', ['Tar 1.0.0. Update tar.']]);
   assert.match(row.ask, /^Also: "A web address uses look-alike letters: it says 'a'\."$/m);
-  assert.strictEqual(page.pageData(st).folders[0].parts.find((a) => a.name === 'Warnings from others').result, '1 to fix', 'the warning is not lost in the other row');
-  // The person judged the whole row.
-  assert.deepStrictEqual((await s.post('fine', { finding: row.id, fine: true })).todo.map((r) => r.title), ['A program', 'A password', 'A password is written in a file', 'Ana warned about a site']);
-  const back = (await s.post('fine', { finding: row.id, fine: false })).todo;
-  assert.deepStrictEqual([back.length, back.find((r) => r.id === row.id).also], [5, []], 'undo brings back that one');
+  assert.strictEqual(folders[0].review.find((a) => a.id === 'network').value, '1 to fix', 'the warning is not lost in the other row');
+  // The person judged the whole row, and takes back the whole row.
+  const fine = await s.post('fine', { finding: row.id, fine: true });
+  assert.deepStrictEqual([fine.problems.length, fine.folders[0].fine.map((r) => r.name)], [5, ['invoice.pdf']]);
+  assert.deepStrictEqual((await s.post('fine', { finding: row.id, fine: false })).problems.map((r) => r.also), problems.map((r) => r.also));
+});
+
+test('the days and the changes tell what came and what went', async (t) => {
+  const s = await setup(t, { 'invoice.pdf': PROGRAM });
+  const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
+  s.edit((h) => {
+    const [f] = h.findings;
+    f.first_seen = ago(1);
+    h.findings = [f, { ...f, id: 'again', rule: 'fake-sender', first_seen: ago(1) }, { ...f, id: 'old', rule: 'password', title: 'A password is written in a file', file: 'wifi.txt', name: 'wifi.txt', first_seen: ago(5) }];
+    h.past = [{ ...f, id: 'went', rule: 'card-numbers', title: 'Full payment card numbers are saved in a file', detail: '2 numbers', file: 'cards.csv', name: 'cards.csv', first_seen: ago(5), gone_at: ago(3) }];
+    h.events = [{ at: ago(5), say: 'First check. 2 things to fix now' }, { at: ago(3), say: 'Gone: Full payment card numbers are saved in a file', id: 'went' }, { at: ago(1), say: 'New: A program is dressed up as a document', id: f.id }, { at: ago(1), say: 'New: An email is not from who it says', id: 'again' }];
+  });
+  const d = page.pageData(page.state(s.deps));
+  assert.deepStrictEqual(d.days.map((x) => x.n), [2, 2, 1, 1, 2, 2], 'the last one is the number on top of the page');
+  assert.deepStrictEqual([d.title, d.changes.map((e) => `${e.what} ${e.name}${e.says}`)], ['2 problems to fix', ['found invoice.pdf is a program, not a document', 'solved cards.csv holds 2 full card numbers', 'note First check']]);
+  s.edit((h) => { delete h.past; });
+  assert.strictEqual(page.pageData(page.state(s.deps)).days, null, 'no picture of days nobody kept');
 });
