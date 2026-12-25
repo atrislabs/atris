@@ -1339,8 +1339,11 @@ function printAuditHelpAll() {
   results go to your atris dashboard only after you said yes (see above).
   secret values and file contents never leave.
 
-  watch exits with 3 when the osv database did not answer, so nothing was
-  checked. watch --fix moves a package only to a version osv shows clean.
+  watch leaves out packages of your own, from a private registry, git or a
+  folder, so their names never leave, and says how many. it exits with 3
+  when nothing was checked: all were left out or the osv database did not
+  answer.
+  watch --fix moves a package only to a version osv shows clean.
   it runs npm and pnpm with project scripts off and leaves a yarn project
   that sets yarnPath or plugins to you. poetry and bundler still read the
   project's own pyproject.toml and Gemfile, so use --fix there only on code
