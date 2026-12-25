@@ -21,7 +21,7 @@ test('fleet done posts the supplied result or the exact default completion messa
     server: 'http://fleet.invalid', hub: 'test-hub',
   }));
   fs.writeFileSync(path.join(configDir, 'fleet-state.json'), JSON.stringify({
-    api_key: 'test-key', hub_id: 'test-hub', member_id: 'test-member',
+    api_key: 'test-key', hub_id: 'test-hub', member_id: 'test-member', hub_url: 'http://fleet.invalid',
   }));
 
   const posts = [];

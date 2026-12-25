@@ -11,6 +11,7 @@ const {
   speakFirstMinute,
   speakKeepWorkingMinute,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 const { readJson } = require('../lib/json-file');
 
 const ACTIVE_MISSION_STATUSES = new Set(['planning', 'running', 'ready']);
@@ -184,15 +185,6 @@ function loadTaskProjection(root) {
     tasks: projection && Array.isArray(projection.tasks) ? projection.tasks : [],
     hidden_done_count: Number(projection && projection.surface && projection.surface.hidden_done_count || 0),
   };
-}
-
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
 }
 
 function chooseNextAction({ actor, tasks, missions, brain, endgame }) {

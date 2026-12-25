@@ -15,15 +15,7 @@
  */
 
 const { isHelpToken, argsWantHelp } = require('../lib/noninteractive');
-const { cleanTarget, targetLabel, createIo, call, reportError } = require('./pay');
-
-function splitFlags(args) {
-  const list = Array.isArray(args) ? args : [];
-  return {
-    json: list.includes('--json'),
-    rest: list.filter((a) => a !== '--json'),
-  };
-}
+const { cleanTarget, targetLabel, createIo, call, reportError, splitFlags } = require('./pay');
 
 function yesNo(value) {
   if (value === true) return 'yes';

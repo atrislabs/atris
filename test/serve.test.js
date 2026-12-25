@@ -188,7 +188,7 @@ describe('applyOp', () => {
     try {
       fs.writeFileSync(path.join(wd, 'a.txt'), 'a');
       fs.writeFileSync(path.join(wd, 'b.txt'), 'b');
-      const result = await applyOp(wd, { type: 'bash', command: 'ls' });
+      const result = await applyOp(wd, { type: 'bash', command: 'ls' }, { allowBash: true });
       assert.equal(result.status, 'ok');
       assert.match(result.result.stdout, /a\.txt/);
       assert.match(result.result.stdout, /b\.txt/);
@@ -200,11 +200,44 @@ describe('applyOp', () => {
   test('bash captures error exit code', async () => {
     const wd = tmpDir();
     try {
-      const result = await applyOp(wd, { type: 'bash', command: 'false' });
+      const result = await applyOp(wd, { type: 'bash', command: 'false' }, { allowBash: true });
       assert.equal(result.status, 'error');
       assert.notEqual(result.result.exit_code, 0);
     } finally {
       rmTmp(wd);
+    }
+  });
+
+  test('bash is refused unless this computer turned it on', async () => {
+    const wd = tmpDir();
+    try {
+      const result = await applyOp(wd, { type: 'bash', command: 'echo ran > out.txt' });
+      assert.equal(result.status, 'error');
+      assert.match(result.result.error, /--allow-bash/);
+      assert.equal(fs.existsSync(path.join(wd, 'out.txt')), false);
+    } finally {
+      rmTmp(wd);
+    }
+  });
+
+  test('file ops refuse a linked file that leads outside the folder', async () => {
+    const wd = tmpDir();
+    const outside = tmpDir();
+    try {
+      fs.writeFileSync(path.join(outside, 'keep.txt'), 'keep');
+      fs.writeFileSync(path.join(wd, 'real.txt'), 'inside');
+      fs.symlinkSync(path.join(outside, 'keep.txt'), path.join(wd, 'out.txt'));
+      fs.symlinkSync(path.join(outside, 'new.txt'), path.join(wd, 'dangling.txt'));
+      fs.symlinkSync('real.txt', path.join(wd, 'in.txt'));
+      assert.equal((await applyOp(wd, { type: 'read', path: 'out.txt' })).status, 'error');
+      assert.equal((await applyOp(wd, { type: 'write', path: 'out.txt', content: 'x' })).status, 'error');
+      assert.equal((await applyOp(wd, { type: 'write', path: 'dangling.txt', content: 'x' })).status, 'error');
+      assert.equal(fs.readFileSync(path.join(outside, 'keep.txt'), 'utf8'), 'keep');
+      assert.equal(fs.existsSync(path.join(outside, 'new.txt')), false);
+      assert.equal((await applyOp(wd, { type: 'read', path: 'in.txt' })).result.content, 'inside');
+    } finally {
+      rmTmp(wd);
+      rmTmp(outside);
     }
   });
 

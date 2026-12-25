@@ -6,6 +6,21 @@ API and auth in `utils/`, tests in `test/`. Workspace truth lives in `atris/`:
 tasks in the task DB rendered to `atris/TODO.md`, protocol in `atris/atris.md`,
 members in `atris/team/`, feature specs in `atris/features/`.
 
+## How it fits together
+
+1. `bin/atris.js` reads the command and hands it to one file in `commands/`.
+   Plain words that are not a command go through `lib/intents.js` or `commands/one-lap.js`.
+2. A command file parses flags and prints. Shared logic sits in `lib/`, which has no command of its own.
+3. Work is stored as tasks (`lib/task-db.js`) and missions (`lib/mission-core.js`).
+4. `lib/engine-registry.js` and `lib/runner-command.js` pick the coding tool and build the line that starts it.
+5. A check runs and leaves a receipt in `atris/runs/`. A person or autoland approves it.
+6. `utils/` holds sign-in, saved settings, the update check and the client for the hosted API.
+7. `ax` is a separate program: the Atris 2 chat.
+
+Tests and releases: [docs/releasing.md](../docs/releasing.md).
+
+## Finding exact code
+
 Code refs and rg search shortcuts live in one note per area under
 `atris/refs/map/`, indexed by `atris/refs/MAP-NOTES.md`. Open the index when this
 table names the file but you need the exact function, then open only the area
@@ -30,6 +45,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 | command start time | `lib/compile-cache.js`, `bin/atris.js`, `ax` | keeps compiled source in a folder private to the user, so a command starts about a third faster; NODE_DISABLE_COMPILE_CACHE=1 turns it off |
 | known commands list | `lib/known-commands.js` | command names and typo suggestions defined via `suggestCommands` |
 | plain english to a command | `lib/intents.js`, `commands/guide.js` | `atris guide`; maps natural phrases to CLI commands |
+| improve one part of atris by score | `scripts/improve-loop.js`, `atris/improve-loop/` | scores `atris guide` or `atris search`, tries a candidate on fresh requests, keeps it only when the gain beats chance; never commits or releases |
 | project guide updates | `lib/project-guide.js`, `commands/update.js`, `commands/sync.js` | refresh shipped guides on upgrade, sync or next packaged boot and preserve local notes |
 | project initialization | `commands/init.js`, `commands/sync.js`, `lib/gitignore.js`, `lib/init-commit.js` | project initialization implemented here; `init` and `update` scaffold user projects and initial setup commit |
 | first minute boot flow | `lib/first-minute.js`, `commands/activate.js`, `lib/context-gatherer.js` | bare `atris` screen, context activation, and first-contact gatherer |
@@ -55,6 +71,9 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 | sentinel auditor (re-check old findings) | `lib/security-audit.js` (`auditPriorFindings`, `runRecheck`), `lib/sentinel-events.js` (`reportReviewFixes`), `commands/security-review.js` | `atris sentinel recheck [path]`; every review re-checks changed open findings first; fixed needs a verifier yes plus a quoted closing line |
 | sentinel agents, guard, watch (free checks) | `commands/sentinel-powers.js`, `lib/sentinel-agents.js`, `lib/sentinel-guard.js`, `lib/sentinel-guard-install.js`, `lib/sentinel-watch.js`, `lib/sentinel-events.js` | agent setup check, PreToolUse action guard, OSV dependency watch; each reports through `POST /api/sentinel/events` |
 | sentinel quantum (record now, read later check, free) | `lib/sentinel-quantum.js`, `commands/sentinel-powers.js` (`quantumCommand`) | `atris sentinel quantum [path] [--host name] [--sites-in-code]`; fixed rules over the code, tool library versions on PATH, one handshake per named site that offers only X25519MLKEM768; stays on this machine, no dashboard event or record entry yet |
+| sentinel protect, dashboard, loop (any folder, code or not) | `commands/sentinel-home.js`, `lib/sentinel-health.js`, `lib/sentinel-dashboard.js`, `lib/sentinel-dashboard.html`, `lib/sentinel-folder.js`, `lib/sentinel-folder-files.js`, `lib/sentinel-folder-text.js`, `lib/sentinel-pdf.js` | `atris sentinel protect <folder>` reads every file with fixed rules, then daily by timer; one local page shows what needs you, what was not checked and one button per step; state in `~/.atris/sentinel/`; exam set `folder` in `atris/sentinel-bench/` |
+| sentinel network, verify (Sentinels that warn each other) | `commands/sentinel-network.js`, `lib/sentinel-net.js`, `lib/sentinel-sign.js` | `atris sentinel network start\|join <shared folder>`, `trust <name>`, `card <file>`; Ed25519 plus ML-DSA-65 where Node has it, a Merkle record and witnesses; only members whose number was compared count, and file names never leave |
+| sentinel ai (any AI as a second look) | `commands/sentinel-ai.js`, `lib/sentinel-ai.js` | `atris sentinel ai add [claude\|codex\|address\|folder]`; every AI takes an exam first and may only add a warning; asks before words leave this computer |
 | sentinel bench, sentinel improve (exam + self-improvement) | `commands/sentinel-bench.js`, `lib/sentinel-bench.js`, `lib/sentinel-improve.js`, `lib/sentinel-night.js`, `lib/sentinel-rules.js`, `lib/sentinel-rules.json`, `atris/sentinel-bench/` | seen half in repo, sealed held-out half in `~/.atris/sentinel-holdout/`; improve lets sealed claude change only the rules data, kept only when the exam says so; `--schedule` nightly; `--rounds N --parallel K --review codex` night run (focused proposers, union, codex review grows the exam on `sentinel-exam/<date>`) |
 | sentinel fix (confirmed finding to a fix branch) | `commands/sentinel-fix.js`, `lib/sentinel-fix.js` | `atris sentinel fix <id>`: builder engine writes fix + regression test on `sentinel/fix-<id>`; commits only when the test fails first, the suite passes and a different engine agrees |
 | sentinel record (signed security record for reviewers) | `lib/sentinel-record.js`, `commands/sentinel-record.js` | `atris sentinel record [show\|key\|export --out FILE [--json]\|verify FILE\|backfill]`; hash-chained Ed25519-signed entries in `~/.atris/security-audit/records/<project-id>/record.jsonl`, key in `~/.atris/sentinel/record-keys/<project-id>.json` (id = hash of git remote url and repo root); html export checks itself with WebCrypto |

@@ -1,6 +1,6 @@
 {
   "name": "atris",
-  "version": "3.103.0",
+  "version": "3.103.1",
   "description": "The operating system for agent teams: shared memory, workspaces, and tools that run entire operations across code, research, and business.",
   "mcpName": "io.github.atrislabs/atris",
   "main": "bin/atris.js",
@@ -60,6 +60,7 @@
     "atris/team/_template/MEMBER.md",
     "atris/team/_template/SOUL.md",
     "atris/features/_templates/",
+    "atris/sentinel-bench/messages.jsonl.br",
     "atris/experiments/README.md",
     "atris/experiments/validate.py",
     "atris/experiments/benchmark_validate.py",

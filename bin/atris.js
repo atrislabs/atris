@@ -2290,7 +2290,7 @@ if (command === 'guide') {
 } else if (command === 'mcp') {
   // MCP: stdio Model Context Protocol server exposing the design tools.
   if (process.argv[3] === '--help') {
-    console.log('Usage: atris mcp\n\nStart the Atris tool server for a coding agent. The agent starts it, you do not.\nTo add it to Claude Code: claude mcp add atris -- atris mcp');
+    console.log('Usage: atris mcp\n\nLets an AI app on this computer use Atris: ask Sentinel how your folders are doing, run campaigns, check a design.\nThe app starts it, you do not.\n\n  Claude Code:  claude mcp add --scope user atris-local -- atris mcp\n  Codex:        codex mcp add atris-local -- atris mcp\n  other apps:   add a local (stdio) server with the command atris and the argument mcp');
   } else {
     const serverPath = require('path').join(__dirname, '..', 'mcp', 'atris-mcp', 'index.mjs');
     const child = require('child_process').spawn(process.execPath, [serverPath, ...process.argv.slice(3)], { stdio: 'inherit' });
@@ -2662,7 +2662,7 @@ if (command === 'guide') {
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'spend') {
-  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28, $900 day).
+  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28).
   const code = require('../commands/spend').spendCommand(process.argv.slice(3));
   exitAfterStdoutDrain(typeof code === 'number' ? code : 0);
 } else if (command === 'usage') {

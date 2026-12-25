@@ -166,4 +166,6 @@ module.exports = {
   runObjective,
   runBudgetSeconds,
   runTickBudget,
+  readValueFlag,
+  positiveNumber,
 };
