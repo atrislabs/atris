@@ -2523,7 +2523,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
   // wake, sleep, sync or delete the computer it asks about.
   if (args.length > 1 && ['--help', '-h'].includes(args[args.length - 1])) {
     if (['codeops', 'recruiting'].includes(args[0])) {
-      if (args[1] !== 'experiment') args.splice(1, Infinity, '--help');
+      if (!['experiment', 'sync', ...RECRUITING_LOCAL_SYNC_COMMANDS].includes(args[1])) args.splice(1, Infinity, '--help');
     } else if (args.length === 2 && !COMPUTER_VERBS_WITH_HELP.has(args[0])) args.splice(0, Infinity, '--help');
   }
   const sub = args[0];

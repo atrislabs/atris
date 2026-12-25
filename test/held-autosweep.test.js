@@ -397,7 +397,7 @@ test('reading the owner screen never runs the check: no question to GitHub, no c
   assert.deepEqual(d.records(), []);
 });
 
-test('what atris brief and the README say about the quiet check is true: credit usually comes within the hour, on a command that reaches GitHub, the manual sweep does it right away, and the page only claims to read', (t) => {
+test('what atris brief and its guide say about the quiet check is true: credit usually comes within the hour, on a command that reaches GitHub, the manual sweep does it right away, and the page only claims to read', (t) => {
   const d = desk(t);
   d.heldJob('Fix the feedback form', 77);
   const brief = require('../commands/brief');
@@ -410,10 +410,10 @@ test('what atris brief and the README say about the quiet check is true: credit 
   // No exact promise about when a check asks, because each one has an exception: not "at most once an hour", not
   // "the hour starts", not "the next command".
   assert.doesNotMatch(help.stdout, /at most once|the hour starts|next command|checks again/);
-  const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(__dirname, '..', 'docs', 'scorecard-and-rating.md'), 'utf8');
   assert.match(readme, /When a person merges a builder's pull request, the builder is usually credited within the hour, by an `atris brief`, `atris rating`, `atris gm` or flight that reaches GitHub; `atris task sweep --held` does it right away\. `ATRIS_HELD_SWEEP=off` stops the automatic check\./);
   for (const old of [/the next `atris brief`/, /the first one after the hour/, /a dry run never checks/, /A check starts that hour/, /the next command checks again/, /at most once an hour/, /`atris gm` or flight credits the builder/]) {
-    assert.doesNotMatch(readme, old, `the README no longer says ${old}`);
+    assert.doesNotMatch(readme, old, `the guide no longer says ${old}`);
   }
   const page = brief.renderBriefHtml(brief.buildBriefData(d.dir, { owner: true }));
   assert.match(page, /This screen only reads your jobs\./);
