@@ -38,9 +38,9 @@ async function run(argv) {
   return { code, stdout: out.join('\n'), stderr: err.join('\n') };
 }
 
-test('availCommand --help prints usage and returns 2 without touching the network', async () => {
+test('availCommand --help prints usage and returns 0 without touching the network', async () => {
   const res = await run(['--help']);
-  assert.strictEqual(res.code, 2);
+  assert.strictEqual(res.code, 0);
   assert.match(res.stdout, /Usage: atris avail \[show \| set \| slots \| hold \| holds \| unhold \| types \| type\]/);
   assert.strictEqual(res.stderr, '');
 });

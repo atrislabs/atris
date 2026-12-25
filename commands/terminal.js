@@ -123,7 +123,7 @@ async function terminalAtris() {
       console.log('');
       console.log('  --timeout N    seconds to wait for the command (default 30, max 120)');
     }
-    process.exit(2);
+    process.exit(argsWantHelp(args) && !wantsJson(args) ? 0 : 2);
   }
 
   const gate = requireAccountBound(args);

@@ -31,9 +31,9 @@ test('signupCommand returns 1 on missing handle without a network call', async (
 });
 
 test('signupCommand treats help as usage without POW or network', async () => {
-  assert.equal(await signupCommand(['help']), 2);
-  assert.equal(await signupCommand(['--help']), 2);
-  assert.equal(await signupCommand(['-h']), 2);
+  assert.equal(await signupCommand(['help']), 0);
+  assert.equal(await signupCommand(['--help']), 0);
+  assert.equal(await signupCommand(['-h']), 0);
 });
 
 test('signupCommand returns 1 on invalid handle without a network call', async () => {
