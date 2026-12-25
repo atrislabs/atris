@@ -37,9 +37,86 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 // What the page did from its first moment: each paint, each layout shift,
 // and one row per animation frame for the first FRAMES frames saying what
 // was on screen then (a card, or the big orb with its line).
+// The page's whole clock at another speed: timers, now(), frame times, and (set
+// from outside, see openPage) css motion. The same moves in the same order, with
+// less waiting. CLOCK_CHECK holds the four of them together.
+const clockScript = speed => `(function () {
+  var K = ${speed}, real = performance.now.bind(performance), t0 = real();
+  var fast = function (t) { return t0 + (t - t0) * K; };
+  performance.now = function () { return fast(real()); };
+  var D = Date, wall = D.now.bind(D), d0 = wall();
+  var now = function () { return Math.round(d0 + (wall() - d0) * K); };
+  window.Date = new Proxy(D, { construct: function (T, a) { return a.length ? new T(...a) : new T(now()); }, get: function (T, k) { return k === 'now' ? now : T[k]; } });
+  ['setTimeout', 'setInterval'].forEach(function (name) {
+    var set = window[name];
+    window[name] = function (fn, ms) { var a = Array.prototype.slice.call(arguments); a[1] = (ms || 0) / K; return set.apply(window, a); };
+  });
+  // chrome speeds the frame's own time up with css motion, so a frame reads this clock, once a frame
+  var ask = window.requestAnimationFrame, seen = -1, at = 0;
+  window.requestAnimationFrame = function (fn) { return ask.call(window, function (t) { if (t !== seen) { seen = t; at = fast(real()); } fn(at); }); };
+})()`;
+
+// 500ms by a timer and by a css fade, and a frame's time against now(), three
+// times over, all read on the page's clock. The middle one counts, so one held
+// frame on a busy machine is not a failure.
+const CLOCK_CHECK = `(async function () {
+  var mid = function (list) { return Math.round(list.sort(function (a, b) { return a - b; })[1]); };
+  var timer = [], date = [], fade = [], frame = [];
+  for (var i = 0; i < 3; i++) {
+    var n = document.createElement('div');
+    n.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;transition:opacity 500ms linear';
+    document.body.appendChild(n);
+    void getComputedStyle(n).opacity;
+    var t0 = performance.now(), d0 = Date.now();
+    var faded = new Promise(function (done) { n.addEventListener('transitionend', function () { done(performance.now() - t0); }); });
+    var rang = new Promise(function (done) { setTimeout(function () { done([performance.now() - t0, Date.now() - d0]); }, 500); });
+    n.style.opacity = '1';
+    var both = await Promise.all([faded, rang]);
+    fade.push(both[0]); timer.push(both[1][0]); date.push(both[1][1]);
+    frame.push(await new Promise(function (done) { requestAnimationFrame(function (t) { done(performance.now() - t); }); }));
+    n.remove();
+  }
+  return { timer: mid(timer), date: mid(date), fade: mid(fade), frame_behind: mid(frame) };
+})()`;
+
+// Where the card's title sits in the layout, read every frame the card shows and
+// once more as a tap lands, before the page answers it. Chrome's layout shift
+// score leaves out a card that moves while it fades in. Transforms are not
+// layout, so the card's own rise does not count. A new card, or one that was
+// out of sight, starts a new reading. Put in before PROBE, so its own frame is
+// not one of the page's frames.
+const SEAT_WATCH = `(function () {
+  var W = window.__seat = { cards: 0, frames: 0, moves: [] }, key = null, last = 0;
+  function look() {
+    var box = document.getElementById('bet'), body = document.body;
+    if (!box || !body) return;
+    var gone = !body.classList.contains('has-card') || box.hidden || box.classList.contains('leave') || parseFloat(getComputedStyle(box).opacity) === 0;
+    if (gone) { key = null; return; }
+    var title = box.querySelector('h1'), y = 0;
+    for (var n = title || box; n; n = n.offsetParent) y += n.offsetTop;
+    var now = [box.getAttribute('data-card'), box.getAttribute('data-kind'), Boolean(title), body.classList.contains('waiting')].join(' ');
+    W.frames += 1;
+    if (now !== key) { key = now; W.cards += 1; } else if (Math.abs(y - last) > 1) W.moves.push({ px: y - last, card: now, at: Math.round(performance.now()) });
+    last = y;
+  }
+  document.addEventListener('mousedown', look, true);
+  var next = window.requestAnimationFrame;
+  next(function each() { look(); next.call(window, each); });
+})()`;
+
+async function clockCheck(p, speed) {
+  const from = Date.now(), page = await p.run('performance.now()');
+  const read = await p.run(CLOCK_CHECK);
+  const ran = (await p.run('performance.now()')) - page;
+  const out = { ...read, speed: Math.round(ran / (Date.now() - from) * 100) / 100 };
+  const near = ms => ms >= 450 && ms <= 700;
+  out.ok = near(out.timer) && near(out.date) && near(out.fade) && Math.abs(out.frame_behind) <= 60 && Math.abs(out.speed / speed - 1) <= 0.1;
+  return out;
+}
+
 const FRAMES = 90;
 const PROBE = `(function () {
-  var P = window.__health = { paints: [], shifts: [], frames: [], asks: { out: {}, most: {} } };
+  var P = window.__health = { speed: window.__speed || 1, paints: [], shifts: [], frames: [], asks: { out: {}, most: {} } };
   // every ask to the Mac, by method and path: how many are out now, and the most at once
   var fetch0 = window.fetch;
   window.fetch = function (url, opts) {
@@ -54,7 +131,7 @@ const PROBE = `(function () {
   try {
     new PerformanceObserver(function (l) {
       l.getEntries().forEach(function (e) {
-        P.shifts.push({ value: e.value, t: e.startTime, input: e.hadRecentInput, what: (e.sources || []).map(function (s) { return s.node ? (s.node.id || String(s.node.className || s.node.nodeName)) : 'gone'; }) });
+        P.shifts.push({ value: e.value, t: e.startTime, input: e.hadRecentInput && (P.speed === 1 || e.startTime - e.lastInputTime < 500 / P.speed), forgiven: e.hadRecentInput, since: Math.round((e.startTime - e.lastInputTime) * P.speed), what: (e.sources || []).map(function (s) { return s.node ? (s.node.id || String(s.node.className || s.node.nodeName)) : 'gone'; }) });
       });
     }).observe({ type: 'layout-shift', buffered: true });
   } catch (e) { /* no layout shift timing */ }
@@ -195,7 +272,7 @@ async function launchOnce(chromePath) {
 // moment. latency: ms each request waits on the way (a phone on wifi); cpu:
 // how many times slower the cpu runs (1 is this machine). fn(p, send, said,
 // server) drives it; said is every console line so far.
-async function openPage(desk, fn, { chromePath = trace.findChrome(), viewport = trace.PHONE, reduced = false, latency = 0, kbps = 0, cpu = 1, page = phonePage, setup = null } = {}) {
+async function openPage(desk, fn, { chromePath = trace.findChrome(), viewport = trace.PHONE, reduced = false, latency = 0, kbps = 0, cpu = 1, page = phonePage, setup = null, speed = 1, watchSeat = false } = {}) {
   if (!chromePath) throw new Error('no chrome found; set CHROME_PATH');
   const server = await serveDesk(desk, page);
   let chrome = null;
@@ -212,6 +289,12 @@ async function openPage(desk, fn, { chromePath = trace.findChrome(), viewport = 
     if (reduced) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     if (latency || kbps) await send('Network.emulateNetworkConditions', { offline: false, latency, downloadThroughput: kbps ? (kbps * 1024) / 8 : -1, uploadThroughput: -1 });
     if (cpu > 1) await send('Emulation.setCPUThrottlingRate', { rate: cpu });
+    if (speed !== 1) {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__speed = ${speed}; ${clockScript(speed)}` });
+      await send('Animation.enable');
+      await send('Animation.setPlaybackRate', { playbackRate: speed });
+    }
+    if (watchSeat) await send('Page.addScriptToEvaluateOnNewDocument', { source: SEAT_WATCH });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: PROBE });
     if (setup) await setup(send);
     await send('Page.navigate', { url: server.url });
@@ -745,7 +828,7 @@ const ROUND = 11;
 // What the page holds after each round, every count read after two forced
 // collections: chrome's own counts of listeners, nodes, and documents, the
 // js heap, and the probe's timers, intervals, frames, and canvases.
-async function sessionTrace({ cards = 100, ...opts } = {}) {
+async function sessionTrace({ cards = 100, speed = 1, ...opts } = {}) {
   let n = 0, at = 0, deck = false;
   const id = k => `${k}-${++n}`;
   const idea = () => gmCard.idea({ id: id('bet'), title: `idea ${n} for the phone page`, body: `installs last week were ${1400 + n}. more people try it by nov 1.` });
@@ -761,7 +844,7 @@ async function sessionTrace({ cards = 100, ...opts } = {}) {
     if (action === 'flip') { at = (at + option.binds.step + TEAM_ROWS.length) % TEAM_ROWS.length; return { card: deckCard() }; }
     if (action === 'orb') {
       // the next idea is written while the calm line shows, then it is up on the Mac
-      setTimeout(() => { desk.current = idea(); }, 1200);
+      setTimeout(() => { desk.current = idea(); }, 1200 / speed);
       return { card: gmCard.wait({ id: id('wait'), progress: [{ at: Date.now(), line: 'drafting three ideas at once' }], started_at: Date.now() }) };
     }
     return { card: idea() };
@@ -770,7 +853,7 @@ async function sessionTrace({ cards = 100, ...opts } = {}) {
     const kind = k => `${AT_REST} && document.getElementById('bet').getAttribute('data-kind') === ${JSON.stringify(k)}`;
     const ready = k => p.until(k === 'wait' ? "document.body.classList.contains('waiting') && Boolean(document.querySelector('#bet .sayline .field')) && !document.body.hasAttribute('data-busy')" : kind(k), `a ${k} card`, 15000);
     const sample = async (landed) => {
-      await wait(1200);
+      await wait(1200 / speed);
       await send('HeapProfiler.collectGarbage');
       await wait(100);
       await send('HeapProfiler.collectGarbage');
@@ -780,6 +863,7 @@ async function sessionTrace({ cards = 100, ...opts } = {}) {
     };
     const started = Date.now();
     await ready('idea');
+    const clock = await clockCheck(p, speed);
     let landed = 0;
     const rows = [];
     const land = async (k, move) => { await move(); await ready(k); landed += 1; };
@@ -819,16 +903,18 @@ async function sessionTrace({ cards = 100, ...opts } = {}) {
     // right after a tap or a key is the answer to it, so it is not counted),
     // and every shift that moved anything, counted or not
     const shifts = await p.run('window.__health.shifts');
+    const seat = await p.run('window.__seat');
     const moved = shifts.filter(x => x.value > 0);
     const score = list => Math.round(list.reduce((t, x) => t + x.value, 0) * 10000) / 10000;
     return {
-      cards: landed, seconds: Math.round((Date.now() - started) / 1000), samples: rows, grew_after_first_round: grew,
+      cards: landed, clock, seconds: Math.round((Date.now() - started) / 1000), samples: rows, grew_after_first_round: grew,
+      cards_watched: seat.cards, card_moves: seat.moves,
       layout_shift: score(moved.filter(x => !x.input)),
       layout_shift_after_taps: score(moved.filter(x => x.input)),
-      shifts: moved.slice(0, 12).map(x => ({ value: Math.round(x.value * 10000) / 10000, at_ms: Math.round(x.t), after_input: x.input, what: x.what })),
+      shifts: moved.slice(0, 12).map(x => ({ value: Math.round(x.value * 10000) / 10000, at_ms: Math.round(x.t), after_input: x.input, forgiven_by_chrome: x.forgiven, page_ms_after_tap: x.since, what: x.what })),
       console: said.filter(l => !(l.kind === 'error' && /status of 409/.test(l.text))),
     };
-  }, opts);
+  }, { ...opts, speed, watchSeat: true });
 }
 
 // A look for the card that is lost (the Mac took it as it went to sleep and
@@ -897,7 +983,7 @@ async function asleepTrace({ asleepMs = 32000, calmMs = 12000, ...opts } = {}) {
   return out;
 }
 
-module.exports = { PROBE, consoleLine, serveDesk, openPage, AT_REST, titled, firstPaintTrace, referencePage, holdFirstFrame, workTrace, firstFrameWork, headTrace, readerTrace, landmarkTrace, tableNamesTrace, focusTrace, ZOOMED, zoomTrace, sphereZoomTrace, ROUND, sessionTrace, lostLookTrace, asleepTrace };
+module.exports = { PROBE, consoleLine, serveDesk, openPage, AT_REST, titled, firstPaintTrace, referencePage, holdFirstFrame, workTrace, firstFrameWork, headTrace, readerTrace, landmarkTrace, tableNamesTrace, focusTrace, ZOOMED, zoomTrace, sphereZoomTrace, ROUND, clockCheck, sessionTrace, lostLookTrace, asleepTrace };
 
 if (require.main === module) {
   const fail = (err) => { process.stderr.write(`${err.message}\n`); process.exit(1); };
