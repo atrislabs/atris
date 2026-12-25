@@ -270,13 +270,17 @@ test('gone and fixed are said only for a file that was read or is not there any 
   assert.deepStrictEqual([page.state(s.deps).projects[0].fix_now.length, signed()], [1, ['high open']], 'nobody can look inside now');
   // The rules can come to take the same thing less seriously. It is still there.
   fs.writeFileSync(file, `password: ${SECRET}\n`);
-  reader(t, async (root, real) => { const r = await real(); for (const f of r.findings) f.level = 'note'; return r; });
+  let level = 'note';
+  reader(t, async (root, real) => { const r = await real(); for (const f of r.findings) f.level = level; return r; });
   await s.run('loop');
   await s.run('loop');
   assert.deepStrictEqual(signed(), ['high open', 'low open']);
+  level = 'danger';
+  await s.run('loop');
+  assert.deepStrictEqual(health.readHealth(s.project().id, s.deps).events.slice(1).map((e) => e.say.split(':')[0]), ['Still there, but nothing to do now', 'New']);
   fs.writeFileSync(file, 'soup\n');
   await s.run('loop');
-  assert.deepStrictEqual(signed(), ['high open', 'low open', 'low fixed']);
+  assert.deepStrictEqual(signed(), ['high open', 'low open', 'high open', 'high fixed']);
 });
 
 test('the record counts each folder of its own, and all it could not name', () => {
