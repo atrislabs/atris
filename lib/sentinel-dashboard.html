@@ -165,7 +165,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
   </header>
   <div class="tabs" id="tabs" role="tablist" aria-label="Views"></div>
   <main><div id="view" role="tabpanel" tabindex="-1"></div></main>
-  <footer>Sentinel reads files with fixed rules. It cannot prove that nothing else is wrong. Everything on this page stays on this computer.</footer>
+  <footer>Sentinel reads files with fixed rules. It cannot prove that nothing else is wrong. <span id="sees"></span></footer>
 </div>
 <p id="said" role="status" aria-live="polite"></p>
 <script type="application/json" id="data" nonce="__NONCE__">__DATA__</script>
@@ -384,6 +384,7 @@ function draw() {
   $('headline').textContent = data.headline;
   document.title = `${data.headline} Sentinel`;
   $('when').textContent = whenLine();
+  $('sees').textContent = data.sees;
   $('again').hidden = !data.folders.length;
   const size = { todo: data.todo.length, folders: data.folders.length };
   $('tabs').replaceChildren(...Object.keys(NAMES).filter((k) => k !== 'network' || data.network).map((k) => el('button', { type: 'button', role: 'tab', id: `tab-${k}`, 'data-k': `tab ${k}`, 'aria-selected': String(k === view), 'aria-controls': 'view', tabindex: k === view ? '0' : '-1', on: () => { view = k; draw(); } }, NAMES[k], size[k] ? el('span', { class: k === 'todo' ? '' : 'less', text: ` ${size[k]}` }) : null)));
