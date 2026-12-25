@@ -102,6 +102,7 @@ test('lines that are not this risk stay quiet', () => {
     "const c = crypto.createCipheriv('aes-256-gcm', key, iv);",
     "tls.connect({ host, ecdhCurve: 'X25519MLKEM768:X25519' })",
     '    ssl_protocols TLSv1.2 TLSv1.3;',
+    'CurvePreferences: []tls.CurveID{\n\ttls.X25519MLKEM768,\n},',
     "const ctx = { minVersion: 'TLSv1.2' };",
     '# we used to call padding.OAEP here',
     '// crypto.createECDH was removed',
