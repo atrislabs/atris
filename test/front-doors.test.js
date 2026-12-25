@@ -246,6 +246,7 @@ process.exit(process.argv.includes('--help') ? 0 : ${reply.is_error ? 1 : 0});
   assert.equal(out.status, 1);
   assert.match(out.stdout, /Blocked: Claude Code is signed out\n[\s\S]*Next: claude auth login/);
   assert.match(run(['autopilot', '--yes']).stdout, /needs you\)\. Legs run: 1\./);
+  assert.equal(run(['run', '--legacy', '--once']).status, 1, 'a signed-out tool is not a passed review');
 
   tool({ result: 'Added subtract.', is_error: false });
   const ok = run(['run', 'add subtract']);

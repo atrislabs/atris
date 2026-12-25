@@ -311,7 +311,11 @@ function applyRunnerFlags(args, options = {}) {
         process.env.ATRIS_RUNNER_PROFILE = saved;
       } else if (RUNNER_SPAWNING_COMMANDS.includes(command)) {
         const resolved = engine.resolveDefaultEngine();
-        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = resolved.name;
+        const registry = require('../lib/engine-registry');
+        // The house engine needs an Atris sign-in. Without one, use a tool installed here.
+        const local = resolved.source === 'house' && !registry.atrisLoggedIn()
+          ? registry.resolveEngineForRoleRanked('executor', process.cwd(), { quiet: true }).engine : null;
+        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = local ? local.id : resolved.name;
       }
     } catch {}
   }
@@ -2892,7 +2896,7 @@ if (command === 'guide') {
     const timeout = timeoutArg ? parseInt(timeoutArg.split('=')[1]) * 1000 : undefined;
 
     require('../commands/run').runAtris({ maxCycles, verbose, dryRun, once, push, timeout })
-      .then(() => exitAfterStdoutDrain(0))
+      .then((result) => exitAfterStdoutDrain(result && result.ok === false ? 1 : 0))
       .catch((error) => {
         console.error(`\u2717 Run failed: ${error.message || error}`);
         process.exit(1);
