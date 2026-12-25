@@ -54,16 +54,21 @@ test('launchd checks a protected folder again by itself, until it is told to sto
   assert.ok(!loaded());
 });
 
-test('the window for choosing a folder opens, and answers with a folder or with nothing', { skip }, async () => {
-  const { choose } = require('../lib/sentinel-dashboard');
-  for (const [key, code] of [['Escape', 53], ['Return', 36]]) {
-    let got;
-    choose().then((folder) => { got = folder; }, (e) => { got = e; });
-    let said = '';
-    for (let i = 0; i < 20 && got === undefined; i += 1) {
-      await new Promise((go) => { setTimeout(go, 1500); });
-      if (got === undefined) said = run('osascript', '-e', `tell application "System Events" to key code ${code}`).out;
-    }
-    assert.ok(key === 'Escape' ? got === '' : typeof got === 'string' && fs.statSync(got).isDirectory(), `${key}: ${got} ${said}`);
-  }
+// Nobody may press keys on this Mac without being asked, so the window is
+// looked at and closed, and its two answers come from the same program.
+test('the window for choosing a folder opens, waits for the person and goes with the page', { skip }, async () => {
+  const { chooser, choose } = require('../lib/sentinel-dashboard');
+  const end = new AbortController();
+  let got = 'waiting';
+  const done = choose({ signal: end.signal }).then((folder) => { got = `chose ${folder}`; }, (e) => { got = e.message; });
+  const windows = () => run('osascript', '-l', 'JavaScript', '-e', 'ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, 0))).map((w) => w.kCGWindowOwnerName))').out;
+  let seen = '';
+  for (let i = 0; i < 20 && !/"osascript"/.test(seen); i += 1) { await new Promise((go) => { setTimeout(go, 1000); }); seen = windows(); }
+  assert.match(seen, /"osascript"/, 'the window is on the screen');
+  assert.strictEqual(got, 'waiting');
+  end.abort();
+  await done;
+  const says = (line) => choose({ how: { ...chooser(), args: ['-e', line] } });
+  assert.strictEqual(await says('error number -128'), '', 'closed by the person');
+  assert.ok(fs.statSync(await says('POSIX path of (path to home folder)')).isDirectory());
 });
