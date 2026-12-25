@@ -173,6 +173,7 @@ test('forced completions are visibly marked in mission status', () => {
     const mission = startMission(dir, 'forced completion mission', ['--verify', FAILING_VERIFIER]);
     const completed = runCli(['mission', 'complete', mission.id, '--proof', 'operator override', '--force', '--json'], { cwd: dir });
     assert.equal(completed.status, 0, completed.stderr || completed.stdout);
+    assert.match(completed.stdout, /A person closed it with --force, not its check/);
 
     const status = runCli(['mission', 'list', '--json'], { cwd: dir });
     assert.equal(status.status, 0, status.stderr || status.stdout);

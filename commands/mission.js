@@ -925,7 +925,9 @@ function missionCompletionReceipt(mission, proof, xpNextCommand = null) {
   const gate = mission.completion_gate || {};
   const gateLabel = completionGateLabel(gate) || 'completion gate';
   const happened = `${mission.objective} is complete.`;
-  const checked = gate.source === 'receipt' && gate.receipt_path
+  const checked = gate.forced
+    ? `A person closed it with --force, not its check. What was missing: ${gate.forced_reason}.`
+    : gate.source === 'receipt' && gate.receipt_path
     ? `I checked the passing verifier receipt ${gate.receipt_path}.`
     : gate.source === 'mission_state'
       ? 'I checked mission state showing the verifier passed.'
@@ -934,6 +936,8 @@ function missionCompletionReceipt(mission, proof, xpNextCommand = null) {
         : `I checked the ${gateLabel} completion gate.`;
   const tested = mission.verifier_result?.passed
     ? missionVerifierHighLevelTestText(mission.verifier_result, mission)
+    : gate.forced && mission.verifier
+      ? `The check has not passed: ${mission.verifier}.`
     : mission.verifier
       ? `Completion proof is attached for verifier: ${mission.verifier}.`
       : 'No verifier command was recorded for this mission.';
