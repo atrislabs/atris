@@ -160,6 +160,15 @@ function createWatch(args, cwd = process.cwd()) {
     return 2;
   }
 
+  // Two watches under one name would share a state file, and stop would end only one.
+  const running = resolveWatchMission(slug, cwd);
+  if (running) {
+    const said = running.metadata?.watch_sentence || slug;
+    console.error(`already watching ${said} every ${running.cadence || DEFAULT_EVERY}. nothing was changed.`);
+    console.error(said === sentence ? `to change it, stop it first: atris watch stop ${slug}` : 'give this one its own name: --name <slug>');
+    return 1;
+  }
+
   const stateRel = watchStatePath(slug);
   fs.mkdirSync(path.join(cwd, path.dirname(stateRel)), { recursive: true });
 

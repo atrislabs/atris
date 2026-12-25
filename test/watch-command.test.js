@@ -141,6 +141,9 @@ test('watchAtris creates a watch mission and lists active watches', () => {
     assert.strictEqual(activeList.code, 0);
     assert.match(activeList.stdout, /name\s+cadence\s+last tick\s+last report/);
     assert.match(activeList.stdout, /api-errors\s+15m\s+never\s+none yet/);
+    const again = runWatchInDir(['something else', '--name', 'api-errors'], tmpDir);
+    assert.strictEqual(again.code, 1);
+    assert.match(again.stderr, /already watching api error spike every 15m/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
