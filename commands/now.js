@@ -10,6 +10,7 @@ const {
   speakFirstMinute,
   speakKeepWorkingMinute,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 
 const MISSION_RUNS_PATH = path.join('atris', 'runs');
 const EXECUTABLE_TASK_STATUSES = new Set(['open', 'claimed']);
@@ -580,15 +581,6 @@ function spokenCurrent(text) {
 
 function printNowJson(payload) {
   console.log(JSON.stringify(payload, null, 2));
-}
-
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
 }
 
 function nowJsonPayload(root = process.cwd()) {

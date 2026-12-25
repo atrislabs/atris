@@ -326,4 +326,5 @@ module.exports = {
   createIo,
   call,
   reportError,
+  splitFlags,
 };

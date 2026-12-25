@@ -18,7 +18,7 @@ import re
 import time
 import hashlib
 import logging
-from typing import Dict, Any, List, Optional, Set, Callable
+from typing import Dict, Any, List, Optional, Set
 from dataclasses import dataclass, field
 from enum import Enum
 from collections import defaultdict, deque

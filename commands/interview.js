@@ -18,6 +18,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const readline = require('readline');
 const { isGenericScratchRoot } = require('../lib/scratch-root');
+const { unquote } = require('../lib/arg-parser');
 
 function findWorkspaceRoot(start) {
   let dir = path.resolve(start);
@@ -67,14 +68,6 @@ function showHelp() {
   console.log('  atris interview "<Name>"   Cold-start a new expert into a new member');
   console.log('  --help, -h                 Show this help');
   console.log('');
-}
-
-function unquote(value) {
-  const text = String(value);
-  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) {
-    return text.slice(1, -1);
-  }
-  return text;
 }
 
 function parseSimpleFlags(args = [], valueFlagNames = []) {

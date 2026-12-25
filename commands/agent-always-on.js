@@ -8,7 +8,7 @@
 const { apiRequestJson } = require('../utils/api');
 const { oneLine } = require('../lib/developer-api');
 const { parseArgs, loginToken } = require('../lib/business-target');
-const { resolveAgentRef } = require('./agent-home');
+const { plural, resolveAgentRef } = require('./agent-home');
 
 const MIN_MINUTES = 15;
 const MAX_MINUTES = 1440;
@@ -59,10 +59,6 @@ function wholeNumberIn(text, low, high) {
   if (!/^\d+$/.test(raw)) return null;
   const n = Number(raw);
   return n >= low && n <= high ? n : null;
-}
-
-function plural(n, one, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
 }
 
 function pace(minutes) {

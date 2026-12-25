@@ -45,35 +45,10 @@ function run(mode, input) {
   }
 }
 
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (data += c));
-    process.stdin.on('end', () => resolve(data));
-    if (process.stdin.isTTY) resolve('');
-  });
-}
-
 const MODES = ['b64', 'b64d', 'sha256', 'sha1', 'md5', 'hexenc', 'hexdec'];
 
-async function main() {
-  const mode = process.argv.slice(2).find((a) => !a.startsWith('-'));
-  if (!mode || !MODES.includes(mode)) {
-    process.stderr.write(`unknown mode: ${mode || '(none)'}\nmodes: ${MODES.join(' | ')}\n`);
-    process.exit(2);
-  }
-  const input = await readStdin();
-  const res = run(mode, input);
-  if (res.error) {
-    process.stderr.write(res.error + '\n');
-    process.exit(2);
-  }
-  if (res.text.length) process.stdout.write(res.text + '\n');
-}
-
 if (require.main === module) {
-  main();
+  require('./text').runModeCli(run, MODES);
 }
 
 module.exports = { run, MODES };
