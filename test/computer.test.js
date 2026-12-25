@@ -115,6 +115,7 @@ test('computer options treat --async like --no-wait and -b like --business', () 
     assert.equal(parsed.options.businessSlug, 'acme');
     assert.equal(parsed.options.waitForResult, false);
     assert.deepEqual(parsed.positional, ['exec']);
+    assert.deepEqual(parseComputerOptions(['run', 'git', 'push', '--force', '--business', 'acme']).positional, ['run', 'git', 'push', '--force']);
   });
 });
 
