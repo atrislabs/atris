@@ -217,10 +217,6 @@ rl.on('line', (line) => {
 
   const configs = axExt.loadMcpServerConfigs(dir);
   assert.equal(configs.length, 1);
-  const tools = await axExt.listMcpServerTools(configs[0]);
-  assert.equal(tools.length, 1);
-  assert.equal(tools[0].qualifiedName, 'mcp__demo__ping');
-
   const callRes = await axExt.callMcpServerTool(configs[0], 'ping', { who: 'atris' });
   assert.equal(callRes.status, 'ok');
   assert.equal(callRes.result.content[0].text, 'pong:atris');

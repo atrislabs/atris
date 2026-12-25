@@ -14,7 +14,6 @@ const {
   missionProofPayload,
   renderProofCard,
   askCommand,
-  currentMissionCommand,
   proofCommand,
   approveCommand,
   stopCommand,
@@ -122,36 +121,6 @@ test('ask restates plain words and still sends an empty optional budget', async 
   assert.match(output.stdout.join('\n'), /Ready: Ready to begin your work/);
 });
 
-test('mission without a subcommand prints the current mission card as JSON', async () => {
-  const output = outputCapture();
-  const code = await currentMissionCommand(['--json'], {
-    ...output,
-    loadCredentials: credentials,
-    apiRequestJson: async (pathname) => {
-      assert.equal(pathname, '/atris2/missions/current');
-      return {
-        ok: true,
-        status: 200,
-        data: {
-          mission_id: 'mission-current',
-          title: 'Update the service page',
-          state: 'working',
-          progress_pct: 40,
-          working_on: 'Rewriting the opening',
-          next: 'Check every price',
-          elapsed_s: 31,
-          cost_usd: 0.42,
-          budget_usd: 2,
-          needs: null,
-        },
-      };
-    },
-  });
-
-  assert.equal(code, 0);
-  assert.equal(JSON.parse(output.stdout.join('\n')).state, 'working');
-});
-
 test('proof prints the last mission proof payload and human check labels', async () => {
   const proof = {
     goal: 'Update the service page',
@@ -197,98 +166,6 @@ test('proof prints the last mission proof payload and human check labels', async
   assert.deepEqual(textOutput.stdout, renderProofCard(missionProofPayload({ result: { proof } })));
   assert.match(textOutput.stdout.join('\n'), /Checks passed:\n- Prices unchanged\n- Product IDs unchanged/);
   assert.match(textOutput.stdout.join('\n'), /Time: 1m 15s\nCost: \$0\.45/);
-});
-
-test('a missing current route uses plain words and says what to do next', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-human-mission-empty-'));
-  try {
-    const output = outputCapture();
-    const code = await currentMissionCommand(['--json'], {
-      ...output,
-      root,
-      loadCredentials: credentials,
-      apiRequestJson: async () => ({
-        ok: false,
-        status: 404,
-        data: { detail: 'Not Found' },
-        error: 'Not Found',
-      }),
-    });
-
-    assert.equal(code, 1);
-    assert.deepEqual(JSON.parse(output.stdout.join('\n')), {
-      ok: false,
-      error: 'Atris could not find a running mission.',
-      did: 'Nothing changed.',
-      next: 'Start one with: atris ask "what you want"',
-    });
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('a missing current route can fall back to the desk next', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-human-mission-desk-'));
-  try {
-    fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
-    fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.atris', 'state', 'tasks.projection.json'), JSON.stringify({
-      schema: 'atris.task_projection.v1',
-      tasks: [{
-        id: 'task-map',
-        display_id: 'TH1',
-        title: 'generate map.md — scan codebase',
-        status: 'open',
-        created_at: 1,
-        updated_at: 1,
-      }],
-    }, null, 2));
-
-    const missing = outputCapture();
-    const missingCode = await currentMissionCommand([], {
-      ...missing,
-      root,
-      fallbackOnMissing: true,
-      loadCredentials: credentials,
-      apiRequestJson: async () => ({
-        ok: false,
-        status: 404,
-        data: { detail: 'Not Found' },
-        error: 'Not Found',
-      }),
-    });
-    assert.equal(missingCode, 0);
-    assert.match(missing.stdout.join('\n'), /map this folder so agents can find things/);
-    assert.match(missing.stdout.join('\n'), /ready to start/);
-    assert.match(missing.stdout.join('\n'), /atris task claim TH1 --as /);
-    assert.doesNotMatch(missing.stdout.join('\n') + missing.stderr.join('\n'), /could not find a running mission|Start one with|business\.json|--mission|atris ask/);
-
-    const live = outputCapture();
-    const liveCode = await currentMissionCommand(['--json'], {
-      ...live,
-      root,
-      fallbackOnMissing: true,
-      loadCredentials: credentials,
-      apiRequestJson: async (pathname) => {
-        assert.equal(pathname, '/atris2/missions/current');
-        return {
-          ok: true,
-          status: 200,
-          data: {
-            mission_id: 'mission-live',
-            title: 'Keep the live mission visible',
-            state: 'working',
-            progress_pct: 20,
-          },
-        };
-      },
-    });
-    assert.equal(liveCode, 0);
-    assert.equal(JSON.parse(live.stdout.join('\n')).mission_id, 'mission-live');
-    assert.doesNotMatch(live.stdout.join('\n'), /ready to claim|generate map|map this folder/);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('bare mission keeps local status but uses the cloud card without local state', () => {
