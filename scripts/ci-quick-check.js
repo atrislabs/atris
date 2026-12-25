@@ -25,7 +25,7 @@ const COVER_CAP = 40;
 // Recorded run time, in milliseconds, summed over every test the covering step
 // adds to one pull request, shared by all its changed files. A few browser
 // tests take minutes each, so a count alone cannot keep the check short. The
-// quick job spreads the work over six machines, so this adds about a sixth
+// quick job spreads the work over twelve machines, so this adds about a twelfth
 // of it to the time of the slowest one.
 const COVER_MILLISECONDS = 120000;
 
