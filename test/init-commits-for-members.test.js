@@ -62,6 +62,9 @@ test('init in a brand new repo commits its setup and a member copy has it', (t) 
     assert.ok(files.includes(want), `${want} should be committed by init`);
   }
   assert.ok(!files.some((f) => /\.local(\.|$)/.test(path.basename(f))), 'machine-local config stays out of history');
+  const seed = JSON.parse(atris(['task', 'list', '--json']).stdout).tasks[0].display_id;
+  assert.equal(atris(['task', 'archive', seed, '--reason', 'mapped by hand']).status, 0);
+  assert.deepEqual(JSON.parse(atris(['status', '--json']).stdout).backlog, [], 'the journal copy of finished work is not queued');
   assert.equal(atris(['task', 'new', 'Round prices to the nearest cent']).status, 0);
   assert.match(git(['status', '--porcelain']).stdout, /tasks\.projection\.json/, 'atris changed its own committed records');
   assert.equal(submittedCheckout(fs.realpathSync(root)).dirty, false, 'its own records are not unsaved work');
