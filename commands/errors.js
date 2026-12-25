@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson } = require('../utils/api');
+const { extractFlag } = require('./feedback');
 
 function getToken() {
   const creds = loadCredentials();
@@ -24,22 +25,6 @@ function getToken() {
     process.exit(1);
   }
   return creds.token;
-}
-
-function extractFlag(args, ...names) {
-  const remaining = [];
-  let value = null;
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    const eq = a.indexOf('=');
-    const key = eq >= 0 ? a.slice(0, eq) : a;
-    if (names.includes(key)) {
-      value = eq >= 0 ? a.slice(eq + 1) : args[++i];
-    } else {
-      remaining.push(a);
-    }
-  }
-  return [value, remaining];
 }
 
 function wantsLocal(args) {

@@ -1,0 +1,80 @@
+{"say":"it'd be great if the returns spreadsheet just turned into a proper screen in our admin tool","accept":["build_an_idea"]}
+{"say":"big one: we need zero failed imports for the whole supplier list. define how we'd measure that, then work at it till we hit it","accept":["run_a_campaign"]}
+{"say":"did i break anything with that edit? just run whatever tests touch it, not the whole suite, takes forever","accept":["test_change"]}
+{"say":"do this somewhere isolated so my half finished edits dont get mixed in","accept":["start_own_copy"]}
+{"say":"who on the team looks after billing? do we even have somebody for that","accept":["show_or_set_up_team"]}
+{"say":"put 'swap the old carrier logo on the tracking page' on the to do list","accept":["create_a_task"]}
+{"say":"what goals should i put in my annual self review for my manager","accept":[]}
+{"say":"before anyone starts anything, look at where we are vs the Q1 target and tell me what you'd put at the top","accept":["prioritize_work"]}
+{"say":"dont stop after this one, just keep plowing through til like 6pm","accept":["keep_going"]}
+{"say":"jot this down for later, maybe we should let customers reorder from the receipt email","accept":["remember_this"]}
+{"say":"get the order page loading under 1 second. i dont care how many tries it takes, set a limit on spend and keep at it until its measurably true","accept":["run_a_campaign"]}
+{"say":"we burned through a ton of credits this month, can you switch to something cheaper for this project","accept":["use_fewer_credits"]}
+{"say":"what we're aiming for this quarter is cutting order errors in half, keep everything pointed at that","accept":["set_goal"]}
+{"say":"book the big conference room for our team lunch on friday","accept":[]}
+{"say":"clean up the wording in this slack msg: hey all pls submit ur hours by noon or payroll will be late","accept":[]}
+{"say":"check the weather in denver for tomorrow, we have a truck going through","accept":[]}
+{"say":"find one small thing in the shipping calculator that could be better and fix it","accept":["improve_one_thing"]}
+{"say":"note to self: the freight vendor changes their rates on feb 1, we'll need to update rates.csv","accept":["remember_this","create_a_task"]}
+{"say":"every monday at 8 check the stock sync ran and fix it if it didnt","accept":["schedule_work"]}
+{"say":"had a thought in the shower, what if the quote form filled in the customer address by itself. go build it, ask me if somethings unclear","accept":["build_an_idea"]}
+{"say":"anything waiting on me?","accept":["catch_up","list_tasks"]}
+{"say":"is the new timesheet feature actually ready to go to the team or are there holes in it","accept":["check_the_work"]}
+{"say":"second pair of eyes on my changes to payroll_export.py pls","accept":["check_the_work"]}
+{"say":"ok the label printing fix is done, get it into main if everything passes","accept":["land_change"]}
+{"say":"send the support agent a msg that the refund window is now 45 days, and tell me if it read it","accept":["tell_one_member"]}
+{"say":"which ai model is doing the code reviews right now?","accept":["show_roster"]}
+{"say":"use codex for building from now on instead of what we have","accept":["change_roster"]}
+{"say":"so what can you actually help me with? i run ops, not an engineer","accept":["show_capabilities"]}
+{"say":"add a ticket: csv upload fails when the file has a blank last row","accept":["create_a_task"]}
+{"say":"show me everything on our plate and whos doing what","accept":["list_tasks"]}
+{"say":"atris keeps acting weird on my new laptop, can you see if something is installed wrong","accept":["check_setup"]}
+{"say":"did the freight broker ever reply to my email from friday?","accept":[]}
+{"say":"write a polite email to a customer whose pallet showed up damaged","accept":[]}
+{"say":"whats the difference between a left join and an inner join","accept":[]}
+{"say":"haha you're quicker than our last contractor","accept":[]}
+{"say":"update my phone number in the payroll system","accept":[]}
+{"say":"ok im back at my desk, what should you be working on? just pick something and go","accept":["next_work"]}
+{"say":"make something a bit better in this repo, anything, just make sure it still works after","accept":["improve_one_thing"]}
+{"say":"get rid of the junk files nobody has touched in months, but nothing risky","accept":["clean_up"]}
+{"say":"whats config/warehouse.yml for?","accept":["find_or_explain"]}
+{"say":"dont let me forget that the staging password rotation broke the import script last time","accept":["remember_this"]}
+{"say":"can you look over what I did in the refund code before I show my lead, I'm worried I missed something","accept":["check_the_work"]}
+{"say":"pass the css bugs over to the frontend member","accept":["hand_off_work"]}
+{"say":"just made a new folder for the inventory project, get it ready so you can work in there","accept":["set_up_folder"]}
+{"say":"can you order more shipping labels, the 4x6 ones, we're almost out","accept":[]}
+{"say":"how do i ask my boss for a raise after only 8 months","accept":[]}
+{"say":"what's the most important thing for us to do this week? don't start it yet","accept":["prioritize_work"]}
+{"say":"I was out sick since tuesday, what did I miss on the project","accept":["catch_up"]}
+{"say":"looks good to me, push it","accept":["land_change"]}
+{"say":"me and another dev keep overwriting each other. can you work in a separate checkout for the search fix","accept":["start_own_copy"]}
+{"say":"let the release member know we're holding the update until thursday","accept":["tell_one_member"]}
+{"say":"it says im logged out?? how do i get back in to atris","accept":["sign_in"]}
+{"say":"whats 18% of 4,350","accept":[]}
+{"say":"pay the electrician's invoice, its $640","accept":[]}
+{"say":"what's a good name for our office fantasy league team","accept":[]}
+{"say":"I've got an hour before standup, grab whatever matters most and get started","accept":["next_work"]}
+{"say":"this folder is a disaster, theres like 5 old versions of the pricing doc. can you tidy it","accept":["clean_up"]}
+{"say":"I'm new on the team, how does login work in this app and which files should i read","accept":["find_or_explain"]}
+{"say":"can you run the dependency check every night instead of me doing it by hand","accept":["schedule_work"]}
+{"say":"I want a little page where our drivers can mark a delivery as done from their phone. can you make that happen?","accept":["build_an_idea"]}
+{"say":"any open PRs that touch the customers table migration already","accept":["who_else_is_changing_it"]}
+{"say":"you lose me with all the technical stuff. can you just talk normal and keep it short from now on","accept":["speak_plainly"]}
+{"say":"am i on an old version of atris? get me the latest one","accept":["update_atris"]}
+{"say":"print out all the atris commands, i want to see the full list","accept":["list_commands"]}
+{"say":"move my 2pm with the warehouse lead to thursday","accept":[]}
+{"say":"how many vacation days do I have left this year","accept":[]}
+{"say":"is the post office open on new years day","accept":[]}
+{"say":"we have the invoice export bug, the new onboarding form and the slow dashboard. which one first and why?","accept":["prioritize_work"]}
+{"say":"im heading home, can you carry on with this through the evening and ping me as you get stuff done","accept":["keep_going"]}
+{"say":"where does the code that sends the late payment reminder live?","accept":["find_or_explain"]}
+{"say":"which file has the tax rates in it","accept":["find_or_explain"]}
+{"say":"give me the short version of what got done today and whats still open","accept":["catch_up"]}
+{"say":"run the tests for what I just changed, dont push","accept":["test_change"]}
+{"say":"is anybody else in the middle of editing src/orders/checkout.ts? dont want to step on them","accept":["who_else_is_changing_it"]}
+{"say":"i dont have time for the vendor onboarding checklist, give it to whoever on the agent team is best at it and let me see where its at","accept":["hand_off_work"]}
+{"say":"put a bunch of agents on the catalog migration at once, one in charge and the rest splitting up the work","accept":["coordinate_swarm"]}
+{"say":"we need somebody on the agent team just for customer onboarding, can you create one","accept":["add_a_member"]}
+{"say":"what time does the night shift start on saturday","accept":[]}
+{"say":"who won the game last night","accept":[]}
+{"say":"translate 'your delivery is delayed until Monday' into spanish","accept":[]}

@@ -15,6 +15,8 @@
 
 'use strict';
 
+const { readStdin } = require('./text');
+
 const EXTRACTORS = {
   urls: (t) => match(t, /\bhttps?:\/\/[^\s<>"')\]]+/g).map(stripTrailingPunct),
   emails: (t) => match(t, /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g),
@@ -55,16 +57,6 @@ function extract(kind, text) {
   const fn = EXTRACTORS[kind];
   if (!fn) return null;
   return dedupePreserveOrder(fn(text));
-}
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (data += c));
-    process.stdin.on('end', () => resolve(data));
-    if (process.stdin.isTTY) resolve('');
-  });
 }
 
 async function main() {

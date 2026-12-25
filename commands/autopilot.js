@@ -18,6 +18,7 @@ const {
   runnerAvailabilityFailureMessage,
 } = require('../lib/runner-command');
 const { findStalePages, findStaleTasks, healBrokenMapRefs } = require('./clean');
+const { compactWrappedText } = require('./status');
 const { mapNotesPath } = require('../lib/map-refs');
 const {
   buildScorecardData,
@@ -2447,44 +2448,6 @@ function parseDuration(str) {
   if (unit === 'm') return val * 60 * 1000;
   if (unit === 's') return val * 1000;
   return null;
-}
-
-function wrapText(text, width = 74) {
-  const normalized = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!normalized) return [''];
-
-  const words = normalized.split(' ');
-  const lines = [];
-  let current = '';
-
-  for (const word of words) {
-    if (!current) {
-      current = word;
-      continue;
-    }
-    if ((current + ' ' + word).length <= width) {
-      current += ' ' + word;
-    } else {
-      lines.push(current);
-      current = word;
-    }
-  }
-
-  if (current) lines.push(current);
-  return lines;
-}
-
-function compactWrappedText(text, width = 74, maxLines = 2) {
-  const lines = wrapText(text, width);
-  if (lines.length <= maxLines) return lines;
-
-  const kept = lines.slice(0, maxLines);
-  const head = kept.slice(0, -1);
-  let tail = kept[kept.length - 1].replace(/[ .,;:!?-]+$/, '');
-  if (tail.length >= width) {
-    tail = tail.slice(0, width - 1).replace(/[ .,;:!?-]+$/, '');
-  }
-  return [...head, `${tail}…`];
 }
 
 function printPlainBlock(text) {

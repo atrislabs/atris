@@ -20,9 +20,9 @@
 // Email text comes from strangers. It is shown, never followed.
 
 const crypto = require('crypto');
-const readline = require('readline');
 const S = require('../lib/nexus-store');
 const { LOCKED_LINE } = require('./nexus-store');
+const { askYesNo, clean, quote } = require('./nexus-experiments');
 
 const SUBS = new Set(['mail', 'reply']);
 const REPLY_FLAGS = new Set(['from', 'thread', 'message', 'body', 'ref', 'yes', 'dry-run', 'json', 'help']);
@@ -33,21 +33,8 @@ const SEND_MS = 60000;
 const UNKNOWN = 'Gmail may have sent it. Check Sent in that inbox. Running this same command again will not send it twice.';
 
 // Strip control characters so a stranger's subject cannot move the cursor or recolor the terminal.
-const clean = (value) => String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
 const when = (at) => clean(at).slice(0, 16).replace('T', ' ');
 const inboxName = (a) => clean((a && (a.email || a.name)) || (a && a.account_id) || 'an inbox');
-const quote = (text) => `"${String(text).replace(/(["\\$`])/g, '\\$1')}"`;
-
-function askYesNo(question) {
-  if (!process.stdin.isTTY) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    rl.question(question, (answer) => {
-      rl.close();
-      resolve(/^y(es)?$/i.test(String(answer || '').trim()));
-    });
-  });
-}
 
 /** The same inbox, thread, message and text always make the same ref. */
 function replyRef(accountId, threadId, messageId, body) {

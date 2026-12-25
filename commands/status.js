@@ -432,5 +432,7 @@ function formatDateShort(dateStr) {
 }
 
 module.exports = {
-  statusAtris
+  statusAtris,
+  compactWrappedText,
+  hasLiveKeepWorkingRun,
 };

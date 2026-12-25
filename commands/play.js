@@ -14,6 +14,7 @@ const {
   globalSyncCommands,
   hasFlagOrValue,
   positional,
+  starterMissionTitle,
   taskAssignee,
   taskRef,
 } = require('./gm');
@@ -211,10 +212,6 @@ function selectMission(tasks, player) {
     if (rank) return rank;
     return Number(b.updated_at || b.created_at || 0) - Number(a.updated_at || a.created_at || 0);
   })[0] || null;
-}
-
-function starterMissionTitle() {
-  return 'AgentXP Mode first rep: complete one proof-backed useful mission';
 }
 
 function starterMissionPrompt(player) {

@@ -1,0 +1,80 @@
+{"say": "ok whats next", "accept": ["next_work"]}
+{"say": "got like an hour before dinner, just grab whatever makes sense on the habit tracker app and get going", "accept": ["next_work", "prioritize_work"]}
+{"say": "dont care what, pick something and start on it", "accept": ["next_work"]}
+{"say": "theres 100 things i could do before launch.. what actually matters most rn?", "accept": ["prioritize_work"]}
+{"say": "should i do the paywall or fix onboarding first? look at where the app is at and tell me", "accept": ["prioritize_work"]}
+{"say": "what would you work on today if this was your app", "accept": ["prioritize_work", "next_work"]}
+{"say": "im going to bed, keep building till morning and ping me w progress", "accept": ["keep_going"]}
+{"say": "heading out for the afternoon, dont stop working while im gone ok? text me updates", "accept": ["keep_going"]}
+{"say": "find one small thing in the app thats kinda bad and make it better", "accept": ["improve_one_thing"]}
+{"say": "make somthing nicer in here, surprise me. just one thing tho", "accept": ["improve_one_thing"]}
+{"say": "this repo is a mess, theres old junk files everywhere can u tidy it", "accept": ["clean_up"]}
+{"say": "get rid of the leftover stuff nobody uses anymore, but dont delete anything important lol", "accept": ["clean_up"]}
+{"say": "where does the push notification code live", "accept": ["find_or_explain"]}
+{"say": "which file do i edit to change the price on the paywall screen", "accept": ["find_or_explain"]}
+{"say": "how does the sync stuff work in this app, i wrote it 8 months ago and forgot everything", "accept": ["find_or_explain"]}
+{"say": "note to self: apple review rejected us last time bc of the missing restore purchases button. dont lose that", "accept": ["remember_this"]}
+{"say": "jot this down for later, maybe do a lifetime plan at 39.99", "accept": ["remember_this"]}
+{"say": "random thought, widget should show the streak count. not now just dont let me forget", "accept": ["remember_this", "create_a_task"]}
+{"say": "every morning at 8 check the crash reports and fix whatever is easy", "accept": ["schedule_work"]}
+{"say": "can you run the dependency updates every sunday night without me asking", "accept": ["schedule_work"]}
+{"say": "i want a thing where users can share their streak as a pic to stories. can u make it", "accept": ["build_an_idea"]}
+{"say": "had an idea in the shower: tip calculator but it splits by who had drinks. build it?", "accept": ["build_an_idea"]}
+{"say": "wish the app had an offline mode, ppl keep complaining on the subway", "accept": ["build_an_idea"]}
+{"say": "get cold start under 1 second, keep trying diff things till its actually there, dont blow the budget tho", "accept": ["run_a_campaign"]}
+{"say": "i need crash free rate at 99.5. work on it for however many days it takes and prove it when its done", "accept": ["run_a_campaign"]}
+{"say": "been away since thursday, what did i miss", "accept": ["catch_up"]}
+{"say": "whats been done today and is anything stuck on me", "accept": ["catch_up"]}
+{"say": "gimme the quick version of where things r at", "accept": ["catch_up"]}
+{"say": "can u look over what you just did before i send it to testers? anything sketchy", "accept": ["check_the_work"]}
+{"say": "is the new checkout screen actually ready or are there problems", "accept": ["check_the_work"]}
+{"say": "double check the login fix pls i dont trust it", "accept": ["check_the_work", "test_change"]}
+{"say": "looks good, push it", "accept": ["land_change"]}
+{"say": "ok merge the settings screen fix in if everything passes", "accept": ["land_change"]}
+{"say": "run the tests for what i just changed in StreakView.swift, not the whole suite its so slow", "accept": ["test_change"]}
+{"say": "did my edit to billing.ts break anything? just run the relevant tests", "accept": ["test_change"]}
+{"say": "is anyone else touching api/sync.ts right now? dont wanna get merge conflicts", "accept": ["who_else_is_changing_it"]}
+{"say": "any open PRs messing w the onboarding files already", "accept": ["who_else_is_changing_it"]}
+{"say": "work on this in a separate copy pls, i have half finished stuff open and dont want you stepping on it", "accept": ["start_own_copy"]}
+{"say": "make a seperate checkout for the redesign so it doesnt mix with my changes", "accept": ["start_own_copy"]}
+{"say": "im burning thru credits way too fast, switch to the cheaper one", "accept": ["use_fewer_credits"]}
+{"say": "can we use the free model for this project, money is tight this month", "accept": ["use_fewer_credits"]}
+{"say": "give the app store screenshots job to whoever on the team is best at design", "accept": ["hand_off_work"]}
+{"say": "i dont wanna do the android port, pass it to someone else and let me see how its going", "accept": ["hand_off_work"]}
+{"say": "let the designer know the icon has to be 1024x1024 no transparency", "accept": ["tell_one_member"]}
+{"say": "msg the release guy that we're holding 2.3 til monday, and tell me if they saw it", "accept": ["tell_one_member"]}
+{"say": "who's in charge of what here? feel like nobody is on support", "accept": ["show_or_set_up_team"]}
+{"say": "get a bunch of agents on the 2.0 rewrite at the same time, one of them running the show", "accept": ["coordinate_swarm"]}
+{"say": "which ai is doing the coding and which one does the reviews rn", "accept": ["show_roster"]}
+{"say": "use codex for code review from now on instead of what we have", "accept": ["change_roster"]}
+{"say": "ur answers are way too long and nerdy. short and simple from now on", "accept": ["speak_plainly"]}
+{"say": "the target is 1000 paying users by march, keep everything pointed at that", "accept": ["set_goal"]}
+{"say": "so what can you actualy do for me", "accept": ["show_capabilities"]}
+{"say": "just made a new folder for my recipe app, get it ready so you can work in here", "accept": ["set_up_folder"]}
+{"say": "i need a new teammate for marketing, call it promo", "accept": ["add_a_member"]}
+{"say": "add to the todo: fix the keyboard covering the save button on small phones", "accept": ["create_a_task", "remember_this"]}
+{"say": "show me everything on the todo list and whos doing it", "accept": ["list_tasks"]}
+{"say": "it says im logged out, log me back in", "accept": ["sign_in"]}
+{"say": "am i on an old version of atris? get me the latest one", "accept": ["update_atris"]}
+{"say": "atris is acting weird on my new laptop, can you see if somethings not installed right", "accept": ["check_setup"]}
+{"say": "give me the full list of atris commands, all of em", "accept": ["list_commands"]}
+{"say": "any emails from apple about my review?", "accept": []}
+{"say": "when's my dentist thing, is it tues or weds", "accept": []}
+{"say": "move my 3pm call to tomorrow", "accept": []}
+{"say": "whats the app store commission for small devs these days", "accept": []}
+{"say": "lol i just spilled coffee all over my keyboard", "accept": []}
+{"say": "how much did i make from subscriptions last month", "accept": []}
+{"say": "reply to that angry 1 star review and say sorry", "accept": []}
+{"say": "whats the weather like for my run later", "accept": []}
+{"say": "how long do i boil eggs for soft yolks", "accept": []}
+{"say": "wheres my package, was supposed to come yesterday", "accept": []}
+{"say": "book me a flight to lisbon in feb, cheapest one", "accept": []}
+{"say": "can you clean up my inbox, like 4000 unread", "accept": []}
+{"say": "remind my gf we have dinner at 7", "accept": []}
+{"say": "who won the game last night", "accept": []}
+{"say": "good clean up spray for a macbook screen?", "accept": []}
+{"say": "whats a good team name for my 5 a side football squad", "accept": []}
+{"say": "cancel my gym membership", "accept": []}
+{"say": "do i need to charge vat if my customers are in germany", "accept": []}
+{"say": "thx ur the best", "accept": []}
+{"say": "what phone should i get, thinking of switching to android", "accept": []}
