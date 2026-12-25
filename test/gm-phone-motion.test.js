@@ -7,7 +7,7 @@
 // frozen moment while something is on its way, and once a card lands
 // nothing runs.
 
-const test = require('./helpers/test-part').splitTests('1/4', { first: /every orb path glides/ });
+const test = require('./helpers/test-part').splitTests('1/5', { first: /every orb path glides.*first half/ });
 const assert = require('node:assert/strict');
 const paths = require('../scripts/gm-phone-paths');
 const { findChrome } = require('../scripts/gm-phone-trace');
@@ -20,9 +20,12 @@ const show = p => JSON.stringify(p, null, 1);
 // a turn in place keeps the footer on screen while the card's height glides
 const IN_PLACE = new Set(['deck flip']);
 
-test('browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands', { skip, timeout: 240000 }, async () => {
-  const out = await paths.pathsTrace({ chromePath: CHROME });
-  assert.equal(out.paths.length, paths.PATHS.length, show(out.paths.map(p => p.name)));
+// Every path starts from a fresh page, so the two halves can run on two machines.
+const PATH_NAMES = paths.PATHS.map(p => p.name);
+const HALF = Math.ceil(PATH_NAMES.length / 2);
+for (const [half, names] of [['first half', PATH_NAMES.slice(0, HALF)], ['second half', PATH_NAMES.slice(HALF)]]) test(`browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands (${half})`, { skip, timeout: 240000 }, async () => {
+  const out = await paths.pathsTrace({ chromePath: CHROME, only: names });
+  assert.deepEqual(out.paths.map(p => p.name), names);
   for (const p of out.paths) {
     assert.equal(p.error, undefined, show(p));
     // only the beat the chosen answer holds is still
