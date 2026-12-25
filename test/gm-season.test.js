@@ -1120,6 +1120,8 @@ test('a member card holds status, ovr, weekly line, record, median, scouting, an
   const card = season.memberCard('builder', cardSeason(), { role: 'Builder', engine: null, now: NOW });
   assert.equal(card.awake, false);
   assert.deepEqual(card.status, { state: 'stuck 3d', title: 'map the old flags' });
+  const handedIn = { ...cardSeason(), claims: [], reviews: [{ member: 'builder', title: 'fix the loader', since: NOW - 2 * HOUR }] };
+  assert.deepEqual(season.memberCard('builder', handedIn).status, { state: 'waiting on review 2h', title: 'fix the loader' });
   assert.equal(card.ovr, 64);
   assert.deepEqual(card.record_30d, { landed: 2, dropped: 1, sent_back: 0, abandoned: 0 });
   assert.equal(card.median_landing_hours, 6);
