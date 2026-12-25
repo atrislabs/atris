@@ -416,8 +416,8 @@ test('ax fast chat intercepts atris mission run before backend or model work', (
     assert.match(res.stdout, /Atris mission pursued/);
     assert.match(res.stdout, /Ticks: 0\/0/);
     assert.match(res.stdout, /Achieved: no/);
-    assert.match(res.stdout, /Blocked: auth-required/);
-    assert.match(res.stdout, /Next: atris mission attach-task/);
+    assert.match(res.stdout, /Blocked: Atris is signed out/);
+    assert.match(res.stdout, /Next: atris login/);
     assert.doesNotMatch(res.stdout + res.stderr, /Start backend|Worked for|credit|Hello world/);
 
     const missionLines = fs.readFileSync(path.join(dir, '.atris', 'state', 'missions.jsonl'), 'utf8')

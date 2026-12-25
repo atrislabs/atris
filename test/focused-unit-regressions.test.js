@@ -13524,9 +13524,10 @@ test('human-blocking pause escalation message names cause and resume command', (
   const message = composeHumanBlockingPauseMessage(
     { id: 'mission-abc' },
     'auth-required',
+    { signedOutRunner: 'codex' },
   );
   assert.match(message, /Mission mission-abc paused: auth-required/);
-  assert.match(message, /operator to log in/);
+  assert.match(message, /Codex is signed out/);
   assert.match(message, /Resume: atris mission run mission-abc/);
 });
 

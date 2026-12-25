@@ -12,6 +12,7 @@ const { wantsJson, hasYesFlag } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
 const { personName } = require('../lib/first-minute');
+const { unattendedRunner, STOP_FOR_PERSON_EXIT } = require('../lib/default-runner');
 const { acquireFileLock } = require('../lib/file-lock');
 
 const CLI_PATH = path.join(__dirname, '..', 'bin', 'atris.js');
@@ -113,7 +114,7 @@ function newestMissionOwner(root) {
   return newest[0]?.owner || '';
 }
 
-function legPlan(root, legWallSeconds) {
+function legPlan(root, legWallSeconds, runner = 'atris2') {
   const mission = pickRunnableMission(root);
   if (mission) {
     return {
@@ -124,12 +125,12 @@ function legPlan(root, legWallSeconds) {
   }
   const member = pickMember(root, newestMissionOwner(root));
   if (member) {
-    // --runner atris2: member run defaults to codex_goal, which waits for a
+    // An explicit runner: member run defaults to codex_goal, which waits for a
     // live Codex session; a headless leg would tick it without doing work.
     return {
       kind: 'member',
       label: `member ${member} chooses useful work`,
-      args: ['member', 'run', member, '--runner', 'atris2', '--minutes', String(Math.max(5, Math.round(legWallSeconds / 60)))],
+      args: ['member', 'run', member, '--runner', runner, '--minutes', String(Math.max(5, Math.round(legWallSeconds / 60)))],
     };
   }
   return {
@@ -139,7 +140,7 @@ function legPlan(root, legWallSeconds) {
       'mission', 'run',
       'Choose one bounded useful task from Atris state, complete it, and show plain proof.',
       '--owner', 'mission-lead',
-      '--runner', 'atris2',
+      '--runner', runner,
       '--max-ticks', String(LEG_TICKS),
       '--max-wall', String(legWallSeconds),
     ],
@@ -278,6 +279,14 @@ async function autopilotFront(args = []) {
   // An unbound scratch folder is not a room (same class as slack/gmail).
   if (isUnboundScratchFolder(root)) return refuseUnboundScratch();
 
+  // Nothing here can do the work: say so once instead of failing leg after leg.
+  const worker = unattendedRunner(root);
+  if (!worker.runner) {
+    console.error(worker.error);
+    console.error(`\nnext: ${worker.fix}`);
+    return 1;
+  }
+
   const existing = readState(root);
   if (existing && pidAlive(existing.pid) && existing.pid !== process.pid) {
     console.log(`Autopilot already running (pid ${existing.pid}). Stop it first: atris autopilot stop`);
@@ -291,13 +300,13 @@ async function autopilotFront(args = []) {
     return 1;
   }
   try {
-    return await runFrontLoop(root, args, lock);
+    return await runFrontLoop(root, args, lock, worker);
   } finally {
     lock.release();
   }
 }
 
-async function runFrontLoop(root, args, lock) {
+async function runFrontLoop(root, args, lock, worker) {
   // The moment this process launched. A stop issued after it is not stale.
   const startRequestedAtMs = Date.now() - Math.round(process.uptime() * 1000);
   if (clearStaleStop(root, startRequestedAtMs)) {
@@ -342,7 +351,7 @@ async function runFrontLoop(root, args, lock) {
     if (budgetSeconds && elapsed >= budgetSeconds) { stopReason = 'budget spent'; break; }
     const legWall = budgetSeconds ? Math.min(legWallDefault, budgetSeconds - elapsed) : legWallDefault;
 
-    const plan = legPlan(root, Math.max(60, legWall));
+    const plan = legPlan(root, Math.max(60, legWall), worker.runner);
     state.legs += 1;
     state.current_leg = plan.label;
     state.updated_at = new Date().toISOString();
@@ -357,6 +366,7 @@ async function runFrontLoop(root, args, lock) {
     if (once) { stopReason = 'single leg (--once)'; break; }
     if (maxLegs && state.legs >= maxLegs) { stopReason = `leg cap reached (--iterations=${maxLegs})`; break; }
     if (stopRequested(root)) { stopReason = 'stop requested'; break; }
+    if (code === STOP_FOR_PERSON_EXIT) { stopReason = 'the step above needs you'; break; }
 
     // A leg that finishes in seconds means no real work happened, a crash,
     // or a degenerate mission whose ticks record instantly (exit 0). Either
@@ -378,7 +388,7 @@ async function runFrontLoop(root, args, lock) {
   clearStop(root);
   clearState(root);
   console.log(`\nAutopilot off (${stopReason}). Legs run: ${state.legs}.`);
-  return stopReason.includes('fast legs') ? 1 : 0;
+  return stopReason.includes('fast legs') || state.last_exit === STOP_FOR_PERSON_EXIT ? 1 : 0;
 }
 
 module.exports = {

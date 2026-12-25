@@ -17,6 +17,7 @@ test('the next member comes from the most recently updated completed mission', a
   const signals = new Map(['SIGINT', 'SIGTERM'].map(name => [name, process.listeners(name)]));
   try {
     process.env.HOME = root;
+    process.env.ATRIS_TOKEN = 'test'; // signed in, so a worker exists
     process.chdir(root);
     const { autopilotFront } = require('../commands/autopilot-front');
     fs.mkdirSync(path.join(root, 'atris'));
@@ -45,6 +46,7 @@ test('the next member comes from the most recently updated completed mission', a
     }
     assert.match(lines.join('\n'), /login-owner/);
   } finally {
+    delete process.env.ATRIS_TOKEN;
     for (const [name, before] of signals) {
       for (const listener of process.listeners(name)) {
         if (!before.includes(listener)) process.removeListener(name, listener);
