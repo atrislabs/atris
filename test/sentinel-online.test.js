@@ -236,8 +236,10 @@ test('off counts at once, and the account hears that it knows nothing any more',
   await Promise.all([online.sync(deps), online.sync(deps)]);
   assert.deepStrictEqual([await off, a.open(), a.over(DRESSED), a.heard.length - before], ['', NONE, [`not solved: ${GONE}`], 2]);
   assert.doesNotMatch(a.heard.at(-1), /Needs you/);
+  const again = new Date().toISOString();
   await run('online', '--on');
   assert.deepStrictEqual([a.open(), a.over(GONE)], [BOTH, Array(2).fill('not solved: This folder is shown here again.')]);
+  assert.ok([...a.rows.values()].filter((e) => e.title === GONE).every((e) => e.occurred_at >= again), 'news for a page where the folder was hidden meanwhile');
   // Atris saved it, but nobody here heard that. The next try sets it right.
   fs.writeFileSync(at('Café/bank.txt'), 'password: Zu7-Lantern-Okapi\n');
   a.mute = true;
