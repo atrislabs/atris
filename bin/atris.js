@@ -1983,7 +1983,7 @@ function showWelcomeVisualization() {
   try {
     const health = require('../commands/doc-health').computeDocHealth(cwd);
     const map = fs.readFileSync(path.join(atrisDir, 'MAP.md'), 'utf8');
-    const starterMap = map.includes('Run your AI agent with atris.md to populate this file.');
+    const starterMap = require('../lib/workspace-scaffold').isUnfinishedMap(map);
     if (health.ok && map.trim() && !starterMap && Math.round(health.overall.total) < 85) {
       const score = health.lookup_hops.score;
       const found = score === null ? ', and it has no sample questions to test it with yet (add them to atris/doc-health/questions.jsonl)' : `, and agents find the right file from it on the first try for ${score >= 1 ? 'every one' : `${Math.min(99, Math.round(score * 100))} percent`} of the test questions`;
