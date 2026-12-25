@@ -277,7 +277,7 @@ async function loopCommand(argv, deps = {}) {
   // An AI with files still to read goes on every hour, also when no folder is due.
   const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
   if (o.timer && !projects.length && !reads) return 0;
-  if (!projects.length) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
+  if (!projects.length && !reads) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
   if (o.every) { const no = setTimer(o.every, deps); console.log(no ? `  ${no}` : `  Sentinel now checks every ${o.every}. stop that with: atris sentinel loop --off`); if (no && !o.stay) return 1; }
   const alone = o.timer || o.stay;
   for (;; projects = pick()) { // someone may have added or stopped a folder in the meantime
