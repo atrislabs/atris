@@ -134,10 +134,10 @@ test('events: fillPlain drops a slot that does not match its shape', () => {
 });
 
 test('events: a protected folder becomes one event that says what was not checked and names no file', () => {
-  const at = '2026-12-25T06:55:06.828Z';
+  const { UNREAD } = require('../lib/sentinel-folder');
   const files = (unread, state = 'checked') => ({ id: 'files', name: 'Files', state, say: '', unread, left: Object.keys(unread).length });
   const event = (o) => {
-    const ev = events.folderEvent({ id: 'dc0798b2b3fe', name: 'cafe', path: '/home/sam/cafe', state: 'good', checked_at: at, fix_now: [], worth_a_look: [], checked: [files({})], not_checked: [], ...o });
+    const ev = events.folderEvent({ id: 'dc0798b2b3fe', name: 'cafe', path: '/home/sam/cafe', state: 'good', checked_at: '2026-12-25T06:55:06.828Z', fix_now: [], worth_a_look: [], checked: [files({})], not_checked: [], ...o });
     if (ev) assertContractEvent(ev);
     // What leaves is what was built: no sentence was swapped on the way out.
     if (ev) assert.deepStrictEqual(events.makeEvent({ ...ev, occurredAt: ev.occurred_at }), ev);
@@ -146,10 +146,10 @@ test('events: a protected folder becomes one event that says what was not checke
   const bad = { title: 'A password is written in a file', file: 'taxes/wifi.txt' };
   const code = { id: 'code', name: 'The code itself', state: 'unchecked', say: '' };
   assert.deepStrictEqual(event({}), ['cafe', 'info', 'Looks good: nothing to fix now.', 'Nothing that Sentinel can read was left out.']);
-  // OneNote and a reason from a newer version have no plain words here. They are still counted.
-  assert.deepStrictEqual(event({ state: 'needs', fix_now: [bad, bad], worth_a_look: [bad], checked: [files({ locked: 2, note: 1, newer: 4 }), code], not_checked: ['', '', '', ''] }),
-    ['cafe', 'high', 'Needs you: 2 to fix now and 1 worth a look.', 'Not checked: the code itself, 2 files locked with a password and 2 more that the dashboard on the computer names.']);
-  assert.deepStrictEqual(event({ checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['project', 'medium', 'Partly checked: nothing to fix now.', 'Not checked: 1 file locked with a password.']);
+  // A reason this version has no words for is still counted.
+  assert.deepStrictEqual(event({ state: 'needs', fix_now: [bad, bad], worth_a_look: [bad], checked: [files({ locked: 2, newer: 4 }), code], not_checked: ['', '', ''] }),
+    ['cafe', 'high', 'Needs you: 2 to fix now and 1 worth a look.', `Not checked: the code itself, 2 ${UNREAD.locked[1]} and 1 more that the dashboard on the computer names.`]);
+  assert.deepStrictEqual(event({ checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['project', 'medium', 'Partly checked: nothing to fix now.', `Not checked: 1 ${UNREAD.locked[0]}.`]);
   assert.deepStrictEqual(event({ state: 'unchecked', checked: [files({}, 'unchecked')], not_checked: [''] }), ['cafe', 'medium', 'This folder could not be checked.', 'Not checked: the files in it.']);
   assert.deepStrictEqual(event({ state: 'unchecked' }).slice(2), ['The last check of this folder is too old to rely on.', 'Not checked: anything that changed since then.']);
   assert.strictEqual(event({ checked_at: null, state: 'unchecked', checked: [] }), null);

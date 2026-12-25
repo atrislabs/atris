@@ -1,6 +1,6 @@
 # Atris MCP server
 
-`atris mcp` lets an AI app on your computer use Atris: ask Sentinel how your protected folders are doing, run campaigns, and check a design. The app starts it by itself and talks to it over stdio. It has no npm dependencies.
+`atris mcp` lets an AI app on your computer use Atris: ask Sentinel how your protected folders are doing, run campaigns and check a design. The app starts it by itself and talks to it over stdio. It has no npm dependencies.
 
 ## Connect
 

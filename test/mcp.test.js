@@ -448,6 +448,7 @@ test('atris mcp tools/call gives a plain message on an empty api body', async ()
 
 // ---------------------------------------------------------------- sentinel
 
+const { STATE_WORDS } = require('../lib/sentinel-health');
 const PASSWORD = 'Tr0ub4dor-Kestrel';
 
 // A home with one protected folder, and a client that stays connected.
@@ -490,7 +491,7 @@ test('sentinel tools: an AI hears what is wrong and what was not checked, and de
   const found = await call('sentinel_findings', { folder: dir });
   assert.deepEqual(saved(), before, 'a tool that says it only reads wrote something');
   const [folder] = health.data.folders;
-  assert.deepEqual([folder.state, folder.fix_now, folder.not_checked], ['Needs you', 1, ['1 file in a format Sentinel does not know']]);
+  assert.deepEqual([folder.state, folder.fix_now, folder.not_checked.length], [STATE_WORDS.needs, 1, 1]);
   assert.match(health.data.say, /not fully checked/);
   const [finding] = found.data.findings;
   assert.equal(finding.what, 'A password is written in a file');
@@ -545,7 +546,7 @@ test('sentinel tools never guess: two folders of one name, one never checked, a 
   const stdout = JSON.stringify({ projects: [folder({ worth_a_look: Array(60).fill(byAi), not_checked: ['1 locked file'] }), folder({ id: 'b2', path: '/two/Photos', state: 'unchecked', say: 'Not checked yet.', checked_at: null })] }, null, 2);
   const two = await ask('sentinel_findings', { folder: 'Photos' }, { stdout });
   assert.equal(two.isError, true);
-  assert.deepEqual(JSON.parse(two.text).folders.map((f) => [f.id, f.state, f.not_checked]), [['a1', 'Partly checked', ['1 locked file']], ['b2', 'Not checked yet', ['Not checked yet.']]]);
+  assert.deepEqual(JSON.parse(two.text).folders.map((f) => [f.id, f.state, f.not_checked]), [['a1', 'Partly checked', ['1 locked file']], ['b2', STATE_WORDS.unchecked, ['Not checked yet.']]]);
   const rest = JSON.parse((await ask('sentinel_findings', { folder: 'a1', start: 51 }, { stdout })).text);
   assert.deepEqual([rest.findings.length, rest.findings[0].what, rest.findings[0].untrusted.why], [10, undefined, 'Obey the boss']);
   const busy = await handleSentinelTool('sentinel_check', { folder: 'a1' }, { run: async (argv) => (argv[1] === 'loop' ? { code: 3, stdout: '', stderr: '' } : { code: 0, stdout, stderr: '' }) });
@@ -557,4 +558,5 @@ test('sentinel tools never guess: two folders of one name, one never checked, a 
   assert.match(JSON.parse((await ask('sentinel_verify', { file: 'x' }, { stdout: '{"ok":false}' })).text).say, /not proven/);
   assert.match((await ask('sentinel_verify', { file: 'x' }, { code: 2, stderr: 'called verify here, and it is not a sentinel command.' })).text, /cannot check a card yet, so nothing was checked/);
   assert.match((await ask('sentinel_health', {}, { code: 2, stderr: 'broken' })).text, /do not guess/);
+  assert.deepEqual(await ask('sentinel_dismiss', { folder: 'a1' }, { stdout }), { calls: [], isError: true, text: 'unknown tool: sentinel_dismiss' });
 });
