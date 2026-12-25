@@ -136,8 +136,8 @@ function notify(title, text, { platform = process.platform, run = spawnSync } = 
 // it runs it marks its lock every few seconds. A lock without a mark for ten
 // minutes was left behind, whoever has its number now.
 const QUIET_MS = 600000;
-function lock(deps) {
-  const file = path.join(health.base(deps), 'loop.lock');
+function lock(name, deps) {
+  const file = path.join(health.base(deps), name);
   const mine = `${process.pid} ${crypto.randomBytes(8).toString('hex')}`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -157,30 +157,47 @@ function lock(deps) {
   return null;
 }
 
-async function round(projects, deps, { mark, progress = false } = {}) {
+// Checks these folders. Null when another round is running. onNew is called
+// with a folder's result as soon as it is saved. waited: a person is waiting for
+// the answer, so an AI gets a minute now and reads the rest on the timer.
+// reads: the folders an AI goes on with, when these are more than the checked.
+async function round(projects, deps, { progress = false, waited = true, reads = projects, onNew = () => {} } = {}) {
+  const held = lock('loop.lock', deps);
+  if (!held) return null;
   const results = [];
-  // The folder checked longest ago goes last. If reading it ends this program
-  // every time, the others still get their turn.
-  const last = new Map(projects.map((p) => [p, Date.parse((health.readHealth(p.id, deps) || {}).checked_at) || 0]));
-  for (const p of [...projects].sort((a, b) => last.get(b) - last.get(a))) {
-    let shown = 0;
-    const onFile = (i, n) => {
-      if (Date.now() - shown < 200 && i !== n) return;
-      shown = Date.now();
-      mark();
-      if (progress && process.stderr.isTTY) process.stderr.write(`\r  reading ${p.name}: ${i} of ${n} files${i === n ? '\n' : ''}`);
-    };
-    let h = null;
-    try {
-      h = await health.checkProject(p, deps, { onFile });
-      addToRecord(p, h, deps);
-    } catch (e) { console.error(`  the check of ${p.name} could not be saved: ${health.reason(e)}`); }
-    results.push({ project: p, health: h, summary: health.summary(h, p) });
-  }
-  // Swap warnings with the people this computer is in touch with, if any.
-  try { const net = health.optional('sentinel-net', deps); if (net) await net.sync(deps); } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
+  const keep = (r, h) => { r.health = h; r.summary = health.summary(h, r.project); if (h) { addToRecord(r.project, h, deps); onNew(r.project, h); } };
+  try {
+    // The folder checked longest ago goes last. If reading it ends this program
+    // every time, the others still get their turn.
+    const last = new Map(projects.map((p) => [p, Date.parse((health.readHealth(p.id, deps) || {}).checked_at) || 0]));
+    for (const p of [...projects].sort((a, b) => last.get(b) - last.get(a))) {
+      let shown = 0;
+      const onFile = (i, n) => {
+        if (Date.now() - shown < 200 && i !== n) return;
+        shown = Date.now();
+        held.mark();
+        if (progress && process.stderr.isTTY) process.stderr.write(`\r  reading ${p.name}: ${i} of ${n} files${i === n ? '\n' : ''}`);
+      };
+      const r = { project: p };
+      results.push(r);
+      try { keep(r, await health.checkProject(p, deps, { onFile, second: false })); } catch (e) { keep(r, null); console.error(`  the check of ${p.name} could not be saved: ${health.reason(e)}`); }
+    }
+    // Swap warnings with the people this computer is in touch with, if any.
+    try { const net = health.optional('sentinel-net', deps); if (net) await net.sync(deps); } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
+  } finally { held.free(); }
+  // One AI round at a time, and it never keeps the rules of another one waiting.
+  const reading = lock('ai.lock', deps);
+  if (reading) try {
+    if (progress && process.stderr.isTTY && aiNow(deps)) process.stderr.write('  now an AI takes a second look, for a minute at most\n');
+    for (const p of reads) {
+      try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
+    }
+  } finally { reading.free(); }
   return results;
 }
+
+// Null when no AI is set up, else what it says about itself.
+function aiNow(deps) { try { return health.optional('sentinel-ai', deps).aiState(deps); } catch { return null; } }
 
 // 1 when something needs the person, 2 when not everything could be checked.
 const codeOf = (states) => (states.includes('needs') ? 1 : states.every((s) => s === 'good') ? 0 : 2);
@@ -228,10 +245,8 @@ async function protectCommand(argv, deps = {}) {
     try { const { project, added } = health.addProject(f, deps); if (!picked.has(project.id)) picked.set(project.id, { project, added }); } catch (e) { missed += 1; console.error(`  ${e.message}`); }
   }
   if (!picked.size) return 2;
-  const held = lock(deps);
-  if (!held) { console.error('  a check is running already. try again when it is done.'); return BUSY; }
-  let results;
-  try { results = await round([...picked.values()].map((x) => x.project), deps, { mark: held.mark, progress: !o.json }); } finally { held.free(); }
+  const results = await round([...picked.values()].map((x) => x.project), deps, { progress: !o.json });
+  if (!results) { console.error('  a check is running already. try again when it is done.'); return BUSY; }
   const no = o.noTimer ? '' : setTimer(health.readProjects(deps).every || 'day', deps);
   const every = no ? '' : timerNow(deps);
   const st = page.state(deps);
@@ -259,24 +274,28 @@ async function loopCommand(argv, deps = {}) {
   if (o.every && !EVERY[o.every]) { console.error('  --every takes hour, day or week'); return 2; }
   const pick = () => { const { every, projects } = health.readProjects(deps); return projects.filter((p) => (!o.only || p.id === o.only) && (!o.timer || due(p, every, deps))); };
   let projects = pick();
-  if (o.timer && !projects.length) return 0;
+  // An AI with files still to read goes on every hour, also when no folder is due.
+  const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
+  if (o.timer && !projects.length && !reads) return 0;
   if (!projects.length) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
   if (o.every) { const no = setTimer(o.every, deps); console.log(no ? `  ${no}` : `  Sentinel now checks every ${o.every}. stop that with: atris sentinel loop --off`); if (no && !o.stay) return 1; }
+  const alone = o.timer || o.stay;
   for (;; projects = pick()) { // someone may have added or stopped a folder in the meantime
-    const held = lock(deps);
-    if (!held) {
+    let fresh = 0;
+    const onNew = (p, h) => {
+      const ids = new Set(h.fresh);
+      for (const f of h.findings) if (ids.has(f.id) && f.level === 'danger') { fresh += 1; if (alone && fresh <= 3) (deps.notify || notify)(`Sentinel: ${p.name}`, f.title); }
+    };
+    const results = await round(projects, deps, { progress: !o.timer && !o.json && !o.only, waited: !alone, reads, onNew });
+    if (!results) {
       console.error('  a check is running already.');
       if (!o.stay) return BUSY;
     } else {
-      let results;
-      try { results = await round(projects, deps, { mark: held.mark, progress: !o.timer && !o.json && !o.only }); } finally { held.free(); }
-      const fresh = results.flatMap((r) => { const ids = new Set(r.health ? r.health.fresh : []); return r.health ? r.health.findings.filter((f) => ids.has(f.id) && f.level === 'danger').map((f) => ({ r, f })) : []; });
-      if (o.timer || o.stay) for (const { r, f } of fresh.slice(0, 3)) (deps.notify || notify)(`Sentinel: ${r.project.name}`, f.title);
       if (o.json) console.log(JSON.stringify(page.state(deps), null, 2));
-      else if (o.timer) console.log(`${new Date().toISOString()} checked ${health.one(results.length, 'folder')}, ${health.one(fresh.length, 'new problem')}${results.map((r) => (r.summary.state === 'unchecked' ? `. ${r.project.name}: ${r.summary.say}` : '')).join('')}`);
+      else if (o.timer) console.log(`${new Date().toISOString()} checked ${health.one(results.length, 'folder')}, ${health.one(fresh, 'new problem')}${results.map((r) => (r.summary.state === 'unchecked' ? `. ${r.project.name}: ${r.summary.say}` : '')).join('')}`);
       else if (!o.only) console.log(page.renderText(page.state(deps)));
       // Whoever asks for one folder by its id wants to know if the check took place.
-      if (o.only) return results.every((r) => r.health && r.health.areas[0].state === 'checked') ? 0 : 2;
+      if (o.only) return results.every((r) => r.health && r.health.areas.some((x) => x.id === 'files' && x.state === 'checked')) ? 0 : 2;
       if (!o.stay) return codeOf(results.map((r) => r.summary.state));
     }
     console.log('  checking again in an hour. press ctrl-c to stop.');

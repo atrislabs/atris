@@ -321,16 +321,22 @@ test('the network and a second look join a check, and can never break it', async
   const calls = [];
   const found = (id, area, title) => ({ area: { id: area, name: area, state: 'checked', say: 'x' }, findings: [{ id, rule: 'x', level: 'look', title, file: 'menu.txt' }] });
   const net = { checkWarned: (p, seen, findings) => { calls.push(['warned', p.name, Object.keys(seen.files).join(), findings.length]); return found('n-1', 'network', 'Sam warned about this file'); }, sync: async () => { calls.push(['sync']); throw new Error('no such folder'); } };
-  const ai = { secondLook: async () => found('i-1', 'ai', 'This message looks like a trick') };
+  const ai = { secondLook: async (p, seen, { aiUntil }) => { calls.push(['ai', aiUntil > Date.now(), health.readHealth(p.id, s.deps).areas.length, fs.existsSync(path.join(s.homeDir, '.atris', 'sentinel', 'loop.lock'))]); return found('i-1', 'ai', 'This message looks like a trick'); } };
   s.deps.load = (name) => ({ 'sentinel-net': net, 'sentinel-ai': ai })[name];
   assert.match((await s.run('protect', s.dir)).out, /could not swap warnings with the others: no such folder/);
-  assert.deepStrictEqual(calls, [['warned', 'cafe', 'menu.txt', 0], ['sync']]);
+  assert.deepStrictEqual(calls, [['warned', 'cafe', 'menu.txt', 0], ['sync'], ['ai', true, 2, false]], 'the AI comes last, when the rest is saved and nobody waits for it');
+  assert.strictEqual(page.state(s.deps).projects[0].worth_a_look.length, 2);
   assert.ok(!fs.readFileSync(record.recordPath(s.dir, s.deps), 'utf8').includes('Sam'), 'names of people stay out of the record');
-  ai.secondLook = async () => { throw new Error('the model ran away'); };
+  ai.secondLook = async (p, seen, { aiUntil }) => { throw new Error(`the model ran away${aiUntil || ''}`); };
   net.checkWarned = () => null;
-  await s.run('loop');
+  s.alter(s.project().id, before(25));
+  await s.run('loop', '--timer');
   const [p] = page.state(s.deps).projects;
   assert.deepStrictEqual([p.state, p.worth_a_look.length, p.not_checked], ['part', 2, ['A second look by an AI: the check did not finish: the model ran away']]);
+  // The folder is not due any more. The AI goes on as long as files wait for it.
+  Object.assign(ai, { aiState: () => ({ waiting: 1 }), secondLook: async () => ({ area: { id: 'ai', name: 'ai', state: 'checked', say: 'x' }, findings: [] }) });
+  await s.run('loop', '--timer');
+  assert.deepStrictEqual(page.state(s.deps).projects.map((x) => [x.state, x.worth_a_look.length]), [['good', 1]]);
 });
 
 test('protect and stop take exactly the folders a person means', async (t) => {
