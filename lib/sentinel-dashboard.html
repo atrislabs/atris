@@ -68,8 +68,8 @@ h1 { font-size: 34px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015
 .end { width: 40px; text-align: right; }
 .end svg { width: 18px; height: 18px; vertical-align: -4px; color: var(--ink-2); }
 .is-open .end svg { transform: rotate(180deg); }
-.is-open td { border-color: transparent; }
-.sheet .more > td { padding: 0 0 8px; border-color: transparent; }
+.sheet .is-open td { border-bottom: 0; }
+.sheet .more > td { padding: 0 0 8px; border: 0; }
 .more > td > div { margin: 0 -14px; padding: 4px 14px 24px; border-radius: 0 0 14px 14px; background: var(--wash); }
 @media (min-width: 721px) {
   .opens:hover td, .is-open td { background: var(--wash); }
@@ -164,7 +164,7 @@ footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line);
     </div>
   </header>
   <div class="tabs" id="tabs" role="tablist" aria-label="Views"></div>
-  <main id="view" role="tabpanel" tabindex="-1"></main>
+  <main><div id="view" role="tabpanel" tabindex="-1"></div></main>
   <footer>Sentinel reads files with fixed rules. It cannot prove that nothing else is wrong. Everything on this page stays on this computer.</footer>
 </div>
 <p id="said" role="status" aria-live="polite"></p>
@@ -266,6 +266,9 @@ function sheet(label, heads, rows, size = 25) {
   if (rows.length > max) out.push(el('p', { class: 'under' }, button(`more ${label}`, `Show ${rows.length - max} more`, () => { more[label] = rows.length; draw(); })));
   return out;
 }
+// A small table inside an open row: [name, cell, cell]. Roles are written out,
+// because a phone lays tables out as cards and would forget them.
+const inner = (title, rows) => el('table', { class: 'inner', role: 'table' }, el('caption', { text: title }), el('tbody', { role: 'rowgroup' }, ...rows.map(([name, ...cells]) => el('tr', { role: 'row' }, el('th', { scope: 'row', role: 'rowheader', text: name }), ...cells))));
 const calm = (title, text, ...kids) => [el('div', { class: 'calm' }, el('h2', { text: title }), el('p', { text }), ...kids)];
 
 // ---------------------------------------------------------------- the views
@@ -321,8 +324,8 @@ const VIEWS = {
         td('side nowrap', p.files ? `${p.read.toLocaleString('en')} of ${p.files.toLocaleString('en')}` : 'None yet', el('span', { class: 'only-phone', text: ' files read' })),
       ],
       inside: () => el('div', null,
-        el('table', { class: 'inner' }, el('caption', { text: `The review of ${p.path}` }), el('tbody', null, ...p.parts.map((a) => el('tr', null, el('th', { scope: 'row', text: a.name }), el('td', null, tag(a.result, a.now && 'now')), el('td', { class: 'side', text: a.say }))))),
-        p.fine.length ? el('table', { class: 'inner' }, el('caption', { text: 'You said these are fine' }), el('tbody', null, ...p.fine.map((f) => el('tr', null, el('th', { scope: 'row', text: f.title }), el('td', { class: 'side', text: f.name }), el('td', null, button(`undo ${f.id}`, 'Undo', (e) => act(e.currentTarget, 'fine', { id: p.id, finding: f.id, fine: false }, 'Back on the list.'))))))) : null,
+        inner(`The review of ${p.path}`, p.parts.map((a) => [a.name, td('', tag(a.result, a.now && 'now')), td('side', a.say)])),
+        p.fine.length ? inner('You said these are fine', p.fine.map((f) => [f.title, td('side', f.name), td('', button(`undo ${f.id}`, 'Undo', (e) => act(e.currentTarget, 'fine', { id: p.id, finding: f.id, fine: false }, 'Back on the list.')))])) : null,
         el('div', { class: 'acts' }, button(`check ${p.id}`, 'Check this folder now', (e) => { tell(`Checking ${p.name}.`); act(e.currentTarget, 'check', { id: p.id }, 'Checked.'); }))),
     })));
   },
@@ -332,8 +335,8 @@ const VIEWS = {
       name: r.name,
       cells: [
         td('wide', r.what),
-        td('state', tag(r.on === null ? 'Ready' : r.on ? 'On' : 'Off', r.on && 'good'), r.say && el('small', { text: r.say })),
-        td('wide', r.act ? button(`act ${r.id}`, r.act.label, (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return sentence(`${now.name}: ${now.on ? 'on' : 'off'}. ${now.say}`.trim()); })) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, 'Copied. Paste it into the Terminal app and press enter.')) : ''),
+        td('state', tag(r.state, r.on && 'good'), r.say && el('small', { text: r.say })),
+        td('wide', r.act ? button(`act ${r.id}`, r.act.label, (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return sentence(`${now.name}: ${now.state.toLowerCase()}. ${now.say}`.trim()); })) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, 'Copied. Paste it into the Terminal app and press enter.')) : ''),
       ],
     })));
   },
