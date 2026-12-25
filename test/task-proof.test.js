@@ -215,6 +215,11 @@ test('filtered Node proof counts actual cases even with a filename as the title 
   fs.writeFileSync(path.join(dir,'ls-tests'),"#!/bin/sh\ntest -f parser.test.js\n",{mode:0o755});
   manifestWith({test:'./ls-tests'});
   assert.equal(run('npm --offline test').ok,true);
+  // The shell expands this very common script before Node starts.
+  manifestWith({test:'node --test pars*.test.js'});
+  assert.equal(run('npm --offline test').ok,true);
+  manifestWith({test:'node --test pars*.test.js | cat'});
+  assert.equal(run('npm --offline test --if-present || node --test pars*.test.js').ok,false);
   // A package can run a different test framework. Check a real assertion
   // in a separate process without requiring a Node test reporter.
   fs.writeFileSync(path.join(dir,'assert.cjs'), "require('node:assert/strict').equal(process.argv[2],'ok')");
