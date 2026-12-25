@@ -215,6 +215,9 @@ test('a member who tells two people two different stories is caught, and one who
   assert.match((await dad.sync()).problems.join('\n'), /The files of Shop till are gone from the shared folder.*trust "Shop till" --stop$/m);
   await dad.network('trust', 'Shop till', '--stop');
   assert.deepStrictEqual(net.netState(dad.deps).members.map((m) => m.name), ['Sam']);
+  // With nobody left to listen to, an earlier match does not stay on the list.
+  await dad.network('trust', 'Sam', '--stop');
+  assert.strictEqual(net.checkWarned({}, { files: {} }, [], dad.deps).sawIn?.('a.pdf'), true);
 });
 
 test('a card can be checked by anyone without the folder, and any change to it shows', async (t) => {
