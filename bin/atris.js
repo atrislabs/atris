@@ -2512,7 +2512,7 @@ if (command === 'guide') {
     console.log('would check npm, install any newer version and refresh the project guide.');
     process.exit(0);
   }
-  upgradeAtris().then(() => process.exit(0)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+  upgradeAtris().then((code) => process.exit(code || 0)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'chat' && (process.argv[3] === '--personal' || process.argv[3] === '-p')) {
   require('../commands/ask').askAtris(process.argv.slice(4))
     .then(() => exitAfterStdoutDrain(0))
@@ -3837,7 +3837,14 @@ async function upgradeAtris() {
   console.log('Checking for updates...');
 
   // Force check npm for latest version
-  const updateInfo = await checkForUpdates(true);
+  let updateInfo;
+  try {
+    updateInfo = await checkForUpdates(true);
+  } catch (error) {
+    refreshGuide();
+    console.error(`✗ could not reach npm (${error.message}), so it is not known if ${CLI_VERSION} is the latest. try again when you are online.`);
+    return 1;
+  }
 
   if (!updateInfo || !updateInfo.needsUpdate) {
     console.log('');
@@ -3874,6 +3881,7 @@ async function upgradeAtris() {
     console.log('If you see permission errors, try:');
     console.log('  sudo npm install -g atris@latest');
     console.log('');
+    return 1;
   }
 }
 

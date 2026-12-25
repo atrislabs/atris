@@ -131,3 +131,8 @@ test('a filesystem without hard links can still install the guide exclusively', 
   assert.equal(f.read(), next);
   assert.deepEqual(fs.readdirSync(path.dirname(f.file)), ['atris.md']);
 });
+
+test('an upgrade that cannot reach npm fails instead of passing as up to date', async t => {
+  t.mock.method(require('node:https'), 'request', () => { throw new Error('offline'); });
+  await assert.rejects(require('../utils/update-check').checkForUpdates(true), /offline/);
+});

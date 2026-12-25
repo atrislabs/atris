@@ -212,7 +212,8 @@ async function checkForUpdates(force = false) {
         };
       }
     }
-    // Silently fail - don't annoy users with network errors
+    // A person who asked must hear it. The background check stays quiet.
+    if (force) throw error;
   }
 
   return null;
