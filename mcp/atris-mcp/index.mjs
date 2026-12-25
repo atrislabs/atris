@@ -392,6 +392,9 @@ const LIMITS = 'Sentinel can only find what it knows to look for. it does not pr
 function healthOf(p) {
   // Never checked, or too long ago: the list is empty then, and the state says it.
   const missed = p.not_checked.length || ['good', 'needs'].includes(p.state) ? p.not_checked : [p.say];
+  // What it says about an AI holds the name of a model, which anybody can choose.
+  const ai = p.checked.find((a) => a.id === 'ai');
+  const ours = (line) => (ai && line.startsWith(`${ai.name}: `) ? `${ai.name}: see second_look under untrusted` : line);
   return {
     id: p.id,
     state: missed.length && p.state === 'good' ? 'Partly checked' : STATE_WORDS[p.state] || 'Partly checked',
@@ -400,9 +403,9 @@ function healthOf(p) {
     fix_now: p.fix_now.length,
     worth_a_look: p.worth_a_look.length,
     marked_fine_by_the_person: p.marked_fine.length,
-    checked: p.checked.filter((a) => a.state === 'checked').map((a) => `${a.name}: ${a.say}`),
-    not_checked: missed,
-    untrusted: { name: shown(p.name), path: shown(p.path) },
+    checked: p.checked.filter((a) => a.state === 'checked').map((a) => ours(`${a.name}: ${a.say}`)),
+    not_checked: missed.map(ours),
+    untrusted: { name: shown(p.name), path: shown(p.path), ...(ai ? { second_look: shown([ai.say, ai.missing].filter(Boolean).join('. ')) } : {}) },
   };
 }
 

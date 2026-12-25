@@ -132,7 +132,7 @@ async function add(o, deps) {
       return 2;
     }
     helper.yes = { at: new Date().toISOString(), to: sent };
-  }
+  } else if (helper.kind === 'server' && !o.json) console.log('  it answers on this computer. Sentinel cannot see if that program passes words on, so use one you know.');
   const refuse = (why) => { if (o.json) console.log(JSON.stringify({ added: false, helper: ai.show(helper), why }, null, 2)); else console.error(`  ${helper.name} was not added: ${why}`); return 1; };
   if (helper.kind === 'program') {
     const r = await ai.opensFiles(helper, deps);
