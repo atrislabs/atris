@@ -407,6 +407,7 @@ test('buildTickScript embeds root, bin, deadline, marker, and calls pulse tick',
   assert.match(script, /unset ANTHROPIC_API_KEY/);
   assert.match(script, /"\$ATRIS" pulse tick --json --verify 'npm test'/);
   // deadline self-removal (the commander tick.sh pattern) must be present
+  assert.match(script, /="\$\(crontab -l 2>\/dev\/null\)" && /, 'a table that could not be read is not written back');
   assert.match(script, /crontab -l .* grep -v "\$MARKER" .* crontab -/);
   const expiryBranch = script.slice(script.indexOf('if [ "$now" -ge "$DEADLINE_EPOCH" ]'), script.indexOf('\nfi\n'));
   assert.match(expiryBranch, /mkdir -p "\$ROOT\/atris\/logs\/\$journal_year" \|\| true/);
