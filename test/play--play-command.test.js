@@ -102,6 +102,19 @@ test('text output shows the seeded mission and the next commands', async () => {
   }
 });
 
+test('a terminal gets long lines broken between words', async () => {
+  const sb = sandbox();
+  const { isTTY, columns } = process.stdout;
+  try {
+    Object.assign(process.stdout, { isTTY: true, columns: 60 });
+    const lines = (await run('--as', 'tester', '--workspace', sb.workspace)).join('\n').split('Next commands:')[0].split('\n');
+    assert.ok(lines.length > 15 && lines.every((line) => line.length <= 60), lines.join('\n'));
+  } finally {
+    Object.assign(process.stdout, { isTTY, columns });
+    sb.restore();
+  }
+});
+
 test('second run reuses the existing mission instead of seeding another', async () => {
   const sb = sandbox();
   try {

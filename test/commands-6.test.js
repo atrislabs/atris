@@ -745,7 +745,8 @@ test('task headless JSON contract supports create, claim, note, finish, and even
     const humanUnknown = runCli(['task', 'not-a-subcommand'], { cwd: dir, env });
     assert.equal(humanUnknown.status, 2);
     assert.match(humanUnknown.stderr, /atris task: unknown subcommand "not-a-subcommand"/);
-    assert.match(humanUnknown.stdout, /atris task - durable local task state/);
+    assert.match(humanUnknown.stderr, /See them all: atris task help/);
+    assert.equal(humanUnknown.stdout, '');
 
     const missingTitle = runCli(['task', 'add', '--json', '--full'], { cwd: dir, env });
     assert.equal(missingTitle.status, 2);
@@ -2286,6 +2287,7 @@ test('task serve continue-work creates scoped follow-up', async () => {
   const dir = makeTempDir();
   const dbPath = path.join(dir, 'tasks.db');
   const env = { ATRIS_TASKS_DB: dbPath, NODE_NO_WARNINGS: '1', ATRIS_AGENT_ID: 'codex', ATRIS_SKIP_UPDATE_CHECK: '1' };
+  let held;
   let child = null;
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
@@ -2311,9 +2313,12 @@ test('task serve continue-work creates scoped follow-up', async () => {
       '--next', 'API scoped continuation child',
     ], { cwd: dir, env }).status, 0);
 
-    child = spawn(process.execPath, [cliPath, 'task', 'serve', '--host', '127.0.0.1', '--port', '0'], {
+    // The usual port is taken, as when another project's board is open.
+    held = require('node:net').createServer();
+    await new Promise((resolve) => held.once('error', resolve).listen(8787, '127.0.0.1', resolve));
+    child = spawn(process.execPath, [cliPath, 'task', 'serve'], {
       cwd: dir,
-      env: { ...process.env, ...env },
+      env: { ...process.env, PORT: '', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const ready = await waitForOutput(child, /task board: (http:\/\/127\.0\.0\.1:\d+)\/\?t=([A-Za-z0-9_-]+)/);
@@ -2351,6 +2356,7 @@ test('task serve continue-work creates scoped follow-up', async () => {
     assert.equal(reused.next_task_id, continued.next_task_id);
     assert.equal(reused.created, false);
   } finally {
+    if (held) held.close();
     if (child) child.kill('SIGTERM');
     cleanupTempDir(dir);
   }

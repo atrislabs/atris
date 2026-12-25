@@ -534,7 +534,7 @@ async function runTaskCommand(args) {
         process.exit(2);
       }
       console.error(`atris task: unknown subcommand "${sub}"`);
-      help();
+      console.error('See them all: atris task help');
       process.exit(2);
   }
 }

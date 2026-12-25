@@ -11,7 +11,7 @@ test('a positional number does not set the hours when --hours is absent', () => 
     assert.deepStrictEqual(planLines(['2', '--no-email']), [
       'hey robin, I can keep working here for 4 hours.',
       '',
-      'next: atris spaceship --yes',
+      'next: atris spaceship 2 --no-email --yes',
     ]);
   } finally {
     if (previousOperator === undefined) delete process.env.ATRIS_OPERATOR;

@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { pickRunnableMission, runBudgetSeconds } = require('./run-front');
-const { wantsJson, hasYesFlag } = require('../lib/noninteractive');
+const { wantsJson, hasYesFlag, yesCommand } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
 const { personName } = require('../lib/first-minute');
@@ -220,11 +220,13 @@ function greet(person) {
   return person ? `hey ${person}, ` : '';
 }
 
-function inviteLines() {
+function inviteLines(args = []) {
+  const minutes = Math.round((runBudgetSeconds(args) || 0) / 60);
+  const span = minutes ? `for ${minutes} minute${minutes === 1 ? '' : 's'}` : 'until you stop';
   return [
-    `${greet(personName())}I can keep working until you stop.`,
+    `${greet(personName())}I can keep working ${span}.`,
     '',
-    'next: atris autopilot --yes',
+    `next: ${yesCommand('autopilot', args)}`,
   ];
 }
 
@@ -271,7 +273,7 @@ async function autopilotFront(args = []) {
   // Bare invoke used to start a loop. --auto is the proceed flag pulse
   // and spaceship already pass. --once is a duration, not consent.
   if (!args.includes('--auto') && !hasYesFlag(args)) {
-    for (const line of inviteLines()) console.log(line);
+    for (const line of inviteLines(args)) console.log(line);
     return 2;
   }
 

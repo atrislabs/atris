@@ -7,7 +7,7 @@ const readline = require('readline');
 const agentClient = require('./agent-client');
 
 /**
- * Open a URL in the system's default browser.
+ * Open a URL in the system's default browser. Print the URL first.
  * @param {string} url - URL to open
  */
 function openBrowser(url) {
@@ -25,11 +25,9 @@ function openBrowser(url) {
   }
 
   // Pass the URL as data, including on Windows, without a command shell.
-  execFile(command, args, (error) => {
-    if (error) {
-      console.log(`\nCouldn't open browser automatically. Please visit:\n${url}`);
-    }
-  });
+  // The caller already printed the URL, so a failure adds nothing: a late line
+  // here would land on top of the prompt the person is typing into.
+  execFile(command, args, () => {});
 }
 
 // Shared readline for piped input
@@ -93,7 +91,15 @@ function promptUser(question, opts = {}) {
     rl._writeToOutput = (text) => { if (!muted) rl.output.write(text); };
   }
   return new Promise((resolve) => {
+    // Ctrl+C or Ctrl+D closes the prompt with no answer. Say so and stop with
+    // a failing code, so `atris login && next` does not run next.
+    const leave = () => {
+      rl.output.write('\nCancelled.\n');
+      process.exit(130);
+    };
+    rl.once('close', leave);
     rl.question(question, (answer) => {
+      rl.removeListener('close', leave);
       if (muted) rl.output.write('\n');
       rl.close();
       resolve(answer.trim());
