@@ -212,3 +212,42 @@ test('watch waits through an empty plan and proposes when work arrives', async t
   assert.equal(reports[1].proposal.created, true);
   assert.equal(x.spawned.length, 0);
 });
+
+test('a full inbox pauses the watch until there is room without discarding work', async t => {
+  const x = setup(t);
+  x.env.ATRIS_FEED_MAX_PENDING_PER_AUTHOR = '1';
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Check renewal dates', env: x.env });
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = ms => {
+    assert.equal(ms, 3600000);
+    if (reports.length !== 1) return false;
+    assert.equal(feed.readCard(x.root, card.id, { env: x.env }).needs_decision, true);
+    feed.dismissCards(x.root, [card.id], { env: x.env, deps: x.deps });
+    return true;
+  };
+  assert.equal(await element.run(['business', '--watch', '--propose', 'scout', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps }), 0);
+  assert.equal(reports[0].waiting_for, 'inbox_space');
+  assert.equal(reports[0].proposal, undefined);
+  assert.equal(reports[1].proposal.created, true);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('watch never truncates an oversized plan into an approval and recovers after correction', async t => {
+  const x = setup(t);
+  x.story.moves[0].why = 'word '.repeat(1100);
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = ms => {
+    assert.equal(ms, 3600000);
+    x.story.moves[0].why = 'Three listings need a check';
+    return reports.length < 2;
+  };
+  assert.equal(await element.run(['business', '--watch', '--propose', 'scout', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps }), 0);
+  assert.equal(reports[0].waiting_for, 'plan_revision');
+  assert.equal(reports[0].proposal, undefined);
+  assert.equal(reports[1].proposal.created, true);
+  assert.equal(x.spawned.length, 0);
+});
