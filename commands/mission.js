@@ -5469,7 +5469,7 @@ function collectMissionDoctorFindings(root = process.cwd(), options = {}) {
         'missing_verifier',
         'Mission has no verifier, so it cannot prove done work.',
         'high',
-        { next: `atris mission start "${objective}" --owner ${mission.owner} --verify "<cmd>"` },
+        { next: `atris mission set-verifier ${mission.id} "<cmd>"` },
       );
     }
     if (active && /^(?:--)?help$/i.test(objective)) {

@@ -827,7 +827,7 @@ test('mission doctor flags no-verifier, help, stale ready receipts, and blocked 
     const human = runCli(['mission', 'doctor', '--local'], { cwd: dir });
     assert.equal(human.status, 1);
     assert.match(human.stdout, /Mission doctor: 5 problem\(s\) across 4 mission\(s\)/);
-    assert.match(human.stdout, /missing_verifier/);
+    assert.match(human.stdout, /missing_verifier: .* -> atris mission set-verifier /);
     assert.match(human.stdout, /accidental_help_mission/);
     assert.match(human.stdout, /stale_ready_receipt/);
     assert.match(human.stdout, /blocked_always_on_loop/);
