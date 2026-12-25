@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { EventEmitter } = require('node:events');
-const { Readable } = require('node:stream');
+const { PassThrough, Readable } = require('node:stream');
 
 const ax = require('../ax');
 
@@ -182,6 +182,17 @@ test('ax tells the backend this is the person\'s own terminal chat, except on a 
   assert.equal(business.surface, undefined);
   assert.equal(business.workspace_path, '/workspace/acme');
   assert.equal(business.local_executor, true);
+});
+
+test('ax marks what a person typed at the prompt, not a piped line or an attached file', async () => {
+  for (const isTTY of [true, false]) {
+    const [input, lines, sent] = [Object.assign(new PassThrough(), { isTTY }), ['read @package.json\n', '/exit\n'], []];
+    const write = (text) => !text.endsWith('› ') || input.write(lines.shift());
+    if (!isTTY) input.end(lines.join(''));
+    await ax.chat({ cwd: path.join(__dirname, '..'), input, output: { write },
+      turnFunction: async (message, options) => { sent.push(ax.buildPayload(message, options)); return { output: 'ok' }; } });
+    assert.deepEqual(sent.map((turn) => turn.typed_message), [isTTY ? 'read @package.json' : undefined]);
+  }
 });
 
 test('ax headless turn surfaces the backend result event as output, not leftover tool-loop narration', async () => {

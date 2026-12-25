@@ -3215,6 +3215,10 @@ function buildPayload(message, options = {}) {
   }
   if (mode === 'mercury' && options.diffuse) payload.diffuse = true;
   if (options.planMode) payload.permission_mode = 'plan';
+  // Only what the person typed at the prompt. `message` can hold more, such as an
+  // attached @file or the text of a custom command.
+  const typedMessage = String(options.typedMessage || '').trim();
+  if (typedMessage) payload.typed_message = typedMessage;
   if (previousMessages.length) {
     payload.previous_messages = previousMessages;
   }
@@ -4273,7 +4277,7 @@ async function chat(options = {}) {
     return false;
   };
 
-  const runLine = async (line) => {
+  const runLine = async (line, { typed = false } = {}) => {
     const trimmed = String(line || '').trim();
     if (!trimmed) return false;
     if (EXIT_WORDS.has(trimmed.toLowerCase())) return true;
@@ -4491,6 +4495,7 @@ async function chat(options = {}) {
     if (slashMenu) slashMenu.clear();
     try {
       result = await turnFunction(expanded.prompt, {
+        typedMessage: typed ? trimmed : '',
         mode,
         cwd,
         history,
@@ -4709,7 +4714,7 @@ async function chat(options = {}) {
         }
         line = `${line.slice(0, -1)}\n${nextLine}`;
       }
-      if (line === exitSignal || await runLine(line)) break;
+      if (line === exitSignal || await runLine(line, { typed: true })) break;
     }
   } finally {
     detachCtrlC();
