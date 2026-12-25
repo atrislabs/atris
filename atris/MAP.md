@@ -6,6 +6,21 @@ API and auth in `utils/`, tests in `test/`. Workspace truth lives in `atris/`:
 tasks in the task DB rendered to `atris/TODO.md`, protocol in `atris/atris.md`,
 members in `atris/team/`, feature specs in `atris/features/`.
 
+## How it fits together
+
+1. `bin/atris.js` reads the command and hands it to one file in `commands/`.
+   Plain words that are not a command go through `lib/intents.js` or `commands/one-lap.js`.
+2. A command file parses flags and prints. Shared logic sits in `lib/`, which has no command of its own.
+3. Work is stored as tasks (`lib/task-db.js`) and missions (`lib/mission-core.js`).
+4. `lib/engine-registry.js` and `lib/runner-command.js` pick the coding tool and build the line that starts it.
+5. A check runs and leaves a receipt in `atris/runs/`. A person or autoland approves it.
+6. `utils/` holds sign-in, saved settings, the update check and the client for the hosted API.
+7. `ax` is a separate program: the Atris 2 chat.
+
+Tests and releases: [docs/releasing.md](../docs/releasing.md).
+
+## Finding exact code
+
 Code refs and rg search shortcuts live in one note per area under
 `atris/refs/map/`, indexed by `atris/refs/MAP-NOTES.md`. Open the index when this
 table names the file but you need the exact function, then open only the area

@@ -56,7 +56,9 @@ atris wiki search retries
 atris wiki query "why do payment retries stop after three tries?"
 ```
 
-Pages link to each other, so the wiki is a graph of the project. To see it:
+`query` prints a prompt that your coding agent answers from the wiki. `search` runs on its own.
+
+Pages link to each other, so the wiki is a graph of the project. Once the `wiki-miner` member has built that graph, you can read it:
 
 ```bash
 atris wiki entities
@@ -79,7 +81,7 @@ atris task ready <id> --verify
 Stale memory is worse than none, because agents trust it. Atris checks it:
 
 ```bash
-atris wiki lint      # stale, orphaned and missing pages
+atris wiki lint      # prints a prompt: your agent finds orphaned and missing pages
 atris doc-health     # is the map, wiki and start-up read current
 ```
 
