@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { parseScopeFlag } = require('../lib/cli-scope');
+const { savedFleetKey } = require('../lib/swarlo-members');
 
 // ── Config ──────────────────────────────────────────────
 
@@ -128,7 +129,7 @@ async function ensureRegistered({ preserveIdentity = false } = {}) {
     throw new Error('the saved Fleet identity belongs to a different hub');
   }
   // Re-use existing key if valid
-  if (state.api_key && state.hub_id === hubId) {
+  if (savedFleetKey(state, { server: hubUrl, hub: hubId })) {
     try {
       const check = await request('GET', `${hubUrl}/api/${hubId}/members`, null, {
         Authorization: `Bearer ${state.api_key}`,
@@ -548,8 +549,7 @@ async function fleetUp(parsed, asJson) {
   // an existing member's authority.
   let sponsorKey = '';
   try {
-    const state = loadState();
-    if (state.api_key && state.hub_id === hub) sponsorKey = state.api_key;
+    sponsorKey = savedFleetKey(loadState(), { server, hub });
   } catch {}
 
   const launched = swarlo.loadLaunched();
