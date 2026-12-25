@@ -152,6 +152,17 @@ test('claim never hands back a saved check that ready refuses', () => {
     assert.equal(good.warning, null);
     assert.equal(good.check, "grep -q 'groups win' results/a.md");
     assert.doesNotMatch(good.out, /refused/);
+
+    // The printed command is pasted into a shell: quotes and $ in the check arrive as they were saved.
+    const check = 'grep -q "groups win" results/a.md && test "$(wc -l < results/a.md)" -eq 1 && echo \'fine\'';
+    const ref = JSON.parse(run(['task', 'add', 'write what setup D found so the team can compare', '--verify', check, '--json']).stdout).task.display_id;
+    const line = run(['task', 'claim', ref, '--as', 'tester']).stdout.match(/then run: (atris task ready .*)$/m)[1];
+    const seen = spawnSync('bash', ['-c', `atris() { printf '%s\\n' "$@"; }; ${line}`], { cwd: dir, encoding: 'utf8' });
+    assert.equal(seen.stdout.split('\n')[4], check);
+
+    const folder = JSON.parse(run(['task', 'add', 'make the results folder so the team can compare', '--verify', 'test -e results', '--json']).stdout).task.display_id;
+    const json = JSON.parse(run(['task', 'claim', folder, '--as', 'tester', '--json']).stdout);
+    assert.match(json.check_warning, /a check that reads or runs the work/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

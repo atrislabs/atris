@@ -942,12 +942,15 @@ function cmdClaim(args) {
   const result = taskDb.claimTask(db, { id: taskId, claimedBy: String(owner), ...(leaseMinutes == null ? {} : { leaseMinutes: Number(leaseMinutes), leasePid: Number(leasePid) }) });
   if (result.claimed) {
     const { projection, outPath } = writeDefaultProjection(taskDb, db);
+    const claimed = taskDb.getTask(db, taskId);
+    const notice = weakCheckNotice(claimed.metadata && claimed.metadata.verify);
     if (wantsJson(args)) {
       printJson({
         ok: true,
         action: 'claimed',
         task_id: taskId,
         owner: String(owner),
+        check_warning: notice,
         projection_path: outPath,
         task: compactTaskFromProjection(projection, taskId),
       });
@@ -956,8 +959,6 @@ function cmdClaim(args) {
     const ref = taskRef(compactTaskFromProjection(projection, taskId));
     console.log(`claimed ${ref} as ${owner}`);
     // The same command `atris task next` prints, so the two never disagree.
-    const claimed = taskDb.getTask(db, taskId);
-    const notice = weakCheckNotice(claimed.metadata && claimed.metadata.verify);
     if (notice) console.log(notice);
     const ready = deskNextCommand([claimed].map(task => ({ ...task, display_id: ref })));
     console.log(`Next: do the work, commit it unless this job says not to, then run: ${/^atris task ready/.test(ready) ? ready
