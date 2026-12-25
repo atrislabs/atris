@@ -30,7 +30,7 @@ test('the same matcher gains nothing', () => {
 
 test('a candidate cannot read other files', () => {
   const nosy = `${source}\nrequire('fs').readFileSync(${JSON.stringify(__filename)});`;
-  assert.throws(() => compare(source, nosy, tasks), /ERR_ACCESS_DENIED/);
+  assert.throws(() => compare(source, nosy, tasks), /restricted/);
 });
 
 test('a candidate cannot stop an action from asking first', () => {

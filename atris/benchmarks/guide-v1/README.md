@@ -7,7 +7,7 @@ a loop that makes `atris guide "<plain words>"` better and keeps a change only w
 ## one round
 
 1. `node scripts/guide-loop.js weakest` scores the matcher on `practice/` and lists the misses, worst first.
-2. an agent changes `lib/intents.js` on its own branch, cut from the current commit, using only `practice/`.
+2. an agent changes `lib/intents.js` on its own branch cut from the current commit, using only `practice/`.
 3. a different agent, who has not seen the matcher or `practice/`, writes at least 80 fresh requests outside the repo. another agent labels them blind; keep only the ones both agree on.
 4. `node scripts/guide-loop.js try <branch> --unseen <file.jsonl>` scores both versions and keeps or drops the change.
 
@@ -20,7 +20,7 @@ a kept change is left in the checkout for the normal review, tests and pull requ
 - see the answers: it runs in a separate process that gets the requests only and can read no other file.
 - try twice on the same requests: a used batch moves to `practice/`, and a batch that repeats a practice request is refused.
 
-a person or agent who reads the fresh batch before writing the candidate still defeats all of this. so keep it out of the repo and out of the improver's instructions.
+a person or agent who reads the fresh batch before writing the candidate still defeats all of this. keep it out of the repo and out of the improver's instructions.
 
 ## reading the numbers
 
