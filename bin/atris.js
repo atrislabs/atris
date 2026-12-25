@@ -778,6 +778,8 @@ function showHelpAll() {
   console.log('');
   console.log('Cloud & agents:');
   console.log('  computer   - Open a scoped AI computer (cloud/local, personal/business)');
+  console.log('  computer list, computer use - Any computer you can use: files, commands, messages, tasks (atris computer use --help)');
+  console.log('  network    - Networks you are in: people, agents, computers and groups, and who may use what (atris network --help)');
   console.log('  night      - Give your agent a goal for tonight with a dollar cap (atris night "<goal>" --cap 1)');
   console.log('  morning    - How last night went: score, what it learned (saved to your atris/ folder), spend');
   console.log('  town       - Walk the Atris town from here: look, go, map, who, night, grow (atris town --help)');
@@ -2650,6 +2652,10 @@ if (command === 'guide') {
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'environments') {
   Promise.resolve().then(() => require('../commands/environments').environmentsCommand(process.argv.slice(3)))
+    .then((code) => { process.exitCode = code; })
+    .catch((err) => { console.error(err.message); process.exitCode = 1; });
+} else if (command === 'network') {
+  Promise.resolve().then(() => require('../commands/network').networkCommand(process.argv.slice(3)))
     .then((code) => { process.exitCode = code; })
     .catch((err) => { console.error(err.message); process.exitCode = 1; });
 } else if (command === 'sandbox') {
