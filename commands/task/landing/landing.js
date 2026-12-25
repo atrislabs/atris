@@ -589,7 +589,7 @@ function cmdTaskReceipt(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task receipt: id required');
+    console.error('atris task receipt needs a task id. See them with: atris task list');
     process.exit(2);
   }
   const verifyFlag = flag(args, '--verify');
@@ -632,7 +632,7 @@ async function cmdAccept(args) {
   const pos = positional(args);
   const id = pos[0];
   if (!id) {
-    console.error('atris task accept: id required');
+    console.error('atris task accept needs a task id. See them with: atris task list');
     process.exit(2);
   }
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);

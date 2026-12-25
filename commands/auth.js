@@ -1350,6 +1350,10 @@ function switchSession() {
 }
 
 function shellInit() {
+  if (process.argv[2] === 'shell-init' && process.argv[3] === '--help') {
+    console.log('Usage: eval "$(atris shell-init)"\n\nAdd that line to ~/.zshrc or ~/.bashrc so each terminal tab keeps its own Atris account.');
+    return;
+  }
   // Output shell function for per-terminal account switching
   // Usage: eval "$(atris shell-init)"  (add to ~/.zshrc)
   // Use array join to avoid JS template literal parsing issues with ${}

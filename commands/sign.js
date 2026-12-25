@@ -133,7 +133,7 @@ function signCommand(sub) {
   }
   if (sub && sub !== 'on' && sub !== 'install') {
     console.log(`\n  atris sign: co-author trailer on every commit\n\n  atris sign          install the prepare-commit-msg hook\n  atris sign off      remove it\n  atris sign status   check whether it's installed\n\n  While installed, any commit in a repo with an atris/ folder gets:\n    ${TRAILER}\n`);
-    return 2;
+    return sub === '--help' || sub === 'help' ? 0 : 2;
   }
   const { hookPath, already, foreign } = installSignHook();
   if (foreign) {

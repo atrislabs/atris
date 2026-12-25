@@ -302,6 +302,8 @@ ${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode 
   return changed;
 }
 
+const INIT_FLAGS = new Set(['--force', '--yes', '-y', '--verbose', '--minimal', '--full', '--with-adapters', '--with-skills', '--no-commit', '--json']);
+
 function initAtris() {
   // Print usage on -h / --help / help instead of running init (which scaffolds
   // many files, including atris/now.md and atris/team/). Asking for help
@@ -319,6 +321,14 @@ function initAtris() {
     console.log('  In a git repo with no commits yet, init commits the files it creates so every member copy starts with them.');
     console.log('  Use --no-commit to leave them uncommitted.');
     return;
+  }
+  // Init writes many files, so a mistyped flag or a folder name stops here first.
+  const unknown = args.find((arg) => !INIT_FLAGS.has(arg));
+  if (unknown !== undefined) {
+    console.error(unknown.startsWith('-')
+      ? `atris init does not know "${unknown}". Nothing was changed. See the options: atris init --help`
+      : `atris init sets up the folder you are in and takes no name. Nothing was changed. Open the folder "${unknown}" first, then run: atris init`);
+    process.exit(2);
   }
   const verbose = args.includes('--verbose');
   const minimal = args.includes('--minimal') && !args.includes('--full');

@@ -66,7 +66,7 @@ test('a matching phrase for a confirm intent says it asks first', (t) => {
 test('an unmatched phrase exits 1, says so, and offers three nearest phrases', (t) => {
   const { code, lines } = runGuide(t, ['purple elephant']);
   assert.strictEqual(code, 1);
-  assert.strictEqual(lines[0], 'not sure yet. ask one question, then try again');
+  assert.strictEqual(lines[0], 'not sure which one fits. say it another way, or see every command: atris help --all');
   assert.strictEqual(lines[1], 'you might also mean:');
   assert.strictEqual(lines.length, 5);
   lines.slice(2).forEach((line) => {

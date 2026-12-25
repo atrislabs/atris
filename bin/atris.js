@@ -19,6 +19,9 @@ process.on('unhandledRejection', (err) => {
 
 require('../lib/compile-cache').useCompileCache();
 
+// Asking for help must never run the command, so settle that before any handler.
+process.argv.splice(2, Infinity, ...require('../lib/known-commands').normalizeHelpArgs(process.argv.slice(2)));
+
 // Boot hooks must answer before general startup loads or prints anything.
 if (process.argv[2] === 'boot') {
   require('../lib/boot-hook').runBootCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });
@@ -562,7 +565,7 @@ function showHelpShort() {
   console.log('  atris mission                    see the current goal');
   console.log('  atris gm                         run your team like a sports front office');
   console.log('');
-  console.log('More: atris help --all   ·   command list for scripts: atris help --json');
+  console.log('More: atris help --all   ·   one command: atris help <command>   ·   for scripts: atris help --json');
 }
 
 function helpCatalog() {
@@ -1330,6 +1333,8 @@ const voiceTriggers = {
 if (command && !knownCommands.includes(command) && argsWantHelp(process.argv.slice(2))) {
   if (String(command).toLowerCase() === 'start') showStartHelp();
   else {
+    const [suggestion] = suggestCommands(command);
+    if (suggestion) console.log(`"${command}" is not a command. Did you mean "atris ${suggestion}"?\n`);
     showHelpShort();
     console.log('Usage: atris help');
   }
@@ -2289,7 +2294,9 @@ if (command === 'guide') {
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'mcp') {
   // MCP: stdio Model Context Protocol server exposing the design tools.
-  {
+  if (process.argv[3] === '--help') {
+    console.log('Usage: atris mcp\n\nStart the Atris tool server for a coding agent. The agent starts it, you do not.\nTo add it to Claude Code: claude mcp add atris -- atris mcp');
+  } else {
     const serverPath = require('path').join(__dirname, '..', 'mcp', 'atris-mcp', 'index.mjs');
     const child = require('child_process').spawn(process.execPath, [serverPath, ...process.argv.slice(3)], { stdio: 'inherit' });
     for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -2807,7 +2814,7 @@ if (command === 'guide') {
     searchRunLogs(searchArgs);
     process.exit(0);
   }
-  if (args[0] === 'stats') {
+  if (args[0] === 'stats' && !args.includes('--help')) {
     // Subcommand: atris run stats
     const { statsRunLogs } = require('../commands/run');
     statsRunLogs();
@@ -3416,7 +3423,7 @@ if (command === 'guide') {
     console.log('Usage: atris x <command>');
     console.log('Example: atris x echo "hello world"');
     console.log('Example: atris x ls -la');
-    process.exit(helpOnly ? 2 : 1);
+    process.exit(helpOnly ? 0 : 1);
   }
   require('../commands/workflow').executeAgentSDKFast(userInput);
 } else if (command === 'computer') {
@@ -4384,12 +4391,12 @@ async function runLocalFastMission(intent) {
 }
 
 async function atrisFastChat() {
-  if (command === 'ax' && process.argv[3] !== 'fast') {
+  if (command === 'ax' && process.argv[3] !== 'fast' && process.argv[3] !== '--help') {
     console.error('Usage: atris ax fast "message"');
     process.exit(1);
   }
 
-  const message = atrisFastMessageFromArgs();
+  const message = process.argv[3] === '--help' ? '--help' : atrisFastMessageFromArgs();
 
   if (message === '-h' || message === '--help' || message === 'help') {
     console.log('Usage: atris fast ["message"]');

@@ -762,6 +762,7 @@ test('task headless JSON contract supports create, claim, note, finish, and even
     assert.equal(missingClaimPayload.ok, false);
     assert.equal(missingClaimPayload.command, 'atris task claim');
     assert.equal(missingClaimPayload.reason, 'missing_id');
+    assert.match(runCli(['task', 'claim'], { cwd: dir, env }).stderr, /needs a task id\. See them with: atris task list/);
 
     const humanMissingTitle = runCli(['task', 'add'], { cwd: dir, env });
     assert.equal(humanMissingTitle.status, 2);
