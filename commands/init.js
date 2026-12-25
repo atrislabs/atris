@@ -198,7 +198,13 @@ function upsertProjectContext(content, section) {
 
 // A member card as shipped: what init inserted is not a change the project made.
 function withoutProjectContext(content) {
-  return content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n');
+  return shippedMemberCard(content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n'));
+}
+
+// The starter cards double as this repo's own team. The code they own here
+// (`commands/task/...`) does not exist in anyone else's project.
+function shippedMemberCard(content) {
+  return content.replace(/\n+## Code I own\n[\s\S]*?(?=\n## |$)/, '\n');
 }
 
 /**
@@ -611,7 +617,7 @@ function initAtris() {
       });
       starterMemberFiles.forEach(fileName => {
         const source = path.join(sourceMemberDir, fileName);
-        if (fs.existsSync(source)) fs.copyFileSync(source, path.join(targetMemberDir, fileName));
+        if (fs.existsSync(source)) fs.writeFileSync(path.join(targetMemberDir, fileName), shippedMemberCard(fs.readFileSync(source, 'utf8')));
       });
       ensureMemberBundle(targetMemberDir, {
         name,
@@ -622,6 +628,14 @@ function initAtris() {
       markReady('team', name, `✓ Created team/${name}/ (identity + skills/ + tools/ + context/)`);
     }
   });
+
+  // The executor and validator cards read this before writing or reviewing text.
+  const antislop = path.join(targetDir, 'policies', 'ANTISLOP.md');
+  if (!fs.existsSync(antislop)) {
+    fs.mkdirSync(path.dirname(antislop), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'atris', 'policies', 'ANTISLOP.md'), antislop);
+    markReady('workspace', 'policies/ANTISLOP.md', '✓ Created policies/ANTISLOP.md');
+  }
 
   // Copy the complete identity template for creating custom members.
   const templateSourceDir = path.join(__dirname, '..', 'atris', 'team', '_template');

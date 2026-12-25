@@ -152,6 +152,10 @@ test('fresh init creates the six-member starter team with a safe customer lead',
       for (const fileName of ['MEMBER.md', 'SOUL.md', 'MISSION.md', 'goals.json', 'goals.md']) {
         assert.ok(fs.existsSync(path.join(memberDir, fileName)), `${name}/${fileName} should exist`);
       }
+      // The cards double as this repo's own team, so nothing about its code may travel.
+      for (const file of ['MEMBER.md', 'START_HERE.md'].map((f) => path.join(memberDir, f)).filter(fs.existsSync)) {
+        assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /commands\/|bin\/atris\.js/, file);
+      }
       for (const dirName of ['skills', 'tools', 'context', 'logs']) {
         assert.ok(fs.statSync(path.join(memberDir, dirName)).isDirectory(), `${name}/${dirName}/ should exist`);
       }
@@ -159,6 +163,7 @@ test('fresh init creates the six-member starter team with a safe customer lead',
     }
     assert.ok(fs.existsSync(path.join(dir, 'atris', 'team', '_template', 'MEMBER.md')));
     assert.ok(fs.existsSync(path.join(dir, 'atris', 'team', '_template', 'SOUL.md')));
+    assert.ok(fs.existsSync(path.join(dir, 'atris', 'policies', 'ANTISLOP.md')));
     const customerLeadDir = path.join(dir, 'atris', 'team', 'customer-lead');
     assert.ok(fs.existsSync(path.join(customerLeadDir, 'SOUL.md')));
     assert.ok(fs.existsSync(path.join(customerLeadDir, 'START_HERE.md')));
