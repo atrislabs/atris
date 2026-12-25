@@ -1021,16 +1021,6 @@ function connectorWriteIntent(message) {
   return mentionsConnector(message) && /\b(add|send|post|dm|message|reply|draft|compose|schedule|book|create|update|delete|archive|move|share|comment|invite)\b/i.test(message || '');
 }
 
-function workspaceIntent(message) {
-  return /\b(files?|folders?|repo|workspace|project|directory|tree|read|open|inspect|search|grep|find|locate|where|edit|write|change|modify|patch|fix|test|tests?|build|src|source|code|diff|git|backend|frontend|atris task|atris xp|xp game|career xp|agentxp|todo|map)\b/i.test(message || '');
-}
-
-function githubWorkspaceIntent(message) {
-  const text = String(message || '');
-  if (!/\bgithub\b/i.test(text)) return false;
-  return /\b(push|commit|commits?|branch|branches|checkout|merge|rebase|tag|release|pr|pull request|pull-request|repo change|code change|small change)\b/i.test(text);
-}
-
 // Walk up from cwd looking for a workspace marker (.git or atris/ or atris.md).
 // The process.cwd() answer is cached — resolveRoute runs per chat line — but an
 // explicit startDir (callers pass their own cwd) is always checked fresh.
@@ -1324,10 +1314,6 @@ const TIER_COMMANDS = new Map(
     .filter(command => command.type === 'tier')
     .map(command => [command.name, command.mode])
 );
-
-function chatTierCommand(line) {
-  return TIER_COMMANDS.get(String(line || '').trim().toLowerCase()) || null;
-}
 
 function chatMenu(options = {}, commands = CHAT_COMMANDS) {
   const width = commands.reduce((max, command) => Math.max(max, command.name.length), 0);
@@ -1782,37 +1768,6 @@ function formatDoneLine(ms, credits) {
   return `${base} —`;
 }
 
-function stripMissionQuotes(value) {
-  const text = String(value || '').trim();
-  if (text.length >= 2) {
-    const first = text[0];
-    const last = text[text.length - 1];
-    if ((first === '"' && last === '"') || (first === "'" && last === "'")) {
-      return text.slice(1, -1).trim();
-    }
-  }
-  return text;
-}
-
-function extractMissionFlag(text, flagName) {
-  const source = String(text || '');
-  const inline = new RegExp(`(^|\\s)${flagName}=([^\\s]+)(?=\\s|$)`).exec(source);
-  if (inline) {
-    return {
-      value: inline[2],
-      text: `${source.slice(0, inline.index)}${inline[1] || ''}${source.slice(inline.index + inline[0].length)}`.replace(/\s+/g, ' ').trim(),
-    };
-  }
-  const split = new RegExp(`(^|\\s)${flagName}\\s+([^\\s]+)(?=\\s|$)`).exec(source);
-  if (split) {
-    return {
-      value: split[2],
-      text: `${source.slice(0, split.index)}${split[1] || ''}${source.slice(split.index + split[0].length)}`.replace(/\s+/g, ' ').trim(),
-    };
-  }
-  return { value: null, text: source.trim() };
-}
-
 function missionRunIntentFromMessage(message) {
   return missionRuntime.missionRunIntentFromMessage(message);
 }
@@ -1917,31 +1872,6 @@ function writeAtrisGoalBanner(output, cwd = process.cwd()) {
 function maybeWriteAtrisGoalBanner(output, cwd = process.cwd()) {
   if (process.env.AX_SHOW_GOAL_BANNER !== '1') return false;
   return writeAtrisGoalBanner(output, cwd);
-}
-
-function formatMissionStartReceipt(payload) {
-  const mission = payload?.mission || {};
-  const goal = payload?.atris_goal_state?.goal || {};
-  const receiptGoal = {
-    ...goal,
-    objective: goal.objective || mission.objective,
-    mission_id: goal.mission_id || mission.id,
-    mission_status: goal.mission_status || mission.status,
-    runner: goal.runner || mission.runner,
-    created_at: goal.created_at || mission.created_at,
-    updated_at: goal.updated_at || mission.updated_at,
-    completed_at: goal.completed_at || mission.completed_at,
-    next_command: goal.next_command || payload?.next_command || mission.next_action,
-  };
-  const elapsed = goalElapsedSeconds(receiptGoal);
-  return [
-    'Atris mission started',
-    `Goal: ${receiptGoal.objective || '?'}`,
-    `Mission: ${receiptGoal.mission_id || '?'} · ${receiptGoal.mission_status || '?'} · ${receiptGoal.runner || 'atris2'}`,
-    `Elapsed: ${elapsed === null ? '0s' : formatSeconds(elapsed)}`,
-    `Achieved: ${goalAchieved(receiptGoal) ? 'yes' : 'no'}`,
-    receiptGoal.next_command ? `Next: ${receiptGoal.next_command}` : '',
-  ].filter(Boolean).join('\n');
 }
 
 async function runLocalMission(intent, options = {}) {
@@ -2374,13 +2304,6 @@ function summarizeToolArgs(block, options = {}) {
   return subject ? String(subject).slice(0, 120) : '';
 }
 
-function summarizeToolInput(block) {
-  const options = arguments[1] || {};
-  const toolName = paint(block.tool || 'tool', [ANSI.bold], options);
-  const args = summarizeToolArgs(block, options);
-  return args ? `${toolName}  ${args}` : toolName;
-}
-
 function formatToolCallLine(block, options = {}) {
   const tool = paint(block.tool || 'tool', [ANSI.bold], options);
   const args = summarizeToolArgs(block, options);
@@ -2435,14 +2358,6 @@ function formatStatusMessage(message) {
   if (!text || text === 'complete') return null;
   if (text === 'retrying_with_required_local_tool') return null;
   return text.replace(/_/g, ' ');
-}
-
-function formatSystemInit(event, options = {}) {
-  const runtime = event.tool_runtime || {};
-  const mode = runtime.mode ? String(runtime.mode).replace(/_/g, ' ') : '';
-  const thinking = runtime.reasoning_effort ? `thinking ${runtime.reasoning_effort}` : '';
-  const parts = [mode || 'runtime', thinking].filter(Boolean);
-  return parts.length ? parts.join('  ') : null;
 }
 
 function formatApprovalTime(value) {
@@ -2858,22 +2773,6 @@ function writeWorkspaceApprovalHints(cwd, sinceMs, output) {
   for (const item of pendingWorkspaceApprovalsSince(cwd, sinceMs)) {
     output.write(`${formatAuxRow('approve', formatApprovalCommand(item.record.approval_id), output)}\n`);
   }
-}
-
-function deferWriteWorkspaceApprovalHints(cwd, sinceMs, output) {
-  setImmediate(() => {
-    Promise.resolve()
-      .then(() => writeWorkspaceApprovalHints(cwd, sinceMs, output))
-      .catch(() => {});
-  });
-}
-
-function deferPersistPendingApproval(receipt, approvalRequest, options = {}) {
-  setImmediate(() => {
-    Promise.resolve()
-      .then(() => persistPendingApproval(receipt, approvalRequest, options))
-      .catch(() => {});
-  });
 }
 
 function estimateHistoryContext(history = []) {
@@ -6094,7 +5993,6 @@ module.exports = {
   attachSlashMenu,
   chatCompleter,
   chatMenu,
-  chatTierCommand,
   cycleApproveMode,
   filterChatCommands,
   parseChatSlash,
@@ -6124,7 +6022,6 @@ module.exports = {
   formatRuntimeHealth,
   formatStatusMessage,
   formatStoredApprovals,
-  formatSystemInit,
   formatTaskPreviewRows,
   formatUsage,
   formatWorkingLine,
@@ -6157,7 +6054,6 @@ module.exports = {
   runBenchmark,
   runSelfTest,
   runtimeReadyForChat,
-  summarizeToolInput,
   summarizeToolResult,
   tierLabel
 };

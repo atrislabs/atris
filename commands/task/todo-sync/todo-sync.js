@@ -346,7 +346,6 @@ function cmdExport(args) {
 function cmdSetup(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
-  const ws = taskDb.workspaceRoot();
   let importResult = null;
   let journalResult = null;
   if (hasFlag(args, '--import-todo')) {

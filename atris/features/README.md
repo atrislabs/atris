@@ -8,7 +8,7 @@ This directory contains feature documentation for the Atris project.
 
 Each line says what the feature decided and when to open its folder. A folder holds `idea.md` for why, `build.md` for how and `validate.md` for the proof.
 
-- Campaigns are long goals worked by missions until a judge that fails today passes. The design is settled and not built. Open [campaign](campaign/idea.md) before you build or change campaign work.
+- Campaigns are long goals worked by missions until a judge that fails today passes. It is built: `atris campaign`. Open [campaign](campaign/idea.md) before you build or change campaign work.
 - An agent cannot pass a tick with a check that proves nothing. A task's verify must be a rubric that fails before the work. Open [verify-falsifiability](verify-falsifiability/idea.md) when you touch how a task is verified.
 - The validator reads every plan fresh and signs off before anything runs. Open [plan-review-by-validator](plan-review-by-validator/idea.md) when you change the plan to do handoff.
 - An overnight runner that survives a bad tick and reports what it did. Open [spaceship](spaceship/idea.md) when you build long unattended runs.

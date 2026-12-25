@@ -1379,7 +1379,7 @@ function cmdAutoAcceptCertified(args) {
 
   const taskDb = getTaskDb();
   const db = taskDb.open();
-  const { projection, outPath } = writeDefaultProjection(taskDb, db);
+  const { projection } = writeDefaultProjection(taskDb, db);
   const queue = taskReviewQueue(projection, ['--limit', String(max)]);
   const pendingReview = (projection.tasks || [])
     .filter((t) => t && t.status === 'review' && t.review && t.review.approval_status === 'pending');
@@ -1486,7 +1486,7 @@ function cmdAutoAcceptCertified(args) {
     });
   }
 
-  const { projection: finalProjection, outPath: finalPath } = writeDefaultProjection(taskDb, db);
+  const { outPath: finalPath } = writeDefaultProjection(taskDb, db);
   const summary = {
     certified: certifiedTotal,
     scanned: pool.length,
