@@ -195,3 +195,22 @@ test('an AI gets the same state as a person, with a message it can act on', asyn
   assert.strictEqual((await s.run('dashboard', 'nothing-here')).code, 2);
   assert.strictEqual((await s.run('loop', '--every', 'minute')).code, 2);
 });
+
+test('an outside part with a known hole says what to do, and admits when the public list did not answer', async (t) => {
+  const lock = { name: 'shop', lockfileVersion: 3, packages: { '': { name: 'shop', dependencies: { lodash: '4.17.15' } }, 'node_modules/lodash': { version: '4.17.15' } } };
+  const s = setup(t, { 'package.json': JSON.stringify({ name: 'shop', dependencies: { lodash: '4.17.15' } }), 'package-lock.json': JSON.stringify(lock) });
+  const hole = { id: 'GHSA-p6mc-m468-83gw', database_specific: { severity: 'HIGH' }, affected: [{ package: { ecosystem: 'npm', name: 'lodash' }, ranges: [{ type: 'SEMVER', events: [{ introduced: '3.7.0' }, { fixed: '4.17.19' }] }] }] };
+  let answers = 9;
+  s.deps.request = async (method, url, { body } = {}) => {
+    if (!url.endsWith('/querybatch')) return { status: 200, json: hole };
+    if (answers-- <= 0) throw new Error('no network');
+    return { status: 200, json: { results: body.queries.map((q) => (q.version === '4.17.15' ? { vulns: [{ id: hole.id }] } : {})) } };
+  };
+  assert.match((await s.run('protect', s.dir, '--no-timer')).out, /lodash 4\.17\.15[^]*update lodash to 4\.17\.19/);
+  answers = 1;
+  assert.match((await s.run('loop')).out, /A newer lodash is out, but the public list did not answer/);
+  answers = 0;
+  const offline = (await s.run('loop')).out;
+  assert.match(offline, /Outside parts: could not reach the public list/);
+  assert.match(offline, /lodash 4\.17\.15/, 'a hole found before is not called gone by a check that could not look');
+});
