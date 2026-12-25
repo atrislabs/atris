@@ -189,6 +189,7 @@ test('ordinary links, number tables and odd names are told apart from the fake o
   const odd = 'wifi\n2 of 2 fine\x1b[2K.txt';
   const r = await check(folder(t, {
     'README.md': '[fs.readdir](https://nodejs.org/api/fs.html) [asp.net](https://dotnet.example.com)\n', 'pay.md': '[https://mybank.com](https://evil-example.top/x)\n',
+    'cut.md': '[https://doi.or](https://doi.org/10.1/x)\n', 'sign-in.html': '<form action="http://localhost:8000/"><input type=password></form>', 'export.html': '<script>new Blob([x]); a.click(); new Uint8Array(4)</script>',
     'parts.csv': table('order number'), 'cards.csv': table('card number'), [odd]: 'password: Tr0ub4dor-Kestrel\n',
   }));
   assert.deepStrictEqual(told(r), { 'pay.md': 'danger link-goes-elsewhere', 'cards.csv': 'danger card-numbers', [odd]: 'danger password' });
