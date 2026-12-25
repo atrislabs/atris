@@ -392,6 +392,10 @@ test('wiki-miner wake builds wiki graph and wiki graph queries read it', () => {
     assert.ok(heuristicGraph.relationships.some((relationship) => (
       relationship.from === 'Security Readiness' && relationship.to === 'Electron'
     )));
+
+    for (let i = 10; i < 22; i += 1) fs.writeFileSync(path.join(dir, 'atris', 'wiki', `p${i}.md`), `# Topic ${i}\n`);
+    for (let i = 0; i < 2; i += 1) runCli(['member', 'wake', 'wiki-miner', '--execute', '--json'], { cwd: dir });
+    assert.match(fs.readFileSync(path.join(dir, 'atris', 'wiki', '.graph.json'), 'utf8'), /"Topic 21"/, 'pages past the first ten are read too');
   } finally {
     cleanupTempDir(dir);
   }

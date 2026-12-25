@@ -5384,8 +5384,12 @@ function mergeWikiGraph(graph, extraction, sourcePath) {
 async function runWikiMinerWake(name, paths, { execute = false } = {}) {
   const mode = execute ? 'execute' : 'dry_run';
   const root = process.cwd();
-  const pages = listWikiMarkdownPages(root, 10);
   let graph = readWikiGraph(root);
+  // Ten pages a run, the longest unread first, so a big wiki is read through.
+  const minedAt = { ...graph.pages_mined_at };
+  const lastMined = (page) => minedAt[path.relative(root, page)] || '';
+  const pages = listWikiMarkdownPages(root, Infinity)
+    .sort((a, b) => lastMined(a).localeCompare(lastMined(b))).slice(0, 10);
   const causalPatterns = readCausalPatterns(root);
   graph.causal_patterns = causalPatterns;
   const pageReceipts = [];
@@ -5429,6 +5433,8 @@ async function runWikiMinerWake(name, paths, { execute = false } = {}) {
   const graphPath = wikiMinerGraphPath(root);
   if (execute) {
     graph.causal_patterns = causalPatterns;
+    for (const page of pages) minedAt[path.relative(root, page)] = graph.updated_at;
+    graph.pages_mined_at = minedAt;
     fs.mkdirSync(path.dirname(graphPath), { recursive: true });
     fs.writeFileSync(graphPath, JSON.stringify(graph, null, 2) + '\n', 'utf8');
   }
