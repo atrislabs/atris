@@ -2360,6 +2360,14 @@ const KEY_SAMPLES = [
   { rule: 'npm-token', start: 'npm_', key: ['npm', KEY_BODY].join('_'), inWords: true },
   { rule: 'sendgrid-key', start: 'SG.', key: ['SG', KEY_BODY.slice(0, 22), (KEY_BODY + KEY_BODY).slice(0, 43)].join('.'), inWords: true },
   { rule: 'jwt', start: 'eyJ', key: FAKE.jwt, inWords: true },
+  { rule: 'gitlab-token', start: 'glpat-', key: ['glpat', KEY_BODY.slice(0, 20)].join('-') },
+  { rule: 'huggingface-token', start: 'hf_', key: ['hf', KEY_BODY.slice(0, 34)].join('_'), inWords: true },
+  { rule: 'render-key', start: 'rnd_', key: ['rnd', KEY_BODY.slice(0, 28)].join('_'), inWords: true },
+  { rule: 'google-client-secret', start: 'GOCSPX-', key: ['GOCSPX', KEY_BODY.slice(0, 28)].join('-') },
+  { rule: 'telegram-bot-token', start: '7310482956:AA', key: ['7310482956', `AA${KEY_BODY.slice(0, 33)}`].join(':'), inWords: true },
+  ...['dop', 'doo', 'dor'].map((kind) => ({ rule: 'digitalocean-token', start: `${kind}_v1_`, key: [kind, 'v1', '7c1f09be4a83d265'.repeat(4)].join('_') })),
+  ...['shpat', 'shpss', 'shpca', 'shppa'].map((kind) => ({ rule: 'shopify-token', start: `${kind}_`, key: [kind, '7c1f09be4a83d265'.repeat(2)].join('_') })),
+  ...['sk', 'pk', 'ak'].map((kind) => ({ rule: 'atris-key', start: `atris_${kind}_`, key: ['atris', kind, KEY_BODY.slice(0, 34)].join('_') })),
   // the client secret scrub finds: it is not one of the scan's rules
   { rule: 'client-secret', start: 'atcs_', key: FAKE.client },
 ];
@@ -2432,6 +2440,7 @@ test('ordinary words at the end of a field are left alone, and so is a link', ()
     'Rename the worker_atcs', 'The whatcs ok', 'Use GitHub', 'Fix the sk', 'Fix the ghp', 'Say xoxo', 'Check the eyes',
     'Fix github_pat', 'Rotate all keys', 'Read the SG', 'Ship it', 'Rating: 7',
     'Fix SurveyJob', 'Read the KeyJar', 'Print npm_config_global', 'Set npm_package_version', 'Clear npm_lifecycle_event',
+    'Call hf_hub_download', 'Use the shelf_life', 'Set rnd_seed_value', 'Call 4155550123:Anna',
   ];
   for (const text of ordinary) assert.equal(redacted(text), text);
   // a start with a short body is not hidden anywhere but at the end of a field

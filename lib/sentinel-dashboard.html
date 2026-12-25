@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sentinel</title>
+<style nonce="__NONCE__">
+/* One colour says: do something here. Green says: looked at and in order. The rest is ink on paper. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f6f6f6, #111111);
+  --card: light-dark(#ffffff, #1a1a1a);
+  --wash: light-dark(#f0f0f0, #262626);
+  --line: light-dark(#e8e8e8, #2c2c2c);
+  --edge: light-dark(#cfcfcf, #4a4a4a);
+  --ink: light-dark(#222222, #ededed);
+  --ink-2: light-dark(#626262, #a8a8a8);
+  --rest: light-dark(#c4c4c4, #5c5c5c);
+  --act: light-dark(#c8410e, #f0743e);
+  --act-ink: light-dark(#b0380a, #ff9c70);
+  --act-wash: light-dark(#fdebe2, #3a2419);
+  --act-soft: light-dark(#e8a88b, #8a4a2b);
+  --on-act: light-dark(#ffffff, #1c0d06);
+  --good: light-dark(#2f8a5b, #2aa58a);
+  --off: light-dark(#8f8f8f, #757575);
+}
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; background: none; border: 0; padding: 0; text-align: left; }
+ul, dl { list-style: none; padding: 0; }
+b, h1, h2 { font-weight: 600; }
+h1 { font-size: 34px; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 17px; line-height: 1.4; }
+svg { flex: none; }
+.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.gone { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 8px; }
+[tabindex="-1"]:focus { outline: none; }
+
+/* ---- the frame: a steady menu and one page */
+.app { display: grid; grid-template-columns: 244px minmax(0, 1fr); min-height: 100vh; }
+.side { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; height: 100vh; overflow-y: auto; padding: 28px 14px; background: var(--card); border-right: 1px solid var(--line); }
+.brand { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 12px 24px; font-weight: 600; font-size: 17px; }
+.brand .i { width: 23px; height: 23px; }
+.nav button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; color: var(--ink-2); font-weight: 500; font-size: 15px; }
+.nav button:hover, .nav [aria-current] { color: var(--ink); }
+.nav [aria-current="page"] { background: var(--wash); }
+.nav .n { margin-left: auto; color: var(--act-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav .sub button { padding-left: 44px; font-weight: 400; }
+.nav .name { font-weight: inherit; }
+.nav .sub .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page { width: 100%; max-width: 1140px; margin: 0 auto; padding: 36px 36px 64px; }
+
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 26px; }
+.head > div { min-width: 0; }
+.crumb { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -14px 0 -4px -4px; color: var(--ink-2); font-size: 15px; }
+.crumb:hover { color: var(--ink); }
+.crumb .i { width: 18px; height: 18px; }
+.head .sub { margin-top: 8px; color: var(--ink-2); }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 10px; font-size: 15px; }
+.facts div { display: flex; gap: 8px; min-width: 0; }
+.facts dt { color: var(--ink-2); white-space: nowrap; }
+.facts dd { overflow-wrap: anywhere; }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 10px; font-size: 15px; font-weight: 500; white-space: nowrap; text-align: center; background: var(--card); }
+.btn:hover { border-color: var(--ink); }
+.btn:active { background: var(--wash); }
+.btn.act { border-color: transparent; background: var(--act); color: var(--on-act); font-weight: 600; }
+.btn.act:hover { background: color-mix(in oklab, var(--act), var(--ink) 14%); }
+[aria-busy="true"] { opacity: .55; pointer-events: none; }
+.link { min-width: 44px; min-height: 44px; margin: -10px 0; color: var(--ink-2); font-size: 15px; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.link:hover { color: var(--ink); text-decoration-color: currentColor; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.card > p + .acts { margin-top: 16px; }
+
+/* ---- cards. What belongs together lies on one of them. */
+.home { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; }
+.home > * { grid-column: span 12; }
+.home > .todo { grid-column: 1 / 9; grid-row: 1; }
+.home > .beside { grid-column: 9 / 13; grid-row: 1; display: flex; flex-direction: column; gap: 20px; }
+.home > .todo:only-child, .home > .todo.wide { grid-column: span 12; }
+.home > .w7 { grid-column: span 7; }
+.home > .w5 { grid-column: span 5; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px 24px; min-width: 0; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.top .read { color: var(--ink-2); font-size: 15px; white-space: nowrap; }
+.top b { color: var(--ink); }
+.top .link { text-align: right; }
+.dim { color: var(--ink-2); }
+
+/* What to do: the first problem large, the next ones below it, each with its button. */
+.lead { display: flex; align-items: center; gap: 24px; }
+.lead > div { flex: 1; min-width: 0; }
+.lead .draw { order: 1; }
+.first { font-size: 24px; line-height: 1.32; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.first + p { margin-top: 8px; color: var(--ink-2); max-width: 46ch; }
+.lead .acts { margin-top: 20px; }
+.hint { margin-top: 10px; color: var(--ink-2); font-size: 14px; }
+.next { margin-top: 26px; }
+.next h2 { padding-bottom: 6px; }
+.next li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); font-size: 15px; }
+.next .i { color: var(--ink-2); }
+.next p { overflow-wrap: anywhere; }
+.next small { display: block; color: var(--ink-2); font-size: 14px; }
+.next .btn { min-width: 188px; }
+.next + .link { margin: 4px 0 -10px; }
+.draw { width: 176px; height: 176px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.draw .paper { fill: var(--card); }
+.draw .soft { stroke: var(--rest); }
+.draw .hot { fill: var(--act-wash); stroke: var(--act); }
+.draw text { fill: var(--ink); stroke: none; font-size: 17px; font-weight: 700; text-anchor: middle; }
+.draw text.hot { fill: var(--act-ink); stroke: none; }
+.draw.fine { stroke: var(--good); stroke-width: 2.5; }
+
+/* one bar for each kind of problem */
+.kinds li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 7px 12px; align-items: center; min-height: 58px; padding: 8px 0; font-size: 15px; position: relative; align-content: center; }
+.kinds .i { color: var(--ink-2); }
+.kinds .n { font-variant-numeric: tabular-nums; }
+.kinds button::after { content: ""; position: absolute; inset: 0; }
+.kinds li:hover button { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+.bar { grid-column: 2 / 4; display: flex; gap: 2px; height: 10px; }
+.kinds + .key b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.bar i { min-width: 6px; background: var(--rest); }
+.bar i:last-child { border-radius: 0 4px 4px 0; }
+.bar .now { background: var(--act); }
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--ink-2); font-size: 14px; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key i { width: 10px; height: 10px; border-radius: 3px; background: var(--rest); }
+.key .now { background: var(--act); }
+
+/* one bar for each day */
+.chart { display: flex; flex-direction: column; }
+.days { display: flex; flex: 1; min-height: 96px; margin-top: 10px; border-bottom: 1px solid var(--edge); }
+.days div { flex: 1; display: flex; align-items: flex-end; justify-content: center; padding: 0 2px; }
+.days i { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--act-soft); }
+.days div:hover i, .days .last i { background: var(--act); }
+.days .none i { height: 2px; background: var(--good); border-radius: 0; }
+.ends { display: flex; justify-content: space-between; margin-top: 6px; color: var(--ink-2); font-size: 14px; }
+.told { margin-top: 14px; border-top: 1px solid var(--line); font-size: 15px; }
+.told div { display: flex; gap: 14px; padding-top: 9px; }
+.told dt { flex: 0 0 98px; color: var(--ink-2); white-space: nowrap; }
+
+/* ---- tables */
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; font-weight: 400; padding: 13px 20px 13px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+thead th { padding-top: 0; padding-bottom: 9px; border: 0; color: var(--ink-2); font-size: 14px; white-space: nowrap; }
+th:last-child, td:last-child { padding-right: 0; }
+.end { width: 1%; }
+.go { cursor: pointer; }
+.go:hover .name, .go:hover .says { text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 4px; }
+td.num, .num { color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.name { font-weight: 600; overflow-wrap: anywhere; }
+.state { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; white-space: nowrap; }
+.state .i { width: 18px; height: 18px; color: var(--ink-2); }
+.bad.state { font-weight: 600; }
+.key .state { font-weight: 400; }
+.state.bad .i, .lines .bad .i { color: var(--act); }
+.state.good .i, .lines .good .i { color: var(--good); }
+.mark { width: 92px; color: var(--ink-2); }
+.dots { display: inline-flex; gap: 3px; margin-right: 11px; vertical-align: -1px; }
+.dots i { width: 13px; height: 13px; border-radius: 3px; background: var(--rest); }
+.dots .now { background: var(--act); }
+td small { display: block; color: var(--ink-2); font-size: 14px; }
+tbody th { min-width: 8em; } /* a folder's name never breaks letter by letter */
+.chev { display: block; width: 18px; height: 18px; color: var(--ink-2); transition: transform .16s ease-out; }
+
+/* problems, the ones to fix now first */
+.kind th { padding: 34px 0 10px; border-top: 0; font-size: 17px; }
+thead + tbody .kind th { padding-top: 12px; }
+.kind th > span { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.kind .i { color: var(--ink-2); }
+.kind .n { color: var(--ink-2); font-weight: 400; }
+.in { width: 1%; min-width: 132px; }
+.sort { width: 1%; white-space: nowrap; color: var(--ink-2); }
+.sort .i { width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; }
+.says { line-height: 1.45; font-size: 16px; }
+.what p { color: var(--ink-2); }
+.do { width: 1%; }
+.do .btn { width: 100%; }
+.is .chev { transform: rotate(180deg); }
+.more td { border-top: 0; padding: 0 0 22px; }
+.pairs { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 9px 20px; max-width: 780px; margin-bottom: 18px; }
+.pairs ol { margin: 0; padding-left: 20px; }
+.pairs dt { color: var(--ink-2); }
+
+/* lists of short lines */
+.lines li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 12px; padding: 11px 0; font-size: 15px; }
+.lines li + li, .set li + li { border-top: 1px solid var(--line); }
+.card > .lines:first-child li:first-child, .card > .big li:first-child { padding-top: 0; }
+.lines .i { margin-top: 1px; color: var(--ink-2); }
+.lines p, .lines div { overflow-wrap: anywhere; }
+.lines .btn { margin: 10px 0 4px; }
+.lines small, .set small { display: block; color: var(--ink-2); font-size: 15px; }
+.set .link { white-space: nowrap; text-align: right; }
+.lines .v { color: var(--ink-2); white-space: nowrap; }
+.review .bad .v { color: var(--act-ink); font-weight: 600; }
+.set li { display: flex; justify-content: space-between; gap: 20px; align-items: center; min-height: 58px; padding: 6px 0; font-size: 15px; }
+.set.big li { padding: 16px 0; min-height: 0; }
+.set.big div { max-width: 64ch; }
+.switch { flex: none; position: relative; width: 48px; height: 44px; }
+.switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--off); transition: background .16s ease-out; }
+.switch::after { content: ""; position: absolute; left: 5px; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff; transition: transform .16s ease-out; }
+.switch[aria-checked="true"]::before { background: var(--good); }
+.switch[aria-checked="true"]::after { transform: translateX(18px); }
+
+/* the network: you in the middle, a broken line to who is not confirmed */
+.web { display: block; width: 100%; max-width: 400px; margin: 0 auto; }
+.web line { stroke: var(--edge); stroke-width: 1.5; }
+.web circle { fill: var(--card); stroke: var(--rest); stroke-width: 2; }
+.web .bad circle { stroke: var(--act); }
+.web .good circle { stroke: var(--good); }
+.web .me circle { fill: var(--ink); stroke: var(--ink); }
+.web .no { stroke-dasharray: 4 5; }
+.web text { fill: var(--ink); font-size: 15px; font-weight: 600; text-anchor: middle; paint-order: stroke; stroke: var(--card); stroke-width: 6px; stroke-linejoin: round; }
+.web .w { fill: var(--ink-2); font-weight: 400; }
+.web .i { color: var(--ink-2); }
+.web .bad .i { color: var(--act); }
+.web .me .i { color: var(--bg); }
+
+.lines p + p, .card > h2 + p { color: var(--ink-2); font-size: 15px; }
+.card > h2 + p { margin: 2px 0 12px; }
+.side .sees { margin-top: auto; padding: 24px 12px 0; color: var(--ink-2); font-size: 14px; }
+.foot .sees { display: none; }
+.foot { margin-top: 32px; color: var(--ink-2); font-size: 14px; max-width: 90ch; }
+.when h2 { padding: 26px 0 4px; }
+.when h2:first-child { padding-top: 0; }
+
+#said { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); z-index: 9; display: flex; align-items: center; gap: 18px; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 13px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 15px; visibility: hidden; opacity: 0; transition: opacity .16s ease-out, transform .16s ease-out, visibility 0s .16s; }
+#said.on { visibility: visible; opacity: 1; transform: translate(-50%, 0); transition: opacity .16s ease-out, transform .16s ease-out; }
+#said button { min-height: 44px; margin: -11px 0; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---- tablet and phone: the menu is where the thumb is */
+@media (max-width: 1000px) {
+  .app { display: block; }
+  .side { position: static; display: block; height: auto; padding: 14px 20px; border: 0; border-bottom: 1px solid var(--line); }
+  .brand { padding: 0; }
+  .nav { position: fixed; z-index: 8; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line); padding: 5px 8px calc(5px + env(safe-area-inset-bottom)); }
+  .nav > ul { display: flex; max-width: 560px; margin: 0 auto; }
+  .nav > ul > li { flex: 1; min-width: 0; }
+  .nav .sub, .nav .late { display: none; }
+  .nav button { position: relative; flex-direction: column; justify-content: center; gap: 1px; min-height: 54px; padding: 0; font-size: 14px; }
+  .nav [aria-current="page"] { background: none; font-weight: 600; }
+  .nav .n { position: absolute; top: 2px; left: calc(50% + 7px); min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; background: var(--act); color: var(--on-act); font-size: 13px; line-height: 19px; text-align: center; }
+  .page { padding: 24px 20px 120px; }
+  .home > .todo { grid-column: span 12; }
+  .home > .beside { grid-column: span 12; grid-row: auto; flex-direction: row; }
+  .beside > * { flex: 1; }
+  .home > .w7, .home > .w5 { grid-column: span 6; }
+  .side .sees { display: none; }
+  .foot .sees { display: inline; }
+  .sort { display: none; }
+  th, td { padding-right: 14px; }
+  .mark { width: auto; }
+  #said { bottom: calc(80px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 760px) {
+  h1 { font-size: 29px; }
+  .page { padding: 22px 16px 120px; }
+  .side { padding: 14px 16px; }
+  .head { display: block; margin-bottom: 20px; }
+  .head .btn { margin-top: 16px; }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 16px; }
+  .facts div { display: contents; }
+  .home { gap: 14px; }
+  .home > .w7, .home > .w5 { grid-column: span 12; }
+  .home > .beside { flex-direction: column; gap: 14px; }
+  .card { padding: 18px; }
+  .lead, .lead > div { display: block; }
+  .draw { width: 112px; height: 112px; }
+  .lead .draw { float: right; margin: 0 -8px 6px 10px; }
+  .first { font-size: 21px; }
+  .lead .acts { display: grid; clear: both; }
+  .next li { grid-template-columns: 20px minmax(0, 1fr); }
+  .next .btn { grid-column: 1 / 3; margin-top: 10px; }
+  .cards, .cards tbody, .cards tr, .cards th, .cards td { display: block; }
+  .cards thead { position: absolute; clip-path: inset(50%); }
+  .cards th, .cards td { padding: 0; border: 0; }
+  .cards tr { position: relative; padding: 15px 0; border-top: 1px solid var(--line); }
+  .cards thead + tbody tr:first-child { border-top: 0; padding-top: 0; }
+  .cards .name { padding-right: 28px; }
+  .cards td { margin-top: 6px; }
+  .cards [data-l]::before { content: attr(data-l); display: inline-block; width: 88px; color: var(--ink-2); }
+  .cards .mark { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; width: auto; margin: 6px 16px 0 0; }
+  .cards .mark::before { width: auto; color: inherit; }
+  .cards .mark:empty { display: none; }
+  .cards .end { position: absolute; right: 0; top: 9px; width: auto; }
+  .cards tr:last-child { padding-bottom: 0; }
+  .cards .kind { padding: 26px 0 12px; border: 0; }
+  .cards thead + tbody .kind { padding-top: 0; }
+  .cards .what { padding-right: 28px; }
+  .cards .in, .cards .sort { display: inline-block; width: auto; min-width: 0; margin-right: 16px; }
+  .cards .do { width: auto; margin-top: 12px; }
+  .cards .more { padding: 0 0 18px; border: 0; }
+  .pairs { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .pairs dd { margin-bottom: 10px; }
+  .more .btn { flex: 1 1 100%; }
+  .set.big li { display: block; }
+  .set.big li > .btn { width: 100%; margin-top: 12px; }
+  .set.big li.sw { display: flex; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (forced-colors: active) { .bar i, .days i, .key i, .switch::before { forced-color-adjust: none; } }
+</style>
+</head>
+<body>
+<svg class="gone" aria-hidden="true">
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6z"/><path d="M9 11.800l2.200 2.200 4-4.400"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.500a.500.500 0 0 1-.500.500H15v-6H9v6H4.500a.500.500 0 0 1-.500-.500z"/></symbol>
+  <symbol id="alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4.500M12 17.300v.100"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a1.500 1.500 0 0 1 1.500-1.500H9l2 2.500h8.500A1.500 1.500 0 0 1 21 9.500V17a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17z"/></symbol>
+  <symbol id="people" viewBox="0 0 24 24"><circle cx="12" cy="5.500" r="2.500"/><circle cx="5.500" cy="18" r="2.500"/><circle cx="18.500" cy="18" r="2.500"/><path d="M10.800 7.800l-4 7.900M13.200 7.800l4 7.900M8 18h8"/></symbol>
+  <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></symbol>
+  <symbol id="knobs" viewBox="0 0 24 24"><path d="M4 8h8M17 8h3M4 16h3M12 16h8"/><circle cx="14.500" cy="8" r="2.500"/><circle cx="9.500" cy="16" r="2.500"/></symbol>
+  <symbol id="trap" viewBox="0 0 24 24"><path d="M3.500 6h17v12.500h-17z"/><path d="M4 7l8 6 8-6"/></symbol>
+  <symbol id="secret" viewBox="0 0 24 24"><circle cx="8" cy="15.500" r="4"/><path d="M11 12.500l8.500-8.500M16 7.500l2.500 2.500"/></symbol>
+  <symbol id="app" viewBox="0 0 24 24"><path d="M12 3.500l7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700z"/><path d="M4.500 7.700L12 12l7.500-4.300M12 12v8.500"/></symbol>
+  <symbol id="helper" viewBox="0 0 24 24"><path d="M5 9h14v9.500H5zM12 9V5.500M12 4.500v.100M9.500 13v1.500M14.500 13v1.500M2.500 12.500v3M21.500 12.500v3"/></symbol>
+  <symbol id="yes" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M8.500 12.200l2.400 2.400 4.600-5"/></symbol>
+  <symbol id="gap" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500" stroke-dasharray="3 3.700"/></symbol>
+  <symbol id="look" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path d="M12 8v4.500M12 15.800v.100"/></symbol>
+  <symbol id="computer" viewBox="0 0 24 24"><path d="M5 5.500h14v10H5zM2.500 18.500h19"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M3.500 5h17v4h-17zM5 9v10h14V9M10 12.500h4"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M6 9.500l6 6 6-6"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><path d="M9.500 6l6 6-6 6"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><path d="M14.500 6l-6 6 6 6"/></symbol>
+</svg>
+<div class="app">
+  <div class="side">
+    <p class="brand"><svg class="i" aria-hidden="true"><use href="#shield"/></svg>Sentinel</p>
+    <nav class="nav" id="nav" aria-label="Pages"></nav>
+    <p class="sees"></p>
+  </div>
+  <main class="page" id="page" tabindex="-1"></main>
+</div>
+<div id="said" role="status"></div>
+<script type="application/json" id="data" nonce="__NONCE__">__DATA__</script>
+<script nonce="__NONCE__">
+'use strict';
+let data = JSON.parse(document.getElementById('data').textContent);
+let at = 'home'; // the page shown: home, problems, folders, folders/<id>, network, history or settings
+const open = new Set(); // the problems with their details open
+const $ = (id) => document.getElementById(id);
+const count = (n, w) => `${n.toLocaleString('en')} ${w}${n === 1 ? '' : 's'}`;
+const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1) + (/[.!?]$/.test(s) ? '' : '.');
+
+// Every word goes in as text. File names come from strangers.
+function fill(n, props, kids) {
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'on') n.addEventListener('click', v); else if (k === 'text') n.textContent = v; else if (k === 'size') n.style.setProperty(...v); else n.setAttribute(k, v);
+  }
+  n.append(...kids.flat(3).filter((x) => x || x === 0));
+  return n;
+}
+const el = (tag, props, ...kids) => fill(document.createElement(tag), props, kids);
+const draw = (tag, props, ...kids) => fill(document.createElementNS('http://www.w3.org/2000/svg', tag), props, kids);
+const icon = (name, more = '') => draw('svg', { class: `i ${more}`, 'aria-hidden': 'true' }, draw('use', { href: `#${name}` }));
+
+function ago(iso) {
+  if (!iso) return 'never';
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < -5) return 'date in the future';
+  if (m < 1) return 'just now';
+  if (m < 60) return `${count(m, 'minute')} ago`;
+  if (m < 1440) return `${count(Math.round(m / 60), 'hour')} ago`;
+  return `${count(Math.round(m / 1440), 'day')} ago`;
+}
+function day(iso) {
+  const [a, b] = [new Date(iso), new Date()].map((d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()));
+  const n = Math.round((b - a) / 86400000);
+  return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : a.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
+}
+
+// ---------------------------------------------------------------- talking to Sentinel
+
+let quiet;
+function tell(text, undo) {
+  $('said').replaceChildren(el('span', { text }), ...(undo ? [el('button', { type: 'button', text: 'Undo', on: undo })] : []));
+  $('said').classList.add('on');
+  clearTimeout(quiet);
+  quiet = setTimeout(() => $('said').classList.remove('on'), undo ? 10000 : 6000);
+}
+// Sends one press of a button, or asks how things are. Either way the new
+// state of the page comes back, with error set when the button did not work.
+let send = async (what, body) => (await fetch(`${data.live}/${what}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+async function get(what, body) {
+  try {
+    const { error, ...now } = await send(what, body);
+    if (now.title) data = now;
+    show();
+    if (error) tell(sentence(error));
+    return !error;
+  } catch { tell('Sentinel was closed. Open it again to use the buttons.'); return false; }
+}
+// say: what to tell the person, or a function that reads it from the new
+// state, so the page never says on when it is off. undo: makes the way back.
+async function act(b, what, body, say, undo) {
+  if (b.getAttribute('aria-busy') === 'true') return;
+  b.setAttribute('aria-busy', 'true');
+  if (await get(what, body) && say) tell(typeof say === 'function' ? say() : say, undo && undo());
+  b.removeAttribute('aria-busy');
+}
+async function copy(text, say) {
+  let done = true;
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = el('textarea', { class: 'gone' });
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    done = document.execCommand('copy');
+    t.remove();
+  }
+  tell(done ? say : 'This browser does not let a page copy. Open Sentinel in another one.');
+  return done;
+}
+const button = (k, text, on, kind = '') => el('button', { class: `btn ${kind}`, type: 'button', 'data-k': k, on, text });
+const link = (text, to) => el('button', { class: 'link', type: 'button', 'data-k': `to ${to}`, on: () => go(to), text });
+
+// Reads the folders again, one after the other, and says which one it is at.
+let checking = '';
+async function check(ids) {
+  let good = true;
+  for (const id of ids) {
+    checking = ids.length > 1 ? `Checking ${ids.indexOf(id) + 1} of ${ids.length}` : 'Checking';
+    show();
+    good = await get('check', { id }) && good;
+  }
+  checking = '';
+  show();
+  if (good) tell(`Checked. ${data.title}.`);
+}
+function checkButton(text, ids = data.folders.map((p) => p.id), kind = '') {
+  const b = button('check', checking || text, () => check(ids), kind);
+  if (checking) b.setAttribute('aria-busy', 'true');
+  return b;
+}
+
+// ---------------------------------------------------------------- one problem
+
+const theAsk = (f, b) => copy(f.ask, 'Copied. Send it to someone you trust, or paste it into your AI.').then((done) => done && act(b, 'asked', { id: f.project, finding: f.id }));
+const moveAway = (f, b) => act(b, 'aside', { id: f.project, finding: f.id }, 'Moved to a safe place. It can do no harm there.', () => { const slot = (data.moved[0] || {}).id; return (e) => act(e.currentTarget, 'back', { slot }, 'Put back where it was.'); });
+const details = (f) => { open.add(f.id); go('problems', `row ${f.id}`); };
+const mainButton = (f, kind) => (f.aside ? button(`do ${f.id}`, 'Move to a safe place', (e) => moveAway(f, e.currentTarget), kind) : button(`do ${f.id}`, 'Show me how', () => details(f), kind));
+const called = (f) => [f.name && el('b', { text: f.name }), f.says];
+const asked = (f) => f.asked && `You asked for help ${ago(f.asked)}.`;
+
+function more(f) {
+  const ids = { id: f.project, finding: f.id };
+  const steps = f.fix.split(/(?<=[.!?]) /).filter(Boolean);
+  const pairs = [['What to do', steps.length > 1 ? el('ol', null, steps.map((t) => el('li', { text: t }))) : f.fix], ['Already opened it?', f.late], ['What was seen', f.saw], ['Also', f.also.join(' ')], ['Where', `${f.place || f.folder}${f.line ? `, line ${f.line}` : ''}`]];
+  return [
+    el('dl', { class: 'pairs' }, pairs.filter(([, v]) => v).map(([k, v]) => [el('dt', { text: k }), el('dd', null, v)])),
+    el('div', { class: 'acts' },
+      !f.urgent && f.aside && mainButton(f),
+      button(`ask ${f.id}`, 'Ask for help', (e) => theAsk(f, e.currentTarget)),
+      f.place && button(`show ${f.id}`, 'Show the file', (e) => act(e.currentTarget, 'show', ids)),
+      button(`fine ${f.id}`, 'This is fine', (e) => act(e.currentTarget, 'fine', { ...ids, fine: true }, 'Marked as fine.', () => (x) => act(x.currentTarget, 'fine', { ...ids, fine: false }, 'Back on the list.')))),
+  ];
+}
+
+// ---------------------------------------------------------------- tables
+
+// On a phone every row is a small card. The roles keep it a table for a
+// screen reader then.
+const cell = (tag, role, props, kids) => el(tag, { role, ...props }, kids);
+const row = (props, cells) => el('tr', { role: 'row', ...props }, cells);
+const table = (heads, ...parts) => el('table', { class: 'cards', role: 'table' }, el('thead', { role: 'rowgroup' }, row(null, heads.map((h) => cell('th', 'columnheader', { scope: 'col' }, h)))), parts);
+// A click anywhere in a row does what the button in its first cell does.
+const pressRow = (fn) => (e) => { if (!e.target.closest('button') && !String(getSelection())) fn(); };
+
+// The first 20 rows, then the rest on request.
+const all = new Set();
+const some = (k, list, wrap) => [
+  (all.has(k) ? list : list.slice(0, 20)).map(wrap),
+  list.length > 20 && !all.has(k) && el('button', { class: 'link', type: 'button', 'data-k': `all ${k}`, on: () => { all.add(k); show(); }, text: `Show ${list.length - 20} more` }),
+];
+
+// What to fix comes first, the worst on top. What is worth a look, what was
+// moved away and what the person called fine come after it. id: only those of
+// this folder.
+const KIND = (f) => data.kinds.find((k) => k.id === f.kind);
+function problemTable(id) {
+  const mine = (x) => !id || x.project === id;
+  const list = data.problems.filter(mine);
+  const wide = id ? 5 : 6;
+  const line = (x, what, when, doing, end, props) => row(props, [cell('th', 'rowheader', { scope: 'row', class: 'what' }, what), cell('td', 'cell', { class: 'sort' }, x.kind && [icon(x.kind), el('span', { text: KIND(x).short })]), !id && cell('td', 'cell', { class: 'in' }, x.folder), cell('td', 'cell', { class: 'in num' }, when), cell('td', 'cell', { class: 'do' }, doing), cell('td', 'cell', { class: 'end' }, end)]);
+  const problem = (f, i) => {
+    const turn = () => { if (!open.delete(f.id)) open.add(f.id); show(); };
+    const is = open.has(f.id);
+    return [
+      line(f, [el('button', { class: 'says', type: 'button', 'data-k': `row ${f.id}`, 'aria-expanded': String(is), on: turn }, called(f)), el('p', { text: asked(f) || f.risk })], f.since && day(f.since), f.urgent && !(is && !f.aside) && mainButton(f, i ? '' : 'act'), icon('down', 'chev'), { class: `go ${is ? 'is' : ''}`, on: pressRow(turn) }),
+      is && row({ class: 'more' }, cell('td', 'cell', { colspan: wide }, more(f))),
+    ];
+  };
+  const moved = (x) => line(x, [el('b', { text: x.name })], day(x.at), button(`back ${x.id}`, 'Put it back', (e) => act(e.currentTarget, 'back', { slot: x.id }, 'Put back where it was.')));
+  const fine = (x) => line(x, called(x), '', button(`undo ${x.id}`, 'Undo', (e) => act(e.currentTarget, 'fine', { id: x.project, finding: x.id, fine: false }, 'Back on the list.')));
+  const groups = [
+    ['alert', 'Fix now', list.filter((f) => f.urgent), problem],
+    ['look', 'Worth a look', list.filter((f) => !f.urgent), problem],
+    ['box', 'In the safe place', data.moved.filter(mine), moved],
+    ['yes', 'Marked as fine', data.folders.flatMap((p) => p.fine.map((f) => ({ ...f, project: p.id, folder: p.name }))).filter(mine), fine],
+  ].filter(([, , rows]) => rows.length);
+  return groups.length > 0 && el('section', { class: 'card' }, table(['Problem', 'Kind', !id && 'Folder', 'Found', el('span', { class: 'gone', text: 'What to do' }), ''].filter((h) => h !== false), groups.map(([pic, name, rows, one]) => {
+    const [shown, rest] = some(`${pic} ${id || ''}`, rows, one);
+    return el('tbody', { role: 'rowgroup' }, row({ class: 'kind' }, cell('th', 'rowheader', { scope: 'rowgroup', colspan: wide, tabindex: -1, 'data-k': `group ${pic}` }, el('span', null, icon(pic), name, el('span', { class: 'n', text: rows.length })))), shown, rest && row(null, cell('td', 'cell', { colspan: wide }, rest)));
+  })));
+}
+
+const FOUND_IN = { bad: ['bad', 'alert', 'To fix'], look: ['', 'look', 'Worth a look'], ok: ['good', 'yes', 'Nothing found'], gap: ['', 'gap', 'Not checked'] };
+const howIs = (p) => ({ needs: 'bad', good: p.look ? 'look' : 'ok' }[p.state] || 'gap');
+const stateOf = (p) => el('span', { class: `state ${FOUND_IN[howIs(p)][0]}` }, icon(FOUND_IN[howIs(p)][1]), p.word);
+const markOf = (state) => el('span', { class: `state ${FOUND_IN[state][0]}` }, icon(FOUND_IN[state][1]), el('span', { class: 'gone', text: FOUND_IN[state][2] }));
+const readOf = (p) => `${p.read.toLocaleString('en')} of ${p.files.toLocaleString('en')}`;
+
+// One row for each folder, which leads to its page. rest makes the other cells.
+function folderRows(heads, list, rest) {
+  const same = new Set(list.map((p) => ago(p.checked_at))).size < 2; // a column that says the same in every row goes
+  return table(['Folder', ...heads, !same && 'Last check', ''].filter((h) => h !== false), el('tbody', { role: 'rowgroup' }, list.map((p) => row({ class: 'go', on: pressRow(() => go(`folders/${p.id}`)) }, [
+    cell('th', 'rowheader', { scope: 'row' }, el('button', { class: 'name', type: 'button', 'data-k': `folder ${p.id}`, on: () => go(`folders/${p.id}`), text: p.name })),
+    ...rest(p),
+    !same && cell('td', 'cell', { class: 'num', 'data-l': 'Last check' }, ago(p.checked_at)),
+    cell('td', 'cell', { class: 'end' }, icon('right', 'chev')),
+  ]))));
+}
+// Short, for the first page: a block for each problem, and what is missing.
+const folderTable = (list) => folderRows(['Problems', 'Checked'], list, (p) => {
+  const gaps = p.review.filter((r) => r.state === 'gap' && r.id !== 'files').map((r) => r.name.toLowerCase().replace(/\bai\b/g, 'AI'));
+  return [
+    cell('td', 'cell', null, p.now + p.look ? [el('span', { class: 'dots', 'aria-hidden': 'true' }, Array.from({ length: Math.min(12, p.now + p.look) }, (_, i) => el('i', { class: i < p.now ? 'now' : '' }))), p.state === 'needs' ? el('b', { text: p.word }) : p.word] : stateOf(p)),
+    cell('td', 'cell', { 'data-l': 'Checked' }, p.checked_at && [`${readOf(p)} files`, gaps.length > 0 && el('small', { text: `Not checked: ${gaps.join(', ')}` })]),
+  ];
+});
+// The security review of all folders: what came of each part of the check.
+function reviewTable(list) {
+  const parts = [...new Map([...list].sort((a, b) => b.review.length - a.review.length).flatMap((p) => p.review.map((a) => [a.id, a.short])))];
+  const seen = new Set(list.flatMap((p) => p.review.map((a) => a.state)));
+  return [
+    folderRows(['Result', ...parts.map(([, short]) => short)], list, (p) => [
+      cell('td', 'cell', null, stateOf(p)),
+      ...parts.map(([id, short]) => { const a = p.review.find((x) => x.id === id); return cell('td', 'cell', { class: 'mark', 'data-l': short }, a ? markOf(a.state) : '–'); }),
+    ]),
+    el('p', { class: 'key' }, Object.keys(FOUND_IN).filter((k) => seen.has(k)).map((k) => el('span', { class: `state ${FOUND_IN[k][0]}` }, icon(FOUND_IN[k][1]), FOUND_IN[k][2])), list.some((p) => p.review.length < parts.length) && el('span', { text: '–  Not in this folder' })),
+  ];
+}
+
+// ---------------------------------------------------------------- pictures
+
+// The thing itself: what it is, with the part that does harm in the one colour.
+function picture(f) {
+  const ends = f.name.split('.').slice(1).filter((x) => /^[a-z0-9]{2,5}$/i.test(x)).slice(-2).map((x) => x.toUpperCase());
+  const lines = (d) => draw('path', { class: 'soft', d });
+  const sheet = (label) => [draw('path', { class: 'paper', d: 'M34 12h52l26 26v92a5 5 0 0 1-5 5H34a5 5 0 0 1-5-5V17a5 5 0 0 1 5-5z' }), draw('path', { d: 'M86 12v26h26' }), label && draw('text', { x: 58, y: 42, text: label })];
+  if (f.kind === 'app') return [draw('path', { class: 'paper', d: 'M74 16l52 29v58l-52 29-52-29V45z' }), draw('path', { d: 'M22 45l52 29 52-29M74 74v58' }), draw('path', { class: 'hot', d: 'M90 86l22-12.500v24L90 110z' })];
+  if (f.kind === 'helper') return [draw('path', { class: 'paper', d: 'M28 50h92v70H28zM74 50V30M14 76v20M134 76v20' }), draw('circle', { class: 'hot', cx: 74, cy: 23, r: 7 }), draw('path', { d: 'M56 76v10M92 76v10' }), draw('path', { class: 'hot', d: 'M56 98h36v10H56z' })];
+  if (f.kind === 'secret') return [...sheet(ends.pop()), lines('M42 62h20M42 82h20M42 102h20'), draw('path', { class: 'hot', 'stroke-width': 6, d: 'M74 62h.1M84 62h.1M94 62h.1M74 82h.1M84 82h.1M94 82h.1M74 102h.1M84 102h.1M94 102h.1' })];
+  if (/\.(eml|msg|mbox)$/i.test(f.name)) return [draw('path', { class: 'paper', d: 'M20 38h108a5 5 0 0 1 5 5v68a5 5 0 0 1-5 5H20a5 5 0 0 1-5-5V43a5 5 0 0 1 5-5z' }), draw('path', { d: 'M17 41l57 42 57-42' }), draw('path', { class: 'hot', d: 'M126 16l20 35h-40z' }), draw('path', { class: 'hot', 'stroke-width': 3, d: 'M126 29v10M126 45v.1' })];
+  const [first, second] = ends.length > 1 ? ends : [ends[0], ''];
+  return [...sheet(first), lines('M42 60h56M42 74h30'), draw('path', { class: 'hot', d: 'M60 84h74a5 5 0 0 1 5 5v44a5 5 0 0 1-5 5H60a5 5 0 0 1-5-5V89a5 5 0 0 1 5-5zM55 97h84' }), second ? draw('text', { class: 'hot', x: 97, y: 124, text: second }) : draw('path', { class: 'hot', 'stroke-width': 3, d: 'M68 107l8 7-8 7M84 121h16' })];
+}
+const calm = (tone) => draw('svg', { class: `draw ${tone === 'good' ? 'fine' : ''}`, viewBox: '0 0 148 148', 'aria-hidden': 'true' }, tone === 'good'
+  ? draw('path', { d: 'M74 16l46 19v36c0 29-19 52-46 63-27-11-46-34-46-63V35zM54 76l14 14 27-30' })
+  : [draw('path', { class: 'paper', d: 'M44 60V24h48l14 14v22z' }), draw('path', { class: 'soft', d: 'M56 40h26M56 50h38' }), draw('path', { class: 'paper', d: 'M18 46a6 6 0 0 1 6-6h12l10 14h78a6 6 0 0 1 6 6v58a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6z' })]);
+
+// One bar for each kind of problem, the ones worth a look in grey.
+function kindChart() {
+  const most = Math.max(...data.kinds.map((k) => k.now + k.look));
+  const sum = (k) => data.kinds.reduce((n, x) => n + x[k], 0);
+  return card('', 'Problems by kind', null,
+    el('ul', { class: 'kinds' }, data.kinds.map((k) => el('li', null, icon(k.id),
+      el('button', { type: 'button', 'data-k': `to ${k.id}`, on: () => go('problems', `group ${k.now ? 'alert' : 'look'}`), text: k.name }),
+      el('span', { class: 'n', text: k.now + k.look }),
+      el('span', { class: 'bar', 'aria-hidden': 'true', size: ['width', `${((k.now + k.look) / most) * 100}%`] }, k.now > 0 && el('i', { class: 'now', size: ['flex-grow', String(k.now)] }), k.look > 0 && el('i', { size: ['flex-grow', String(k.look)] }))))),
+    el('p', { class: 'key' }, sum('now') > 0 && el('span', null, el('i', { class: 'now' }), 'To fix ', el('b', { text: sum('now') })), sum('look') > 0 && el('span', null, el('i'), 'Worth a look ', el('b', { text: sum('look') }))));
+}
+
+// What happened lately: a bar for each day, and the last days in words.
+function lately() {
+  const list = data.days || [];
+  const top = Math.max(1, ...list.map((d) => d.n));
+  const last = list[list.length - 1];
+  const read = el('span', { class: 'read' });
+  const say = (d) => read.replaceChildren(el('b', { text: d.n }), ` to fix ${d === last ? 'today' : `on ${day(d.at).replace('Yesterday', 'the day before today')}`}`);
+  const bar = (d) => {
+    const b = el('div', { class: `${d === last ? 'last' : ''} ${d.n ? '' : 'none'}` }, el('i', { size: ['height', d.n ? `${(d.n / top) * 100}%` : '2px'] }));
+    b.addEventListener('pointerenter', () => say(d));
+    b.addEventListener('pointerleave', () => say(last));
+    return b;
+  };
+  if (last) say(last);
+  const days = new Map();
+  for (const e of data.changes) { const d = days.get(day(e.at)) || { found: 0, look: 0, solved: 0, note: 0 }; d[e.what] += 1; days.set(day(e.at), d); }
+  const told = [...days].filter(([, d]) => d.found + d.look + d.solved).slice(0, 3);
+  return (last || told.length > 0) && card('chart', last ? `The last ${list.length} days` : 'Latest changes', link('History', 'history'),
+    last && [el('p', null, read),
+      el('div', { class: 'days', role: 'img', 'aria-label': `Problems to fix at the end of each day. ${list.map((d) => `${day(d.at)}: ${d.n}`).join('. ')}` }, list.map(bar)),
+      el('div', { class: 'ends' }, el('span', { text: day(list[0].at) }), el('span', { text: 'Today' }))],
+    told.length > 0 && el('dl', { class: 'told' }, told.map(([k, d]) => el('div', null, el('dt', { text: k }), el('dd', { text: [d.found && count(d.found, 'new problem'), d.look && `${d.look} worth a look`, d.solved && `${d.solved} solved`].filter(Boolean).join(', ') })))));
+}
+
+const MOOD = { needs: ['bad', 'Has problems'], broken: ['bad', 'Do not trust'], silent: ['', 'Not heard from'], unconfirmed: ['', 'Not confirmed'], good: ['good', 'No problems'], part: ['', 'Not fully checked'], unchecked: ['', 'Not checked yet'] };
+function web() {
+  const list = data.network.members.slice(0, 8);
+  const odd = list.length % 2;
+  const spot = (i) => { const a = (2 * Math.PI * i) / list.length - Math.PI / 2 + (odd ? 0 : Math.PI / list.length); return [170 + Math.cos(a) * 112, 172 + Math.sin(a) * 104]; };
+  const small = (pic, x, y, w) => draw('svg', { class: 'i', x: x - w / 2, y: y - w / 2, width: w, height: w }, draw('use', { href: `#${pic}` }));
+  const words = (x, y, a, b) => [draw('text', { x, y, text: a.length > 14 ? `${a.slice(0, 13)}…` : a }), draw('text', { class: 'w', x, y: y + 19, text: b })];
+  return draw('svg', { class: 'web', viewBox: `0 0 340 ${odd ? 300 : 344}`, role: 'img', 'aria-label': `Your network. ${data.network.members.map((m) => `${m.name}: ${MOOD[m.state][1]}`).join('. ')}` },
+    list.map((m, i) => draw('line', { class: m.confirmed ? '' : 'no', x1: 170, y1: 172, x2: spot(i)[0], y2: spot(i)[1] })),
+    draw('g', { class: 'me' }, draw('circle', { cx: 170, cy: 172, r: 30 }), small('shield', 170, 172, 28)), odd && draw('text', { x: 170, y: 223, text: 'This computer' }),
+    list.map((m, i) => { const [x, y] = spot(i); return draw('g', { class: MOOD[m.state][0] }, draw('circle', { class: m.confirmed ? '' : 'no', cx: x, cy: y, r: 23 }), small('computer', x, y, 24), words(x, y < 172 ? y - 52 : y + 44, m.name, MOOD[m.state][1])); }));
+}
+
+// ---------------------------------------------------------------- pages
+
+const facts = (list) => el('dl', { class: 'facts' }, list.map(([k, v]) => el('div', null, el('dt', { text: k }), el('dd', null, v))));
+const head = (title, side, list, up) => el('header', { class: 'head' }, el('div', null, up, el('h1', { text: title }), typeof list === 'string' ? el('p', { class: 'sub', text: list }) : list && facts(list)), side);
+const card = (cls, title, side, ...kids) => el('section', { class: `card ${cls}` }, title && el('div', { class: 'top' }, el('h2', { text: title }), side), kids);
+const nothing = () => el('p', { class: 'dim', text: 'Nothing yet' });
+const FOUND = { found: ['bad', 'alert'], look: ['', 'look'], solved: ['good', 'yes'], note: ['', 'clock'] };
+const change = (e, when, place = true) => el('li', { class: FOUND[e.what][0] }, icon(FOUND[e.what][1]), el('p', null, e.what === 'solved' && 'Solved: ', called(e), place && el('small', { text: e.folder })), el('span', { class: 'v', text: when }));
+const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.on ? '' : now.say}`.trim(); }) });
+
+// One thing to do: what it is, what to know, a drawing and the buttons.
+const lead = (say, know, drawing, ...acts) => el('div', { class: 'lead' }, drawing, el('div', null, el('p', { class: 'first' }, say), el('p', { text: know }), acts));
+// What to do now, the first thing large and the next three below it.
+function todo(fresh, narrow) {
+  const [urgent, look] = [true, false].map((is) => data.problems.filter((f) => f.urgent === is));
+  const [first, ...others] = urgent;
+  const next = (first ? others : look).slice(0, 3);
+  const left = first ? others.length - next.length : 0;
+  const later = look.length - (first ? 0 : next.length);
+  return el('section', { class: `card todo ${narrow ? '' : 'wide'}` },
+    first && el('div', { class: 'top' }, el('h2', { text: 'Fix this first' })),
+    first ? lead(called(first), asked(first) || [first.risk, ...first.also.slice(0, 1)].join(' '), draw('svg', { class: 'draw', viewBox: '0 0 148 148', 'aria-hidden': 'true' }, picture(first)),
+      el('div', { class: 'acts' }, mainButton(first, 'act'), first.aside ? button('details', 'Show details', () => details(first)) : button('help', 'Ask for help', (e) => theAsk(first, e.currentTarget))),
+      first.aside && el('p', { class: 'hint', text: 'It is not deleted. You can put it back.' }))
+      : data.tone === 'good' ? lead('You have nothing to fix', 'New files are read at the next check.', calm('good'))
+        : fresh ? lead('Sentinel could not check everything', 'Open a folder below to see what is missing.', calm(''))
+          : lead('Let Sentinel read your folders', 'It looks at every file and changes nothing.', calm(''), el('div', { class: 'acts' }, checkButton('Check now', undefined, 'act'))),
+    next.length > 0 && el('div', { class: 'next' }, el('h2', { text: first ? 'Then' : 'Worth a look' }), el('ul', null, next.map((f) => el('li', null, icon(f.kind), el('p', null, called(f), el('small', { text: asked(f) || f.folder })), mainButton(f))))),
+    left > 0 ? link(`All ${urgent.length} to fix`, 'problems') : later > 0 && link(`${count(later, 'more thing')} ${later === 1 ? 'is' : 'are'} worth a look`, 'problems'));
+}
+
+const PAGES = {
+  home() {
+    if (!data.folders.length) return [head(data.title), el('section', { class: 'card' }, lead('Papers, photos, invoices or a website', 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.', calm(''), button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act')))];
+    const sum = (k) => data.folders.reduce((n, p) => n + p[k], 0);
+    const oldest = data.folders.map((p) => p.checked_at || '').sort()[0];
+    const fresh = data.folders.some((p) => p.state !== 'unchecked');
+    const beside = [data.kinds.length > 0 && kindChart(), lately()].filter(Boolean);
+    const net = data.network && data.network.members.length > 0;
+    return [
+      head(data.title, fresh && checkButton('Check now'), [sum('files') && ['Files checked', `${sum('read').toLocaleString('en')} of ${sum('files').toLocaleString('en')}`], ['Last check', ago(oldest)], ['Automatic check', data.every ? `every ${data.every}` : 'off']].filter(Boolean)),
+      el('div', { class: 'home' },
+        todo(fresh, beside.length > 0),
+        card('', 'Your folders', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), folderTable(data.folders.slice(0, 6))),
+        beside.length > 0 && el('div', { class: 'beside' }, beside),
+        net && el('section', { class: 'card w5' }, el('div', { class: 'top' }, el('h2', { text: 'Your network' }), link('Open', 'network')), web()),
+        card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', { text: r.state === 'Partly on' ? r.say : r.what })), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
+    ];
+  },
+  problems: () => [head(data.title, checkButton('Check now')), problemTable()],
+  folders: () => [head(count(data.folders.length, 'folder'), button('add', 'Add a folder', () => copy(data.start, 'Copied. Paste it into the Terminal app, with your own folder at the end.'))), card('', '', null, reviewTable(data.folders))],
+  folder(id) {
+    const p = data.folders.find((x) => x.id === id);
+    if (!p) return PAGES.folders();
+    const past = data.changes.filter((e) => e.project === id);
+    return [
+      head(p.name, checkButton('Check this folder', [id]), [['Problems', stateOf(p)], ['Files checked', readOf(p)], ['Last check', ago(p.checked_at)], ['Place', p.path]], el('button', { class: 'crumb', type: 'button', on: () => go('folders') }, icon('left'), 'Folders')),
+      el('div', { class: 'home' },
+        p.note && card('', '', null, el('p', { text: p.note })),
+        problemTable(id),
+        card('w7', 'Security review', null, el('ul', { class: 'lines review' }, p.review.map((r) => el('li', { class: FOUND_IN[r.state][0] }, icon(FOUND_IN[r.state][1]), el('p', null, r.name, el('small', { text: r.note })), el('span', { class: 'v', text: r.value }))))),
+        card('w5', 'Latest changes', null, past.length ? el('ul', { class: 'lines' }, past.slice(0, 6).map((e) => change(e, day(e.at), false))) : nothing())),
+    ];
+  },
+  network() {
+    const { members = [], warnings = [], problems = [] } = data.network || {};
+    return [head('Your network', null, 'Computers that warn each other about harmful files and sites'),
+      el('div', { class: 'home' },
+        problems.length > 0 && card('', '', null, problems.map((t) => el('p', { text: t }))),
+        !members.length && card('', '', null, el('p', { text: 'Nobody else is here yet. On another computer you trust, paste this line into the Terminal app, with the folder you share at the end.' }), el('p', { class: 'acts' }, button('join', 'Copy the line', () => copy('npx -y atris sentinel network join', 'Copied.'), 'act'))),
+        members.length > 0 && card('w7', '', null, el('ul', { class: 'lines' }, members.map((m) => { const [tone] = MOOD[m.state]; return el('li', { class: tone }, icon('computer'), el('div', null, el('b', { text: m.name }), el('small', { text: m.say }), m.confirm && [el('small', { text: `Call them. If they see this number too, confirm it: ${m.safety}` }), button(`confirm ${m.id}`, 'Copy the line to confirm', () => copy(m.confirm, 'Copied. Paste it into the Terminal app and press enter.'))]), el('span', { class: 'v', text: ago(m.seen_at) })); }))),
+        members.length > 0 && card('w5', '', null, web()),
+        warnings.length > 0 && card('', 'Warnings', null, table(['Warning', 'From', 'In your folders', 'When'], el('tbody', { role: 'rowgroup' }, some('warnings', warnings, (w) => row(null, [cell('th', 'rowheader', { scope: 'row', class: 'name' }, w.say.replace(/\.$/, '')), cell('td', 'cell', { 'data-l': 'From' }, w.from), cell('td', 'cell', { 'data-l': 'Here' }, el('span', { class: `state ${w.here ? 'bad' : ''}` }, icon(w.here ? 'alert' : w.here === 0 && !w.part ? 'yes' : 'gap'), w.here ? `In ${count(w.here, 'file')}` : w.here === 0 ? (w.part ? 'Not fully checked' : 'Not found') : 'Not looked for')), cell('td', 'cell', { class: 'num', 'data-l': 'When' }, ago(w.at))])))))),
+    ];
+  },
+  history() {
+    const days = new Map();
+    for (const e of data.changes) days.set(day(e.at), [...(days.get(day(e.at)) || []), e]);
+    const time = (e) => new Date(e.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    return [head('History'), el('section', { class: 'card when' }, days.size ? [...days].map(([d, list]) => { const [shown, more] = some(`day ${d}`, list, (e) => change(e, time(e))); return [el('h2', { text: d }), el('ul', { class: 'lines' }, shown), more]; }) : nothing())];
+  },
+  settings: () => [head('Settings'), card('', '', null, el('ul', { class: 'set big' },
+    data.protection.map((r) => el('li', { class: r.copy ? '' : 'sw' }, el('div', null, el('b', { text: r.name }), el('p', { text: r.what }), r.say && el('small', { text: sentence(r.say) })), r.act ? turn(r) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say)) : el('span', { class: 'dim', text: r.state }))),
+    el('li', null, el('div', null, el('b', { text: 'Ask Sentinel from your AI' }), el('p', { text: 'Your AI can read these results and start a check. It cannot change a setting or hide a problem.' })), button('connect', 'Copy a message for my AI', () => copy(data.connect, 'Copied. Paste it into the AI you use.')))))],
+};
+
+// ---------------------------------------------------------------- drawing
+
+function menu() {
+  const n = data.problems.filter((f) => f.urgent).length;
+  const entry = (to, name, pic, bad) => el('button', { type: 'button', 'data-k': `nav ${to}`, 'aria-current': at === to ? 'page' : at.startsWith(`${to}/`) && 'true', on: () => go(to) }, pic && icon(pic), el('span', { class: 'name', text: name }), bad > 0 && el('span', { class: 'n', text: bad }));
+  $('nav').replaceChildren(el('ul', null,
+    el('li', null, entry('home', 'Home', 'home')),
+    el('li', null, entry('problems', 'Problems', 'alert', n)),
+    el('li', null, entry('folders', 'Folders', 'folder'), el('ul', { class: 'sub' }, data.folders.slice(0, 6).map((p) => el('li', null, entry(`folders/${p.id}`, p.name, '', p.now))))),
+    data.network && el('li', null, entry('network', 'Network', 'people')),
+    el('li', { class: 'late' }, entry('history', 'History', 'clock')),
+    el('li', null, entry('settings', 'Settings', 'knobs'))));
+}
+const spot = (k) => k && document.querySelector(`[data-k="${CSS.escape(k)}"]`);
+function show() {
+  const had = document.activeElement.dataset.k;
+  const [name, id] = at.split('/');
+  menu();
+  $('page').replaceChildren(...[id ? PAGES.folder(id) : (PAGES[name] || PAGES.home)()].flat().filter(Boolean), el('footer', { class: 'foot' }, 'Sentinel looks for known dangers and can miss new ones. ', el('span', { class: 'sees', text: data.sees })));
+  document.querySelector('.side .sees').textContent = data.sees;
+  document.title = `Sentinel: ${data.title}`;
+  // The button that was pressed may be gone with its row.
+  if (had) (spot(had) || $('page')).focus({ preventScroll: true });
+}
+// to: the page. k: what on it to look at, or its top.
+function go(to, k) {
+  if (to !== at) try { history.pushState(null, '', `#${to}`); } catch {}
+  at = to;
+  show();
+  const there = spot(k);
+  (there || $('page')).focus({ preventScroll: true });
+  if (there) there.scrollIntoView({ block: 'center' }); else scrollTo(0, 0);
+}
+const fromAddress = () => { at = decodeURIComponent(location.hash.slice(1)) || 'home'; show(); };
+addEventListener('popstate', fromAddress);
+// Somebody who comes back to this tab sees how it is now.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && data.live && !checking) get('state'); });
+fromAddress();
+</script>
+</body>
+</html>
