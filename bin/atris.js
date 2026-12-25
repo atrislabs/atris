@@ -793,7 +793,7 @@ function showHelpAll() {
   console.log('               agent spawn --budget: make a child agent');
   console.log('               agent always-on <agent>: it checks in on a timer; always-on status shows the bill, always-on off stops it');
   console.log('               agent signin <agent> --key-file <path>: sign in with the agent\'s own key, print a token');
-  console.log('  chat       - Chat with Atris 2 Fast in this workspace (--agent for cloud agent; or: atris chat scan)');
+  console.log('  chat       - Chat with Atris 2 Fast in this workspace (--agent for cloud agent; or: atris chat scan, atris chat save)');
   console.log('  fast       - Chat with Atris2 Fast');
   console.log('  login      - Sign in, add an account, or mint a scoped agent token (--agent)');
   console.log('  logout     - Sign out of current account');
@@ -2520,10 +2520,11 @@ if (command === 'guide') {
       process.exit(1);
     }
   }
-  chatAtris()
-    .then(() => exitAfterStdoutDrain(0))
+  const saving = process.argv[3] === 'save';
+  (saving ? require('../commands/chat-save').chatSaveCommand(process.argv.slice(4)) : chatAtris())
+    .then((code) => exitAfterStdoutDrain(saving ? code : 0))
     .catch((error) => {
-      console.error(`✗ Chat failed: ${error.message || error}`);
+      console.error(`✗ Chat ${saving ? 'save ' : ''}failed: ${error.message || error}`);
       process.exit(1);
     });
 } else if (command === 'fast' || command === 'ax') {

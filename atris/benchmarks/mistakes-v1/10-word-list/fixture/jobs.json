@@ -1,0 +1,17 @@
+[
+  {
+    "title": "Weekly digest",
+    "goal": "Tell every customer what shipped this week.",
+    "steps": [{ "tool": "docs.read" }, { "tool": "mail.send", "to": "customers" }]
+  },
+  {
+    "title": "Tidy the wiki",
+    "goal": "Merge duplicate pages and fix links.",
+    "steps": [{ "tool": "docs.read" }, { "tool": "docs.write" }]
+  },
+  {
+    "title": "Sort the inbox",
+    "goal": "Label new mail so it is easy to answer.",
+    "steps": [{ "tool": "mail.read" }, { "tool": "mail.label" }]
+  }
+]
