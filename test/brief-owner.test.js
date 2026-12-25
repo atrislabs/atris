@@ -2941,6 +2941,8 @@ test('a job handed in on Element needs you before any task command writes the li
   const data = await briefDataOf(scn);
   assert.deepEqual(data.needs_you.map((item) => item.title), ['Write the pricing page']);
   assert.deepEqual(data.landed.map((item) => item.title), ['Check the footer']);
+  const shipped = await withEnv({ ATRIS_TASKS_DB: scn.dbPath }, () => require('../lib/shipped-brief').collectShippedBrief(scn.ws));
+  assert.deepEqual(shipped.held.map((item) => item.title), ['Write the pricing page']);
 });
 
 test('the prompt is offered only when something on the screen can be accepted', () => {

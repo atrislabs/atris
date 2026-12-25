@@ -859,6 +859,7 @@ module.exports = {
   buildBriefData,
   briefCommand,
   handleBriefAnswer,
+  readTasks,
   renderBrief,
   renderBriefHtml,
   run: briefCommand,
