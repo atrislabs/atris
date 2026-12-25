@@ -12,6 +12,7 @@ const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
 // Matches init-non-interactive.test.js: scaffolding under suite load can run
 // long, so keep the real-hang guard loose.
 const TIMEOUT_MS = 60000;
+const LOCAL_LINES = '.atris/state/usage.jsonl\n.devin/config.local.json\n';
 
 // A project dir inside its own temp root, with a throwaway HOME so the
 // skills sync that follows init/update --yes stays inside the sandbox.
@@ -63,8 +64,13 @@ test('fresh init in a git repo creates .gitignore with the run output lines', ()
     assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
     assert.equal(
       readGitignore(fixture.project),
-      '# settings for this computer only\n.devin/config.local.json\n\n# atris run output\natris/runs/\natris/status/\n'
+      `# atris run output\natris/runs/\natris/status/\n${LOCAL_LINES}`
     );
+    // A package inside that repo gets its own lines too.
+    const nested = path.join(fixture.project, 'packages', 'web');
+    fs.mkdirSync(nested, { recursive: true });
+    assert.equal(runCli(['init', '--yes'], { cwd: nested, home: fixture.home }).status, 0);
+    assert.equal(readGitignore(nested), readGitignore(fixture.project));
   } finally {
     cleanup(fixture);
   }
@@ -74,14 +80,14 @@ test('init keeps existing .gitignore content and appends only missing lines', ()
   // Existing entries stay put; atris/runs/ is already ignored so only
   // atris/status/ lands under the comment. No trailing newline after .env on
   // purpose: the append must terminate that line, not merge with it.
-  const fixture = makeProject({ gitignore: 'node_modules/\natris/runs/\n.env' });
+  const fixture = makeProject({ gitignore: 'node_modules/\natris/runs/\n.atris/\n.env' });
   try {
     const res = runCli(['init', '--yes'], { cwd: fixture.project, home: fixture.home });
     assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
     const content = readGitignore(fixture.project);
     assert.equal(
       content,
-      'node_modules/\natris/runs/\n.env\n\n# settings for this computer only\n.devin/config.local.json\n\n# atris run output\natris/status/\n'
+      'node_modules/\natris/runs/\n.atris/\n.env\n\n# atris run output\natris/status/\n.devin/config.local.json\n'
     );
     assert.equal(content.match(/atris\/runs\//g).length, 1);
   } finally {
@@ -149,14 +155,14 @@ test('update --yes writes the missing run output lines once', () => {
     assert.match(write.stdout, /Updated \.gitignore/);
     assert.equal(
       readGitignore(fixture.project),
-      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n'
+      `node_modules/\n\n# atris run output\natris/runs/\natris/status/\n${LOCAL_LINES}`
     );
 
     const again = runCli(['update', '--yes'], { cwd: fixture.project, home: fixture.home });
     assert.equal(again.status, 0, `stdout:\n${again.stdout}\nstderr:\n${again.stderr}`);
     assert.equal(
       readGitignore(fixture.project),
-      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n'
+      `node_modules/\n\n# atris run output\natris/runs/\natris/status/\n${LOCAL_LINES}`
     );
   } finally {
     cleanup(fixture);

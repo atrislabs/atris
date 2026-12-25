@@ -215,6 +215,15 @@ describe('detectProjectContext', () => {
     assert.strictEqual(result.framework, 'rails');
     assert.strictEqual(result.testCommand, 'rspec');
 
+    // Rails' own default is test/, not rspec.
+    fs.mkdirSync(path.join(tempDir, 'test'));
+    fs.mkdirSync(path.join(tempDir, 'bin'));
+    fs.writeFileSync(path.join(tempDir, 'bin', 'rails'), '');
+    assert.strictEqual(detectProjectContext(tempDir).testCommand, 'bin/rails test');
+    fs.rmSync(path.join(tempDir, 'Gemfile'));
+    fs.writeFileSync(path.join(tempDir, 'build.gradle.kts'), '');
+    assert.strictEqual(detectProjectContext(tempDir).testCommand, 'gradle test');
+
     cleanup(tempDir);
   });
 });

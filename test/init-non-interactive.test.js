@@ -74,6 +74,25 @@ test('init --yes exits without hanging and skips context gatherer', () => {
   }
 });
 
+test('init refuses the home folder and a folder it cannot write to, and creates nothing', () => {
+  const dir = makeTempDir();
+  const stub = path.join(dir, '.stub.js');
+  try {
+    for (const [patch, says] of [
+      [`require('os').userInfo = () => ({ homedir: ${JSON.stringify(dir)} })`, /this is your home folder/],
+      ["const fs = require('fs'); const real = fs.accessSync; fs.accessSync = (p, mode) => { if (mode === fs.constants.W_OK) throw new Error('EACCES'); real(p, mode); }", /you cannot write to/],
+    ]) {
+      fs.writeFileSync(stub, patch);
+      const res = runInit(['--yes'], { cwd: dir, env: { NODE_OPTIONS: `--require=${stub}` } });
+      assert.equal(res.status, 1);
+      assert.match(res.stderr, says);
+      assert.equal(fs.existsSync(path.join(dir, 'atris')), false);
+    }
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
 test('init -y exits without hanging and skips context gatherer', () => {
   const dir = makeTempDir();
   try {

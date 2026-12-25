@@ -70,7 +70,7 @@ test('doctor offers the right fix for team and tool problems', (t) => {
     assert.match(text, row); assert.match(text, fix);
   }
   const signedOut = renderDoctor({ ...base, auth: { signed_in: false }, members: { ...base.members, tools: [], built_in_tool: false } });
-  assert.match(signedOut, /fix: atris login .*install claude code or codex/, 'a missing coding tool is never hidden by the sign-in line');
+  assert.match(signedOut, /fix: npm install -g @anthropic-ai\/claude-code/, 'a missing coding tool is never hidden by the sign-in line');
   fs.rmSync(path.join(root, 'atris'), { recursive: true });
   const noFolder = renderDoctor(base);
   assert.match(noFolder, /not set up/); assert.match(noFolder, /fix: atris init/);

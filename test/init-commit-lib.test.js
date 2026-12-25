@@ -124,6 +124,13 @@ test('with no git identity configured, the commit falls back to the Atris author
   const snapshot = snapshotBeforeInit(repo.root);
   repo.write('CLAUDE.md', '# claude\n');
 
+  // A git that speaks German.
+  const git = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(repo.base, 'git'), `#!/bin/sh\n"${git}" "$@" 2>/dev/null || { s=$?; echo "Bitte sagen Sie mir, wer Sie sind." >&2; exit $s; }\n`, { mode: 0o755 });
+  const PATH = process.env.PATH;
+  t.after(() => { process.env.PATH = PATH; });
+  process.env.PATH = `${repo.base}${path.delimiter}${PATH}`;
+
   assert.strictEqual(commitInitFiles(snapshot).committed, true);
   assert.strictEqual(repo.git(['log', '-1', '--format=%an <%ae>']).trim(), ATRIS_AUTHOR);
 });

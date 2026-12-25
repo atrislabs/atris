@@ -1,6 +1,7 @@
 const fs = require('fs');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
 const { syncAllHarnessHooks } = require('../lib/harness-hooks');
+const os = require('os');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
 const { ensureExperimentsFramework } = require('./experiments');
@@ -8,7 +9,7 @@ const { ensureWorkspaceBrain } = require('../lib/workspace-scaffold');
 const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
 const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines } = require('../lib/opening-lines');
 const { ensureRunIgnore } = require('../lib/gitignore');
-const { snapshotBeforeInit, commitInitFiles } = require('../lib/init-commit');
+const { snapshotBeforeInit, commitInitFiles, describeInitFiles } = require('../lib/init-commit');
 const { INTENTS } = require('../lib/intents');
 const { npmTestScript } = require('../lib/default-verifier');
 const {
@@ -55,6 +56,8 @@ function detectProjectContext(projectRoot = process.cwd()) {
     'go.mod': 'go',
     'Cargo.toml': 'rust',
     'pom.xml': 'java',
+    'build.gradle': 'java',
+    'build.gradle.kts': 'java',
     'composer.json': 'php',
     'mix.exs': 'elixir',
     'dub.json': 'd',
@@ -161,6 +164,13 @@ function detectProjectContext(projectRoot = process.cwd()) {
   }
   // Never name a command that is not there: `npm test` needs a real test script.
   if (detected.type === 'nodejs' && !npmTestScript(projectRoot)) detected.testCommand = 'none';
+
+  const has = (rel) => fs.existsSync(path.join(projectRoot, rel));
+  // Ruby projects with a test/ folder use Rails tests or minitest, not rspec.
+  if (detected.type === 'ruby' && has('test') && !has('spec')) {
+    detected.testCommand = has('bin/rails') ? 'bin/rails test' : 'bundle exec rake test';
+  }
+  if (detected.type === 'java' && !has('pom.xml')) detected.testCommand = has('gradlew') ? './gradlew test' : 'gradle test';
 
   // Check if it's a knowledge base (only markdown files, no code)
   if (detected.type === 'unknown' && detected.fileStructure.length === 0) {
@@ -341,6 +351,9 @@ function initAtris() {
     if (withSkills || ready.skills.size > 0) {
       console.log(`skills installed (${ready.skills.size})`);
     }
+    if (ready.adapters.has('co-author hook')) {
+      console.log('commits here now credit Atris as co-author. turn that off: atris sign off');
+    }
     if (minimal) {
       console.log('basic files ready (use --with-adapters or --with-skills to add more)');
     }
@@ -357,6 +370,24 @@ function initAtris() {
     console.error('✗ Cannot run atris init inside an atris/ directory.');
     console.error('  You appear to be inside the atris/ folder of an existing workspace.');
     console.error('  Run init from the parent directory, or use --force to proceed anyway.');
+    process.exit(1);
+  }
+
+  // In the home folder, .claude/ and CLAUDE.md are the person's settings for every project.
+  // Read the account's own home, not $HOME, which a sandbox may point at its workspace.
+  let isHome = false;
+  try { isHome = fs.realpathSync(cwd) === fs.realpathSync(os.userInfo().homedir); } catch {}
+  if (isHome && !fs.existsSync(path.join(cwd, 'atris')) && !force) {
+    console.error('this is your home folder, so nothing was set up.');
+    console.error('go to a project folder first, then run: atris init');
+    process.exit(1);
+  }
+
+  try {
+    fs.accessSync(cwd, fs.constants.W_OK);
+  } catch {
+    console.error(`you cannot write to ${cwd}, so nothing was set up.`);
+    console.error('use a folder you own, then run: atris init');
     process.exit(1);
   }
 
@@ -387,7 +418,8 @@ function initAtris() {
   }
 
   // Snapshot what was already uncommitted so the setup commit only carries init's own files.
-  const gitSnapshot = args.includes('--no-commit') ? null : snapshotBeforeInit(cwd);
+  const gitSnapshot = snapshotBeforeInit(cwd);
+  const namesBefore = new Set(fs.readdirSync(cwd));
 
   const targetDir = path.join(cwd, 'atris');
   const teamDir = path.join(targetDir, 'team');
@@ -866,7 +898,6 @@ member -> mission start --verify -> status --status active -> one bounded step -
     };
     fs.writeFileSync(devinConfigFile, `${JSON.stringify(devinConfig, null, 2)}\n`);
     // This file stays on one computer. Left untracked it reads as unsaved work forever.
-    ensureRunIgnore(cwd, { entries: ['.devin/config.local.json'], comment: '# settings for this computer only' });
     markReady('adapters', '.devin/config.local.json', '✓ Created .devin/config.local.json (for Devin)');
   }
 
@@ -1066,8 +1097,8 @@ Read atris/MAP.md. Begin iteration 1.`;
   // Co-author trailer: commits in this workspace credit Atris, same as Claude/Cursor do
   try {
     const { installSignHook } = require('./sign');
-    const { already } = installSignHook();
-    if (!already) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
+    const { already, foreign } = installSignHook();
+    if (!already && !foreign) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
   } catch {} // not a git repo, skip quietly
 
   // Update root CLAUDE.md with Atris block (prepend with markers)
@@ -1075,7 +1106,7 @@ Read atris/MAP.md. Begin iteration 1.`;
   if (fs.existsSync(rootClaudeMd)) {
     const source = fs.readFileSync(rootClaudeMd, 'utf8');
     const result = upsertAtrisClaudeBootBlock(source, { openingLines: openingLinesForRoot(process.cwd()) });
-    fs.writeFileSync(rootClaudeMd, result.content);
+    if (result.content !== source) fs.writeFileSync(rootClaudeMd, result.content);
     if (result.action === 'repaired') {
       markReady('adapters', 'CLAUDE.md', '✓ repaired atris block in CLAUDE.md (missing end marker)');
     } else if (source.includes('<!-- ATRIS:START')) {
@@ -1101,15 +1132,17 @@ Read atris/MAP.md. Begin iteration 1.`;
   if (fs.existsSync(sourceFile)) {
     printReadyCounts();
     if (gitSnapshot) {
-      const saved = commitInitFiles(gitSnapshot);
+      const saved = args.includes('--no-commit') ? { reason: 'not_asked' } : commitInitFiles(gitSnapshot);
       if (saved.committed) {
-        console.log('setup saved to git, so every member starts with it');
-      } else if (saved.reason === 'has_history') {
-        console.log('commit the new atris files so members start with them');
+        console.log(`setup saved to git in one commit (${saved.paths.length} files), so every member starts with it`);
       } else if (saved.reason === 'add_failed' || saved.reason === 'commit_failed') {
         console.log('setup files are not committed yet. members only see them after you commit.');
         if (saved.detail) console.log(`  git said: ${saved.detail.split('\n')[0]}`);
       }
+      for (const line of describeInitFiles(gitSnapshot, cwd)) console.log(line);
+    } else {
+      const added = fs.readdirSync(cwd).filter((name) => !namesBefore.has(name));
+      if (added.length) console.log(`init added ${added.join(' ')}. delete them to undo it.`);
     }
     console.log('\natris is set up in this folder.');
     console.log('no commands to learn. tell your agent what you want in plain words.');
