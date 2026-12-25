@@ -185,7 +185,7 @@ rg "liveCommand|runFreshnessCycle|collectSnapshot" commands/live.js  # Keep busi
 - **Repeats:** sent again once after a dropped answer: reads, saving a file, messages and new tasks (same `Idempotency-Key`), a step of a task, putting a computer in and changing it. Never sent twice: a command, waking, making a group, joining and leaving
 - **Routes:** the answers are written down in `docs/NETWORK_COMPUTERS.md` in atrisos-backend. The stand-in speaks them
 - **Owner's lock:** `computerUse` in `lib/yes-lock.js` reads the first words the same way: looking is free, `run` and `wake` are spend, the rest is send
-- **Tests:** `test/computer-use.test.js`, `test/network-command.test.js`; `test/helpers/network-stand-in.js` is a stand-in server. Run it by hand and it prints the variables to try the commands against it
+- **Tests:** `test/computer-use.test.js`, `test/network-command.test.js`; `test/helpers/network-stand-in.js` is a stand-in server. Run it by hand with the word `serve` and it prints the variables to try the commands against it
 
 **Search:** `rg "withApi|readWords|findComputer|readRun|sayable|networkCommand|computerUseCommand" commands lib test`
 

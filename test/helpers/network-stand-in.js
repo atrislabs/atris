@@ -5,8 +5,9 @@
 // words. Signed in as Sam: an admin of India Trip, who also runs Acme's
 // computer. Maya shares a studio there, and Lee's lab is waiting for a yes.
 // A route it does not know answers like the real server does before an update.
-// Run it by hand: node test/helpers/network-stand-in.js, then set the three
-// variables it prints.
+// Run it by hand: node test/helpers/network-stand-in.js serve, then set the
+// three variables it prints. The full test run starts every file under test/
+// by itself, this one too, so without that word it must end at once.
 
 const http = require('node:http');
 
@@ -151,6 +152,6 @@ async function standIn() {
 
 module.exports = { ACME, STUDIO, TOKEN, standIn };
 
-if (require.main === module) {
+if (require.main === module && process.argv[2] === 'serve') {
   standIn().then(({ url }) => console.log(`export ATRIS_API_URL=${url} ATRIS_TOKEN=${TOKEN} ATRIS_SKIP_UPDATE_CHECK=1`));
 }
