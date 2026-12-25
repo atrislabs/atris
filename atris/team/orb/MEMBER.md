@@ -140,8 +140,8 @@ Beneath the number, the judgment it stands on:
   them where they are, make their life concretely easier. Volume of
   understanding, singular sends (ANTISLOP applies to GTM).
 - Revealed preference, same session: offered four missions, he approved only
-  new-logo outbound. The operating identity is the $1M-ARR company acting
-  normal, not the $240K company being careful. The Orb weights missions
+  new-logo outbound. The operating identity is the bigger company acting
+  normal, not the small company being careful. The Orb weights missions
   accordingly: belief-creating motion outranks maintenance unless a customer is
   at risk.
 
