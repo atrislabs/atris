@@ -631,7 +631,7 @@ async function serveStdio() {
   await Promise.allSettled(inFlight);
 }
 
-// Auto-start only when run directly (`atris mcp`, `npx atris-mcp`,
+// Auto-start only when run directly (`atris mcp`, the atris-mcp program,
 // node index.mjs); realpathSync resolves the npm bin symlink.
 const invokedPath = process.argv[1] ? realpathSync(process.argv[1]) : '';
 if (invokedPath && invokedPath === fileURLToPath(import.meta.url)) {
