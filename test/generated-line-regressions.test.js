@@ -19488,6 +19488,8 @@ test('default behavior still prefers a declared test suite', () => {
     fs.rmSync(path.join(root, 'package.json'));
     fs.mkdirSync(path.join(root, 'test'));
     assert.equal(resolveDefaultVerifier(root), 'node --test');
+    fs.writeFileSync(path.join(root, 'pyproject.toml'), '[tool.pytest.ini_options]\n');
+    assert.match(require('../lib/first-minute').taskCommand({ display_id: 'T-1', status: 'claimed', workspace_root: root }), /--verify "python3 -m pytest"/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

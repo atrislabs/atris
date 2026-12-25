@@ -20,8 +20,10 @@ const {
   mainBuiltFile,
   orderBuilt,
   personName,
+  plainTitle,
   speakFirstMinute,
   spokenBuiltList,
+  taskCommand,
   taskStartedAt,
 } = require('../lib/first-minute');
 
@@ -47,7 +49,7 @@ function shQuote(value) {
 }
 
 function spokenTitle(task) {
-  return String((task && task.title) || 'this').replace(/\s+/g, ' ').trim().replace(/[.,;:!?]+$/g, '');
+  return String(plainTitle((task && task.title) || 'this')).replace(/\s+/g, ' ').trim().replace(/[.,;:!?]+$/g, '');
 }
 
 function readHead(root, file) {
@@ -293,16 +295,19 @@ function doneAtris(args = process.argv.slice(3), {
 
   const built = orderBuilt(listBuiltSince(root, taskStartedAt(task)));
   if (!built.length) {
-    const next = buildCommandFor(task, builder);
+    // Handed in already: the one step left is the person's yes, not a rebuild.
+    const waiting = task.status === 'review';
+    const next = waiting ? taskCommand(task) : buildCommandFor(task, builder);
+    const reason = waiting ? `${title} is waiting for your ok` : `nothing new here since you started ${title}`;
     emit(asJson, log, {
       schema: DONE_SCHEMA,
       ok: true,
-      status: 'nothing_new',
-      reason: `nothing new here since you started ${title}`,
+      status: waiting ? 'waiting_for_ok' : 'nothing_new',
+      reason,
       task: { display_id: task.display_id || null, title: task.title },
       built: [],
       next_action: next,
-    }, `\nnothing new here since you started ${title}.\n\nnext: ${next}`);
+    }, `\n${reason}.\n\nnext: ${next}`);
     return 0;
   }
 

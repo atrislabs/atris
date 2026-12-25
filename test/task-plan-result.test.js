@@ -417,7 +417,7 @@ test('task accept prints a concise human landing', () => {
     assert.deepEqual(accept.stdout.trim().split('\n'), [
       'Changed: made the accept output concise',
       'Checked: accepted a task and read the landing; XP updated (3 total); brain scorecards +1',
-      'Try: read the accept landing and confirm it says public XP was not published; next mission: none',
+      'Try: read the accept landing and confirm it says public XP was not published',
     ]);
     assert.doesNotMatch(accept.stdout, /Done:|Proof:|Local:|Public:|career_xp|contribution_graph|accepted .*reward=/);
   } finally {
@@ -556,7 +556,7 @@ test('task accept --public publishes AgentXP in the same landing', async () => {
     assert.deepEqual(accept.stdout.trim().split('\n'), [
       'Changed: made public accept publish AgentXP in one command',
       'Checked: accepted with a fake AgentXP server and saw the publish request succeed; XP updated (4 total); brain scorecards +1',
-      'Try: accept a reviewed task with --public; next mission: none',
+      'Try: accept a reviewed task with --public',
     ]);
     assert.doesNotMatch(accept.stdout, /Done:|Proof:|Local:|Public:/);
     assert.equal(captured.method, 'POST');

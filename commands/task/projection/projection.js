@@ -7,6 +7,7 @@
 // README.md first.
 
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
+const { nonFalsifyingIssue } = require('../../../lib/accept-verify-gate');
 let fs, path, projectGoalAge, taskExplanation, explicitDoneLooksLike, explanationLines,
   taskApprovalControls, approvalLines, writeFileAtomic, DEFAULT_OWNER, taskScopeEverywhere,
   scopedWorkspaceRoot, taskRef, taskLookupRefs, resolveProjectionTaskRef, taskColumn, taskHasReview,
@@ -212,12 +213,16 @@ function buildTaskStreams(tasks, goals) {
 
 // The approval half of the plain layer: one clear way to approve proposed
 // work, one clear way to ask for a change. Every enabled/blocked answer comes
-// from the existing review handoff, so this relabels what the certification
-// rules already allow and can never widen it.
+// from the existing review handoff, so this relabels what `atris task accept`
+// already allows and can never widen it.
 function joinPlainList(items) {
   if (items.length <= 2) return items.join(' and ');
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`;
 }
+
+// These holds stop an agent from certifying a commit. The person looking at
+// the work can still approve it, exactly as `atris task accept` allows.
+const PERSON_MAY_APPROVE = ['uncommitted_handoff', 'verification_checkout_changed', 'verification_command_unsupported'];
 
 function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFollowUp = null } = {}) {
   const metadata = task && task.metadata || {};
@@ -235,12 +240,16 @@ function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFol
     });
   }
   const current = taskPageCurrentStage(task);
+  // A bare row from the list says the same as the task's own page.
+  if (task && task.status === 'review' && !task.review) task = { ...task, review: taskReviewSummary(task) };
   const actions = taskPageActions(task, { reviewer, hasExistingReviewFollowUp });
   const inReview = current === 'review';
   const handoff = inReview
     ? reviewHandoffForTask(task, { suppressExistingFollowUp: true, hasExistingReviewFollowUp })
     : null;
-  const planned = current === 'plan';
+  // A check alone does not make an ordinary job a plan someone has to approve.
+  const planned = current === 'plan' && Boolean(metadata.stage || metadata.task_goal || metadata.goal_objective
+    || metadata.exit_condition || metadata.first_move);
   // Name only the plan parts that are really missing: a job given a check
   // should not be told it still needs one, and a job that says what done
   // looks like already has its finish line.
@@ -251,10 +260,11 @@ function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFol
     !metadata.first_move && 'a first move',
   ].filter(Boolean);
   const planReady = planned && planMissing.length === 0;
-  const acceptEnabled = inReview ? handoffAllowsHumanAccept(handoff) : planReady;
+  const hollow = inReview && metadata.verify && nonFalsifyingIssue(String(metadata.verify));
+  const acceptEnabled = inReview ? (handoffAllowsHumanAccept(handoff) || PERSON_MAY_APPROVE.includes(handoff?.reason)) && !hollow : planReady;
   const planOwner = task && (task.claimed_by || taskAssignee(task)) || DEFAULT_OWNER;
   const acceptCommand = inReview
-    ? actions.human_accept_command
+    ? actions.human_accept_command || (acceptEnabled ? `atris task accept ${taskRef(task)}` : null)
     : planReady
       ? `atris task do ${taskRef(task)} --as ${planOwner} --first-move ${taskCommandQuote(metadata.first_move)}`
       : null;
@@ -264,24 +274,27 @@ function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFol
     : planned
       ? `atris task backlog ${taskRef(task)} --reason "<what needs to change>"`
       : actions.note_command;
-  const blockedReason = handoff?.rule || (inReview
-    ? handoffIsProofBoundaryBlocked(handoff)
-      ? 'The proof points at unfinished or unsafe work. Ask for a change before approval.'
-      : 'The proof still needs its required checks before a person can approve it.'
-    : planned
-      ? `The plan still needs ${joinPlainList(planMissing)} before approval.`
-      : current === 'backlog'
-        ? 'This task still needs a complete plan before approval.'
-        : current === 'do'
-          ? 'Work is underway. Approval opens after the proof clears review.'
-          : 'This task is already closed.');
+  // Nothing waits for approval before the work is handed in, so say what is
+  // happening instead of why approval is off.
+  const blockedReason = hollow
+    ? `The check \`${metadata.verify}\` would pass even with the work missing. Ask for a check that can fail.`
+    : handoff?.rule || (inReview
+      ? handoffIsProofBoundaryBlocked(handoff)
+        ? 'The proof points at unfinished or unsafe work. Ask for a change before approval.'
+        : 'The proof still needs its required checks before a person can approve it.'
+      : planned
+        ? `The plan still needs ${joinPlainList(planMissing)} before approval.`
+        : null);
   const question = inReview
-    ? (handoff?.rule || 'Approve the completed work, or ask for a change?')
+    ? (handoff?.rule ? `${handoff.rule[0].toUpperCase()}${handoff.rule.slice(1)}${acceptEnabled ? ' Approve it as it is, or ask for a change?' : ''}`
+      : 'Approve the completed work, or ask for a change?')
     : planned
       ? 'Approve this plan, or ask for a change?'
-      : requestChangeEnabled
-        ? 'Ask for a change before work moves forward.'
-        : 'No action is available on this closed task.';
+      : current === 'do'
+        ? 'This is being worked on. You approve it once it is handed in.'
+        : requestChangeEnabled
+          ? `Not started yet. Start it: atris task claim ${taskRef(task)} --as <name>`
+          : 'No action is available on this closed task.';
   return taskApprovalControls({
     question,
     approveLabel: inReview ? 'Approve the completed work' : 'Approve this plan',

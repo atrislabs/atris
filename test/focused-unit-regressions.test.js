@@ -6296,15 +6296,12 @@ test('explanationLines keeps every line when no title is given, even an exact ec
   assert.strictEqual(explanationLines(derived)[0], 'What changes: Ship the login page.');
 });
 
-test('explanationLines on an empty task shows the honest fallback lines', () => {
+test('explanationLines on an empty task leaves out what nobody wrote', () => {
   // taskExplanation({}) has no title, goal, parent, proof, or verify to draw on.
-  // The lines say so instead of inventing a reason.
   const explanation = taskExplanation({});
 
   assert.deepStrictEqual(explanationLines(explanation), [
     'What changes: Not written down yet.',
-    'Why it matters: The task does not say why this matters yet.',
-    'Done looks like: The owner shows proof the work is real and it clears review.',
   ]);
 });
 

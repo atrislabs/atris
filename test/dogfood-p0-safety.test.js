@@ -732,7 +732,7 @@ test('26k: atris stop after init and claim talks keep-working, not cloud-compute
     assert.equal(stopped.stdout.trim(), minute.stdout.trim());
     assert.equal(stopped.stdout.trim(), status.stdout.trim());
     assert.match(stopped.stdout, /you are working on/);
-    assert.match(stopped.stdout, /^next: atris "add a test for the claimed task"$/m);
+    assert.match(stopped.stdout, /^next: atris task ready \S+ --verify "atris verify artifact atris\/MAP\.md/m);
     assert.doesNotMatch(stopped.stdout, /^next: atris do\b/m);
     assert.doesNotMatch(
       stopped.stdout + stopped.stderr,

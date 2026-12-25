@@ -102,7 +102,7 @@ test('task ready stores a clean result sentence in the projection', () => {
     const ready = runCli([
       'task', 'ready', task.display_id,
       '--proof', PROOF,
-      '--result', CLEAN_RESULT,
+      '--result', CLEAN_RESULT.slice(0, -1), // the missing period is added, not refused
       '--as', 'codex',
       '--json',
     ], { cwd: dir, env });

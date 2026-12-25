@@ -194,12 +194,17 @@ function renderDoctor(payload) {
   if (!payload.task_support) problems.push(`install node ${TASK_NODE_MAJOR} or newer  (atris tasks need it)`);
   if (!payload.cli_runnable) problems.push('npm install -g atris  (reinstall atris; a program file is missing)');
   if (!payload.bin.shim) problems.push('npm install -g atris  (reinstall atris; its startup file is damaged)');
-  if (!payload.auth.signed_in) problems.push('atris login  (sign in)');
+  const noTool = Boolean(m && !m.tools.length && !m.built_in_tool);
+  if (!payload.auth.signed_in) {
+    problems.push(noTool
+      ? 'atris login  (sign in, or install claude code or codex: the team needs one coding tool)'
+      : 'atris login  (sign in)');
+  }
   if (!setUp) problems.push('atris init  (set up this folder)');
   if (setUp && m && !m.members) problems.push('atris init  (add a team to this folder)');
   if (m && !m.git_installed) problems.push('install git  (the team works on safe copies with it)');
   else if (m && !m.git_repo) problems.push('git init  (let the team work on copies in this folder)');
-  if (m && !m.tools.length && !m.built_in_tool && payload.auth.signed_in) {
+  if (noTool && payload.auth.signed_in) {
     problems.push('install claude code or codex  (the team needs one coding tool)');
   }
   const count = problems.length;

@@ -8,6 +8,7 @@ const {
   buildFirstMinute,
   listUserVisibleWork,
   personName,
+  plainTitle,
   speakFirstMinute,
   speakKeepWorkingMinute,
   taskCommand,
@@ -249,7 +250,7 @@ function renderShare(data) {
 }
 
 function recapSoftTitle(title, maxWords = 5) {
-  const words = String(title || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  const words = String(plainTitle(title)).replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   if (!words.length) return '';
   const text = words.slice(0, maxWords).join(' ').replace(/[.,;:!?]+$/g, '');
   return `"${text.toLowerCase()}"`;
