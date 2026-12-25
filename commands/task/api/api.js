@@ -510,7 +510,7 @@ function postTaskApiReady({ res, taskDb, db, taskId, body }) {
   }
   const nextTaskInput = normalizeReviewNextTaskInput(body.next);
   const actor = String(body.actor || DEFAULT_OWNER);
-  const resultText = String(body.result || '').replace(/\s+/g, ' ').trim();
+  const resultText = require('../../../lib/autoland').closeSentence(body.result);
   if (resultText) {
     const resultIssue = resultSentenceIssue(resultText);
     if (resultIssue) return sendJson(res, 400, { ok: false, reason: 'weak_result', detail: resultIssue });

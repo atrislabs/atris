@@ -463,6 +463,7 @@ test('operatorReady: a queue sentence earns its digest surface with a why, no ag
 test('result gate accepts a complete act-on phrase but rejects a dangling on ending', () => {
   const complete = autoland.explainResult('Atris now shows its refresh minute, so operators can judge whether the current truth is fresh enough to act on.');
   assert.equal(complete.ok, true, complete.reason);
+  assert.equal(autoland.explainResult('Shoppers now pay $1.15 instead of $1.14 because prices keep every cent').ok, true);
   const dangling = autoland.explainResult('Atris now shows its refresh minute, so operators know the current truth and act on.');
   assert.equal(dangling.ok, false);
   assert.match(dangling.reason, /ends mid-thought/);
