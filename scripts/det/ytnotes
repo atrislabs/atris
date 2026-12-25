@@ -575,6 +575,6 @@ if ! grep -q '[[:alnum:]]' "yt_${ID}.md"; then
 fi
 # auto names its writer above; a pinned engine is named here.
 [ "$ENGINE" = "auto" ] || echo "notes by $ENGINE" >&2
+# Fix the quotes first: what is printed is what the person reads.
+node "$SCRIPT_DIR/ytquote-repair.js" "yt_${ID}.md" "yt_${ID}.clean.txt" || true
 cat "yt_${ID}.md"
-
-node "$SCRIPT_DIR/ytquote-repair.js" "yt_${ID}.md" "yt_${ID}.clean.txt"

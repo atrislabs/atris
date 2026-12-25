@@ -54,7 +54,7 @@ test('ytnotes keeps a written vtt when yt-dlp exits 429', (t) => {
 
   writeExec(path.join(bin, 'claude'), [
     '#!/bin/sh',
-    'printf "%s\\n" "# Omakase Clip" "" "The omakase model has 80 people."',
+    'printf "%s\\n" "# Omakase Clip" "" "The omakase model has 80 people." "> \\"The cats run it all\\" [00:00]"',
     '',
   ].join('\n'));
 
@@ -72,6 +72,7 @@ test('ytnotes keeps a written vtt when yt-dlp exits 429', (t) => {
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(fs.existsSync(notesPath), true);
   assert.match(fs.readFileSync(notesPath, 'utf8'), /omakase model/);
+  assert.equal(result.stdout, fs.readFileSync(notesPath, 'utf8'), 'an invented quote is never printed');
   assert.doesNotMatch(`${result.stdout}\n${result.stderr}`, /No English captions/);
 });
 
