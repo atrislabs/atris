@@ -1,0 +1,36 @@
+name: Live watch
+
+# Looks at the live website, server and connector from GitHub's machines, so it
+# still works when they do not. It opens an issue when something breaks and
+# closes it when it is fixed. This repo is public, so these runs are free: do
+# not move this to a private repo. GitHub may start a scheduled run late.
+on:
+  schedule:
+    - cron: '3-59/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: live-watch
+
+jobs:
+  watch:
+    if: github.repository == 'atrislabs/atris'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: scripts/live-watch.js
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: node scripts/live-watch.js --alert
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALERT_ASSIGNEE: keshav55
+          # Optional: read-only access to atrisos-backend, to tell whether the
+          # live version is on its main branch. Without it that check is skipped.
+          BACKEND_READ_TOKEN: ${{ secrets.BACKEND_READ_TOKEN }}
