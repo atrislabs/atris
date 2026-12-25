@@ -95,14 +95,6 @@ function pickRunnableMission(root = process.cwd(), missionMap = null, options = 
   return candidates[0] || null;
 }
 
-function isHoursMission(mission) {
-  if (!mission) return false;
-  if (mission.overnight_loop) return true;
-  const text = `${mission.objective || ''} ${mission.stop_condition || ''}`;
-  if (/\b(overnight|nonstop|forever|goal\s+after\s+goal|self[-\s]?improve)\b/i.test(text)) return true;
-  return /\bhours?\b/i.test(text);
-}
-
 function runTickBudget(args, budgetSeconds) {
   const explicit = positiveNumber(readValueFlag(args, '--max-ticks'));
   if (explicit) return Math.floor(explicit);
@@ -171,7 +163,6 @@ async function runMissionFront(args = []) {
 module.exports = {
   runMissionFront,
   pickRunnableMission,
-  isHoursMission,
   runObjective,
   runBudgetSeconds,
   runTickBudget,
