@@ -58,7 +58,7 @@ test('atris network lists yours, and show lists its people, agents, computers an
   assert.match(out, /people \(2\)\n {2}Maya \(@maya\) · owner\n {2}Sam \(@sam\) · admin\n/);
   assert.match(out, /agents \(2\)\n {2}Packer \(@packer\) · member · made by Maya \(@maya\) · Books trains\n {2}Scout · added by Maya · runs on Claude · Finds places to eat\n {2}ask one that was added in a post there, like: @Scout <your question>\n/);
   assert.match(out, /computers \(1\)\n {2}Maya's studio {2}\(mayas-studio\)\n {4}awake · brought by Maya \(@maya\) · everyone here can send it messages and tasks\n {4}> Cuts our trip videos\.\n {4}> next: atris/);
-  assert.match(out, /waiting for a yes \(1\)[^]*atris network approve india-trip lees-lab \(or decline\)\n/);
+  assert.match(out, /waiting for a yes \(1\)[^]*atris network approve india-trip "Lee's lab" \(or decline\)\n/);
   assert.match(out, /groups \(1\)\n {2}Goa days {2}\(india-trip-goa-days-x7k2\)\n {4}3 members · anyone here can join\n/);
   const json = JSON.parse((await network(s, 'https://atris.ai/n/india-trip', '--json')).out);
   assert.deepEqual([json.network.slug, json.members.length, json.agents[0].name, json.joined[0].username, json.computers.length, json.waiting.length, json.groups.length], ['india-trip', 3, 'Scout', 'packer', 1, 1, 1]);
@@ -107,13 +107,25 @@ test('a team\'s computer goes in, changes who may do what, and comes out', async
   assert.match((await network(s, 'change', 'india-trip', 'acme', '--people', 'sam')).err, /--people takes names and levels/);
 
   assert.equal((await network(s, 'approve', 'india-trip', "Lee's lab")).out, "Lee's lab is in India Trip.\n");
-  assert.deepEqual(last(s), ['POST /networks/india-trip/computers/lees-lab/approve', {}]);
+  assert.deepEqual(last(s), ['POST /networks/india-trip/computers/lees-lab/approve', { name: "Lee's lab" }]);
   s.refuse(/decline$/, 409, { detail: { error: 'already_in', message: 'This computer is already in. Take it out instead.' } });
   assert.match((await network(s, 'decline', 'india-trip', 'lees-lab')).err, /^This computer is already in\. Take it out instead\.\nnext: atris network remove india-trip 5a5a0000-\S+\n$/);
   assert.equal((await network(s, 'decline', 'india-trip', 'lees-lab', '--json')).out, '{"removed":true}\n');
   assert.match((await network(s, 'remove', 'india-trip', 'acme')).out, /^took Acme out of India Trip/);
   assert.deepEqual(last(s), ['DELETE /networks/india-trip/computers/acme', {}]);
   assert.match((await network(s, 'remove', 'india-trip', 'acme')).err, /no computer called "acme" in India Trip\nnext: atris network show india-trip\n$/);
+});
+
+test('a yes is for the name that was shown', async (t) => {
+  const s = await server(t);
+  s.refuse(/approve$/, 409, { detail: { error: 'name_changed', message: 'It goes by another name now. Look again before you say yes.' } });
+  assert.equal((await network(s, 'approve', 'india-trip', "Lee's lab")).err, 'It goes by another name now. Look again before you say yes.\nnext: atris network show india-trip\n');
+  await network(s, 'change', 'india-trip', 'lees-lab', '--name', 'Acme');
+  assert.match((await network(s, 'approve', 'india-trip', "Lee's lab")).err, /^no computer called "Lee's lab" in India Trip\nnext: atris network show india-trip\n$/);
+  assert.match((await network(s, 'show', 'india-trip')).out, /say yes: atris network approve india-trip Acme \(or decline\)\n/);
+  // Another one has that word as its short name, so the name alone could mean either.
+  await network(s, 'add', 'india-trip', 'acme');
+  assert.match((await network(s, 'show', 'india-trip')).out, /say yes: atris network approve india-trip lees-lab \(or decline\)\n/);
 });
 
 test('a team can change its computer, and take it out, in a network they are not in themselves', async (t) => {

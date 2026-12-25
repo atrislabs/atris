@@ -76,7 +76,7 @@ function world() {
       return ok(Object.assign(card(m[1]), rest, { people: levels }));
     }],
     ['DELETE', new RegExp(`^${N}/computers/([^/]+)$`), (m) => { cards.splice(cards.indexOf(card(m[1])), 1); return ok({ removed: true }); }],
-    ['POST', new RegExp(`^${N}/computers/([^/]+)/(approve|decline)$`), (m) => { if (m[2] === 'decline') { cards.splice(cards.indexOf(card(m[1])), 1); return ok({ removed: true }); } return ok(Object.assign(card(m[1]), { state: 'in' })); }],
+    ['POST', new RegExp(`^${N}/computers/([^/]+)/(approve|decline)$`), (m, b) => { if (m[2] === 'decline') { cards.splice(cards.indexOf(card(m[1])), 1); return ok({ removed: true }); } return b.name && b.name !== card(m[1]).name ? no(409, 'name_changed', 'It goes by another name now. Look again before you say yes.') : ok(Object.assign(card(m[1]), { state: 'in' })); }],
     ['*', /^\/networks\/[^/]+(\/.*)?$/, () => noNetwork],
     ['GET', /^\/invites\/([A-Z0-9]+)$/, () => ok({ can_claim: true, inviter_display_name: 'Maya', resource_name: 'India Trip' })],
     ['POST', /^\/invites\/([A-Z0-9]+)\/claim$/, () => ok({ status: 'claimed', redirect_url: 'https://atris.ai/n/india-trip' })],

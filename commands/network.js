@@ -95,6 +95,7 @@ const stepAfter = ({ slug, joining }) => (error, status) => {
   if (error === 'no_computer') return 'atris computer create --help';
   if (error === 'invalid_level') return HELP;
   if (error === 'network_not_found') return 'atris network';
+  if (error === 'name_changed') return `atris network show ${slug}`;
   return status === 403 || status === 404 ? `atris network show ${slug}` : '';
 };
 
@@ -180,9 +181,10 @@ async function show(x) {
     inside.length && `  use one, for example: atris computer use ${sayable(inside[0], inside, 'slug')}`,
     computers.you && computers.you.can_add && `  put your team's computer in: atris network add ${slug} <computer>`);
   if (waiting.length) {
+    // By its name, so that the yes is for the name shown here. One renamed since is not found by it.
     section('computers', 'waiting for a yes', waiting.map((c) => [...computerLines(c),
-      list([c]).length && Array.isArray(c.can) && c.can.includes('approve') && isPiece(c.slug)
-        ? `    say yes: atris network approve ${slug} ${c.slug} (or decline)` : '    an admin of the network has to say yes']));
+      Array.isArray(c.can) && c.can.includes('approve') && isPiece(c.slug)
+        ? `    say yes: atris network approve ${slug} ${sayable(c, [...inside, ...waiting], 'slug')} (or decline)` : '    an admin of the network has to say yes']));
   }
   const inGroups = list(groups.groups);
   const open = inGroups.find((g) => g.join === 'members' && g.you && !g.you.member && isPiece(g.slug));
@@ -313,7 +315,8 @@ async function decide(x) {
   const card = await findInside(x, network, x.pos[1], 'computer');
   const [method, path, said] = DECIDE[x.action];
   const next = (error, status) => (error === 'already_in' ? `atris network remove ${network.slug} ${card.id}` : stepAfter(network)(error, status));
-  const data = await x.call(method, `${card.at}${path}`, { next, check: `atris network show ${network.slug}` });
+  // The yes is for the name it had a moment ago. With another one by now, the server says so and nothing happens.
+  const data = await x.call(method, `${card.at}${path}`, { ...(x.action === 'approve' && { body: { name: card.name } }), next, check: `atris network show ${network.slug}` });
   x.out(x.json ? JSON.stringify(data) : said(line(card.name), network.name));
   return 0;
 }
