@@ -64,7 +64,10 @@ test('atris network lists yours, and show lists its people, agents, computers an
   assert.deepEqual([json.network.slug, json.members.length, json.agents[0].name, json.joined[0].username, json.computers.length, json.waiting.length, json.groups.length], ['india-trip', 3, 'Scout', 'packer', 1, 1, 1]);
   assert.ok(!/paused/.test(`${mine.out}${out}`));
   s.view.paused = true;
-  assert.match((await network(s, 'show', 'india-trip')).out, /invite only · paused · you are an admin\n[^]*nothing can be said, joined or added until they start it again\.\n/);
+  const paused = (await network(s, 'show', 'india-trip')).out;
+  assert.match(paused, /invite only · paused · you are an admin\n[^]*nothing can be said, joined or added until they start it again\.\n/);
+  assert.match(out, /put your team's computer in:[^]*join one:[^]*make one:/);
+  assert.ok(!/put your team's computer in:|join one:|make one:/.test(paused));
 });
 
 test('a part that cannot be read is said so, never shown as empty', async (t) => {
@@ -84,6 +87,8 @@ test('a team\'s computer goes in, changes who may do what, and comes out', async
   const which = await network(s, 'add', 'india-trip');
   assert.equal(which.code, 1);
   assert.match(which.err, new RegExp(`yours to put in:\\n  Acme  \\(${ACME}\\)\\nnext: atris network add india-trip Acme\\n$`));
+  // Somebody else's computer by the same name is not one you could put in.
+  s.computers.push({ ...s.computers[2], id: 'posing', slug: 'acme', name: 'acme' });
   const added = await network(s, 'add', 'India Trip', 'acme', '--everyone', 'read', '--about', '- cuts video');
   assert.deepEqual(last(s), ['POST /networks/india-trip/computers', { computer: ACME, about: '- cuts video', everyone: 'read' }]);
   assert.match(added.out, /everyone there can send it messages and tasks, and read its shared files \(read\)/);

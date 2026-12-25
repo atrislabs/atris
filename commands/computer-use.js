@@ -80,31 +80,38 @@ const gone = (no) => {
   throw no;
 };
 
+// Your teams' computers as the networks they are in know them, or those of one
+// network. A team can always look at its own, also from outside the network.
+async function yourCards(api, all, slug = '') {
+  const places = all.filter((c) => c.kind === 'team').flatMap((computer) => list(computer.networks)
+    .filter((n) => isPiece(n.slug) && isPiece(n.id) && (!slug || n.slug === slug)).map((n) => ({ computer, at: `/networks/${n.slug}/computers/${n.id}` })));
+  return (await Promise.all(places.map(({ computer, at }) => api.call('GET', at).then((card) => ({ computer, card }), gone)))).flat();
+}
+
 // Your teams' computers by the names the list leaves out: an older short name
 // of the team, and what its computer is called inside a network.
 async function yoursByAnotherName(api, word, all) {
-  const teams = all.filter((c) => c.kind === 'team');
-  const slugs = [...new Set(teams.flatMap((c) => list(c.networks)).map((n) => n.slug).filter(isPiece))];
-  const [asTeam, ...cards] = await Promise.all([
+  const [asTeam, cards] = await Promise.all([
     isPiece(word) ? api.call('GET', `/computers/${word.toLowerCase()}`).then((c) => [c], gone) : [],
-    ...slugs.map((slug) => api.call('GET', `/networks/${slug}/computers`).then((d) => [...list(d.computers), ...list(d.waiting)], gone)),
+    yourCards(api, all),
   ]);
-  const ids = new Set(named(word, cards.flat(), ['name', 'slug']).map((c) => c.id));
-  return [...asTeam, ...teams.filter((c) => list(c.networks).some((n) => ids.has(n.id)))];
+  return [...asTeam, ...cards.filter(({ card }) => named(word, [card], ['name', 'slug']).length).map(({ computer }) => computer)];
 }
 
 // The computer a word means. An id is used as is. Anyone who shares a computer
 // chooses its name, and could choose the one your team or its computer goes by.
 // So a word that only fits other people's computers is also tried on yours, and
-// two answers are never guessed between.
-async function findComputer(api, given) {
+// two answers are never guessed between. `yours` is for what only a team's own
+// computer can be used for: then nobody else's name gets in the way.
+async function findComputer(api, given, { yours = false } = {}) {
   const word = line(given);
   if (!word) throw bad('say which computer, like: atris computer use mine ls', 'atris computer list');
   if (/^mine$/i.test(word)) return { computer: { id: 'mine', name: 'your computer' }, said: 'mine' };
   if (UUID.test(word)) return { computer: { id: word, name: word }, said: word };
   const all = list((await api.call('GET', '/computers')).computers);
-  const hits = named(word, all, ['name', 'slug']);
+  let hits = named(word, all, ['name', 'slug']);
   if (!hits.some((c) => c.kind === 'team')) hits.push(...await yoursByAnotherName(api, word, all));
+  if (yours && hits.some((c) => c.kind === 'team')) hits = hits.filter((c) => c.kind === 'team');
   const computer = only(word, hits.filter((c, i) => hits.findIndex((x) => x.id === c.id) === i), { show: describe, next: 'say it by its id' });
   if (!computer) throw bad(`no computer called "${word}" that you can use`, 'atris computer list', { status: 404, error: 'computer_not_found' });
   return { computer, said: isPiece(word) ? word : sayable(computer, all) };
@@ -260,7 +267,9 @@ async function run(x) {
     shown(x.deps.stdout || process.stdout, res.stdout);
     shown(x.deps.stderr || process.stderr, res.stderr);
     if (res.timed_out) {
-      x.err(`stopped after ${timeout} seconds. ${timeout < MOST_SECONDS ? `for longer: atris computer use ${x.said} run --timeout ${Math.min(timeout * 4, MOST_SECONDS)} "<command>"`
+      // The computer ends its own note about it without a new line.
+      const fresh = res.stderr && !String(res.stderr).endsWith('\n') ? '\n' : '';
+      x.err(`${fresh}stopped after ${timeout} seconds. ${timeout < MOST_SECONDS ? `for longer: atris computer use ${x.said} run --timeout ${Math.min(timeout * 4, MOST_SECONDS)} "<command>"`
         : 'that is the longest it can take. start longer work in the background: run "<command> > out.log 2>&1 &"'}`);
     }
   }
@@ -327,8 +336,10 @@ async function message(x) {
   const data = await x.ask('POST', '/messages', {
     body, headers: { 'Idempotency-Key': randomUUID() }, retries: 1, check: `atris computer use ${x.said} messages`,
   });
-  if (x.json) x.out(JSON.stringify(data));
-  else x.out(`said to ${x.name}${data.network ? ` in ${line(data.network.name)}` : ''}: message ${line(data.id)}.`);
+  if (x.json) { x.out(JSON.stringify(data)); return 0; }
+  // Its own team speaks as the computer, by the name it has in that network.
+  const asIt = data.from && data.from.computer;
+  x.out(`said ${asIt ? `as ${line(data.from.name)}` : `to ${x.name}`}${data.network ? ` in ${line(data.network.name)}` : ''}: message ${line(data.id)}.`);
   return 0;
 }
 
@@ -452,4 +463,4 @@ async function computerListCommand(argv = [], deps = {}) {
   });
 }
 
-module.exports = { computerListCommand, computerUseCommand, findComputer };
+module.exports = { computerListCommand, computerUseCommand, findComputer, yourCards };

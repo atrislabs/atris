@@ -5,7 +5,7 @@
 // there may do with it, and makes, joins and leaves groups inside it.
 // Backend: /api/networks/... Using a computer is commands/computer-use.js.
 
-const { findComputer } = require('./computer-use');
+const { findComputer, yourCards } = require('./computer-use');
 const {
   LEVELS, Refusal, STATUS, abilities, dots, isPiece, line, list, named, only, person, piece, quote, readWords, sayable, withApi,
 } = require('../lib/network-api');
@@ -65,10 +65,9 @@ async function findNetwork(api, given, joining = false) {
 // Your teams' computers in a network you are not in yourself. The list there is
 // closed to you, but a team can always change its own computer or take it out.
 async function yoursThere(api, network, word) {
-  const teams = list((await api.call('GET', '/computers')).computers).filter((c) => c.kind === 'team');
-  const here = teams.flatMap((c) => list(c.networks).filter((n) => n.slug === network.slug && isPiece(n.id)).map((n) => ({ ...c, id: n.id })));
-  const cards = await Promise.all(here.map((c) => api.call('GET', `${network.at}/computers/${c.id}`)));
-  return choose(word, cards) || cards[here.indexOf(choose(word, here))] || null;
+  const yours = await yourCards(api, list((await api.call('GET', '/computers')).computers), network.slug);
+  const team = choose(word, yours.map((y) => y.computer));
+  return choose(word, yours.map((y) => y.card)) || (team && yours.find((y) => y.computer === team).card);
 }
 
 // A computer or group in a network. Waiting computers count too.
@@ -158,9 +157,10 @@ async function show(x) {
     return 0;
   }
   if (view.paused) x.out('\nthe people who run it paused it. you can read what is here, and nothing can be said, joined or added until they start it again.');
+  // `after` is what can be done next. In a paused network that is nothing.
   const section = (part, title, rows, ...after) => {
     if (unread[part]) { x.out(`\n${title}: could not be read. ${unread[part]}`); return; }
-    x.out(['', `${title} (${rows.length})`, ...rows.flat(), ...after.filter(Boolean)].join('\n'));
+    x.out(['', `${title} (${rows.length})`, ...rows.flat(), ...(view.paused ? [] : after.filter(Boolean))].join('\n'));
   };
   // Two kinds: those that came in with an account of their own, which the member
   // list has too, and those an admin added, which have none.
@@ -268,7 +268,7 @@ async function add(x) {
     throw bad(mineToAdd.length ? 'say which computer. these are yours to put in:' : 'you have no computer to put in. only an admin of a team can put its computer in a network',
       mineToAdd.length ? `atris network add ${network.slug} ${sayable(mineToAdd[0], mineToAdd)}` : 'atris computer list', { shown: mineToAdd.map((c) => `  ${line(c.name)}  (${line(c.id)})`) });
   }
-  const { computer } = await findComputer(x, x.pos[1]);
+  const { computer } = await findComputer(x, x.pos[1], { yours: true });
   const { name, about: text, everyone } = x.flags;
   const card = await x.call('POST', `${network.at}/computers`, {
     body: { computer: computer.id, ...(name && { name }), ...(text && { about: text }), ...(everyone && { everyone }) },

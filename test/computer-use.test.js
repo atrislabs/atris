@@ -153,7 +153,7 @@ test('a command exits with the remote exit code, and 255 when it never ran', asy
   s.refuse(/commands$/, 200, stopped);
   const slow = await use(s, ['use', 'acme', 'run', '--timeout', '5', 'sleep 9']);
   assert.equal(slow.code, 124);
-  assert.match(slow.err, /stopped after 5 seconds\. for longer: atris computer use acme run --timeout 20 "<command>"\n$/);
+  assert.match(slow.err, /^Command timed out after 5s\nstopped after 5 seconds\. for longer: atris computer use acme run --timeout 20 "<command>"\n$/);
   assert.deepEqual(s.seen.pop().body, { command: 'sleep 9', timeout: 5 });
   s.refuse(/commands$/, 200, stopped);
   assert.match((await use(s, ['use', 'acme', 'run', '--timeout', '120', 'sleep 200'])).err, /the longest it can take\. start longer work in the background/);
