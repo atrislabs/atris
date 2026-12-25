@@ -57,7 +57,7 @@ rg "ensureNowFile|nowJsonPayload|nowAtris|renderDefaultNow|renderPortfolioNow|fo
 - `--verbose` / `-v`: Legacy visual task board
 - `--quick` / `-q`: One-line emoji summary, or the keep-working / claim two lines when nothing is running
 - `--json`: Structured JSON (date, backlog, inProgress, completed, inbox, completions, lessons, team); empty-folder `--json` is first-talk refuse; post-mint keep-working `--json` is one-lap (`already yours` / `atris task ready <id> --verify "git diff --check"`); post-init claim `--json` stays the factory board
-- **Routing:** `bin/atris.js` (`statusCmd` local path) routes slug status to `commands/context-sync.js` (`businessStatus`)
+- **Routing:** `bin/atris.js` (`statusAtris` dispatch) routes slug status to `commands/context-sync.js` (`businessStatus`)
 - **Value:** Parallel work visibility + machine-readable output for scripting
 
 **Search:** `rg "statusAtris|showStatusHelp|speakNothingRunning|speakKeepWorkingMinute|isKeepWorkingMinute|isClaimMinute|status and analytics --help" bin/atris.js commands/status.js lib/first-minute.js test/commands-1.test.js test/first-minute.test.js test/dogfood-p0-safety.test.js`

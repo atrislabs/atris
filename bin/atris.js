@@ -57,7 +57,6 @@ if (process.argv[2] === 'feed') {
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const readline = require('readline');
 const PACKAGE_JSON_PATH = path.join(__dirname, '..', 'package.json');
 
 // Exit without truncating piped stdout: process.exit() drops whatever is still
@@ -87,70 +86,30 @@ try {
   // Ignore parse errors; fall back to unknown
 }
 
-// Update check utility
-const {
-  checkForUpdates,
-  showUpdateNotification,
-  autoUpdate,
-  inspectInstallGitState,
-  formatInstallGitWarning,
-  formatCliVersionLine,
-} = require('../utils/update-check');
 const {
   requireAccountBound,
   refuseAccountGlobal,
 } = require('../lib/account-bound');
 const { isHelpToken, argsWantHelp, hasYesFlag, envForcesNonInteractive } = require('../lib/noninteractive');
-
-// State detection for smart default
-const { detectWorkspaceState, loadContext } = require('../lib/state-detection');
-const {
-  saveContextProfile,
-  createStarterTask,
-  shouldGatherContext,
-  isAtrisMetaQuestion,
-  isFlagLikeAnswer,
-  renderPrompt: renderContextGathererPrompt,
-} = require('../lib/context-gatherer');
-const {
-  FIRST_USE_COMMAND,
-  buildFirstMinute,
-  firstTalkJson,
-  folderName,
-  freshMinuteJson,
-  isBareAtrisFlag,
-  isFirstTalkLine,
-  isLeftoverVerbLook,
-  isWhatsNextLine,
-  listUserVisibleWork,
-  loadLocalTasks,
-  personName,
-  renderFirstTalk,
-  renderWhatsNextAsk,
-  firstTalkBuilder,
-  shippedHumanStarter,
-  shouldAutoInitFresh,
-} = require('../lib/first-minute');
-
-// Journal & config utilities (canonical modules)
-const { getLogPath, ensureLogDirectory, createLogFile, addInboxIdea } = require('../lib/file-ops');
-const { loadConfig, saveConfig } = require('../utils/config');
-
-// Auth & API (canonical modules, eliminates duplicate inline code)
-const {
-  ensureValidCredentials: _ensureValidCredentials,
-  promptUser,
-} = require('../utils/auth');
-const {
-  getApiBaseUrl,
-  apiRequestJson, streamProChat,
-} = require('../utils/api');
-const missionRuntime = require('../lib/mission-runtime-loop');
+const { isBareAtrisFlag } = require('../lib/bare-atris-flags');
 const { knownCommands, suggestCommands } = require('../lib/known-commands');
 const { recordUsage } = require('../lib/usage');
 
-// Bind DI wrappers (utils/auth uses dependency injection for apiRequestJson)
-const ensureValidCredentials = (opts) => _ensureValidCredentials(apiRequestJson, opts);
+// Interactive setup, hosted chat and update machinery load only on the paths
+// that use them. Agent-called commands should not pay for those subsystems.
+function updateCheckUtils() {
+  return require('../utils/update-check');
+}
+
+function authAndApiUtils() {
+  const auth = require('../utils/auth');
+  const api = require('../utils/api');
+  return {
+    ...auth,
+    ...api,
+    ensureValidCredentials: (opts) => auth.ensureValidCredentials(api.apiRequestJson, opts),
+  };
+}
 
 // Run update check in background (non-blocking).
 // Skip for machine-readable JSON and help commands to avoid corrupting stdout.
@@ -169,6 +128,7 @@ const skipUpdateCheck = Boolean(dryRunRequested || updateCommand === 'upgrade' |
 // sentinel prints its own one-line notice at the end of the run instead.
 // listen is polled by scripts every minute and its stdout is read by them.
 if (!skipUpdateCheck && (!updateCommand || (updateCommand && !['version', 'update', 'mcp', 'recap', '99', 'sentinel', 'login', 'listen'].includes(updateCommand)))) {
+  const { checkForUpdates, showUpdateNotification, autoUpdate } = updateCheckUtils();
   checkForUpdates()
     .then((updateInfo) => {
       if (updateInfo) {
@@ -1252,20 +1212,11 @@ if (command === 'help' || command === '--help' || command === '-h') {
   return;
 }
 
-// Core command handlers, loaded eagerly (used by interactiveEntry default path)
-const { initAtris: initCmd } = require('../commands/init');
-const { syncAtris: syncCmd, syncAtrisAll: syncAllCmd } = require('../commands/sync');
-const { logAtris: logCmd } = require('../commands/log');
-const { activateAtris: activateCmd } = require('../commands/activate');
-const { statusAtris: statusCmd } = require('../commands/status');
-const { planAtris: planCmd, doAtris: doCmd, reviewAtris: reviewCmd } = require('../commands/workflow');
-const { runOrb: orbCmd } = require('../commands/orb');
-
-// All other commands are lazy-loaded inline (require() only when invoked)
+// Command handlers load at dispatch time, so one command never pays for another.
 
 if (command === '2' && ['fast', 'pro'].includes(String(firstCommandArg || '').toLowerCase())) {
   const userInput = process.argv.slice(2).join(' ');
-  planCmd(userInput)
+  require('../commands/workflow').planAtris(userInput)
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Atris 2 failed: ${error.message || error}`);
@@ -1293,7 +1244,7 @@ if (isSpecFile(command)) {
 
 // --version flag (works anywhere: atris --version, atris -v)
 if (command === '--version' || command === '-v' || process.argv.includes('--version')) {
-  console.log(formatCliVersionLine(CLI_VERSION, path.join(__dirname, '..')));
+  console.log(updateCheckUtils().formatCliVersionLine(CLI_VERSION, path.join(__dirname, '..')));
   process.exit(0);
 }
 
@@ -1488,13 +1439,41 @@ function runMinimalInit({ silent = false } = {}) {
 }
 
 function printFirstMinuteScreen(options) {
-  const screen = buildFirstMinute(options);
+  const screen = require('../lib/first-minute').buildFirstMinute(options);
   console.log('');
   console.log(screen.text);
   return screen;
 }
 
 async function interactiveEntry(userInput, options = {}) {
+  const { detectWorkspaceState, loadContext } = require('../lib/state-detection');
+  const {
+    saveContextProfile,
+    createStarterTask,
+    shouldGatherContext,
+    isAtrisMetaQuestion,
+    isFlagLikeAnswer,
+  } = require('../lib/context-gatherer');
+  const {
+    FIRST_USE_COMMAND,
+    buildFirstMinute,
+    firstTalkJson,
+    folderName,
+    freshMinuteJson,
+    isFirstTalkLine,
+    isLeftoverVerbLook,
+    isWhatsNextLine,
+    listUserVisibleWork,
+    loadLocalTasks,
+    personName,
+    renderFirstTalk,
+    renderWhatsNextAsk,
+    firstTalkBuilder,
+    shippedHumanStarter,
+    shouldAutoInitFresh,
+  } = require('../lib/first-minute');
+  const { getLogPath, ensureLogDirectory, createLogFile, addInboxIdea } = require('../lib/file-ops');
+  const { planAtris: planCmd } = require('../commands/workflow');
   const workspaceDir = process.cwd();
   const state = detectWorkspaceState(workspaceDir);
   const trimmedInput = String(userInput || '').trim();
@@ -1785,7 +1764,9 @@ async function interactiveEntry(userInput, options = {}) {
 }
 
 async function askContextGatherer(workspaceDir) {
-  console.log(renderContextGathererPrompt({ projectName: path.basename(workspaceDir) }));
+  const { renderPrompt } = require('../lib/context-gatherer');
+  const readline = require('readline');
+  console.log(renderPrompt({ projectName: path.basename(workspaceDir) }));
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout
@@ -2096,14 +2077,15 @@ if (command === 'guide') {
   const code = require('../commands/guide').guideCommand(process.argv.slice(3));
   process.exit(typeof code === 'number' ? code : 0);
 } else if (command === 'init') {
-  // Help flag must short-circuit before initCmd() (which scaffolds files)
+  // Help flag must short-circuit before initAtris() (which scaffolds files)
   // and before interactiveEntry (which loads workspace context).
   const initArgs = process.argv.slice(3);
+  const { initAtris } = require('../commands/init');
   if (initArgs.includes('-h') || initArgs.includes('--help') || initArgs[0] === 'help') {
-    initCmd();
+    initAtris();
     process.exit(0);
   }
-  initCmd();
+  initAtris();
   // Flow directly into interactive prompt
   interactiveEntry()
     .then(() => exitAfterStdoutDrain(0))
@@ -2256,7 +2238,7 @@ if (command === 'guide') {
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'orb') {
-  Promise.resolve().then(() => orbCmd(process.argv.slice(3)))
+  Promise.resolve().then(() => require('../commands/orb').runOrb(process.argv.slice(3)))
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(`\nError: ${err.message || err}`); process.exit(1); });
 } else if (command === 'radar' || command === 'ctop') {
@@ -2411,7 +2393,7 @@ if (command === 'guide') {
     console.log('  atris wish "..."         Headless inbox write; add --json --no-mission for agents');
     process.exit(0);
   } else {
-    logCmd();
+    require('../commands/log').logAtris();
   }
 } else if (command === 'logs') {
   const logsArgs = process.argv.slice(3);
@@ -2459,7 +2441,7 @@ if (command === 'guide') {
     showActivateHelp();
     process.exit(0);
   }
-  activateCmd();
+  require('../commands/activate').activateAtris();
 } else if (command === 'watch') {
   require('../commands/watch').watchAtris();
 } else if (command === 'sync-checkout') {
@@ -2495,11 +2477,11 @@ if (command === 'guide') {
     const dryRun = process.argv.includes('--dry-run');
     const yes = process.argv.includes('--yes') || process.argv.includes('-y');
     const force = process.argv.includes('--force') || yes;
-    Promise.resolve().then(() => syncAllCmd({ dryRun, force, yes }))
+    Promise.resolve().then(() => require('../commands/sync').syncAtrisAll({ dryRun, force, yes }))
       .then(() => exitAfterStdoutDrain(0))
       .catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
   } else {
-    syncCmd({
+    require('../commands/sync').syncAtris({
       preserveCustomClaudeStart: command === 'update',
       dryRun: args.includes('--dry-run'),
       yes: args.includes('--yes') || args.includes('-y'),
@@ -3030,7 +3012,7 @@ if (command === 'guide') {
     showPlanHelp();
     process.exit(0);
   }
-  planCmd()
+  require('../commands/workflow').planAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Plan failed: ${error.message || error}`);
@@ -3042,7 +3024,7 @@ if (command === 'guide') {
     showDoHelp();
     process.exit(0);
   }
-  doCmd()
+  require('../commands/workflow').doAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Do failed: ${error.message || error}`);
@@ -3054,7 +3036,7 @@ if (command === 'guide') {
     showReviewHelp();
     process.exit(0);
   }
-  reviewCmd()
+  require('../commands/workflow').reviewAtris()
     .then(() => exitAfterStdoutDrain(0))
     .catch((error) => {
       console.error(`✗ Review failed: ${error.message || error}`);
@@ -3075,7 +3057,7 @@ if (command === 'guide') {
     const isQuick = process.argv.includes('--quick') || process.argv.includes('-q');
     const isJson = process.argv.includes('--json');
     const verbose = process.argv.includes('--verbose') || process.argv.includes('-v');
-    statusCmd(isQuick, isJson, verbose);
+    require('../commands/status').statusAtris(isQuick, isJson, verbose);
   }
 } else if (command === 'perf') {
   require('../commands/perf').perfCommand(process.argv.slice(3))
@@ -3824,6 +3806,11 @@ if (command === 'guide') {
 
 async function upgradeAtris() {
   const { refreshInstalledGuide } = require('../lib/project-guide');
+  const {
+    checkForUpdates,
+    inspectInstallGitState,
+    formatInstallGitWarning,
+  } = updateCheckUtils();
   function refreshGuide() {
     const note = refreshInstalledGuide(process.cwd());
     if (note) console.log(note);
@@ -4051,6 +4038,9 @@ async function agentAtris() {
 
   printAtrisGoalBanner(process.cwd());
 
+  const { ensureValidCredentials, apiRequestJson, promptUser } = authAndApiUtils();
+  const { loadConfig, saveConfig } = require('../utils/config');
+
   // Check if logged in (with token refresh)
   const ensured = await ensureValidCredentials();
   if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
@@ -4217,6 +4207,9 @@ async function chatAtris() {
 
   printAtrisGoalBanner(process.cwd());
 
+  const { ensureValidCredentials } = authAndApiUtils();
+  const { loadConfig } = require('../utils/config');
+
   // Check agent selected
   const config = loadConfig();
   if (!config.agent_id) {
@@ -4247,6 +4240,7 @@ async function chatAtris() {
 }
 
 async function chatOnce(config, credentials, message) {
+  const { getApiBaseUrl, streamProChat } = authAndApiUtils();
   console.log(`\nAgent: ${config.agent_name || config.agent_id}`);
   console.log('');
 
@@ -4276,6 +4270,8 @@ async function chatOnce(config, credentials, message) {
 }
 
 async function chatInteractive(config, credentials) {
+  const { getApiBaseUrl, streamProChat } = authAndApiUtils();
+  const readline = require('readline');
   return new Promise((resolve) => {
     const agentId = config.agent_id;
     const agentName = config.agent_name || config.agent_id;
@@ -4370,11 +4366,11 @@ function atrisFastMessageFromArgs() {
 }
 
 function missionRunIntentFromFastMessage(message) {
-  return missionRuntime.missionRunIntentFromMessage(message);
+  return require('../lib/mission-runtime-loop').missionRunIntentFromMessage(message);
 }
 
 async function runLocalFastMission(intent) {
-  const result = await missionRuntime.runRuntimeMissionLoop(intent, {
+  const result = await require('../lib/mission-runtime-loop').runRuntimeMissionLoop(intent, {
     cwd: process.cwd(),
     cliPath: __filename,
     onProgress: (line) => {
@@ -4433,6 +4429,7 @@ async function atrisFastChat() {
 
   printAtrisGoalBanner(process.cwd());
 
+  const { ensureValidCredentials } = authAndApiUtils();
   const ensured = await ensureValidCredentials();
   if (ensured.error === 'not_logged_in' || !ensured.credentials?.token) {
     console.error('✗ Error: Not logged in. Run "atris login" first.');
@@ -4448,6 +4445,7 @@ async function atrisFastChat() {
 }
 
 async function atrisFastOnce(credentials, message) {
+  const { getApiBaseUrl, streamProChat } = authAndApiUtils();
   console.log('\nAtris2 Fast');
   console.log('');
 
