@@ -20,6 +20,7 @@ const axLocalTools = require('./lib/ax-local-tools');
 const axSessions = require('./lib/ax-sessions');
 const axContext = require('./lib/ax-context');
 const axExt = require('./lib/ax-ext');
+const axTrust = require('./lib/ax-trust');
 const { runWriter1, buildSwapHandoff, createFlowSession, runFlowTurn } = require('./lib/writer-1');
 const axCommands = require('./lib/ax-commands');
 const { buildMysteryBugDiagnosticPrompt } = require('./lib/effort-router');
@@ -281,6 +282,7 @@ function formatUsage() {
     '  ax --grants                   list active permission grants',
     '  ax --sync-grants              push/pull grants with atrisos-web',
     '  ax --revoke-grant <grant-id>',
+    '  ax --trust-folder             use the hooks, MCP servers and allow rules in this folder',
     '  ax --self-test',
     '  ax [--max|--fast] --benchmark',
     '',
@@ -5457,6 +5459,14 @@ async function main() {
     console.log(`ax (atris v${require('./package.json').version})`);
     return;
   }
+  if (args.length === 1 && args[0] === '--trust-folder') {
+    const trusted = axTrust.trustFolder(process.cwd());
+    for (const row of trusted) console.log(`${row.file}: ${JSON.stringify(row.settings)}`);
+    console.log(trusted.length
+      ? 'ax now uses these settings in this folder. if they change, it asks again.'
+      : 'this folder has no hooks, MCP servers or allow rules to trust.');
+    return;
+  }
 
   // --business <slug>: chat against that business's cloud workspace. The flag
   // takes a value, so splice the pair out before building the prompt.
@@ -5804,6 +5814,11 @@ async function main() {
       }
       console.log(`synced grants: pushed:${result.pushed} pulled:${result.pulled} revoked:${result.revoked}${result.rejected ? ` rejected:${result.rejected}` : ''}`);
       return;
+    }
+
+    const untrusted = axTrust.untrustedFiles(process.cwd());
+    if (untrusted.length) {
+      console.error(`this folder's hooks, MCP servers and allow rules are off until you trust them: ${untrusted.join(', ')}. read them, then run: ax --trust-folder`);
     }
 
     if (printMode) {
