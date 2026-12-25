@@ -20,10 +20,11 @@ You do not need an Atris account for any step in this section.
 npm install -g atris
 cd your-project
 atris init
-git add -A && git commit -m "Set up atris"
 ```
 
-`atris init` adds the `atris/` folder and the start files your coding tools read (`CLAUDE.md`, `AGENTS.md` and folders such as `.claude/` and `.cursor/`). Commit your own work first. This commit then holds only the setup. In a repo with no commits yet, `init` makes the commit for you.
+If the install is refused with a permission error, run `npx -y atris init` instead.
+
+`atris init` adds the `atris/` folder and the start files your coding tools read (`CLAUDE.md`, `AGENTS.md` and folders such as `.claude/` and `.cursor/`). It leaves your unsaved work alone and prints one command to commit the setup and one to undo it. In a repo with no commits yet, `init` makes the commit for you. Your commits will credit Atris as co-author. `atris sign off` stops that.
 
 You should see:
 
@@ -59,7 +60,7 @@ Read `atris/MAP.md`. If it is right, run the `atris task accept` line it shows y
 
 That is the whole loop. Next, tell your agent something you really want, in plain words. Every new session starts with that map instead of searching your whole repo again.
 
-**If something is off,** run `atris doctor`. It checks Node, git and your coding tools, then prints one fix. With no account that fix is `atris login`. You can skip it. `atris doctor --live` proves that Claude Code or Codex really answers.
+**If something is off,** run `atris doctor`. It checks Node, git and your coding tools, then prints one fix. `atris doctor --live` proves that Claude Code or Codex really answers.
 
 **Prefer to hand over the setup?** Tell your coding agent: "Set up https://github.com/atrislabs/atris". It follows [FOR_AGENTS.md](FOR_AGENTS.md).
 
@@ -68,9 +69,9 @@ That is the whole loop. Next, tell your agent something you really want, in plai
 | Works with no Atris account | Needs `atris login` |
 |---|---|
 | `atris init`, `atris`, `atris doctor`, `atris upgrade` | `ax`, the Atris 2 chat |
-| `atris task`, `atris log`, `atris wiki`, `atris recap --share` | `atris run` and `atris autopilot`, unless you name your own tool |
-| `atris member run` with your own Claude Code or Codex | `atris site publish`, `atris business`, `atris pull`, `atris push` |
-| `atris run "<goal>" --engine claude` | `atris channel`, `atris tell`, `atris pay`, `atris trust` |
+| `atris task`, `atris log`, `atris wiki`, `atris recap --share` | `atris run` on the Atris cloud, the default once you sign in |
+| `atris run "<goal>"`, `atris autopilot` and `atris member run`, with your own Claude Code or Codex | `atris site publish`, `atris business`, `atris pull`, `atris push` |
+| `atris run "<goal>" --engine claude`, to pick the tool | `atris channel`, `atris tell`, `atris pay`, `atris trust` |
 | `atris aeo scan` | Gmail, Calendar, Slack and other integrations |
 
 To add an account, run `atris login`. It opens your browser.

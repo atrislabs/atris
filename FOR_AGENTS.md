@@ -61,20 +61,12 @@ Run this in the person's project folder, not in your home folder. If the folder 
 
 ```bash
 git init        # only if the folder has no git history yet
-git status --short   # remember what was unsaved before setup
 atris init
 ```
 
 `atris init` adds an `atris/` folder with a map, a team and a copy of this guide. It keeps files that are already there.
 
-In a repo with no commits yet, init saves the setup to git as one commit. In a repo with history it leaves the commit to you and says so. If nothing was unsaved before setup, run:
-
-```bash
-git add -A
-git commit -m "Set up atris"
-```
-
-If the person had unsaved work, add only the files init made.
+In a repo with no commits yet, init saves the setup to git as one commit. In a repo with history it leaves the commit to you and prints the exact command. Run that command. It takes only the setup files, not the person's unsaved work.
 
 If git says it does not know who you are, ask the person for the name and email to use. Do not make them up.
 
@@ -86,7 +78,7 @@ Its last line names a first task, like `next: atris task claim ABC-1 --as <name>
 atris doctor
 ```
 
-It prints "this computer is ready" or a `fix:` line. Fix what you can and run it again. With no Atris account the last fix left is `atris login`.
+It prints "this computer is ready" or a `fix:` line. Fix what you can and run it again.
 
 If the fix is `atris login`, that is the person's step. It opens a browser for them to sign in. Local tasks work without it. Keep going and list it in your handoff.
 
@@ -120,9 +112,9 @@ Do the work the task names and commit it. Work that is not committed cannot be a
 atris task ready <id> --verify "npm test" --result "<one plain sentence: who can do what now and why it helps>"
 ```
 
-Use `--verify "git diff --check"` only as a last resort when the project has no tests. It checks whitespace and nothing else. Say that plainly in your handoff.
+`atris task claim` prints a ready line with a check that fits. Prefer it. For a document, use `atris verify artifact <file> --min-lines <n>`. Do not use `git diff --check`: it proves nothing about the work and approval refuses it.
 
-The result sentence has no ids, paths or commands. Every task starts with three plain sentences: what changes, why it matters and what done looks like. Keep the exact title, files, commands, requirements, events, proof and approval rules available underneath.
+The result is one sentence of 30 to 180 characters with no ids, paths or commands. Every task starts with three plain sentences: what changes, why it matters and what done looks like. Keep the exact title, files, commands, requirements, events, proof and approval rules available underneath.
 
 **Never** run `atris task accept` yourself. Approving work is the person's step.
 
