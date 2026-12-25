@@ -83,3 +83,15 @@ test('main help is short; help --all opens first-minute then the catalog', () =>
   assert.match(taskHelp.stdout, /atris task ready <id> --verify/);
   assert.match(taskHelp.stdout, /atris autoland tick   # second check runs, task lands/);
 });
+
+test('asking for help on any command shows its page and changes nothing', () => {
+  for (const args of [['app', 'init', '--help'], ['wish', 'grant', '--help'], ['help', 'card'], ['card', '-h'], ['help', 'app', 'init'], ['boot', '-h'], ['mcp', '--help']]) {
+    const result = runCli(args);
+    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`);
+    assert.match(result.stdout, new RegExp(`atris ${args[0] === 'help' ? args[1] : args[0]}`), args.join(' '));
+    assert.deepEqual(fs.readdirSync(scratchCwd), [], args.join(' '));
+  }
+  const typo = runCli(['help', 'staus']);
+  assert.equal(typo.status, 2);
+  assert.match(typo.stdout, /Did you mean "atris status"/);
+});

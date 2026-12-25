@@ -58,7 +58,7 @@ function printHelp() {
   console.log('        the campaign runs itself: proposes missions, runs them at once, judges, repeats until done, broke, or needing you');
   console.log('        add --work 50m --break 10m [--rounds N] to work in rounds; each break judges and writes lessons the next round plans from');
   console.log('  atris campaign step <id>               one step of that loop');
-  console.log('  atris campaign tick [--max-steps 4] [--parallel 1]   push the next campaign here that has work, one mission at a time (the overnight heartbeat runs this)');
+  console.log('  atris campaign tick [--max-steps 4] [--parallel 1] [--dry-run]   push the next campaign here that has work, one mission at a time (the overnight heartbeat runs this)');
   console.log('  atris campaign wake                    one step for every due campaign; a wait not yet due is skipped');
   console.log('  atris campaign keep --install|--remove [--dry-run]   a one-minute timer that runs wake (launchd or cron)');
   console.log('  atris campaign schedule <id> --every "weekdays 09:00" [--steps 4]   a person says yes once; wake and tick');
@@ -1015,6 +1015,11 @@ async function cmdTick(args, ctx) {
   // endless work cannot starve the rest. Never-pushed ones keep list order.
   const turns = readTickTurns(ctx.campaignHome);
   ready.sort((a, b) => (turns[a.view.id] || 0) - (turns[b.view.id] || 0));
+  if (ready.length && args.includes('--dry-run')) {
+    const { id } = ready[0].view;
+    ctx.out(`would advance ${id}`, { ok: true, dry_run: true, picked: id, skipped });
+    return 0;
+  }
   if (ready.length) {
     const { view, schedule } = ready[0];
     if (schedule) {

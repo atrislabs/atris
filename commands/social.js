@@ -39,9 +39,10 @@ function fail(message) {
   process.exit(1);
 }
 
-function showUsageAndExit(usage) {
-  console.error(usage);
-  process.exit(2);
+// Asked for help: print it and exit 0. Missing words: same line, exit 2.
+function showUsageAndExit(usage, asked = false) {
+  (asked ? console.log : console.error)(usage);
+  process.exit(asked ? 0 : 2);
 }
 
 function apiErrorMessage(res, fallback) {
@@ -138,7 +139,7 @@ async function overview() {
 
 async function people(query) {
   if (!query || isHelpToken(query)) {
-    showUsageAndExit('Usage: atris people <name or email>');
+    showUsageAndExit('Usage: atris people <name or email>', Boolean(query));
   }
   const results = await searchUsers(query);
   if (results.length === 0) {
@@ -151,7 +152,7 @@ async function people(query) {
 
 async function follow(who, remove = false) {
   if (!who || isHelpToken(who)) {
-    showUsageAndExit(`Usage: atris ${remove ? 'unfollow' : 'follow'} <who>`);
+    showUsageAndExit(`Usage: atris ${remove ? 'unfollow' : 'follow'} <who>`, Boolean(who));
   }
   const user = await resolveUser(who);
   const res = await api(`/social/follow/${user.id}`, { method: remove ? 'DELETE' : 'POST' });
@@ -172,7 +173,7 @@ async function follow(who, remove = false) {
 
 async function friends(kind) {
   if (isHelpToken(kind)) {
-    showUsageAndExit('Usage: atris friends [followers|following]');
+    showUsageAndExit('Usage: atris friends [followers|following]', true);
   }
   const path =
     kind === 'followers' ? '/social/followers'
@@ -208,7 +209,7 @@ async function getConversationWith(who) {
 
 async function message(who, text) {
   if (!who || isHelpToken(who) || isHelpToken(text)) {
-    showUsageAndExit('Usage: atris msg <who> [message]');
+    showUsageAndExit('Usage: atris msg <who> [message]', Boolean(who));
   }
   const { conversation } = await getConversationWith(who);
   const other = displayName(conversation.other_user || {});
@@ -324,7 +325,7 @@ async function invite(argv) {
   const argvList = Array.isArray(argv) ? argv : [];
   if (argsWantHelp(argvList)) {
     printHelp();
-    process.exit(2);
+    process.exit(0);
   }
   let { flags } = parseInviteFlags(argvList);
   if (Object.keys(flags).length === 0 && process.stdout.isTTY && process.stdin.isTTY) {
@@ -390,7 +391,7 @@ async function invite(argv) {
 
 async function join(code, rest = []) {
   if (isHelpToken(code) || argsWantHelp(rest)) {
-    showUsageAndExit('Usage: atris join <invite-code or invite link> [--handle <yourhandle>]');
+    showUsageAndExit('Usage: atris join <invite-code or invite link> [--handle <yourhandle>]', true);
   }
   if (!code) fail('Usage: atris join <invite-code or invite link> [--handle <yourhandle>]');
   const cleaned = String(code).trim().split('/').filter(Boolean).pop().toUpperCase();
@@ -530,7 +531,7 @@ async function socialCommand(argv) {
     case 'unfollow':
       return follow(args.slice(1).join(' '), true);
     case 'friends':
-      if (argsWantHelp(args.slice(1))) showUsageAndExit('Usage: atris friends [followers|following]');
+      if (argsWantHelp(args.slice(1))) showUsageAndExit('Usage: atris friends [followers|following]', true);
       return friends(args[1]);
     case 'followers':
     case 'following':
@@ -540,7 +541,7 @@ async function socialCommand(argv) {
     case 'dm':
       return message(args[1], args.slice(2).join(' '));
     case 'inbox':
-      if (argsWantHelp(args.slice(1))) showUsageAndExit('Usage: atris inbox');
+      if (argsWantHelp(args.slice(1))) showUsageAndExit('Usage: atris inbox', true);
       return inbox();
     case 'invite':
       return invite(args.slice(1));
@@ -555,38 +556,38 @@ async function socialCommand(argv) {
 // Top-level aliases: `atris people x`, `atris follow x`, `atris msg x hi`, ...
 async function peopleCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris people <name or email>');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris people <name or email>', true);
   return people(args.join(' '));
 }
 async function followCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris follow <who>');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris follow <who>', true);
   return follow(args.join(' '));
 }
 async function unfollowCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris unfollow <who>');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris unfollow <who>', true);
   return follow(args.join(' '), true);
 }
 async function friendsCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris friends [followers|following]');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris friends [followers|following]', true);
   return friends(args[0]);
 }
 async function msgCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris msg <who> [message]');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris msg <who> [message]', true);
   return message(args[0], args.slice(1).join(' '));
 }
 async function inboxCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris inbox');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris inbox', true);
   return inbox();
 }
 async function inviteCommand() { return invite(process.argv.slice(3)); }
 async function joinCommand() {
   const args = process.argv.slice(3);
-  if (argsWantHelp(args)) showUsageAndExit('Usage: atris join <invite-code or invite link> [--handle <yourhandle>]');
+  if (argsWantHelp(args)) showUsageAndExit('Usage: atris join <invite-code or invite link> [--handle <yourhandle>]', true);
   return join(args[0], args.slice(1));
 }
 

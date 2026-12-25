@@ -215,6 +215,10 @@ function loadGameState(workspaceRoot = process.cwd(), publisherArgs = ['--json']
 }
 
 async function gameCommand(args = [], opts = {}) {
+  if (args.some((arg) => ['--help', '-h', 'help'].includes(arg))) {
+    console.log('Usage: atris game [storyline]\n\nShow the game screen for a storyline saved in atris/storylines/.');
+    return true;
+  }
   const parsed = parseGameArgs(args);
   if (parsed.error) {
     console.error(parsed.error);

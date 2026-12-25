@@ -355,6 +355,8 @@ test('ax is a self-contained Atris2 local/cloud agent script', () => {
 });
 
 test('ax help stays local and does not start an agent turn', () => {
+  const version = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--version'], { encoding: 'utf8' });
+  assert.equal(version.stdout.trim(), `ax (atris v${require('../package.json').version})`, 'answered here, never sent to a model');
   const res = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--help'], {
     cwd: repoRoot,
     encoding: 'utf8',
@@ -389,6 +391,15 @@ test('ax chat starts interactive chat session without errors', () => {
   assert.match(res.stdout, /Atris 2 Pro chat/);
 });
 
+test('ax signed out says so and names the sign-in, without calling the cloud', () => {
+  const home = makeTempDir();
+  const env = { HOME: home, PATH: process.env.PATH, AX_AUTO_LOG: '0', ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const res = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--fast', 'hello'], { cwd: home, encoding: 'utf8', env });
+  cleanupTempDir(home);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /not signed in to Atris[\s\S]*next: atris login/);
+});
+
 test('ax fast chat intercepts atris mission run before backend or model work', () => {
   const dir = makeTempDir();
   const home = makeTempDir();
@@ -416,8 +427,8 @@ test('ax fast chat intercepts atris mission run before backend or model work', (
     assert.match(res.stdout, /Atris mission pursued/);
     assert.match(res.stdout, /Ticks: 0\/0/);
     assert.match(res.stdout, /Achieved: no/);
-    assert.match(res.stdout, /Blocked: auth-required/);
-    assert.match(res.stdout, /Next: atris mission attach-task/);
+    assert.match(res.stdout, /Blocked: Atris is signed out/);
+    assert.match(res.stdout, /Next: atris login/);
     assert.doesNotMatch(res.stdout + res.stderr, /Start backend|Worked for|credit|Hello world/);
 
     const missionLines = fs.readFileSync(path.join(dir, '.atris', 'state', 'missions.jsonl'), 'utf8')

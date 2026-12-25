@@ -52,7 +52,7 @@ rg "workspace-free help smoke|showSearchHelp|showLearnHelp|showSoulHelp|showHelp
 - **Engine adapters:** `lib/bench/engines.js` (`codex`, `cursor`, `claude`, `atris-fast`, `null`, `solution`)
 - **Hermetic context:** `lib/bench/context.js` (`hermeticEnv`, `createBenchContext`, `withBenchContext`)
 - **Report builder:** `lib/bench/report.js` (`buildBenchReport:44` groups `results.jsonl` by engine, keeps each engine's latest full run and merges partial runs only when no full run exists; `renderBenchReportText:116` renders the human view; schema `atris.bench.report.v1`)
-- **Task packs:** `atris/benchmarks/core-v1/` (legacy `.js` specs), `atris/benchmarks/agents-v1/` (directory task specs), `atris/benchmarks/harness-v1/` (three plain concierge asks graded from agent transcript and persisted state)
+- **Task packs:** `atris/benchmarks/core-v1/` (legacy `.js` specs), `atris/benchmarks/agents-v1/` (directory task specs), `atris/benchmarks/harness-v1/` (three plain concierge asks graded from agent transcript and persisted state), `atris/benchmarks/mistakes-v1/` (ten mistakes agents repeated in Atris repositories; evidence in its README)
 - **How it works:**
 - `atris bench run [--pack <id>] [--engine <name>] [--task <id> ...] [--label baseline|candidate] [--experiment <id>] [--update-baseline] [--json]` runs serial task specs and appends `.atris/state/bench/results.jsonl`
 - `atris bench pair --candidate <dir|git-ref> [--pack <id>] [--engine <name>] [--task <id> ...] [--min-win-margin <n>] [--repeats <n>] [--current <dir>] [--json]` interleaves current and candidate tree runs for every selected task, records both scores and hashes, and selects only when the candidate clears the requested win margin
@@ -60,7 +60,7 @@ rg "workspace-free help smoke|showSearchHelp|showLearnHelp|showSoulHelp|showHelp
 - `atris bench results [--last N] [--json]` reads persisted run receipts
 - `atris bench tasks [--pack <id>] [--json]` lists pack metadata from the task specs
 - `atris bench report [--pack agents-v1] [--json]` reads `.atris/state/bench/results.jsonl`, groups by engine (latest full run wins), and prints N/25 passed, per-category counts, mean task duration, failed task ids, and skipped count; empty results print `no runs recorded for pack <pack>` and exit 0
-- **Regression:** `test/bench-harness-pack.test.js`, `test/bench-pair.test.js`, `test/bench-core-gate.test.js`, `test/bench-runner.test.js`, `test/bench-tasks.test.js`, `test/bench-agents.test.js`, `test/bench-agents-harness.test.js`, `test/bench-report.test.js`, `test/mission-tick-prompt.test.js`
+- **Regression:** `test/bench-harness-pack.test.js`, `test/bench-pair.test.js`, `test/bench-core-gate.test.js`, `test/bench-runner.test.js`, `test/bench-tasks.test.js`, `test/bench-agents.test.js`, `test/bench-agents-harness.test.js`, `test/bench-mistakes.test.js`, `test/bench-report.test.js`, `test/mission-tick-prompt.test.js`
 - **Search:** `rg "benchCommand|runBenchPair|renderTreeInto|taskMetadata|withBenchContext|ENGINE_NAMES|buildBenchReport" commands/bench.js lib/bench/runner.js lib/bench/tree-render.js lib/bench/context.js lib/bench/engines.js lib/bench/report.js`
 
 ## Feature: Experiments (`atris experiments`)

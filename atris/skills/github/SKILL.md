@@ -200,7 +200,7 @@ curl -s "https://api.atris.ai/api/integrations/github/repos" -H "Authorization: 
 # Configure default repo
 curl -s -X PUT "https://api.atris.ai/api/integrations/github/config" \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"owner":"atrislabs","repo":"atrisos-backend","default_branch":"master"}'
+  -d '{"owner":"acme","repo":"app","default_branch":"main"}'
 
 # Disconnect
 curl -s -X DELETE "https://api.atris.ai/api/integrations/github" -H "Authorization: Bearer $TOKEN"

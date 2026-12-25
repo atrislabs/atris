@@ -172,7 +172,7 @@ async function fleetReport() {
     } else {
       console.log(usage);
     }
-    process.exit(2);
+    process.exit(wantsJson(args) ? 2 : 0);
   }
 
   const gate = requireAccountBound(args);

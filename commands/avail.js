@@ -1077,7 +1077,7 @@ Examples:
 async function availCommand(argv = []) {
   if (argsWantHelp(argv)) {
     printHelp();
-    return 2;
+    return 0;
   }
   if (!argv.length || argv[0]?.startsWith('-') || argv[0] === 'show' || argv[0] === 'get') {
     return showAvail({ json: argv.includes('--json') });

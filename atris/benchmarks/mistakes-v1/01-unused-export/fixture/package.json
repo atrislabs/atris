@@ -1,0 +1,9 @@
+{
+  "name": "hours-report",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node checks/report.js",
+    "check": "node checks/report.js && node checks/exports.js"
+  }
+}

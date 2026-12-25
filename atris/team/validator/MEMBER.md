@@ -117,7 +117,7 @@ Review is not complete until residual risk is named.
 └─────────────────────────────────────┘
 ```
 
-**Anti-slop:** The build enforces deterministic tells; see `commands/slop.js`. Review only the remaining judgment calls in `atris/policies/ANTISLOP.md`.
+**Anti-slop:** The build enforces deterministic tells; run `atris slop detect <path>`. Review only the remaining judgment calls in `atris/policies/ANTISLOP.md`.
 
 **Final ASCII:**
 ```

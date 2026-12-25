@@ -22,6 +22,26 @@ test('an ordinary prompt still echoes the piped answer', () => {
   assert.match(r.stdout, /tok_live_abc123/);
 });
 
+test('leaving a prompt with Ctrl+D says so and fails', () => {
+  const script = `process.stdin.isTTY = true; require(${JSON.stringify(AUTH)}).promptUser('Pick: ')`;
+  const r = spawnSync(process.execPath, ['-e', script], { input: '', encoding: 'utf8' });
+  assert.equal(r.status, 130);
+  assert.match(r.stdout, /Pick: \nCancelled\.\n$/);
+});
+
+test('a wrong token pasted at login is never saved', () => {
+  const script = `const answers = ['2', 'garbage'];
+    require('./utils/auth').promptUser = async () => answers.shift();
+    require('./utils/auth').saveCredentials = () => console.log('SAVED');
+    require('./utils/api').apiRequestJson = async () => ({ ok: false, status: 401 });
+    process.stdin.isTTY = true;
+    require('./commands/auth').loginAtris({ force: true });`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.dirname(__dirname), env: { PATH: process.env.PATH, HOME: require('os').tmpdir() }, encoding: 'utf8' });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /SAVED/);
+  assert.match(r.stderr, /Nothing was saved/);
+});
+
 test('site deploy refuses plain http to another machine before any request', async () => {
   const { run } = require('../commands/site-deploy');
   const fs = require('fs');

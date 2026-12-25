@@ -418,6 +418,12 @@ test('approve and change actions reuse existing plan and review gates', () => {
     assert.equal(review.approval.request_change.enabled, true);
     assert.match(review.approval.request_change.command, /^atris task revise /);
 
+    // A bare list row answers like the task's own page, and like `task accept` itself.
+    const approve = (extra) => { const row = taskDb.getTask(db, reviewId); return taskApprovalFor({ ...row, metadata: { ...row.metadata, ...extra } }).approve; };
+    assert.equal(approve({}).enabled, true);
+    assert.equal(approve({ work_dirty: true }).enabled, true);
+    assert.match(approve({ verify: 'git diff --check' }).blocked_reason, /would pass even with the work missing/);
+
     const page = taskPageContract(review);
     assert.equal(page.review.human_accept.enabled, review.approval.approve.enabled);
     assert.equal(page.review.human_accept.command, review.approval.approve.command);
@@ -483,7 +489,9 @@ test('a task with no stored reason never borrows a project goal line as its purp
     const pageRun = runTaskCli(root, dbPath, ['page', bare.id]);
     assert.equal(pageRun.status, 0, pageRun.stderr);
     assert.doesNotMatch(pageRun.stdout, /chief-of-staff/);
-    assert.match(pageRun.stdout, /Why it matters: The task does not say why this matters yet\./);
+    // Text leaves out what nobody wrote, and unstarted work is never refused an approval.
+    assert.doesNotMatch(pageRun.stdout, /Why it matters|Done looks like|Cannot approve yet/);
+    assert.match(pageRun.stdout, /Not started yet\. Start it: atris task claim /);
   } finally {
     cleanup(root);
   }

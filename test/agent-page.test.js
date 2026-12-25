@@ -103,11 +103,8 @@ test('the fixture page carries every mark and the script tag the browser test ne
   assert.doesNotMatch(html, /\u2014/, 'no em dashes in the fixture');
 });
 
-test('the readme section states the limits in plain words', () => {
-  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
-  const start = readme.indexOf('## Agent page (beta)');
-  assert.ok(start !== -1, 'the readme has an agent page section');
-  const section = readme.slice(start, readme.indexOf('\n## ', start + 1));
+test('the agent page guide states the limits in plain words', () => {
+  const section = fs.readFileSync(path.join(ROOT, 'docs', 'agent-page.md'), 'utf8');
   for (const limit of [/iframes/, /shadow root/, /contenteditable/, /unread/, /cannot be detected/,
     /Frames from other sites/, /trusts the page/, /data-agent-hidden/, /imitates React/, /not done yet/,
     /in beta/, /not security/, /enforce its real rules on its server/, /middle of an event/, /out of scope/,

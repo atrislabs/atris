@@ -297,3 +297,33 @@ test('legacy first-proof authors remain excluded when no current builder is stam
     assert.deepEqual(c.snapshot(), before);
   } finally { c.close(); }
 });
+
+test('a fresh copy with tasks only in TODO.md says so instead of no work', sqlite, () => {
+  const c = room();
+  try {
+    fs.writeFileSync(path.join(c.root, 'atris', 'TODO.md'), '# TODO.md\n\n## Backlog\n\n- **[T1]** Ship the page\n\n## In Progress\n\n- **[T2]** Fix the timer\n');
+    const next = c.cli(['task', 'next', '--agent', 'builder', '--json']);
+    assert.match(next.reason, /atris\/TODO\.md lists 2 tasks/);
+    assert.deepEqual(next.needs, ['authoritative_task_state']);
+    assert.equal(c.cli(['task', 'list', '--json']).unloaded_todo.count, 2);
+    c.add({ title: 'Already finished', status: 'done' });
+    assert.equal(c.cli(['task', 'list', '--json']).unloaded_todo, undefined);
+    assert.doesNotMatch(c.cli(['task', 'next', '--agent', 'builder', '--json']).reason, /TODO\.md/);
+  } finally { c.close(); }
+});
+
+test('the first write in a fresh copy keeps the task list it was cloned with', sqlite, () => {
+  const c = room();
+  try {
+    const todo = path.join(c.root, 'atris', 'TODO.md');
+    fs.writeFileSync(todo, '# TODO.md\n\n> Regenerated from durable Atris task state. Do not treat this file as truth.\n\n## Backlog\n\n- **[RM-1]** Ship the page\n\n## In Progress\n\n(Empty)\n');
+    c.cli(['task', 'new', 'Write the docs', '--json']);
+    const text = fs.readFileSync(todo, 'utf8');
+    assert.match(text, /Ship the page/);
+    assert.match(text, /Write the docs/);
+    // Another machine's claimed job arrives through git after this copy has its own records.
+    fs.writeFileSync(todo, text.replace('## In Progress\n', '## In Progress\n\n- **[OTH-9]** Fix the timer · devin\n'));
+    c.cli(['task', 'new', 'Check the links', '--json']);
+    assert.match(fs.readFileSync(todo, 'utf8'), /\[OTH-9\]\*\* Fix the timer · devin/);
+  } finally { c.close(); }
+});

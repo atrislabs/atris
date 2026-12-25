@@ -10,10 +10,30 @@ const sha = /^[0-9a-f]{40}$/;
 const groupBudgetMs = 30000;
 // The complete suite: enough machines that the longest single test sets the
 // pace, not the queue of files behind it.
-const fullGroups = 20;
-// The quick pull request screen, and the most a focused selection may use.
-const quickGroups = 6;
+const fullGroups = 30;
+// Machines for one pull request, and the most a queued focused selection may use.
+// .github/workflows/ci.yml writes out both group lists; a test keeps them equal.
+const quickGroups = 12;
 const mostSelectedGroups = 20;
+
+// Pull request machines plan for themselves. They all check out the same merge
+// commit at the same depth, so they all pick the same files.
+function select(root, eventName, event, env = process.env) {
+  let base = '';
+  let selection = { full: true, reason: 'scheduled or requested full check' };
+  if (eventName === 'merge_group' || eventName === 'pull_request') {
+    try {
+      if (eventName === 'merge_group' && env.TARGET_READ !== 'success') throw new Error('target fetch failed');
+      base = comparisonBase(root, eventName, event, env);
+    } catch (err) {
+      selection.reason = `could not prove the comparison base: ${err.message.split('\n')[0]}`;
+    }
+    if (base) selection = require('./ci-impact-check').plan(root, changedFiles(root, base));
+    // Big suites run as their part files, so no machine gets a whole one.
+    if (!selection.full) selection.files = withParts(selection.files, discover(root));
+  }
+  return { base, selection };
+}
 
 function comparisonBase(root, eventName, event, env = process.env) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -69,20 +89,8 @@ function buildMatrix(selection, eventName, durations = weights) {
 function main() {
   const { GITHUB_EVENT_NAME: eventName, GITHUB_EVENT_PATH: eventPath, GITHUB_OUTPUT: output } = process.env;
   const root = process.cwd();
-  let base = '';
-  let selection = { full: true, reason: 'scheduled or requested full check' };
-  if (eventName === 'merge_group' || eventName === 'pull_request') {
-    const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
-    try {
-      if (eventName === 'merge_group' && process.env.TARGET_READ !== 'success') throw new Error('target fetch failed');
-      base = comparisonBase(root, eventName, event);
-    } catch (err) {
-      selection.reason = `could not prove the comparison base: ${err.message.split('\n')[0]}`;
-    }
-    if (base) selection = require('./ci-impact-check').plan(root, changedFiles(root, base));
-    // Big suites run as their part files, so no machine gets a whole one.
-    if (!selection.full) selection.files = withParts(selection.files, discover(root));
-  }
+  const event = eventPath ? JSON.parse(fs.readFileSync(eventPath, 'utf8')) : {};
+  const { base, selection } = select(root, eventName, event);
   // The quick PR fallback needs a verified comparison base. An unreadable
   // base always runs the full suite.
   const { mode, matrix } = buildMatrix(selection, base ? eventName : 'full');
@@ -91,5 +99,32 @@ function main() {
   fs.appendFileSync(output, `mode=${mode}\nbase=${base}\nmatrix=${JSON.stringify(matrix)}\n`);
 }
 
-if (require.main === module) main();
-module.exports = { comparisonBase, buildMatrix, fullGroups, quickGroups };
+// One machine's share of a pull request: `run 3/6`.
+function runGroup(group, root = process.cwd(), env = process.env) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(group || '');
+  const index = Number(match?.[1]), count = Number(match?.[2]);
+  if (!match || index > count) {
+    console.error('choose a test group such as 1/6.');
+    return 1;
+  }
+  const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8'));
+  const { base, selection } = select(root, env.GITHUB_EVENT_NAME, event, env);
+  console.log(`${selection.full ? 'broad check' : 'focused tests'}: ${selection.reason}.`);
+  if (!base) return require('./ci-test-shard').main([group], root);
+  if (selection.full) return require('./ci-quick-check').main([base, group], root);
+  if (!selection.files.length) {
+    console.error('no tests selected');
+    return 1;
+  }
+  const { files } = assign(selection.files, count, weights, { split: true })[index - 1];
+  console.log(`group ${group} runs ${files.length} of ${selection.files.length} selected test files.`);
+  // Fewer files than machines leaves some with nothing; the others run them all.
+  return files.length ? require('./ci-impact-check').runFiles(files, root, { split: true }) : 0;
+}
+
+if (require.main === module) {
+  const [action, group] = process.argv.slice(2);
+  if (action === 'run') process.exitCode = runGroup(group);
+  else main();
+}
+module.exports = { comparisonBase, buildMatrix, fullGroups, quickGroups, runGroup };

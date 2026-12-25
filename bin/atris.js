@@ -17,6 +17,11 @@ process.on('unhandledRejection', (err) => {
   }
 }
 
+require('../lib/compile-cache').useCompileCache();
+
+// Asking for help must never run the command, so settle that before any handler.
+process.argv.splice(2, Infinity, ...require('../lib/known-commands').normalizeHelpArgs(process.argv.slice(2)));
+
 // Boot hooks must answer before general startup loads or prints anything.
 if (process.argv[2] === 'boot') {
   require('../lib/boot-hook').runBootCommand(process.argv.slice(3)).then(code => { process.exitCode = code; });
@@ -108,6 +113,7 @@ const {
   renderPrompt: renderContextGathererPrompt,
 } = require('../lib/context-gatherer');
 const {
+  FIRST_USE_COMMAND,
   buildFirstMinute,
   firstTalkJson,
   folderName,
@@ -167,10 +173,8 @@ if (!skipUpdateCheck && (!updateCommand || (updateCommand && !['version', 'updat
   updateCheckPromise = checkForUpdates()
     .then((updateInfo) => {
       if (updateInfo) {
-        showUpdateNotification(updateInfo, {
-          packageRoot: path.join(__dirname, '..'),
-        });
-        autoUpdate(updateInfo, { packageRoot: path.join(__dirname, '..') });
+        const packageRoot = path.join(__dirname, '..');
+        if (!autoUpdate(updateInfo, { packageRoot })) showUpdateNotification(updateInfo, { packageRoot });
       }
       return updateInfo;
     })
@@ -311,7 +315,11 @@ function applyRunnerFlags(args, options = {}) {
         process.env.ATRIS_RUNNER_PROFILE = saved;
       } else if (RUNNER_SPAWNING_COMMANDS.includes(command)) {
         const resolved = engine.resolveDefaultEngine();
-        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = resolved.name;
+        const registry = require('../lib/engine-registry');
+        // The house engine needs an Atris sign-in. Without one, use a tool installed here.
+        const local = resolved.source === 'house' && !registry.atrisLoggedIn()
+          ? registry.resolveEngineForRoleRanked('executor', process.cwd(), { quiet: true }).engine : null;
+        if (resolved.source === 'house') process.env.ATRIS_RUNNER_PROFILE = local ? local.id : resolved.name;
       }
     } catch {}
   }
@@ -343,9 +351,10 @@ if (!helpRequested && !dryRunRequested && (
 )) {
   try {
     const { syncSkills } = require('../commands/sync');
-    const skillsUpdated = syncSkills({ silent: true });
+    const places = [];
+    const skillsUpdated = syncSkills({ silent: true, places });
     if (skillsUpdated > 0) {
-      console.log(`${skillsUpdated} skill${skillsUpdated > 1 ? 's' : ''} updated`);
+      console.log(`${skillsUpdated} skill file${skillsUpdated > 1 ? 's' : ''} updated in ${places.join(' and ')}`);
     }
   } catch (e) {
     // Non-critical
@@ -556,7 +565,7 @@ function showHelpShort() {
   console.log('  atris mission                    see the current goal');
   console.log('  atris gm                         run your team like a sports front office');
   console.log('');
-  console.log('More: atris help --all   ·   command list for scripts: atris help --json');
+  console.log('More: atris help --all   ·   one command: atris help <command>   ·   for scripts: atris help --json');
 }
 
 function helpCatalog() {
@@ -793,7 +802,7 @@ function showHelpAll() {
   console.log('               agent spawn --budget: make a child agent');
   console.log('               agent always-on <agent>: it checks in on a timer; always-on status shows the bill, always-on off stops it');
   console.log('               agent signin <agent> --key-file <path>: sign in with the agent\'s own key, print a token');
-  console.log('  chat       - Chat with Atris 2 Fast in this workspace (--agent for cloud agent; or: atris chat scan)');
+  console.log('  chat       - Chat with Atris 2 Fast in this workspace (--agent for cloud agent; or: atris chat scan, atris chat save)');
   console.log('  fast       - Chat with Atris2 Fast');
   console.log('  login      - Sign in, add an account, or mint a scoped agent token (--agent)');
   console.log('  logout     - Sign out of current account');
@@ -1324,6 +1333,8 @@ const voiceTriggers = {
 if (command && !knownCommands.includes(command) && argsWantHelp(process.argv.slice(2))) {
   if (String(command).toLowerCase() === 'start') showStartHelp();
   else {
+    const [suggestion] = suggestCommands(command);
+    if (suggestion) console.log(`"${command}" is not a command. Did you mean "atris ${suggestion}"?\n`);
     showHelpShort();
     console.log('Usage: atris help');
   }
@@ -1680,12 +1691,18 @@ async function interactiveEntry(userInput, options = {}) {
       return 2;
     }
     // The task on screen comes first, so keep the new want instead of dropping it.
-    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant)) {
+    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant) && `atris "${nextWant}"` !== FIRST_USE_COMMAND) {
       ensureLogDirectory();
       const { logFile, dateFormatted } = getLogPath();
       if (!fs.existsSync(logFile)) createLogFile(logFile, dateFormatted);
       addInboxIdea(logFile, nextWant);
       console.log(`saved to your inbox: ${nextWant}`);
+      // They just said what they want, so the next step is that, not setup work.
+      const { unattendedRunner } = require('../lib/default-runner');
+      const worker = unattendedRunner(workspaceDir);
+      const quoted = nextWant.replace(/\s+/g, ' ').replace(/(["\\$`])/g, '\\$1');
+      console.log(worker.runner ? `\nnext: atris run "${quoted}"` : `${worker.error}\n\nnext: ${worker.fix}`);
+      return 0;
     }
     printFirstMinuteScreen(screenOptions);
     return 0;
@@ -1983,7 +2000,7 @@ function showWelcomeVisualization() {
   try {
     const health = require('../commands/doc-health').computeDocHealth(cwd);
     const map = fs.readFileSync(path.join(atrisDir, 'MAP.md'), 'utf8');
-    const starterMap = map.includes('Run your AI agent with atris.md to populate this file.');
+    const starterMap = require('../lib/workspace-scaffold').isUnfinishedMap(map);
     if (health.ok && map.trim() && !starterMap && Math.round(health.overall.total) < 85) {
       const score = health.lookup_hops.score;
       const found = score === null ? ', and it has no sample questions to test it with yet (add them to atris/doc-health/questions.jsonl)' : `, and agents find the right file from it on the first try for ${score >= 1 ? 'every one' : `${Math.min(99, Math.round(score * 100))} percent`} of the test questions`;
@@ -2277,7 +2294,9 @@ if (command === 'guide') {
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'mcp') {
   // MCP: stdio Model Context Protocol server exposing the design tools.
-  {
+  if (process.argv[3] === '--help') {
+    console.log('Usage: atris mcp\n\nStart the Atris tool server for a coding agent. The agent starts it, you do not.\nTo add it to Claude Code: claude mcp add atris -- atris mcp');
+  } else {
     const serverPath = require('path').join(__dirname, '..', 'mcp', 'atris-mcp', 'index.mjs');
     const child = require('child_process').spawn(process.execPath, [serverPath, ...process.argv.slice(3)], { stdio: 'inherit' });
     for (const signal of ['SIGTERM', 'SIGINT']) {
@@ -2489,7 +2508,7 @@ if (command === 'guide') {
       preserveCustomClaudeStart: command === 'update',
       dryRun: args.includes('--dry-run'),
       yes: args.includes('--yes') || args.includes('-y'),
-      force: args.includes('--force') || args.includes('--yes') || args.includes('-y'),
+      force: args.includes('--force'),
     });
   }
 } else if (command === 'upgrade') {
@@ -2502,7 +2521,7 @@ if (command === 'guide') {
     console.log('would check npm, install any newer version and refresh the project guide.');
     process.exit(0);
   }
-  upgradeAtris().then(() => process.exit(0)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+  upgradeAtris().then((ok) => process.exit(ok ? 0 : 1)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'chat' && (process.argv[3] === '--personal' || process.argv[3] === '-p')) {
   require('../commands/ask').askAtris(process.argv.slice(4))
     .then(() => exitAfterStdoutDrain(0))
@@ -2520,10 +2539,11 @@ if (command === 'guide') {
       process.exit(1);
     }
   }
-  chatAtris()
-    .then(() => exitAfterStdoutDrain(0))
+  const saving = process.argv[3] === 'save';
+  (saving ? require('../commands/chat-save').chatSaveCommand(process.argv.slice(4)) : chatAtris())
+    .then((code) => exitAfterStdoutDrain(saving ? code : 0))
     .catch((error) => {
-      console.error(`✗ Chat failed: ${error.message || error}`);
+      console.error(`✗ Chat ${saving ? 'save ' : ''}failed: ${error.message || error}`);
       process.exit(1);
     });
 } else if (command === 'fast' || command === 'ax') {
@@ -2794,7 +2814,7 @@ if (command === 'guide') {
     searchRunLogs(searchArgs);
     process.exit(0);
   }
-  if (args[0] === 'stats') {
+  if (args[0] === 'stats' && !args.includes('--help')) {
     // Subcommand: atris run stats
     const { statsRunLogs } = require('../commands/run');
     statsRunLogs();
@@ -2848,6 +2868,7 @@ if (command === 'guide') {
     console.log('');
     console.log('Options:');
     console.log('  --owner NAME      Mission owner (default: mission-lead)');
+    console.log('  --engine NAME     Coding tool for this run, such as claude or codex');
     console.log('  --minutes N | --hours N   Time budget for the pursuit');
     console.log('  --max-ticks N     Override the tick budget');
     console.log('  --max-wall N      Override the wall clock in seconds');
@@ -2892,7 +2913,7 @@ if (command === 'guide') {
     const timeout = timeoutArg ? parseInt(timeoutArg.split('=')[1]) * 1000 : undefined;
 
     require('../commands/run').runAtris({ maxCycles, verbose, dryRun, once, push, timeout })
-      .then(() => exitAfterStdoutDrain(0))
+      .then((result) => exitAfterStdoutDrain(result && result.ok === false ? 1 : 0))
       .catch((error) => {
         console.error(`\u2717 Run failed: ${error.message || error}`);
         process.exit(1);
@@ -3403,7 +3424,7 @@ if (command === 'guide') {
     console.log('Usage: atris x <command>');
     console.log('Example: atris x echo "hello world"');
     console.log('Example: atris x ls -la');
-    process.exit(helpOnly ? 2 : 1);
+    process.exit(helpOnly ? 0 : 1);
   }
   require('../commands/workflow').executeAgentSDKFast(userInput);
 } else if (command === 'computer') {
@@ -3829,12 +3850,20 @@ async function upgradeAtris() {
   // Force check npm for latest version
   const updateInfo = await checkForUpdates(true);
 
+  if (updateInfo && updateInfo.unreachable) {
+    console.log('');
+    console.log('Could not reach npm, so nothing was checked or changed.');
+    console.log('Check your connection, then run `atris upgrade` again.');
+    console.log('');
+    return false;
+  }
+
   if (!updateInfo || !updateInfo.needsUpdate) {
     console.log('');
     console.log('✓ You are on the latest version!');
     refreshGuide();
     console.log('');
-    return;
+    return true;
   }
 
   console.log('');
@@ -3865,6 +3894,7 @@ async function upgradeAtris() {
     console.log('  sudo npm install -g atris@latest');
     console.log('');
   }
+  return result.status === 0;
 }
 
 // ============================================
@@ -4362,12 +4392,12 @@ async function runLocalFastMission(intent) {
 }
 
 async function atrisFastChat() {
-  if (command === 'ax' && process.argv[3] !== 'fast') {
+  if (command === 'ax' && process.argv[3] !== 'fast' && process.argv[3] !== '--help') {
     console.error('Usage: atris ax fast "message"');
     process.exit(1);
   }
 
-  const message = atrisFastMessageFromArgs();
+  const message = process.argv[3] === '--help' ? '--help' : atrisFastMessageFromArgs();
 
   if (message === '-h' || message === '--help' || message === 'help') {
     console.log('Usage: atris fast ["message"]');

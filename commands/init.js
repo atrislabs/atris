@@ -1,15 +1,16 @@
 const fs = require('fs');
 const { ensureProjectTasteFile } = require('../lib/taste-notes');
 const { syncAllHarnessHooks } = require('../lib/harness-hooks');
+const os = require('os');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
-const { ensureExperimentsFramework } = require('./experiments');
 const { ensureWorkspaceBrain } = require('../lib/workspace-scaffold');
 const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
 const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines } = require('../lib/opening-lines');
 const { ensureRunIgnore } = require('../lib/gitignore');
-const { snapshotBeforeInit, commitInitFiles } = require('../lib/init-commit');
+const { snapshotBeforeInit, commitInitFiles, describeInitFiles } = require('../lib/init-commit');
 const { INTENTS } = require('../lib/intents');
+const { npmTestScript } = require('../lib/default-verifier');
 const {
   upsertAgentVoiceCard,
   upsertClaudeVoiceHook,
@@ -54,6 +55,8 @@ function detectProjectContext(projectRoot = process.cwd()) {
     'go.mod': 'go',
     'Cargo.toml': 'rust',
     'pom.xml': 'java',
+    'build.gradle': 'java',
+    'build.gradle.kts': 'java',
     'composer.json': 'php',
     'mix.exs': 'elixir',
     'dub.json': 'd',
@@ -158,6 +161,15 @@ function detectProjectContext(projectRoot = process.cwd()) {
   if (detected.type !== 'unknown' && testCommands[detected.type]) {
     detected.testCommand = testCommands[detected.type];
   }
+  // Never name a command that is not there: `npm test` needs a real test script.
+  if (detected.type === 'nodejs' && !npmTestScript(projectRoot)) detected.testCommand = 'none';
+
+  const has = (rel) => fs.existsSync(path.join(projectRoot, rel));
+  // Ruby projects with a test/ folder use Rails tests or minitest, not rspec.
+  if (detected.type === 'ruby' && has('test') && !has('spec')) {
+    detected.testCommand = has('bin/rails') ? 'bin/rails test' : 'bundle exec rake test';
+  }
+  if (detected.type === 'java' && !has('pom.xml')) detected.testCommand = has('gradlew') ? './gradlew test' : 'gradle test';
 
   // Check if it's a knowledge base (only markdown files, no code)
   if (detected.type === 'unknown' && detected.fileStructure.length === 0) {
@@ -174,18 +186,6 @@ function detectProjectContext(projectRoot = process.cwd()) {
       detected.testCommand = 'none';
       detected.framework = 'none';
     }
-  }
-
-  // Check for test directories to confirm test command
-  const testDirs = ['test', 'tests', '__tests__', 'spec'];
-  const hasTestDir = testDirs.some(dir => 
-    fs.existsSync(path.join(projectRoot, dir)) && 
-    fs.statSync(path.join(projectRoot, dir)).isDirectory()
-  );
-  
-  // If no test dir and we're a codebase, testCommand might be custom
-  if (!hasTestDir && detected.hasCode && detected.testCommand !== 'none') {
-    // Keep detected test command but note it might be custom
   }
 
   return detected;
@@ -207,7 +207,13 @@ function upsertProjectContext(content, section) {
 
 // A member card as shipped: what init inserted is not a change the project made.
 function withoutProjectContext(content) {
-  return content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n');
+  return shippedMemberCard(content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n'));
+}
+
+// The starter cards double as this repo's own team. The code they own here
+// (`commands/task/...`) does not exist in anyone else's project.
+function shippedMemberCard(content) {
+  return content.replace(/\n+## Code I own\n[\s\S]*?(?=\n## |$)/, '\n');
 }
 
 /**
@@ -218,6 +224,9 @@ function withoutProjectContext(content) {
  */
 function injectProjectPatterns(agentTeamDir, profile) {
   let changed = 0;
+  const framework = ['none', profile.type].includes(profile.framework) ? '' : profile.framework;
+  const hasTests = profile.testCommand !== 'none';
+  const noTests = 'No test command found yet. Check changes by running the code, and add a test when you can.';
   const executorFile = path.join(agentTeamDir, 'executor', 'MEMBER.md');
   const navigatorFile = path.join(agentTeamDir, 'navigator', 'MEMBER.md');
   const validatorFile = path.join(agentTeamDir, 'validator', 'MEMBER.md');
@@ -231,11 +240,11 @@ function injectProjectPatterns(agentTeamDir, profile) {
     // Add project-specific test command section
     const testSection = `## Project Context
 
-This is a **${profile.type}** project${profile.framework !== 'none' ? ` using **${profile.framework}**` : ''}.
+This is a **${profile.type}** project${framework ? ` using **${framework}**` : ''}.
 
-**Test Command:** ${profile.hasCode ? `\`${profile.testCommand}\`` : 'None (knowledge base)'}
+**Test Command:** ${!profile.hasCode ? 'None (knowledge base)' : hasTests ? `\`${profile.testCommand}\`` : 'None found'}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
 
 **File Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard project structure'}
 
@@ -256,7 +265,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marki
     
     const projectNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
 **Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard structure'}
 
@@ -278,9 +287,9 @@ When planning tasks, consider the project structure and conventions above.
     
     const validationNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
 
 ---
 
@@ -293,33 +302,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify ch
   return changed;
 }
 
-function mapStubFromTree(projectRoot = process.cwd()) {
-  let entries = [];
-  try {
-    entries = fs.readdirSync(projectRoot, { withFileTypes: true })
-      .filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'atris')
-      .slice(0, 40)
-      .map((entry) => `- \`${entry.name}${entry.isDirectory() ? '/' : ''}\``);
-  } catch {
-    entries = [];
-  }
-  const body = entries.length
-    ? entries.join('\n')
-    : '- (empty project, add file:line refs as you explore)';
-  // Keep the classic placeholder markers so post-init does not treat this as a
-  // finished MAP and auto-run `atris do` before team members exist.
-  return `# MAP.md
-
-> Generated by your AI agent after reading atris.md
-> Lean stub from \`atris init --minimal\`. Expand with file:line refs as you work.
-
-Run your AI agent with atris.md to populate this file.
-
-## Top level
-
-${body}
-`;
-}
+const INIT_FLAGS = new Set(['--force', '--yes', '-y', '--verbose', '--minimal', '--full', '--with-adapters', '--with-skills', '--no-commit', '--json']);
 
 function initAtris() {
   // Print usage on -h / --help / help instead of running init (which scaffolds
@@ -338,6 +321,14 @@ function initAtris() {
     console.log('  In a git repo with no commits yet, init commits the files it creates so every member copy starts with them.');
     console.log('  Use --no-commit to leave them uncommitted.');
     return;
+  }
+  // Init writes many files, so a mistyped flag or a folder name stops here first.
+  const unknown = args.find((arg) => !INIT_FLAGS.has(arg));
+  if (unknown !== undefined) {
+    console.error(unknown.startsWith('-')
+      ? `atris init does not know "${unknown}". Nothing was changed. See the options: atris init --help`
+      : `atris init sets up the folder you are in and takes no name. Nothing was changed. Open the folder "${unknown}" first, then run: atris init`);
+    process.exit(2);
   }
   const verbose = args.includes('--verbose');
   const minimal = args.includes('--minimal') && !args.includes('--full');
@@ -365,6 +356,7 @@ function initAtris() {
     }
     if (withAdapters || ready.adapters.size > 0) {
       console.log(`set up for your coding tools (${ready.adapters.size})`);
+      if (ready.adapters.has('co-author hook')) console.log('commits here will credit Atris as co-author. to stop that: atris sign off');
     }
     if (withSkills || ready.skills.size > 0) {
       console.log(`skills installed (${ready.skills.size})`);
@@ -385,6 +377,24 @@ function initAtris() {
     console.error('✗ Cannot run atris init inside an atris/ directory.');
     console.error('  You appear to be inside the atris/ folder of an existing workspace.');
     console.error('  Run init from the parent directory, or use --force to proceed anyway.');
+    process.exit(1);
+  }
+
+  // In the home folder, .claude/ and CLAUDE.md are the person's settings for every project.
+  // Read the account's own home, not $HOME, which a sandbox may point at its workspace.
+  let isHome = false;
+  try { isHome = fs.realpathSync(cwd) === fs.realpathSync(os.userInfo().homedir); } catch {}
+  if (isHome && !fs.existsSync(path.join(cwd, 'atris')) && !force) {
+    console.error('this is your home folder, so nothing was set up.');
+    console.error('go to a project folder first, then run: atris init');
+    process.exit(1);
+  }
+
+  try {
+    fs.accessSync(cwd, fs.constants.W_OK);
+  } catch {
+    console.error(`you cannot write to ${cwd}, so nothing was set up.`);
+    console.error('use a folder you own, then run: atris init');
     process.exit(1);
   }
 
@@ -415,7 +425,8 @@ function initAtris() {
   }
 
   // Snapshot what was already uncommitted so the setup commit only carries init's own files.
-  const gitSnapshot = args.includes('--no-commit') ? null : snapshotBeforeInit(cwd);
+  const gitSnapshot = snapshotBeforeInit(cwd);
+  const namesBefore = new Set(fs.readdirSync(cwd));
 
   const targetDir = path.join(cwd, 'atris');
   const teamDir = path.join(targetDir, 'team');
@@ -506,15 +517,6 @@ function initAtris() {
     markReady('workspace', name, `✓ Created ${name}`);
   }
 
-  if (minimal) {
-    const mapFile = path.join(targetDir, 'MAP.md');
-    const currentMap = fs.existsSync(mapFile) ? fs.readFileSync(mapFile, 'utf8') : '';
-    if (!currentMap || /Generated by your AI agent after reading atris\.md/i.test(currentMap)) {
-      fs.writeFileSync(mapFile, mapStubFromTree(cwd));
-      markReady('workspace', 'MAP.md', '✓ Wrote lean MAP.md stub from the project tree');
-    }
-  }
-
   // INTUITION.md was retired into lessons.md. Do not write a parallel lesson file.
   // Leave a user's existing INTUITION.md alone if one is already on disk.
 
@@ -582,15 +584,11 @@ function initAtris() {
     markReady('workspace', `features/_templates/${name}`, `✓ Created features/_templates/${name} (fallback)`);
   });
 
-  // Create experiments directory and packaged validation harness
-  const experimentSetup = ensureExperimentsFramework(process.cwd(), { silent: true });
-  experimentSetup.created.forEach((item) => ready.workspace.add(item));
-  if (experimentSetup.created.length > 0) {
-    detail(`✓ Prepared atris/experiments/ (${experimentSetup.created.length} item${experimentSetup.created.length === 1 ? '' : 's'})`);
-  } else {
-    detail('✓ atris/experiments/ already ready');
+  // Only the folder: `atris experiments` adds its own files on first use.
+  if (!fs.existsSync(path.join(targetDir, 'experiments'))) {
+    fs.mkdirSync(path.join(targetDir, 'experiments'), { recursive: true });
+    markReady('workspace', 'atris/experiments/', '✓ Created atris/experiments/');
   }
-
 
   // Copy team members (MEMBER.md format: directory per member with skills/tools/context)
   if (withTeam) {
@@ -617,7 +615,7 @@ function initAtris() {
       });
       starterMemberFiles.forEach(fileName => {
         const source = path.join(sourceMemberDir, fileName);
-        if (fs.existsSync(source)) fs.copyFileSync(source, path.join(targetMemberDir, fileName));
+        if (fs.existsSync(source)) fs.writeFileSync(path.join(targetMemberDir, fileName), shippedMemberCard(fs.readFileSync(source, 'utf8')));
       });
       ensureMemberBundle(targetMemberDir, {
         name,
@@ -628,6 +626,14 @@ function initAtris() {
       markReady('team', name, `✓ Created team/${name}/ (identity + skills/ + tools/ + context/)`);
     }
   });
+
+  // The executor and validator cards read this before writing or reviewing text.
+  const antislop = path.join(targetDir, 'policies', 'ANTISLOP.md');
+  if (!fs.existsSync(antislop)) {
+    fs.mkdirSync(path.dirname(antislop), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'atris', 'policies', 'ANTISLOP.md'), antislop);
+    markReady('workspace', 'policies/ANTISLOP.md', '✓ Created policies/ANTISLOP.md');
+  }
 
   // Copy the complete identity template for creating custom members.
   const templateSourceDir = path.join(__dirname, '..', 'atris', 'team', '_template');
@@ -894,6 +900,7 @@ member -> mission start --verify -> status --status active -> one bounded step -
       },
     };
     fs.writeFileSync(devinConfigFile, `${JSON.stringify(devinConfig, null, 2)}\n`);
+    // This file stays on one computer. Left untracked it reads as unsaved work forever.
     markReady('adapters', '.devin/config.local.json', '✓ Created .devin/config.local.json (for Devin)');
   }
 
@@ -1077,7 +1084,8 @@ Read atris/MAP.md. Begin iteration 1.`;
             hooks: [
               {
                 type: "command",
-                command: "atris/skills/autopilot/hooks/stop-hook.sh"
+                // Quiet once atris/ is deleted, or when Claude starts in a subfolder.
+                command: "test ! -x atris/skills/autopilot/hooks/stop-hook.sh || atris/skills/autopilot/hooks/stop-hook.sh"
               }
             ]
           }
@@ -1093,8 +1101,8 @@ Read atris/MAP.md. Begin iteration 1.`;
   // Co-author trailer: commits in this workspace credit Atris, same as Claude/Cursor do
   try {
     const { installSignHook } = require('./sign');
-    const { already } = installSignHook();
-    if (!already) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
+    const { already, foreign } = installSignHook();
+    if (!already && !foreign) markReady('adapters', 'co-author hook', '✓ Installed co-author hook (commits credit Atris, remove with `atris sign off`)');
   } catch {} // not a git repo, skip quietly
 
   // Update root CLAUDE.md with Atris block (prepend with markers)
@@ -1102,7 +1110,7 @@ Read atris/MAP.md. Begin iteration 1.`;
   if (fs.existsSync(rootClaudeMd)) {
     const source = fs.readFileSync(rootClaudeMd, 'utf8');
     const result = upsertAtrisClaudeBootBlock(source, { openingLines: openingLinesForRoot(process.cwd()) });
-    fs.writeFileSync(rootClaudeMd, result.content);
+    if (result.content !== source) fs.writeFileSync(rootClaudeMd, result.content);
     if (result.action === 'repaired') {
       markReady('adapters', 'CLAUDE.md', '✓ repaired atris block in CLAUDE.md (missing end marker)');
     } else if (source.includes('<!-- ATRIS:START')) {
@@ -1126,17 +1134,21 @@ Read atris/MAP.md. Begin iteration 1.`;
   }
 
   if (fs.existsSync(sourceFile)) {
+    const { SHIPPED_FILES } = require('./sync');
+    require('../lib/shipped-files').recordShipped(cwd, SHIPPED_FILES);
     printReadyCounts();
     if (gitSnapshot) {
-      const saved = commitInitFiles(gitSnapshot);
+      const saved = args.includes('--no-commit') ? { reason: 'not_asked' } : commitInitFiles(gitSnapshot);
       if (saved.committed) {
-        console.log('setup saved to git, so every member starts with it');
-      } else if (saved.reason === 'has_history') {
-        console.log('commit the new atris files so members start with them');
+        console.log(`setup saved to git in one commit (${saved.paths.length} files), so every member starts with it`);
       } else if (saved.reason === 'add_failed' || saved.reason === 'commit_failed') {
         console.log('setup files are not committed yet. members only see them after you commit.');
         if (saved.detail) console.log(`  git said: ${saved.detail.split('\n')[0]}`);
       }
+      for (const line of describeInitFiles(gitSnapshot, cwd)) console.log(line);
+    } else {
+      const added = fs.readdirSync(cwd).filter((name) => !namesBefore.has(name));
+      if (added.length) console.log(`init added ${added.join(' ')}. delete them to undo it.`);
     }
     console.log('\natris is set up in this folder.');
     console.log('no commands to learn. tell your agent what you want in plain words.');

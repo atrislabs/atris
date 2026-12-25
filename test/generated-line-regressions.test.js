@@ -10171,6 +10171,8 @@ test('a failed write returns false instead of throwing', () => {
 {
 const { ensureRunIgnore } = require('../lib/gitignore');
 
+const LOCAL = ['.atris/state/usage.jsonl', '.atris/boot-receipts.jsonl', '.devin/config.local.json'];
+
 function tempRoot(git = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-gitignore-'));
   if (git) fs.mkdirSync(path.join(root, '.git'));
@@ -10188,10 +10190,10 @@ test('a git repo with no .gitignore gets one with the run entries', () => {
   const result = ensureRunIgnore(root);
   assert.equal(result.changed, true);
   assert.equal(result.created, true);
-  assert.deepEqual(result.missing, ['atris/runs/', 'atris/status/']);
+  assert.deepEqual(result.missing, ['atris/runs/', 'atris/status/', ...LOCAL]);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    '# atris run output\natris/runs/\natris/status/\n',
+    `# atris run output\natris/runs/\natris/status/\n${LOCAL.join('\n')}\n`,
   );
 });
 
@@ -10207,7 +10209,7 @@ test('existing content is kept and separated by a blank line', () => {
   ensureRunIgnore(root);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    'node_modules\n\n# atris run output\natris/runs/\natris/status/\n',
+    `node_modules\n\n# atris run output\natris/runs/\natris/status/\n${LOCAL.join('\n')}\n`,
   );
 });
 
@@ -10215,10 +10217,10 @@ test('only missing entries are appended, without repeating the comment', () => {
   const root = tempRoot();
   fs.writeFileSync(path.join(root, '.gitignore'), '# atris run output\r\natris/runs/\r\n');
   const result = ensureRunIgnore(root);
-  assert.deepEqual(result.missing, ['atris/status/']);
+  assert.deepEqual(result.missing, ['atris/status/', ...LOCAL]);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    '# atris run output\r\natris/runs/\r\n\natris/status/\n',
+    `# atris run output\r\natris/runs/\r\n\natris/status/\n${LOCAL.join('\n')}\n`,
   );
 });
 
@@ -19488,6 +19490,8 @@ test('default behavior still prefers a declared test suite', () => {
     fs.rmSync(path.join(root, 'package.json'));
     fs.mkdirSync(path.join(root, 'test'));
     assert.equal(resolveDefaultVerifier(root), 'node --test');
+    fs.writeFileSync(path.join(root, 'pyproject.toml'), '[tool.pytest.ini_options]\n');
+    assert.match(require('../lib/first-minute').taskCommand({ display_id: 'T-1', status: 'claimed', workspace_root: root }), /--verify "python3 -m pytest"/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

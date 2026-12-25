@@ -106,7 +106,7 @@ function manualRecoveryCommand(row) {
   const id = row.mission_id;
   switch (row.catalog_entry) {
     case 'auth-required':
-      return 'atris login';
+      return row.sign_in || 'atris login';
     case 'model-unavailable':
       return `atris mission set-runner ${id} auto`;
     case 'rate-limit-exceeded-wall':
@@ -143,6 +143,7 @@ function missionRows(root) {
         next_action: mission.next_action || null,
         verifier: verifier || null,
         ...classified,
+        sign_in: mission.human_blocking_pause_escalation?.fix_command || undefined,
         ...(operatorRequired ? {
           apply: null,
           operator_required: true,

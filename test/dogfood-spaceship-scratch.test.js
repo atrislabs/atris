@@ -95,7 +95,7 @@ test('unbound scratch spaceship without --yes still prints the plan only', () =>
     const res = runCli(['spaceship'], { cwd: dir, env });
     assert.equal(res.status, 2, res.stdout + res.stderr);
     assert.match(res.stdout, /I can keep working here for 4 hours\./);
-    assert.match(res.stdout, /I'll write you if something changes\. next: atris spaceship --yes/);
+    assert.match(res.stdout, /^next: atris spaceship --yes$/m);
     assert.doesNotMatch(res.stdout, /spaceship plan|budget:|tick:|interval/i);
     assert.doesNotMatch(combined(res), /this folder is not a room|spaceship start:|EMAIL FAILED|tick 1 start/i);
     assertNoMint(dir);
