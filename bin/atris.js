@@ -2662,7 +2662,7 @@ if (command === 'guide') {
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'spend') {
-  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28, $900 day).
+  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28).
   const code = require('../commands/spend').spendCommand(process.argv.slice(3));
   exitAfterStdoutDrain(typeof code === 'number' ? code : 0);
 } else if (command === 'usage') {

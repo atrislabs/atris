@@ -1,7 +1,7 @@
 'use strict';
 
-// On 2026-10-28 unattended jobs ran Opus and Fable in loops and billed about
-// $900 of paid Claude usage in one day. These cases pin the guard's rule:
+// On 2026-10-28 unattended jobs ran Opus and Fable in loops and billed
+// paid Claude usage nobody had asked for. These cases pin the guard's rule:
 // a run on the plan login starts on any model; on a metered route Haiku is
 // free, anything else unattended needs a named yes, and no pay-per-use key.
 
