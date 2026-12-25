@@ -1,6 +1,6 @@
 'use strict';
 
-const test = require('./helpers/test-part').splitTests('1/3');
+const test = require('./helpers/test-part').splitTests('1/5');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
