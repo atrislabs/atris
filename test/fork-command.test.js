@@ -175,3 +175,26 @@ test('fork uses the local template when the API is unavailable and writes metada
   assert.match(output, /API unavailable, using local template/);
   assert.match(output, /2 files written to myband\//);
 });
+
+test('fork writes no template files when one has a path outside the new folder', async (t) => {
+  useTempHome(t);
+  const work = makeTempDir(t, 'atris-fork-work-');
+  process.env.ATRIS_TOKEN = 'test-token';
+  const server = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ files: [{ path: 'README.md', content: 'ok' }, { path: '/../outside.txt', content: 'no' }] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  process.env.ATRIS_API_URL = `http://127.0.0.1:${server.address().port}/api`;
+
+  const run = captureRun(t);
+  process.chdir(work);
+  run.setArgs('demo');
+  await run.run();
+
+  assert.strictEqual(run.exitCode, 1);
+  assert.match(run.errors.join('\n'), /outside the new folder/);
+  assert.strictEqual(fs.existsSync(path.join(work, 'outside.txt')), false);
+  assert.strictEqual(fs.existsSync(path.join(work, 'demo', 'README.md')), false);
+});

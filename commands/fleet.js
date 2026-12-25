@@ -24,6 +24,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { parseScopeFlag } = require('../lib/cli-scope');
+const { savedFleetKey } = require('../lib/swarlo-members');
 
 // ── Config ──────────────────────────────────────────────
 
@@ -94,7 +95,10 @@ const STATE_FILE = path.join(os.homedir(), '.swarlo', 'fleet-state.json');
 
 function loadState() {
   try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    // Older versions left this key readable by other users of the machine.
+    try { fs.chmodSync(STATE_FILE, 0o600); } catch {}
+    return state;
   } catch {
     return {};
   }
@@ -103,7 +107,7 @@ function loadState() {
 function saveState(state) {
   const dir = path.dirname(STATE_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
 }
 
 // ── Auto-register ───────────────────────────────────────
@@ -128,7 +132,7 @@ async function ensureRegistered({ preserveIdentity = false } = {}) {
     throw new Error('the saved Fleet identity belongs to a different hub');
   }
   // Re-use existing key if valid
-  if (state.api_key && state.hub_id === hubId) {
+  if (savedFleetKey(state, { server: hubUrl, hub: hubId })) {
     try {
       const check = await request('GET', `${hubUrl}/api/${hubId}/members`, null, {
         Authorization: `Bearer ${state.api_key}`,
@@ -548,8 +552,7 @@ async function fleetUp(parsed, asJson) {
   // an existing member's authority.
   let sponsorKey = '';
   try {
-    const state = loadState();
-    if (state.api_key && state.hub_id === hub) sponsorKey = state.api_key;
+    sponsorKey = savedFleetKey(loadState(), { server, hub });
   } catch {}
 
   const launched = swarlo.loadLaunched();

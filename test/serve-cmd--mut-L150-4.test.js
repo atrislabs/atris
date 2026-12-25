@@ -16,7 +16,7 @@ test('complete command output at the limit is not marked truncated', async () =>
     const output = await applyOp(root, {
       type: 'bash',
       command: `${quote(process.execPath)} -e ${quote(script)}`,
-    });
+    }, { allowBash: true });
     assert.strictEqual(output.result.truncated, false);
   } finally {
     if (previousHome === undefined) delete process.env.HOME;

@@ -67,3 +67,17 @@ test('element inspect serves local HTML UI, live JSON state, actions, workflows 
   });
   assert.equal(decRes.status, 200);
 });
+
+test('element inspect answers only requests addressed to this computer', async (t) => {
+  const ctx = project(t);
+  const srv = await inspect.startInspector(ctx.root, { port: 0, env: ctx.env });
+  t.after(() => srv.close());
+  const status = (host) => new Promise((resolve, reject) => {
+    require('node:http').get({ host: '127.0.0.1', port: srv.port, path: '/api/state', headers: { Host: host } }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on('error', reject);
+  });
+  assert.equal(await status(`other.example:${srv.port}`), 403);
+  assert.equal(await status(`localhost:${srv.port}`), 200);
+});

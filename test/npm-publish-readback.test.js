@@ -155,4 +155,5 @@ test('the workflow lists the MCP registry in a follow-up job that waits for the 
   assert.match(followUp, /continue-on-error:\s*true/);
   assert.match(followUp, /node scripts\/npm-publish-readback\.js wait/);
   assert.ok(followUp.indexOf('npm-publish-readback.js wait') < followUp.indexOf('./mcp-publisher publish'));
+  assert.match(followUp, /echo '[0-9a-f]{64}  mcp-publisher\.tar\.gz' \| sha256sum -c -\s+tar xzf mcp-publisher\.tar\.gz/);
 });
