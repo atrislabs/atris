@@ -199,7 +199,7 @@ test('Linux still installs and removes the cron line and never writes a LaunchAg
   const deps = { platform: 'linux', homeDir: home, uid: 501 };
   const out = autoland.installSchedule(root, deps);
   assert.deepEqual(out, { ok: true, kind: 'cron' });
-  assert.match(fs.readFileSync(tableFile, 'utf8'), new RegExp(`^14 \\* \\* \\* \\* .*autoland tick.*# ${MARKER}\\n$`));
+  assert.match(fs.readFileSync(tableFile, 'utf8'), new RegExp(`^14 \\* \\* \\* \\* .*autoland tick.*# ${MARKER}_[0-9A-F]{8}\\n$`));
   assert.equal(fs.existsSync(path.join(home, 'Library')), false);
   assert.deepEqual(autoland.uninstallSchedule(root, deps), { ok: true, kind: 'cron' });
   assert.equal(fs.readFileSync(tableFile, 'utf8'), '');
@@ -366,7 +366,7 @@ test('the Linux path uses an injected runner for the crontab', (t) => {
   const out = autoland.installSchedule(root, fake.deps);
   assert.equal(out.ok, true);
   assert.equal(out.kind, 'cron');
-  assert.match(fake.state.table, new RegExp(`# ${MARKER}\\n$`));
+  assert.match(fake.state.table, new RegExp(`# ${MARKER}_[0-9A-F]{8}\\n$`));
   assert.equal(autoland.uninstallSchedule(root, fake.deps).ok, true);
   assert.equal(fake.state.table, '');
   assert.ok(fake.calls.every((c) => c[0] === 'crontab'));
@@ -467,7 +467,7 @@ test('on falls back to the cron line when the job file cannot be written, and no
   } finally {
     fs.chmodSync(dir, 0o700);
   }
-  assert.match(fake.state.table, new RegExp(`# ${MARKER}\\n$`), 'there is still one schedule');
+  assert.match(fake.state.table, new RegExp(`# ${MARKER}_[0-9A-F]{8}\\n$`), 'there is still one schedule');
   assert.ok(lines.some((l) => /could not set up the job inside your Mac login/.test(l)));
   assert.equal(autoland.schedulerState(root, fake.deps).kind, 'cron');
 });
@@ -497,7 +497,7 @@ test('a job that fails to load is removed and the cron line is set up, so there 
   assert.equal(out.kind, 'cron');
   assert.match(out.launchd_error, /Bootstrap failed/);
   assert.equal(fs.existsSync(plistFile(home)), false, 'no leftover job file to load at next login');
-  assert.match(fake.state.table, new RegExp(`^14 \\* \\* \\* \\* .*# ${MARKER}\\n$`));
+  assert.match(fake.state.table, new RegExp(`^14 \\* \\* \\* \\* .*# ${MARKER}_[0-9A-F]{8}\\n$`));
 });
 
 test('off reports a failure when launchctl still has the job loaded after bootout', (t) => {

@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { installCron } = require('../lib/autoland');
+const { buildCronLine, installCron, uninstallSchedule } = require('../lib/autoland');
 
 const FAKE_CRONTAB = [
   '#!/bin/sh',
@@ -86,7 +86,7 @@ test('installCron writes one labeled hourly line into an empty crontab', (t) => 
   assert.equal(lines.length, 1);
   assert.match(lines[0], /^14 \* \* \* \* /);
   assert.match(lines[0], /autoland tick/);
-  assert.match(lines[0], /# ATRIS_AUTOLAND_MY_PROJECT$/);
+  assert.match(lines[0], /# ATRIS_AUTOLAND_MY_PROJECT_[0-9A-F]{8}$/);
   assert.ok(lines[0].includes(`cd '${root}'`));
   assert.ok(fs.statSync(path.join(home, '.atris', 'overnight')).isDirectory());
   const run = spawnSync('/bin/sh', ['-c', lines[0].replace(/^14 \* \* \* \* /, '')], { encoding: 'utf8' });
@@ -95,8 +95,8 @@ test('installCron writes one labeled hourly line into an empty crontab', (t) => 
 });
 
 test('installCron keeps foreign entries and replaces its own line exactly once', (t) => {
-  const { root, readTable } = fixture(t);
-  const marker = 'ATRIS_AUTOLAND_MY_PROJECT';
+  const { root, home, readTable } = fixture(t);
+  const marker = buildCronLine(root).split('# ')[1];
 
   fs.writeFileSync(
     process.env.FAKE_CRON_STATE,
@@ -110,6 +110,15 @@ test('installCron keeps foreign entries and replaces its own line exactly once',
   assert.equal(table.split('\n').filter((line) => line.includes(marker)).length, 1);
   assert.match(table, /0 5 \* \* \* \/usr\/bin\/other-job\n/);
   assert.equal(table.includes('stale old line'), false);
+
+  // Another project with the same folder name keeps its line, the older untagged one too.
+  const twin = path.join(home, 'my project');
+  fs.mkdirSync(twin);
+  assert.equal(installCron(twin), true);
+  const old = readTable().replace(/_[0-9A-F]{8}$/gm, '');
+  fs.writeFileSync(process.env.FAKE_CRON_STATE, old);
+  assert.equal(uninstallSchedule(root, { platform: 'linux' }).ok, true);
+  assert.deepEqual(readTable().match(/cd '[^']+'/g), [`cd '${twin}'`]);
 });
 
 test('installCron returns false when the crontab apply fails', (t) => {

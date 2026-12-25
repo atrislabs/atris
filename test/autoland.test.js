@@ -852,7 +852,7 @@ test('status presents default autoland owner as inferred, not configured state',
 
 test('cron line is labeled and removable', () => {
   const line = autoland.buildCronLine('/tmp/some-project');
-  assert.match(line, /# ATRIS_AUTOLAND_SOME_PROJECT$/);
+  assert.match(line, /# ATRIS_AUTOLAND_SOME_PROJECT_[0-9A-F]{8}$/);
   assert.match(line, /autoland tick/);
 });
 
