@@ -2,230 +2,415 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="__CSP__">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
 <title>Sentinel</title>
 <style nonce="__NONCE__">
 :root {
   color-scheme: light dark;
-  --ground: #faf4e6; --card: #fff9ec; --inset: #f1e5cf; --line: #d8c6a9; --line-2: #b7a184;
-  --ink: #2a2218; --ink-2: #5c5042; --accent: #9a3f0f; --accent-fill: #c2410c; --on-fill: #fffaf0;
-  --danger: #a13a31; --danger-soft: #f6ddd2; --look: #8a5a0b; --look-tick: #c9841a; --good: #1a6b43; --tick: #c4ad8c;
-  --sans: "TWK Lausanne", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ground: #141110; --card: #1e1915; --inset: #29221d; --line: #3d332d; --line-2: #6b5a4e;
-    --ink: #eae3d9; --ink-2: #b3a99e; --accent: #f8b94d; --accent-fill: #f59e0b; --on-fill: #17130f;
-    --danger: #ec8a7d; --danger-soft: #3a211d; --look: #f0c56b; --look-tick: #d99a2b; --good: #6cc48d; --tick: #55473d;
-  }
+  --bg: light-dark(#ffffff, #191919);
+  --ink: light-dark(#222222, #ededed);
+  --ink-2: light-dark(#6a6a6a, #a8a8a8);
+  --line: light-dark(#ebebeb, #303030);
+  --edge: light-dark(#d6d6d6, #4c4c4c);
+  --wash: light-dark(#f7f7f7, #212121);
+  --tag: light-dark(#eeeeee, #313131);
+  --accent: light-dark(#b0380a, #ffa27a);
+  --accent-fill: light-dark(#c8410e, #ff8d5c);
+  --accent-wash: light-dark(#fdebe2, #40261a);
+  --on-accent: light-dark(#ffffff, #1f0f07);
+  --good: light-dark(#1b6641, #86d1a9);
+  --good-wash: light-dark(#e6f3ec, #1d3327);
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--ground); color: var(--ink); font: 400 17px/1.55 var(--sans); padding: clamp(20px, 4vw, 56px); }
-header, .layout, #said { max-width: 1080px; margin-inline: auto; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.page { max-width: 1128px; margin: 0 auto; padding: 36px 32px 72px; }
 h1, h2, h3, p { margin: 0; }
-button { font: inherit; color: inherit; }
-:focus-visible { outline: 3px solid var(--accent-fill); outline-offset: 3px; border-radius: 6px; }
-main:focus { outline: none; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent-fill); outline-offset: 3px; border-radius: 6px; }
+#view:focus { outline: none; }
+small { font-size: 14px; color: var(--ink-2); }
 
-.mark { color: var(--ink-2); font-size: 15px; }
-h1 { font-size: clamp(38px, 6.4vw, 68px); font-weight: 500; line-height: 1.04; letter-spacing: -0.025em; margin: 10px 0 14px; text-wrap: balance; }
-#when { color: var(--ink-2); max-width: 62ch; }
+.mark { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; }
+.mark svg { width: 20px; height: 20px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 44px 0 34px; }
+h1 { font-size: 34px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+#when { color: var(--ink-2); margin-top: 10px; }
 
-.layout { margin-top: clamp(28px, 5vw, 56px); display: grid; gap: clamp(24px, 4vw, 56px); }
-.layout.many { grid-template-columns: minmax(190px, 240px) minmax(0, 1fr); }
-nav:empty { display: none; }
-nav button { display: grid; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 14px 0; cursor: pointer; }
-nav button:last-child { border-bottom: 1px solid var(--line); }
-nav button b { font-weight: 500; overflow-wrap: anywhere; }
-nav button[aria-current="true"] b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.state { font-size: 15px; }
-.needs { color: var(--danger); } .good { color: var(--good); } .unchecked { color: var(--ink-2); }
+.btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: 10px; background: var(--bg); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.btn:hover { background: var(--wash); }
+.btn.main { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.btn.main:hover { opacity: .88; }
+.btn.first { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.btn.first:hover { filter: brightness(1.06); }
+.btn[aria-busy="true"] { opacity: .55; cursor: progress; }
+.more .btn:not(.main, .first) { background: var(--bg); }
+.link { min-height: 44px; border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
 
-.folder-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
-.folder-head > div { min-width: 0; }
-h2 { font-size: 26px; font-weight: 500; letter-spacing: -0.012em; line-height: 1.25; overflow-wrap: anywhere; }
-.path { font: 14px/1.5 var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
-.btn { border: 1px solid var(--line-2); background: none; border-radius: 8px; padding: 9px 15px; cursor: pointer; min-height: 44px; }
-.btn:hover { background: var(--inset); }
-.btn.main { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); font-weight: 500; }
-.btn.main:hover { filter: brightness(1.07); }
-.btn[disabled] { opacity: .55; cursor: progress; }
+.tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--line); }
+.tabs button { min-height: 44px; padding: 0; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; background: none; color: var(--ink-2); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-color: var(--ink); }
+.tabs span { margin-left: 6px; font-variant-numeric: tabular-nums; color: var(--ink-2); font-weight: 400; }
 
-figure { margin: 26px 0 0; }
-.strip { display: flex; align-items: flex-end; gap: 1px; height: 44px; }
-.strip i { flex: 1 1 0; min-width: 1px; max-width: 9px; height: 14px; background: var(--tick); border-radius: 1px; }
-.strip i.u { height: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); }
-.strip i.l { height: 28px; background: var(--look-tick); }
-.strip i.d { height: 44px; background: var(--danger); }
-figcaption { color: var(--ink-2); font-size: 15px; margin-top: 10px; }
-
-h3.part { font-size: 19px; font-weight: 500; margin: 44px 0 6px; }
-.finding { background: var(--card); border: 1px solid var(--danger); border-radius: 12px; padding: 20px 22px; margin-top: 12px; }
-.finding h4 { margin: 0; font-size: 21px; font-weight: 500; line-height: 1.35; }
-.finding .path { margin-top: 4px; }
-.more { border-top: 1px solid var(--line); padding: 14px 0; }
-.more:last-of-type { border-bottom: 1px solid var(--line); }
-.more summary { cursor: pointer; }
-.more summary .path { display: block; }
-dl { margin: 14px 0 0; display: grid; gap: 10px; max-width: 66ch; }
-dt { font-size: 15px; color: var(--ink-2); }
-dd { margin: 0; }
-.do { font-weight: 500; }
-.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
-
-.two { display: grid; gap: 0 48px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
-ul.plain { list-style: none; margin: 6px 0 0; padding: 0; }
-ul.plain li { padding: 10px 0; border-top: 1px solid var(--line); }
-ul.plain small { display: block; color: var(--ink-2); font-size: 15px; }
-.say { max-width: 60ch; margin-top: 8px; }
-.empty code, .hint code { font: 15px var(--mono); background: var(--inset); padding: 2px 7px; border-radius: 5px; }
-.hint { color: var(--ink-2); font-size: 15px; margin-top: 56px; max-width: 66ch; }
-#said { position: fixed; inset: auto 0 22px; width: fit-content; background: var(--ink); color: var(--ground); border-radius: 8px; padding: 10px 18px; opacity: 0; pointer-events: none; transition: opacity .2s; }
-#said.on { opacity: 1; }
-
-@media (max-width: 760px) { .layout.many { grid-template-columns: minmax(0, 1fr); } .btn { flex: 1 1 auto; } }
-@media (prefers-reduced-motion: no-preference) {
-  .strip i { transform-origin: bottom; animation: rise .32s cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc(var(--n) * 2.4ms); }
-  @keyframes rise { from { transform: scaleY(.1); opacity: 0; } }
+/* Lines and words start where the title starts. Only the shade of a row
+   reaches 14px further out. */
+.sheet { width: 100%; border-collapse: collapse; }
+.sheet th { padding: 16px 14px 10px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; }
+.sheet td { padding: 17px 14px; border-bottom: 1px solid var(--line); vertical-align: baseline; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.sheet tr > :first-child { padding-left: 0; }
+.sheet tr > :last-child { padding-right: 0; }
+.sheet h2 { font: inherit; }
+.name { display: block; padding: 0; border: 0; background: none; text-align: left; font-size: 16px; font-weight: 500; line-height: 1.4; }
+.name + small, .state small { display: block; margin-top: 3px; }
+.nowrap { white-space: nowrap; }
+.side { color: var(--ink-2); }
+.opens { cursor: pointer; }
+.end { width: 40px; text-align: right; }
+.end svg { width: 18px; height: 18px; vertical-align: -4px; color: var(--ink-2); }
+.is-open .end svg { transform: rotate(180deg); }
+.is-open td { border-color: transparent; }
+.sheet .more > td { padding: 0 0 8px; border-color: transparent; }
+.more > td > div { margin: 0 -14px; padding: 4px 14px 24px; border-radius: 0 0 14px 14px; background: var(--wash); }
+@media (min-width: 721px) {
+  .opens:hover td, .is-open td { background: var(--wash); }
+  .opens:hover td:first-child, .is-open td:first-child { box-shadow: -14px 0 0 var(--wash); }
+  .opens:hover td:last-child, .is-open td:last-child { box-shadow: 14px 0 0 var(--wash); }
+  .is-open td:first-child { border-radius: 14px 0 0; }
+  .is-open td:last-child { border-radius: 0 14px 0 0; }
 }
-@media print { .actions, nav, .btn { display: none; } }
+
+.tag { display: inline-block; padding: 3px 9px; border-radius: 6px; background: var(--tag); font-size: 14px; font-weight: 500; line-height: 1.4; white-space: nowrap; }
+.tag.now { background: var(--accent-wash); color: var(--accent); }
+.tag.good { background: var(--good-wash); color: var(--good); }
+
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 48px; max-width: 920px; }
+.facts h3, .inner caption { font-size: 13px; font-weight: 500; line-height: 1.5; color: var(--ink-2); text-align: left; }
+.facts p { margin-top: 2px; overflow-wrap: anywhere; }
+.acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.inner { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.inner + .inner { margin-top: 26px; }
+.inner caption { padding-bottom: 4px; overflow-wrap: anywhere; }
+.inner tr > * { padding: 12px 14px; border-bottom: 1px solid var(--line); background: none; font-size: 15px; font-weight: 400; line-height: 1.45; text-align: left; vertical-align: baseline; color: var(--ink); overflow-wrap: anywhere; white-space: normal; }
+.inner tr:last-child > * { border: 0; }
+.inner .side { color: var(--ink-2); }
+.acts:first-child, .inner + .acts { margin-top: 12px; }
+/* The review inside a folder keeps the columns of the table around it. */
+.folders { table-layout: fixed; }
+.folders > thead th:first-child, .inner th { width: 28%; }
+.folders > thead th:nth-child(2), .folders > thead th:nth-child(3), .inner td:nth-child(2) { width: 22%; }
+.protection td, .history td { vertical-align: middle; }
+.protection > thead th:first-child { width: 22%; }
+.protection .btn { min-width: 164px; }
+.history .name { font-weight: 400; }
+
+.calm { padding: 56px 0 24px; max-width: 52ch; }
+.calm h2 { font-size: 20px; font-weight: 600; }
+.calm p { margin: 8px 0 20px; color: var(--ink-2); }
+.calm .btn { white-space: normal; }
+.under { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 14px; color: var(--ink-2); font-size: 15px; }
+.under .btn { color: var(--ink); }
+h2.part { margin: 36px 0 0; font-size: 17px; font-weight: 600; }
+footer { margin-top: 64px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 14px; max-width: none; }
+#said { position: fixed; left: 50%; bottom: 24px; translate: -50% 8px; width: max-content; max-width: calc(100vw - 40px); padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); font-size: 15px; opacity: 0; pointer-events: none; }
+#said.on { opacity: 1; translate: -50% 0; }
+.gone, .only-phone { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 960px) { .page { padding-inline: 28px; } .sheet th, .sheet td { padding-inline: 10px; } .hide-mid { display: none; } }
+/* On a phone every row is a small card: the name, then one line of facts. */
+@media (max-width: 720px) {
+  .page { padding: 22px 20px 56px; }
+  .top { flex-direction: column; align-items: stretch; gap: 20px; margin: 30px 0 20px; }
+  h1 { font-size: 30px; }
+  .tabs { gap: 16px; }
+  .tabs button { font-size: 14.5px; }
+  .tabs .less { display: none; }
+  .sheet, .sheet tbody, .sheet tr, .sheet td { display: block; width: auto; margin: 0; }
+  .sheet thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sheet .row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .sheet .row td { padding: 0; border: 0; background: none; }
+  .sheet .row .wide { flex: 0 0 100%; }
+  .sheet .row .wide:first-child { padding-right: 34px; }
+  .name { min-height: 28px; font-size: 17px; }
+  .sheet .state small { display: inline; margin-left: 10px; }
+  .end { position: absolute; top: 20px; right: 0; width: auto; }
+  .hide-mid { display: revert; }
+  .only-phone { position: static; overflow: visible; clip-path: none; }
+  .hide-phone { display: none !important; }
+  .sheet .is-open { border-color: transparent; padding-bottom: 6px; }
+  .more > td > div { margin: 0; padding: 16px; border-radius: 14px; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .acts .btn, .under .btn, .calm .btn, .sheet .row td > .btn { width: 100%; }
+  .inner, .inner caption, .inner tbody, .inner tr, .inner th, .inner td, .inner td:nth-child(2) { display: block; width: auto; }
+  .inner tr { padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .inner tr:last-child { border: 0; }
+  .inner tr > * { padding: 0 0 4px; border: 0; }
+  .inner th { font-weight: 500; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .end svg, #said { transition: transform .18s ease, translate .18s ease, opacity .18s ease; }
+  .new > td > * { animation: in .2s ease both; }
+  @keyframes in { from { opacity: 0; translate: 0 -4px; } }
+}
+@media print { .btn, .tabs, #said { display: none; } }
 </style>
 </head>
 <body>
-<header>
-  <p class="mark">Atris Sentinel</p>
-  <h1 id="headline"></h1>
-  <p id="when"></p>
-</header>
-<div class="layout">
-  <nav id="folders" aria-label="Protected folders"></nav>
-  <main id="main" tabindex="-1"></main>
+<div class="page">
+  <header>
+    <p class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.4-2.9 7.9-7 9.5-4.1-1.6-7-5.1-7-9.5V6z"/><path d="M9 11.8l2.2 2.2 4-4.4"/></svg>Sentinel</p>
+    <div class="top">
+      <div><h1 id="headline"></h1><p id="when"></p></div>
+      <button class="btn main" id="again" type="button" data-k="again">Check again</button>
+    </div>
+  </header>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Views"></div>
+  <main id="view" role="tabpanel" tabindex="-1"></main>
+  <footer>Sentinel reads files with fixed rules. It cannot prove that nothing else is wrong. Everything on this page stays on this computer.</footer>
 </div>
 <p id="said" role="status" aria-live="polite"></p>
 <script type="application/json" id="data" nonce="__NONCE__">__DATA__</script>
 <script nonce="__NONCE__">
 'use strict';
 let data = JSON.parse(document.getElementById('data').textContent);
-let chosen = null;
-const words = { needs: 'Needs you', good: 'Looks good', unchecked: 'Not checked yet' };
-const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+let view = 'todo';
+let more = {};
+const open = new Set();
+const $ = (id) => document.getElementById(id);
+const count = (n, w) => `${n.toLocaleString('en')} ${w}${n === 1 ? '' : 's'}`;
 
 // Every word goes in as text. File names come from strangers.
 function el(tag, props, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === 'on') n.addEventListener('click', v); else if (k === 'text') n.textContent = v; else if (k === 'n') n.style.setProperty('--n', v); else n.setAttribute(k, v === true ? '' : v);
+    if (k === 'on') n.addEventListener('click', v); else if (k === 'text') n.textContent = v; else n.setAttribute(k, v === true ? '' : v);
   }
   n.append(...kids.filter((x) => x !== null && x !== undefined && x !== false));
   return n;
 }
 function ago(iso) {
+  if (!iso) return 'Never';
   const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < -5) return 'Date in the future';
   if (m < 1) return 'just now';
   if (m < 60) return `${count(m, 'minute')} ago`;
   if (m < 2160) return `${count(Math.round(m / 60), 'hour')} ago`;
   return `${count(Math.round(m / 1440), 'day')} ago`;
 }
+const upper = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const sentence = (s) => upper(s) + (/[.!?]$/.test(s) ? '' : '.');
 let quiet;
 function tell(text) {
-  const s = document.getElementById('said');
-  s.textContent = text;
-  s.classList.add('on');
+  $('said').textContent = text;
+  $('said').classList.add('on');
   clearTimeout(quiet);
-  quiet = setTimeout(() => s.classList.remove('on'), 6000);
+  quiet = setTimeout(() => $('said').classList.remove('on'), 6000);
 }
 
-async function ask(what, body, busy, done) {
-  const b = busy && busy.currentTarget;
-  if (b) b.disabled = true;
+// Sends one press of a button, or asks how things are. Either way the new
+// state of the page comes back, with error set when the button did not work.
+let send = async (what, body) => (await fetch(`${data.live}/${what}`, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+// say: what to tell the person, or a function that reads it from the new
+// state, so the page never says on when it is off.
+async function act(b, what, body, say) {
+  if (b.getAttribute('aria-busy') === 'true') return;
+  b.setAttribute('aria-busy', 'true');
+  if (await get(what, body) && say) tell(typeof say === 'function' ? say() : say);
+  b.removeAttribute('aria-busy');
+}
+async function get(what, body) {
   try {
-    const r = await fetch(`${data.live}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const out = await r.json();
-    if (!r.ok) throw new Error(out.error);
-    data = await (await fetch(`${data.live}/state`)).json();
+    const { error, ...now } = await send(what, body);
+    if (now.headline) data = now;
     draw();
-    if (b && !b.isConnected) document.getElementById('main').focus({ preventScroll: true });
-    if (done) tell(done);
-  } catch (e) { tell(e instanceof TypeError ? 'The dashboard was closed. Start it again to use the buttons.' : e.message); } finally { if (b) b.disabled = false; }
+    if (error) tell(sentence(error));
+    return !error;
+  } catch { tell('The dashboard was closed. Open it again to use the buttons.'); return false; }
 }
-
-async function copy(text) {
+async function copy(text, say) {
   try { await navigator.clipboard.writeText(text); } catch {
-    const t = el('textarea', { text });
+    const t = el('textarea', { class: 'gone' });
     t.value = text;
     document.body.append(t);
     t.select();
     document.execCommand('copy');
     t.remove();
   }
-  tell('Copied. Paste it to any AI you use.');
+  tell(say);
 }
+const button = (k, text, on, kind = '') => el('button', { class: `btn ${kind}`, type: 'button', 'data-k': k, on, text });
 
-function buttons(p, f) {
-  const live = data.live;
-  return el('div', { class: 'actions' },
-    el('button', { class: 'btn', type: 'button', on: () => copy(f.ask), text: 'Copy a message for your AI' }),
-    live && f.file && el('button', { class: 'btn', type: 'button', on: (e) => ask('show', { id: p.id, finding: f.id }, e), text: 'Show me the file' }),
-    live && f.aside && el('button', { class: 'btn', type: 'button', on: (e) => ask('aside', { id: p.id, finding: f.id }, e, 'Moved away safely. You can put it back below.'), text: 'Move it away safely' }),
-    live && el('button', { class: 'btn', type: 'button', on: (e) => ask('fine', { id: p.id, finding: f.id, fine: true }, e, 'Marked as fine. You can undo this below.'), text: 'This is fine' }));
-}
+// ---------------------------------------------------------------- tables
 
-const place = (f) => `${f.file}${f.line ? `, line ${f.line}` : ''}`;
-function body(p, f) {
-  return [el('dl', null,
-    f.why && el('div', null, el('dt', { text: 'Why it matters' }), el('dd', { text: f.why })),
-    f.fix && el('div', null, el('dt', { text: 'What to do' }), el('dd', { class: 'do', text: f.fix }))), buttons(p, f)];
-}
-const titled = (f) => `${f.title}${f.detail ? `: ${f.detail}` : ''}`;
-const card = (p, f) => el('article', { class: 'finding' }, el('h4', { text: titled(f) }), el('p', { class: 'path', text: place(f) }), ...body(p, f));
-const row = (p, f) => el('details', { class: 'more' }, el('summary', null, titled(f), el('span', { class: 'path', text: place(f) })), ...body(p, f));
+const icon = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); for (const [k, v] of [['d', 'M6 9l6 6 6-6'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round']]) p.setAttribute(k, v); s.append(p); return s; };
+const td = (cls, ...kids) => el('td', { class: cls, role: 'cell' }, ...kids);
+const tag = (text, kind) => el('span', { class: `tag ${kind || ''}`, text });
+let opened = '';
+function flip(k) { if (!open.delete(k)) { open.add(k); opened = k; } draw(); opened = ''; }
 
-function folder(p) {
-  const files = p.checked.find((a) => a.id === 'files');
-  const hit = p.strip.filter((x) => x > 1).length;
-  const out = [el('div', { class: 'folder-head' },
-    el('div', null, el('h2', { text: p.name }), el('p', { class: 'path', text: p.path })),
-    data.live && el('button', { class: 'btn main', type: 'button', on: (e) => { tell(`Checking ${p.name}.`); ask('check', { id: p.id }, e, 'Checked.'); }, text: 'Check now' }))];
-  out.push(el('p', { class: 'say', text: p.say }));
-  if (p.strip.length) {
-    const cap = `${files.say}${hit ? `. The tall marks are where something was found` : ''}.`;
-    out.push(el('figure', null, el('div', { class: 'strip', role: 'img', 'aria-label': `One mark for each part of this folder. ${cap}` }, ...p.strip.map((x, i) => el('i', { class: ['', 'u', 'l', 'd'][x], n: i }))), el('figcaption', { text: cap[0].toUpperCase() + cap.slice(1) })));
+// heads: the column names. rows: [{ k, name, under, cells, inside }], where a
+// row with inside opens in place.
+function sheet(label, heads, rows, size = 25) {
+  const max = more[label] || size;
+  const body = el('tbody', { role: 'rowgroup' });
+  const opens = rows.some((r) => r.inside);
+  for (const r of rows.slice(0, max)) {
+    const on = r.inside && open.has(r.k);
+    const first = td('wide', r.inside ? el('button', { class: 'name', type: 'button', 'data-k': `open ${r.k}`, 'aria-expanded': String(on), on: () => flip(r.k), text: r.name }) : el('span', { class: 'name', text: r.name }), r.under && el('small', { text: r.under }));
+    const tr = el('tr', { class: `row${r.inside ? ' opens' : ''}${on ? ' is-open' : ''}`, role: 'row' }, first, ...r.cells, opens && el('td', { class: 'end', role: 'cell' }, r.inside ? icon() : ''));
+    if (r.inside) tr.addEventListener('click', (e) => { if (!e.target.closest('button') && !String(getSelection())) flip(r.k); });
+    body.append(tr);
+    if (on) body.append(el('tr', { class: `more${r.k === opened ? ' new' : ''}`, role: 'row' }, el('td', { colspan: heads.length + 1, role: 'cell' }, r.inside())));
   }
-  // One thing at a time: the first problem is open, the rest wait as a list.
-  const group = (title, items, show) => { if (items.length) out.push(el('h3', { class: 'part', text: title }), ...items.map((f) => show(p, f))); };
-  group(p.fix_now.length > 1 ? 'Start with this one' : 'Fix this now', p.fix_now.slice(0, 1), card);
-  group('Then fix', p.fix_now.slice(1), row);
-  group('Worth a look', p.worth_a_look, row);
-  const lists = [];
-  const list = (title, items) => { if (items.length) lists.push(el('section', null, el('h3', { class: 'part', text: title }), el('ul', { class: 'plain' }, ...items))); };
-  list('Checked', p.checked.filter((a) => a.state === 'checked').map((a) => el('li', null, a.name, el('small', { text: a.say }))));
-  list('Not checked', p.not_checked.map((t) => el('li', { text: t })));
-  if (p.guard) list('Guard for AI helpers', [el('li', null, p.guard.say, data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('guard', { on: !p.guard.on }, e, p.guard.on ? 'The guard is off.' : 'The guard is on. It works from the next time you open Claude Code.'), text: p.guard.on ? 'Turn it off' : 'Turn it on' }))]);
-  list('Latest', p.latest.slice(0, 8).map((e) => el('li', null, e.say, el('small', { text: ago(e.at) }))));
-  list('Marked as fine by you', p.marked_fine.map((f) => el('li', null, titled(f), el('small', { text: place(f) }), data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('fine', { id: p.id, finding: f.id, fine: false }, e), text: 'Undo' }))));
-  list('Moved away safely', data.set_aside.filter((x) => x.project === p.id).map((x) => el('li', null, x.name, el('small', { text: x.title }), data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('back', { slot: x.id }, e, 'Put back where it was.'), text: 'Put it back' }))));
-  out.push(el('div', { class: 'two' }, ...lists));
+  const out = [el('table', { class: `sheet ${view}`, role: 'table', 'aria-label': label }, el('thead', { role: 'rowgroup' }, el('tr', { role: 'row' }, ...heads.map((h) => el('th', { scope: 'col', role: 'columnheader', class: h.cls, text: h.text || h })), opens && el('th', { scope: 'col', role: 'columnheader', class: 'end' }, el('span', { class: 'gone', text: 'Open' })))), body)];
+  if (rows.length > max) out.push(el('p', { class: 'under' }, button(`more ${label}`, `Show ${rows.length - max} more`, () => { more[label] = rows.length; draw(); })));
   return out;
 }
+const calm = (title, text, ...kids) => [el('div', { class: 'calm' }, el('h2', { text: title }), el('p', { text }), ...kids)];
+
+// ---------------------------------------------------------------- the views
+
+const LOOKS = { needs: 'now', good: 'good' };
+const WORDS = { needs: 'Needs you', good: 'Looks good', part: 'Partly checked', unchecked: 'Not checked yet' };
+
+function todoRow(f, many) {
+  const at = f.line ? `, line ${f.line}` : '';
+  const ids = { id: f.project, finding: f.id };
+  const help = (e) => { const b = e.currentTarget; copy(f.ask, 'Copied. Paste it into any AI you use.').then(() => act(b, 'asked', ids)); };
+  return {
+    k: `${f.project} ${f.id}`,
+    name: f.title,
+    under: f.name,
+    cells: [
+      many && td('side hide-mid hide-phone', f.folder),
+      td('', tag(f.level === 'danger' ? 'Fix now' : 'Worth a look', f.level === 'danger' ? 'now' : '')),
+      td('', f.todo),
+      td(`side${f.asked ? '' : ' hide-phone'}`, f.asked ? `Your AI, asked ${ago(f.asked)}` : 'You'),
+    ].filter(Boolean),
+    inside: () => el('div', null,
+      el('div', { class: 'facts' },
+        f.why && el('div', null, el('h3', { text: 'Why it matters' }), el('p', { text: f.why })),
+        f.fix && el('div', null, el('h3', { text: 'What to do' }), el('p', { text: f.fix })),
+        el('div', null, el('h3', { text: 'Where it is' }), el('p', { text: `${f.place ? `${f.place}${at}, in` : 'In'} the folder ${f.folder}` })),
+        f.detail && el('div', null, el('h3', { text: 'What Sentinel saw' }), el('p', { text: sentence(f.detail) }))),
+      el('div', { class: 'acts' },
+        f.aside && button(`aside ${f.id}`, 'Move it away safely', (e) => act(e.currentTarget, 'aside', ids, 'Moved away safely. You can put it back from History.'), 'first'),
+        button(`ask ${f.id}`, 'Copy a message for my AI', help, f.aside ? '' : 'first'),
+        f.place && button(`show ${f.id}`, 'Show me the file', (e) => act(e.currentTarget, 'show', ids)),
+        button(`fine ${f.id}`, 'This is fine', (e) => act(e.currentTarget, 'fine', { ...ids, fine: true }, 'Marked as fine. You can undo this in Folders.')))),
+  };
+}
+
+const VIEWS = {
+  todo() {
+    if (!data.folders.length) return calm('Choose the first folder', 'Sentinel looks after any folder: papers, photos, invoices, a website. Open the Terminal app, paste this line and press enter.', button('start', `Copy: ${data.start}`, () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'main'));
+    const gaps = data.folders.some((f) => f.gaps) && el('p', { class: 'under' }, el('span', { text: 'Some things could not be checked.' }), el('button', { class: 'link', type: 'button', 'data-k': 'gaps', on: () => { for (const f of data.folders) if (f.gaps) open.add(f.id); go('folders'); }, text: 'See what was left out' }));
+    if (!data.todo.length) return [...(data.folders.some((f) => f.read) ? calm('Nothing to do', 'Sentinel found nothing to fix in the files it read.') : calm('Not checked yet', 'Press Check again and Sentinel reads your folders.')), gaps];
+    const many = data.folders.length > 1;
+    return [...sheet('To do', ['What is wrong', many && { text: 'Folder', cls: 'hide-mid' }, 'How serious', 'What to do', 'Who is on it'].filter(Boolean), data.todo.map((f) => todoRow(f, many))), gaps];
+  },
+  folders() {
+    if (!data.folders.length) return VIEWS.todo();
+    return sheet('Folders', ['Folder', 'How it is doing', 'Last checked', 'Files read'], data.folders.map((p) => ({
+      k: p.id,
+      name: p.name,
+      under: p.note,
+      cells: [
+        td('', tag(p.state === 'needs' ? `${p.now} to fix` : WORDS[p.state], LOOKS[p.state])),
+        td('nowrap', upper(ago(p.checked_at))),
+        td('side nowrap', p.files ? `${p.read.toLocaleString('en')} of ${p.files.toLocaleString('en')}` : 'None yet', el('span', { class: 'only-phone', text: ' files read' })),
+      ],
+      inside: () => el('div', null,
+        el('table', { class: 'inner' }, el('caption', { text: `The review of ${p.path}` }), el('tbody', null, ...p.parts.map((a) => el('tr', null, el('th', { scope: 'row', text: a.name }), el('td', null, tag(a.result, a.now && 'now')), el('td', { class: 'side', text: a.say }))))),
+        p.fine.length ? el('table', { class: 'inner' }, el('caption', { text: 'You said these are fine' }), el('tbody', null, ...p.fine.map((f) => el('tr', null, el('th', { scope: 'row', text: f.title }), el('td', { class: 'side', text: f.name }), el('td', null, button(`undo ${f.id}`, 'Undo', (e) => act(e.currentTarget, 'fine', { id: p.id, finding: f.id, fine: false }, 'Back on the list.'))))))) : null,
+        el('div', { class: 'acts' }, button(`check ${p.id}`, 'Check this folder now', (e) => { tell(`Checking ${p.name}.`); act(e.currentTarget, 'check', { id: p.id }, 'Checked.'); }))),
+    })));
+  },
+  protection() {
+    return sheet('Protection', ['Protection', 'What it does for you', 'State', 'Next step'], data.protection.map((r) => ({
+      k: r.id,
+      name: r.name,
+      cells: [
+        td('wide', r.what),
+        td('state', tag(r.on === null ? 'Ready' : r.on ? 'On' : 'Off', r.on && 'good'), r.say && el('small', { text: r.say })),
+        td('wide', r.act ? button(`act ${r.id}`, r.act.label, (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return sentence(`${now.name}: ${now.on ? 'on' : 'off'}. ${now.say}`.trim()); })) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, 'Copied. Paste it into the Terminal app and press enter.')) : ''),
+      ],
+    })));
+  },
+  history() {
+    const out = [];
+    if (data.moved.length) out.push(el('h2', { class: 'part', text: 'Moved away safely' }), ...sheet('Moved away safely', ['File', 'Why', 'When', 'Put back'], data.moved.map((x) => ({ k: x.id, name: x.name, under: x.folder, cells: [td('', x.title), td('side nowrap', upper(ago(x.at))), td('wide', button(`back ${x.id}`, 'Put it back', (e) => act(e.currentTarget, 'back', { slot: x.id }, 'Put back where it was.')))] }))), el('h2', { class: 'part', text: 'Everything so far' }));
+    if (!data.history.length) return [...out, ...calm('Nothing yet', 'After the first check, everything Sentinel finds and everything that goes away is written down here.')];
+    return [...out, ...sheet('What happened', ['What happened', 'Folder', 'When'], data.history.map((e, i) => ({ k: `e${i}`, name: e.say, cells: [td('side', e.folder), td('side nowrap', upper(ago(e.at)))] })), 30)];
+  },
+  network() {
+    const n = data.network;
+    const mood = { good: ['Looks good', 'good'], needs: ['Needs help', 'now'], part: ['Partly checked', ''], quiet: ['Silent', ''], new: ['Not confirmed', ''], broken: ['Do not trust', 'now'] };
+    const out = n.problems.map((t) => el('p', { class: 'under', text: t }));
+    out.push(...sheet('Members', ['Who', 'How they are doing', 'Last seen'], n.members.map((m) => ({ k: m.id, name: m.name, cells: [td('', tag(...(mood[m.state] || [m.state])), el('small', { text: m.say })), td('side nowrap', upper(ago(m.seen_at)))], inside: () => el('div', { class: 'facts' }, el('div', null, el('h3', { text: m.confirmed ? 'You compared this number by phone' : `Call ${m.name} and compare this number` }), el('p', { text: m.safety }))) }))));
+    if (n.warnings.length) out.push(el('h2', { class: 'part', text: 'Warnings' }), ...sheet('Warnings', ['Warning', 'From', 'On this computer', 'When'], n.warnings.map((w, i) => ({ k: `w${i}`, name: w.say, cells: [td('', w.from), td('', w.here ? tag(count(w.here, 'file'), 'now') : 'Not found'), td('side nowrap', upper(ago(w.at)))] }))));
+    return out;
+  },
+};
+const NAMES = { todo: 'To do', folders: 'Folders', protection: 'Protection', history: 'History', network: 'Network' };
+
+// ---------------------------------------------------------------- drawing
+
+// One short line that is true for every folder: one that was checked much
+// longer ago than the others is named.
+function whenLine() {
+  const all = data.folders;
+  if (!all.length) return 'It takes one line to start.';
+  const been = all.filter((p) => p.checked_at).sort((a, b) => (a.checked_at < b.checked_at ? -1 : 1));
+  const [old] = been;
+  const never = all.length - been.length;
+  const near = old && new Date(been[been.length - 1].checked_at) - new Date(old.checked_at) < 3600000;
+  return [`${count(all.length, 'folder')}${!old ? ', not checked yet' : near && !never ? `, checked ${ago(old.checked_at)}` : ''}.`,
+    old && never && `${never} not checked yet.`,
+    old && !near && `${old.name} was last checked ${ago(old.checked_at)}.`,
+    data.every ? `Sentinel checks again every ${data.every}.` : 'Sentinel does not check by itself yet.'].filter(Boolean).join(' ');
+}
+function go(to) { view = to; draw(); $('view').focus({ preventScroll: true }); }
 
 function draw() {
-  const ps = data.projects;
-  document.getElementById('headline').textContent = data.headline;
+  const had = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : '';
+  if (!VIEWS[view] || (view === 'network' && !data.network)) view = 'todo';
+  $('headline').textContent = data.headline;
   document.title = `${data.headline} Sentinel`;
-  const last = ps.map((p) => p.checked_at).filter(Boolean).sort().pop();
-  document.getElementById('when').textContent = ps.length ? `Sentinel watches ${count(ps.length, 'folder')} on this computer.${last ? ` Last check ${ago(last)}.` : ''}${data.every ? ` It checks again every ${data.every}.` : ''}` : '';
-  const p = ps.find((x) => x.id === chosen) || ps.find((x) => x.state === 'needs') || ps[0];
-  chosen = p ? p.id : null;
-  document.querySelector('.layout').classList.toggle('many', ps.length > 1);
-  document.getElementById('folders').replaceChildren(...(ps.length > 1 ? ps.map((x) => el('button', { type: 'button', 'aria-current': String(x.id === chosen), on: () => { chosen = x.id; draw(); document.getElementById('main').focus({ preventScroll: true }); } }, el('b', { text: x.name }), el('span', { class: `state ${x.state}`, text: x.state === 'needs' ? `${count(x.fix_now.length, 'thing')} to fix` : words[x.state] }))) : []));
-  const main = document.getElementById('main');
-  main.replaceChildren(...(p ? folder(p) : [el('p', { class: 'empty' }, 'Protect your first folder with ', el('code', { text: 'atris sentinel protect' }), ' and the name of the folder.')]),
-    el('p', { class: 'hint' }, 'This page shows what fixed rules can see. It cannot prove that nothing else is wrong. Your files stayed on this computer.', data.live ? '' : ' This is a saved copy. For buttons that work, run ', data.live ? '' : el('code', { text: 'atris sentinel dashboard' }), data.live ? '' : '.'));
+  $('when').textContent = whenLine();
+  $('again').hidden = !data.folders.length;
+  const size = { todo: data.todo.length, folders: data.folders.length };
+  $('tabs').replaceChildren(...Object.keys(NAMES).filter((k) => k !== 'network' || data.network).map((k) => el('button', { type: 'button', role: 'tab', id: `tab-${k}`, 'data-k': `tab ${k}`, 'aria-selected': String(k === view), 'aria-controls': 'view', tabindex: k === view ? '0' : '-1', on: () => { view = k; draw(); } }, NAMES[k], size[k] ? el('span', { class: k === 'todo' ? '' : 'less', text: size[k] }) : null)));
+  $('view').setAttribute('aria-labelledby', `tab-${view}`);
+  $('view').replaceChildren(...VIEWS[view]().filter(Boolean));
+  // The button that was pressed may be gone with its row.
+  if (had) (document.querySelector(`[data-k="${CSS.escape(had)}"]`) || $(`tab-${view}`)).focus({ preventScroll: true });
 }
+$('tabs').addEventListener('keydown', (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  const all = [...$('tabs').children];
+  const to = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
+  to.click();
+  $(to.id).focus();
+});
+$('again').addEventListener('click', async () => {
+  const b = $('again');
+  if (b.getAttribute('aria-busy') === 'true') return;
+  const ids = data.folders.map((p) => [p.id, p.name]);
+  b.setAttribute('aria-busy', 'true');
+  let ok = true;
+  for (const [i, [id, name]] of ids.entries()) {
+    b.textContent = ids.length > 1 ? `Checking ${i + 1} of ${ids.length}` : 'Checking';
+    tell(`Checking ${name}.`);
+    ok = await get('check', { id }) && ok;
+  }
+  if (ok) tell('Checked.');
+  b.textContent = 'Check again';
+  b.removeAttribute('aria-busy');
+});
+// Somebody who comes back to this tab sees how it is now.
+document.addEventListener('visibilitychange', () => { if (!document.hidden) send('state').then((now) => { data = now; draw(); }).catch(() => {}); });
 draw();
 </script>
 </body>
