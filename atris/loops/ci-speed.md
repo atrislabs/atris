@@ -1,0 +1,55 @@
+# Loop - CI speed
+
+**Owner:** `team/ci-keeper`
+**Wiki:** [release and tests](../refs/map/release-and-tests.md)
+**Runner:** `node scripts/ci-speed.js`
+
+**Protects:** a person who opens a pull request gets a true answer in under a minute,
+and no check gets faster by testing less without saying so.
+
+**Signal (green =):** `node scripts/ci-speed.js judge` exits 0. It reads the median of the
+last green runs from GitHub and compares it with `ci-speed.json`.
+
+**Check:** `node --test test/ci-speed.test.js`
+
+**Cadence:** weekly, and after any change to `.github/workflows` or `scripts/ci-*`.
+
+**Feeds:** quality.
+**Fed by:** quality, failed checks.
+
+## One tick
+
+1. Read the Log below. Never retry an idea it marks as failed.
+2. `node scripts/ci-speed.js judge`. Then `measure` to see which lane costs the most waiting.
+3. `node scripts/ci-speed.js next --run <id>` on the latest green run of that lane. Take the
+   first finding. If it says to refresh the weights, use `weights --run <id> --write`.
+4. Before editing, look for open pull requests on the same files:
+   `atris worktree status --files .github/workflows/ci.yml,scripts/ci-test-plan.js`.
+5. Make one change on its own branch. Write the guess first: "this saves N seconds".
+6. Prove it on GitHub's machines, never from a laptop: `gh workflow run ci.yml --ref <branch>`,
+   then `next --run <id>` on that run.
+7. Open one pull request titled "CI Win: ...". Put three lines at the top: before and after,
+   the 30-day saving, and the risk (low, medium or high). Low means no test runs less often.
+8. Append a Log line with the guess, the real number and the lesson. That line is what makes
+   the next tick better.
+
+## Rules
+
+- Never skip, delete or quarantine a test to go faster. Shortening one is medium risk, and the
+  daily run must keep the long version.
+- Count seconds a person waits first, then machine time. This repo is public, so GitHub's
+  machines are free here; in a private repo each job is billed in whole minutes.
+- GitHub gives this account about 60 machines at once (56 seen on 2026-12-25, then jobs waited up to
+  76s). One full run and two pull requests fit. Time a change with nothing else running, or the wait
+  for a machine will read as a slower check.
+- When every lane passes, lower one target in `ci-speed.json`. Never raise one.
+
+## Log
+
+- 2026-12-25: First tick, PR 2337. Guess: planning on every machine saves 13s. Real: pull request
+  check 87s to 65s and full suite 116s to 94s, with more machines too. Lesson: a machine that only
+  decides what the others do costs its own start, about 16s, on every run.
+- 2026-12-25: PR 2338. Guess: splitting the slowest browser tests takes the full suite under 75s.
+  Real: 82s, 88s and 96s over three runs, so about 6s. Lesson: with the longest tests split, uneven
+  part files take their place, and waiting for a machine moves a run by 10s. Time three runs before
+  claiming a win. Next target: `test/gm-phone-session.test.js`, about 55s in one test.
