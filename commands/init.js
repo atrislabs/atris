@@ -9,7 +9,7 @@ const { ensureWorkspaceBrain } = require('../lib/workspace-scaffold');
 const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
 const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines } = require('../lib/opening-lines');
 const { ensureRunIgnore } = require('../lib/gitignore');
-const { snapshotBeforeInit, commitInitFiles } = require('../lib/init-commit');
+const { snapshotBeforeInit, commitInitFiles, describeInitFiles } = require('../lib/init-commit');
 const { INTENTS } = require('../lib/intents');
 const {
   upsertAgentVoiceCard,
@@ -437,7 +437,8 @@ function initAtris() {
   }
 
   // Snapshot what was already uncommitted so the setup commit only carries init's own files.
-  const gitSnapshot = args.includes('--no-commit') ? null : snapshotBeforeInit(cwd);
+  const gitSnapshot = snapshotBeforeInit(cwd);
+  const namesBefore = new Set(fs.readdirSync(cwd));
 
   const targetDir = path.join(cwd, 'atris');
   const teamDir = path.join(targetDir, 'team');
@@ -1124,7 +1125,7 @@ Read atris/MAP.md. Begin iteration 1.`;
   if (fs.existsSync(rootClaudeMd)) {
     const source = fs.readFileSync(rootClaudeMd, 'utf8');
     const result = upsertAtrisClaudeBootBlock(source, { openingLines: openingLinesForRoot(process.cwd()) });
-    fs.writeFileSync(rootClaudeMd, result.content);
+    if (result.content !== source) fs.writeFileSync(rootClaudeMd, result.content);
     if (result.action === 'repaired') {
       markReady('adapters', 'CLAUDE.md', '✓ repaired atris block in CLAUDE.md (missing end marker)');
     } else if (source.includes('<!-- ATRIS:START')) {
@@ -1150,15 +1151,17 @@ Read atris/MAP.md. Begin iteration 1.`;
   if (fs.existsSync(sourceFile)) {
     printReadyCounts();
     if (gitSnapshot) {
-      const saved = commitInitFiles(gitSnapshot);
+      const saved = args.includes('--no-commit') ? { reason: 'not_asked' } : commitInitFiles(gitSnapshot);
       if (saved.committed) {
-        console.log('setup saved to git, so every member starts with it');
-      } else if (saved.reason === 'has_history') {
-        console.log('commit the new atris files so members start with them');
+        console.log(`setup saved to git in one commit (${saved.paths.length} files), so every member starts with it`);
       } else if (saved.reason === 'add_failed' || saved.reason === 'commit_failed') {
         console.log('setup files are not committed yet. members only see them after you commit.');
         if (saved.detail) console.log(`  git said: ${saved.detail.split('\n')[0]}`);
       }
+      for (const line of describeInitFiles(gitSnapshot, cwd)) console.log(line);
+    } else {
+      const added = fs.readdirSync(cwd).filter((name) => !namesBefore.has(name));
+      if (added.length) console.log(`init added ${added.join(' ')}. delete them to undo it.`);
     }
     console.log('\natris is set up in this folder.');
     console.log('no commands to learn. tell your agent what you want in plain words.');
