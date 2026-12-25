@@ -252,7 +252,10 @@ function logsDigest(args = [], options = {}) {
   const date = digestDate(args);
   const sections = [];
   const workspacePath = path.join('atris', 'logs', date.slice(0, 4), `${date}.md`);
-  const workspaceSection = readDigestSection(root, 'Workspace journal', workspacePath);
+  // atris clean moves journals older than 30 days into the archive.
+  const archivedPath = path.join('atris', 'logs', 'archive', date.slice(0, 4), `${date}.md`);
+  const workspaceSection = readDigestSection(root, 'Workspace journal', workspacePath)
+    || readDigestSection(root, 'Workspace journal', archivedPath);
   if (workspaceSection) sections.push(workspaceSection);
 
   const teamRoot = path.join(root, 'atris', 'team');

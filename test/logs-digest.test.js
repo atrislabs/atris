@@ -39,6 +39,10 @@ test('logs digest prints the workspace journal and existing team logs', () => {
     assert.match(output, /shipped the digest/);
     assert.match(output, /=== Team: builder ===/);
     assert.match(output, /verified the route/);
+
+    fs.mkdirSync(path.join(dir, 'atris', 'logs', 'archive'));
+    fs.renameSync(path.join(dir, 'atris', 'logs', '2026'), path.join(dir, 'atris', 'logs', 'archive', '2026'));
+    assert.match(captureOutput(() => logsDigest(['--date', date], { cwd: dir })), /shipped the digest/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
