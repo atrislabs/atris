@@ -191,3 +191,28 @@ test('an agent can answer through a folder, and two that agree make it urgent', 
   assert.strictEqual((await s.run('remove', 'Tiny')).code, 0);
   assert.strictEqual((await s.look()).findings[0].level, 'look');
 });
+
+test('a program you are signed in to runs without tools, and one that can open files is refused', async (t) => {
+  const s = await setup(t);
+  const log = path.join(s.homeDir, 'calls.jsonl');
+  const bin = path.join(s.homeDir, 'bin');
+  fs.mkdirSync(bin);
+  // Stands in for the real one: notes how it was started, answers like it does.
+  const fake = (name, body) => fs.writeFileSync(path.join(bin, name), `#!${process.execPath}\nconst fs = require('fs');\nif (process.argv[2] === 'auth') { console.log('{"loggedIn": true}'); process.exit(0); }\nif (process.argv[2] === 'login') { console.log('Logged in'); process.exit(0); }\nconst input = fs.readFileSync(0, 'utf8');\nfs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), files: fs.readdirSync('.'), input }) + '\\n');\n${body}\n`, { mode: 0o755 });
+  fake('claude', 'const said = /gift/.test(input) ? "TRICK: it wants gift cards" : /note.txt/.test(input) ? "NO" : "FINE";\nconsole.log(JSON.stringify({ type: "result", result: said }));');
+  fake('codex', 'console.log(/note.txt/.test(input) ? fs.readFileSync("note.txt", "utf8") : "FINE");');
+  s.deps.env = { PATH: bin, HOME: s.homeDir };
+  assert.strictEqual((await s.run('add', 'claude')).code, 2, 'no yes, no call');
+  assert.ok(!fs.existsSync(log));
+  assert.match((await s.run('add', 'codex', '--yes-send')).out, /was not added: it can open files on this computer/);
+  assert.strictEqual((await s.run('add', 'claude', '--yes-send')).code, 0);
+  fs.writeFileSync(log, '');
+  assert.match((await s.look()).findings[0].why, /^Claude: It wants gift cards\.$/);
+  const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(calls.some((c) => c.input.includes('gift cards for a client')));
+  for (const c of calls) {
+    assert.strictEqual(c.args[c.args.indexOf('--tools') + 1], '');
+    assert.ok(!c.args.join(' ').includes('client') && !c.args.join(' ').includes('Lunch'), 'other people on this computer see the command line');
+    assert.deepStrictEqual(c.files, []);
+  }
+});
