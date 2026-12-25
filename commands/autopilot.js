@@ -2007,7 +2007,7 @@ function reconcileTimedOutTick(cwd, snapshot, taskTitle) {
 }
 
 function runTaskOnce(context, options = {}) {
-  const { verbose = false, cwd = process.cwd() } = options;
+  const { cwd = process.cwd() } = options;
 
   // Judge integrity check, halt if computeTickReward was tampered with
   const integrity = verifyJudgeIntegrity();

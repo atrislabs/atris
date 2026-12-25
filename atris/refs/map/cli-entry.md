@@ -146,7 +146,7 @@ rg "atris.cloud_next_work|ATRIS_LABS_CLOUD_NEXT_SYNC|cloud-self-improve-tick|cla
 
 **Purpose:** Search journal history for keywords across all log files
 
-- **Entry point:** `bin/atris.js` (`showSearchHelp` + `searchJournal`)
+- **Entry point:** `commands/search.js` (`showSearchHelp` + `searchJournal`)
 - **Routing:** `bin/atris.js:750`
 - **Logic:**
 - `--help` and `-h` short-circuit before `atris/logs` checks; regression: `test/commands-2.test.js:903-917`
@@ -156,7 +156,7 @@ rg "atris.cloud_next_work|ATRIS_LABS_CLOUD_NEXT_SYNC|cloud-self-improve-tick|cla
 - **Usage:** `atris search <keyword>`
 - **Value:** Find past decisions, context, and ideas across journal history
 
-**Search:** `rg "showSearchHelp|searchJournal|search help flags" bin/atris.js test/commands-1.test.js`
+**Search:** `rg "showSearchHelp|searchJournal|search help flags" commands/search.js test/commands-1.test.js`
 
 ## Feature: Workspace-Free Help Smoke Sweep
 
@@ -257,7 +257,7 @@ rg "atris.cloud_next_work|ATRIS_LABS_CLOUD_NEXT_SYNC|cloud-self-improve-tick|cla
 - `askHuman()` → `commands/autopilot.js:430-439`
 - `isStillTrue()` → `commands/autopilot.js:3760-3818`
 - `askModel()` → `commands/autopilot.js:3829-3869`
-- `activateAtris()` → `commands/activate.js:158-306`
+- `activateAtris()` → `commands/activate.js:267-294`
 - `cleanAtris()` → `commands/clean.js:15-186`
 - `verifyAtris()` → `commands/verify.js:13-35`
 - `releaseAtris()` → `commands/release.js:16-123`

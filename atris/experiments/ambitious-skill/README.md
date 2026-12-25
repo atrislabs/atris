@@ -24,12 +24,11 @@ The skill ships as the default deepening step only if both hold:
 
 Anything else means the skill stays opt-in or gets cut, and the numbers say which.
 
-## Run
+## Status
 
-```
-node atris/experiments/ambitious-skill/run.js      # writes out/
-node atris/experiments/ambitious-skill/judge.js    # writes out/verdicts.json + summary
-```
+Finished on 2026-10-26 after four exams. The results are in `findings.md`. The
+harness (`run.js`, `judge.js`, `gate.js`), the task sets and the raw answers were
+removed on 2026-12-25 and stay readable in git history.
 
 ## Ship gate, fixed 2026-10-26 before the final exam
 

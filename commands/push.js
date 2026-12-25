@@ -57,10 +57,6 @@ function basenameOfManifestPath(filePath) {
   return idx === -1 ? cleaned : cleaned.slice(idx + 1);
 }
 
-function isBusinessWorkspaceRoot(dir) {
-  return fs.existsSync(path.join(dir, '.atris', 'business.json')) && fs.existsSync(path.join(dir, 'atris'));
-}
-
 function pathInScope(filePath, onlyPrefixes) {
   if (!onlyPrefixes) return true;
   return onlyPrefixes.some(prefix => filePath.startsWith(prefix));
@@ -1095,7 +1091,6 @@ module.exports = {
   resolvePushSourceDir,
   basenameOfManifestPath,
   buildCloudHashMap,
-  isBusinessWorkspaceRoot,
   isMassDeletePlan,
   parsePushTimeoutSec,
   parsePushArgv,

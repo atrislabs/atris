@@ -567,5 +567,4 @@ function appendRelabelArchivedJournalReceipt(workspaceRoot, { actor, count, ids 
 module.exports = {
   bindMain, cmdDone, cmdFinish, cmdArchive, cmdReopen, taskCompletionTime, cmdClearDone,
   formatBytes, cmdPruneTestJunk, cmdReapMissionBlockers, cmdRelabelArchived,
-  appendRelabelArchivedJournalReceipt,
 };

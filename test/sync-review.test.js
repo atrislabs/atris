@@ -8,7 +8,6 @@ const {
   applyReviewChoice,
   buildConflictMarkers,
   collectConflictResolutionEntries,
-  listConflictFiles,
   parseBusinessSyncArgs,
   runSyncReview,
 } = require('../commands/business-sync');
@@ -62,18 +61,6 @@ test('buildConflictMarkers writes standard git-style markers', () => {
     markers,
     '<<<<<<< local\nlocal line\n=======\ncloud line\n>>>>>>> cloud\n'
   );
-});
-
-test('listConflictFiles names every conflict path', () => {
-  const listed = listConflictFiles([
-    { targetRel: 'atris/wiki/a.md' },
-    { targetRel: 'atris/wiki/b.md' },
-  ]);
-  assert.match(listed, /2 files conflict/);
-  assert.match(listed, /1\. atris\/wiki\/a\.md/);
-  assert.match(listed, /2\. atris\/wiki\/b\.md/);
-  assert.match(listed, /--take local/);
-  assert.doesNotMatch(listed, /—/);
 });
 
 test('runSyncReview --take local keeps local content and removes packet artifacts', async (t) => {

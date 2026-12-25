@@ -452,6 +452,5 @@ function searchCommand(args = [], options = {}) {
 
 module.exports = {
   searchCommand,
-  showSearchHelp,
   collectSearchResults,
 };

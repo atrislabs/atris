@@ -1085,8 +1085,6 @@ function taskReviewVerificationFocus(task) {
   const review = task && task.review || {};
   const metadata = task && task.metadata || {};
   const proof = review.proof || metadata.latest_agent_proof || '';
-  const lesson = review.lesson || metadata.latest_agent_lesson || '';
-  const nextTask = review.next_task || metadata.latest_agent_next_task || '';
   const objective = taskReviewObjective(task);
   const evidenceText = [proof].filter(Boolean).join('\n');
   return {
