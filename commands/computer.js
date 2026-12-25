@@ -15,6 +15,8 @@
  *   atris computer cat <path>      : Read a file
  *   atris computer exec <prompt>   : Run with LLM (Claude Code)
  *   atris computer recruiting      : Open the recruiting workflow shortcut
+ *   atris computer list            : Every computer you can use, also through a network
+ *   atris computer use <computer> <action> : Files, commands, messages and tasks on one of them
  */
 
 const { businessDashboardUrl } = require('../lib/dashboard-links');
@@ -2516,6 +2518,14 @@ async function runRecruitingComputerShortcut(token, args, cloudOptions = {}) {
 const COMPUTER_VERBS_WITH_HELP = new Set(['exec', 'chat', 'setup', 'login', 'create', 'pr', 'card', 'local-byo', 'claude', 'codex']);
 
 async function runComputer(argv = process.argv.slice(3), deps = {}) {
+  // Any computer by name, not only this folder's. Before the shared option
+  // reader below, which would take --message, --as and the like out of the words.
+  if (argv[0] === 'list' || argv[0] === 'use') {
+    const { computerListCommand, computerUseCommand } = require('./computer-use');
+    const code = await (argv[0] === 'list' ? computerListCommand : computerUseCommand)(argv.slice(1), deps);
+    if (code !== 0) process.exitCode = code;
+    return code;
+  }
   const parsed = parseComputerOptions(argv);
   const args = parsed.positional;
   const cloudOptions = parsed.options;
@@ -2710,6 +2720,10 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
     console.log('  --model         Cloud model override');
     console.log('  --no-wait       Start exec and print stream URL without waiting');
     console.log('  claude|codex    Legacy local console backends');
+    console.log('');
+    console.log('Any computer you can use:');
+    console.log('  list             Your own, your teams\' and the ones shared with you in a network (--json)');
+    console.log('  use <computer> <action>  Files, commands, messages and tasks on one of them, by name (use --help)');
     console.log('');
     console.log('Cloud commands:');
     console.log('  create <name>    Create and wake an extra business computer; add --type recruiting|codeops|research|crm');

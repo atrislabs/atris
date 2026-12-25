@@ -8,8 +8,7 @@
 //   if atris listen --as walsh --json > new.json; then ...; fi
 
 const { apiRequestJson } = require('../utils/api');
-const { NOT_LOGGED_IN, oneLine } = require('../lib/developer-api');
-const { parseArgs, relativeTime, clip } = require('../lib/business-target');
+const { parseArgs, quickToken, relativeTime, clip } = require('../lib/business-target');
 const { resolveChannelBusiness, boardWhy, memberName, lookupMember } = require('../lib/team-board');
 
 const FLAGS = { switches: ['watch'], values: ['as', 'limit', 'ack'] };
@@ -22,30 +21,6 @@ const SERVER_MAX = 50;
 // is never retried, so one run cannot outlast the next.
 const QUICK = { timeoutMs: 10000, retries: 0 };
 const WHOLE = /^[1-9]\d*$/;
-
-// The sign-in token, or { error }. A token from ATRIS_TOKEN or one that is
-// not near expiry is used as is: the inbox request's own 401 is the check,
-// which saves a round trip per run. Anything else (expired, unknown expiry,
-// an agent client) goes through the full check. When that check fails for a
-// reason other than "never signed in", say the real reason.
-async function listenToken(deps, request) {
-  if (deps.token) return { token: deps.token };
-  if (!deps.ensureCredentials) {
-    const auth = require('../utils/auth');
-    const { isAgentClientCredential } = require('../utils/agent-client');
-    const creds = auth.readActiveCredentials();
-    const fresh = creds && creds.token && !isAgentClientCredential(creds)
-      && (creds.source === 'env' || (auth.getTokenExpiryEpochSeconds(creds.token) && !auth.shouldRefreshToken(creds.token)));
-    if (fresh) return { token: creds.token };
-  }
-  const ensure = deps.ensureCredentials
-    || (() => require('../utils/auth').ensureValidCredentials((p, o = {}) => request(p, { ...o, ...QUICK })));
-  let auth;
-  try { auth = await ensure(); } catch (e) { return { error: `could not check your sign-in: ${oneLine((e && e.message) || e)}` }; }
-  if (auth && !auth.error && auth.credentials && auth.credentials.token) return { token: auth.credentials.token };
-  if (!auth || auth.error === 'not_logged_in') return { error: NOT_LOGGED_IN };
-  return { error: `could not check your sign-in: ${oneLine(auth.detail || auth.error)}. if this keeps happening, run: atris login` };
-}
 
 function listenHelp(log = console.log) {
   log(`usage: atris listen --as <member>                 what was sent to that member, oldest first
@@ -105,7 +80,7 @@ async function listenCommand(args = [], deps = {}) {
   if (business.error) { err(business.error); return FAILED; }
   const raw = deps.apiRequestJson || apiRequestJson;
   const request = (p, o = {}) => raw(p, { ...o, ...QUICK });
-  const signIn = await listenToken(deps, raw);
+  const signIn = await quickToken(deps, raw);
   if (signIn.error) { err(signIn.error); return FAILED; }
   const token = signIn.token;
   secret = token;
