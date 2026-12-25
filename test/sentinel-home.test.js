@@ -402,7 +402,7 @@ test('protect and stop take exactly the folders a person means', async (t) => {
   const s = setup(t, { 'photo.exe.pdf': 'x', 'menu.txt': 'soup\n' });
   for (const root of [s.homeDir, path.dirname(s.homeDir), path.parse(s.homeDir).root]) {
     s.deps.root = root;
-    assert.match((await s.run('protect')).out, /which folder.*protect ~\/Documents/);
+    assert.match((await s.run('protect')).out, /which folder.*protect ~\/Documents\n.*with the mouse: atris sentinel dashboard/);
   }
   s.deps.root = s.dir;
   assert.strictEqual(health.readProjects(s.deps).projects.length, 0);
