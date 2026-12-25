@@ -71,7 +71,8 @@ and closed with the check that proves it:
 ```bash
 atris task new "fix the login timeout" --verify "npm test -- login"
 atris task claim <id> --as codex
-atris task ready <id> --verify
+atris task ready <id> --verify "npm test -- login" \
+  --result "people stay signed in for the whole day, so they stop losing their work."
 ```
 
 ### Keep the memory honest
