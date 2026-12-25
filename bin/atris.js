@@ -108,6 +108,7 @@ const {
   renderPrompt: renderContextGathererPrompt,
 } = require('../lib/context-gatherer');
 const {
+  FIRST_USE_COMMAND,
   buildFirstMinute,
   firstTalkJson,
   folderName,
@@ -1684,12 +1685,18 @@ async function interactiveEntry(userInput, options = {}) {
       return 2;
     }
     // The task on screen comes first, so keep the new want instead of dropping it.
-    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant)) {
+    if (saysWant && !isWhatsNextLine(nextWant) && !isFirstTalkLine(nextWant) && `atris "${nextWant}"` !== FIRST_USE_COMMAND) {
       ensureLogDirectory();
       const { logFile, dateFormatted } = getLogPath();
       if (!fs.existsSync(logFile)) createLogFile(logFile, dateFormatted);
       addInboxIdea(logFile, nextWant);
       console.log(`saved to your inbox: ${nextWant}`);
+      // They just said what they want, so the next step is that, not setup work.
+      const { unattendedRunner } = require('../lib/default-runner');
+      const worker = unattendedRunner(workspaceDir);
+      const quoted = nextWant.replace(/\s+/g, ' ').replace(/(["\\$`])/g, '\\$1');
+      console.log(worker.runner ? `\nnext: atris run "${quoted}"` : `${worker.error}\n\nnext: ${worker.fix}`);
+      return 0;
     }
     printFirstMinuteScreen(screenOptions);
     return 0;

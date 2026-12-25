@@ -242,6 +242,7 @@ process.exit(process.argv.includes('--help') ? 0 : ${reply.is_error ? 1 : 0});
 
   // Installed a moment later: found at once, though it was just seen missing.
   tool({ result: 'Not logged in · Please run /login', is_error: true });
+  assert.match(run(['add subtract']).stdout, /next: atris run "add subtract"/);
   const out = run(['run', 'add subtract']);
   assert.equal(out.status, 1);
   assert.match(out.stdout, /Blocked: Claude Code is signed out\n[\s\S]*Next: claude auth login/);
