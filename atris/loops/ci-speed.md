@@ -39,10 +39,17 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   daily run must keep the long version.
 - Count seconds a person waits first, then machine time. This repo is public, so GitHub's
   machines are free here; in a private repo each job is billed in whole minutes.
-- GitHub ran 32 machines at once for us on 2026-12-25 with no queue. Do not plan for more
-  than 32 without measuring again.
+- GitHub gives this account about 60 machines at once (56 seen on 2026-12-25, then jobs waited up to
+  76s). One full run and two pull requests fit. Time a change with nothing else running, or the wait
+  for a machine will read as a slower check.
 - When every lane passes, lower one target in `ci-speed.json`. Never raise one.
 
 ## Log
 
-- 2026-12-25: First tick. Guess: planning on every machine saves 13s. Real: pull request check 85s to 64s, with 12 machines instead of 6. Lesson: a machine that only decides what the others do costs its own start, about 16s, on every run.
+- 2026-12-25: First tick, PR 2337. Guess: planning on every machine saves 13s. Real: pull request
+  check 87s to 65s and full suite 116s to 94s, with more machines too. Lesson: a machine that only
+  decides what the others do costs its own start, about 16s, on every run.
+- 2026-12-25: PR 2338. Guess: splitting the slowest browser tests takes the full suite under 75s.
+  Real: 82s, 88s and 96s over three runs, so about 6s. Lesson: with the longest tests split, uneven
+  part files take their place, and waiting for a machine moves a run by 10s. Time three runs before
+  claiming a win. Next target: `test/gm-phone-session.test.js`, about 55s in one test.
