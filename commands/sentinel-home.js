@@ -1,13 +1,14 @@
 'use strict';
 
-// Sentinel for anyone, in three words.
+// Sentinel for anyone, in four words.
 //
 //   atris sentinel protect <folder>     look after this folder from now on
 //   atris sentinel dashboard [name]     how every protected folder is doing
 //   atris sentinel loop                 check them all, now or on a timer
+//   atris sentinel online               see the folders in the Atris account
 //
 // The checks and their words are in lib/sentinel-health.js, the page in
-// lib/sentinel-dashboard.js.
+// lib/sentinel-dashboard.js, what the account gets in lib/sentinel-online.js.
 
 const crypto = require('crypto');
 const fs = require('fs');
@@ -15,6 +16,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const health = require('../lib/sentinel-health');
 const page = require('../lib/sentinel-dashboard');
+const account = require('../lib/sentinel-online');
 
 const BIN = path.join(__dirname, '..', 'bin', 'atris.js');
 const BUSY = 3; // another check is running, so this one did not happen
@@ -52,6 +54,18 @@ const HELP = {
     atris sentinel loop --every hour          and by itself: hour, day or week
     atris sentinel loop --off                 stop checking by itself
     atris sentinel loop --stay                keep checking while this window is open
+`,
+  online: `
+  atris sentinel online               see your folders in your Atris account
+
+  off until you switch it on. then your account shows how your folders are
+  doing, so you can look from your phone or ask your AI. it gets the names of
+  the folders, what kind of problems they have and what could not be checked.
+  never a file, its name or what is in it.
+
+    atris sentinel online                     is it on, and exactly what is sent
+    atris sentinel online --on                switch it on (sign in first: atris login)
+    atris sentinel online --off               stop. what your account heard before stays
 `,
 };
 
@@ -193,15 +207,25 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       for (const p of (st && st.problems) || []) console.error(`  your network: ${p}`);
     } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
   } finally { held.free(); }
+  await tellAccount(deps);
   // One AI round at a time, and it never keeps the rules of another one waiting.
   const reading = lock('ai.lock', deps);
+  let more = false;
   if (reading) try {
     if (progress && process.stderr.isTTY && aiNow(deps)) process.stderr.write('  now an AI takes a second look, for a minute at most\n');
     for (const p of reads) {
-      try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
+      try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) { more = true; keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
     }
   } finally { reading.free(); }
+  if (more) await tellAccount(deps);
   return results;
+}
+
+// The person's Atris account shows the same, if they switched that on. It never
+// changes how a check ends.
+async function tellAccount(deps, o) {
+  const no = await account.sync(deps, o);
+  if (no) console.error(`  warning: your Atris account was not updated. ${no}`);
 }
 
 // Null when no AI is set up, else what it says about itself.
@@ -227,7 +251,7 @@ function folderHere(deps) {
   return at;
 }
 
-function stopLooking(folders, deps) {
+async function stopLooking(folders, deps) {
   let code = 0;
   for (const f of folders) {
     const p = health.findProject(f, deps);
@@ -238,6 +262,7 @@ function stopLooking(folders, deps) {
     console.log(`  Sentinel no longer looks after ${p.name}.${held.length ? '' : ' your files were not touched.'}`);
     if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back: atris sentinel dashboard, then History, then Put it back`].join('\n'));
   }
+  await tellAccount(deps);
   if (health.readProjects(deps).projects.length) return code;
   const r = stopTimer(deps);
   if (!r.ok) console.error(`  the timer is still set: ${r.error}`);
@@ -288,7 +313,7 @@ async function loopCommand(argv, deps = {}) {
   if (o.timer) for (const p of health.readProjects(deps).projects) if (macAsks(p, deps)) try { fs.readdirSync(p.path); } catch {}
   // An AI with files still to read goes on every hour, also when no folder is due.
   const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
-  if (o.timer && !projects.length && !reads) return 0;
+  if (o.timer && !projects.length && !reads) { await tellAccount(deps, { again: true }); return 0; }
   if (!projects.length && !reads) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
   if (o.every) { const no = setTimer(o.every, deps); console.log(no ? `  ${no}` : `  Sentinel now checks every ${o.every}. stop that with: atris sentinel loop --off`); if (no && !o.stay) return 1; }
   const alone = o.timer || o.stay;
@@ -348,7 +373,28 @@ async function dashboardCommand(argv, deps = {}) {
   return 0;
 }
 
-const COMMANDS = { protect: protectCommand, dashboard: dashboardCommand, loop: loopCommand };
+async function onlineCommand(argv, deps = {}) {
+  const o = parse(argv, ['on', 'off', 'json']);
+  if (o.on || o.off) {
+    const no = await account.turn(!o.off, deps);
+    if (o.off) console.log(no === null ? '  it was off already. nothing is sent.' : `  off. nothing more is sent. ${no ? `your account could not be told, so it may go on showing old problems. ${no}\n  to try again: atris sentinel online --off` : 'your account now says that it hears nothing from here any more. what it heard before stays in it.'}`);
+    else if (!account.online(deps).on) console.error(`  not switched on. ${no}`);
+    else console.log(no ? `  on, but your account does not show it yet. ${no}\n  it tries again with the next check` : `  on. your account now shows ${health.one(health.readProjects(deps).projects.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
+    return no ? 1 : 0;
+  }
+  const is = account.online(deps);
+  const sent = account.preview(deps);
+  if (o.json) { console.log(JSON.stringify({ ...is, events: sent }, null, 2)); return 0; }
+  const by = Object.entries(Object.groupBy(sent, (e) => e.repo));
+  console.log(['', is.on ? `  on${is.problem ? `, but your account is not up to date. ${is.problem}` : is.sent_at ? `. your account was updated ${page.ago(is.sent_at)}.` : '. nothing was sent yet.'}` : '  off. nothing is sent.', '',
+    `  ${is.on ? 'after each check your account gets this' : 'switched on, your account would get this after each check'}, and nothing else:`,
+    ...(by.length ? by : [['nothing yet. protect a folder first', []]]).flatMap(([name, list]) => ['', `  ${name}`, ...list.flatMap((e) => [`    ${e.title}`, ...(e.detail ? [`      ${e.detail}`] : [])])]), '',
+    '  with the time of each. your files, their names and what is in them stay here.',
+    `  ${is.on ? 'to stop: atris sentinel online --off' : 'to switch it on: atris sentinel online --on'}`, ''].join('\n'));
+  return 0;
+}
+
+const COMMANDS = { protect: protectCommand, dashboard: dashboardCommand, loop: loopCommand, online: onlineCommand };
 
 async function homeCommand(word, argv, deps = {}) {
   if (argv.includes('--help') || argv.includes('-h')) { console.log(HELP[word]); return 0; }

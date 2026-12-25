@@ -141,6 +141,7 @@ test('events: a protected folder becomes one event that says what was not checke
     if (ev) assertContractEvent(ev);
     // What leaves is what was built: no sentence was swapped on the way out.
     if (ev) assert.deepStrictEqual(events.makeEvent({ ...ev, occurredAt: ev.occurred_at }), ev);
+    assert.strictEqual(ev ? ev.status : 'none', !ev ? 'none' : o.state === 'unchecked' ? 'open' : 'resolved', 'what nobody could check is not over');
     return ev && [ev.repo, ev.severity, ev.title, ev.detail];
   };
   const bad = { title: 'A password is written in a file', file: 'taxes/wifi.txt' };
@@ -154,6 +155,7 @@ test('events: a protected folder becomes one event that says what was not checke
   assert.deepStrictEqual(event({ state: 'unchecked' }).slice(2), ['The last check of this folder is too long ago to rely on.', 'Not checked: anything that changed since then.']);
   assert.deepStrictEqual(event({ state: 'part' }).slice(2), ['Partly checked: nothing to fix now.', 'Not checked: 1 thing that the dashboard on the computer names.']);
   assert.strictEqual(event({ checked_at: null, state: 'unchecked', checked: [] }), null);
+  assert.deepStrictEqual(['My Documents', 'Año 2026 (new)', '書類'].map((name) => event({ name })[0]), ['My-Documents', 'Ano-2026-new', 'folder-dc07']);
 });
 
 test('events: chunks stay within 200 events per call', () => {

@@ -198,6 +198,7 @@ thead + tbody .kind th { padding-top: 12px; }
 .set li { display: flex; justify-content: space-between; gap: 20px; align-items: center; min-height: 58px; padding: 6px 0; font-size: 15px; }
 .set.big li { padding: 16px 0; min-height: 0; }
 .set.big div { max-width: 64ch; }
+.set.big div .btn { margin-top: 10px; }
 .switch { flex: none; position: relative; width: 48px; height: 44px; }
 .switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--off); transition: background .16s ease-out; }
 .switch::after { content: ""; position: absolute; left: 5px; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff; transition: transform .16s ease-out; }
@@ -619,6 +620,7 @@ const card = (cls, title, side, ...kids) => el('section', { class: `card ${cls}`
 const nothing = () => el('p', { class: 'dim', text: 'Nothing yet' });
 const FOUND = { found: ['bad', 'alert'], look: ['', 'look'], solved: ['good', 'yes'], note: ['', 'clock'] };
 const change = (e, when, place = true) => el('li', { class: FOUND[e.what][0] }, icon(FOUND[e.what][1]), el('p', null, e.what === 'solved' && 'Solved: ', called(e), place && el('small', { text: e.folder })), el('span', { class: 'v', text: when }));
+const line = (r) => button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say));
 const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.on ? '' : now.say}`.trim(); }) });
 
 // One thing to do: what it is, what to know, a drawing and the buttons.
@@ -693,7 +695,7 @@ const PAGES = {
     return [head('History'), el('section', { class: 'card when' }, days.size ? [...days].map(([d, list]) => { const [shown, more] = some(`day ${d}`, list, (e) => change(e, time(e))); return [el('h2', { text: d }), el('ul', { class: 'lines' }, shown), more]; }) : nothing())];
   },
   settings: () => [head('Settings'), card('', '', null, el('ul', { class: 'set big' },
-    data.protection.map((r) => el('li', { class: r.copy ? '' : 'sw' }, el('div', null, el('b', { text: r.name }), el('p', { text: r.what }), r.say && el('small', { text: sentence(r.say) })), r.act ? turn(r) : r.copy ? button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say)) : el('span', { class: 'dim', text: r.state }))),
+    data.protection.map((r) => el('li', { class: r.copy && !r.act ? '' : 'sw' }, el('div', null, el('b', { text: r.name }), el('p', { text: r.what }), r.say && el('small', { text: sentence(r.say) }), r.act && r.copy && line(r)), r.act ? turn(r) : r.copy ? line(r) : el('span', { class: 'dim', text: r.state }))),
     el('li', null, el('div', null, el('b', { text: 'Ask Sentinel from your AI' }), el('p', { text: 'Your AI can read these results and start a check. It cannot change a setting or hide a problem.' })), button('connect', 'Copy a message for my AI', () => copy(data.connect, 'Copied. Paste it into the AI you use.')))))],
 };
 
