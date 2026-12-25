@@ -809,6 +809,95 @@ test('guard fix 7: install and uninstall keep other hooks that share the guard g
   assert.deepStrictEqual(commands(s), ['Bash:audit-hook --log', 'Write:fmt-hook']);
 });
 
+// What Claude Code gets from the guard in a settings file: the file's own
+// command, in a shell, with the call on stdin. 2 stops the call.
+function asClaudeCode(settings, root, env, text) {
+  const { hooks } = JSON.parse(fs.readFileSync(settings, 'utf8'));
+  const { command } = hooks.PreToolUse[0].hooks[0];
+  return spawnSync(command, { shell: true, cwd: root, env: { ...env, HOME: tmp('sg-try-'), CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: text }, cwd: root }) }).status;
+}
+
+test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
+  const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
+  const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const both = (w) => guardInstall.install({ global: true, env: w.env });
+  const cases = [
+    ['nothing set up', () => {}, false, null, /^$/],
+    ['the computer copy', both, true, 'computer', /^$/],
+    ['the folder copy', (w) => guardInstall.install(w), true, 'folder', /^$/],
+    ['a project of modules', (w) => { write(w.root, 'package.json', '{"type":"module"}'); guardInstall.install(w); }, true, 'folder', /^$/],
+    ['a project that turned into modules later', (w) => { guardInstall.install(w); write(w.root, 'package.json', '{"type":"module"}'); }, false, 'folder', /did not stop a dangerous test command/],
+    ['hooks off for the person', (w) => { write(w.home, '.claude/settings.json', '{"disableAllHooks":true}'); both(w); }, false, 'computer', /disableAllHooks in ~\/\.claude\/settings\.json/],
+    ['hooks off in the folder', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); }, false, 'computer', /disableAllHooks in \.claude\/settings\.json in this folder/],
+    ['the local file of the folder has the last word', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); write(w.root, '.claude/settings.local.json', '{"disableAllHooks":false}'); }, true, 'computer', /^$/],
+    ['a folder that loads its own code into node', (w) => { both(w); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
+    ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/"command": "\S+/, '"command": "/gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
+    ['a fake that the folder brings', (w) => { write(w.root, '.claude/hooks/sentinel-guard.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', wired('node .claude/hooks/sentinel-guard.js')); }, false, 'folder', /a fake or an old one/],
+    ['the real file, wired to skip most commands', (w) => { real(w); write(w.root, '.claude/settings.json', wired(OURS, { if: 'Bash(git *)' })); }, false, 'folder', /line in .* was changed/],
+  ];
+  for (const [name, setUp, on, where, why] of cases) {
+    const home = tmp('sg-state-');
+    const w = { home, root: write(home, 'shop/a.txt', 'hi').slice(0, -6), env: { ...process.env, HOME: home } };
+    assert.strictEqual(guardInstall.guardState(w), null, 'no AI helper is on this computer');
+    fs.mkdirSync(path.join(home, '.claude'));
+    setUp(w);
+    const state = guardInstall.guardState(w);
+    assert.deepStrictEqual([state.on, state.where], [on, where], `${name}: ${state.why}`);
+    assert.match(state.why, why, name);
+    assertVoice(state.why);
+    const file = path.join(where === 'folder' ? w.root : home, '.claude/settings.json');
+    if (on) assert.deepStrictEqual(['ls', 'rm -rf ~'].map((c) => asClaudeCode(file, w.root, w.env, c)), [0, 2], name);
+    assert.strictEqual(state.stopped, 0, 'trying it out is not a stop');
+  }
+  // One copy goes, the other still stops commands, and the answer says so.
+  const home = tmp('sg-two-');
+  const w = { root: path.join(home, 'shop'), env: { ...process.env, HOME: home } };
+  fs.mkdirSync(w.root);
+  guardInstall.install({ ...w, global: true });
+  guardInstall.install(w);
+  const off = guardInstall.uninstall({ ...w, global: true });
+  assert.deepStrictEqual([off.installed, off.state.on, off.state.where], [false, true, 'folder']);
+});
+
+test('guard install: every other byte of the settings stays, a link stays a link, and a mistake gives a plain sentence', () => {
+  const home = tmp('sg-bytes-');
+  const env = { ...process.env, HOME: home };
+  const both = { global: true, env };
+  const link = path.join(home, '.claude/settings.json');
+  const group = '{ "matcher": "Write",\n   "hooks": [ {"type":"command", "command":"fmt"} ] }';
+  const texts = ['{ "model": "x" }', `\ufeff{\r\n\t"10": 1.0,\r\n\t"hooks": {\r\n\t\t"PreToolUse": [ ${group} ]\r\n\t},\r\n\t"2": "\\u00e9 // no comment"\r\n}\r\n`, '{"hooks":{"Stop":[]},"a":[1, 2]}\n', '{\n    "hooks": {}\n}'];
+  for (const text of texts) {
+    const file = write(home, 'dotfiles/claude.json', text);
+    fs.chmodSync(file, 0o640);
+    fs.rmSync(link, { force: true });
+    fs.mkdirSync(path.dirname(link), { recursive: true });
+    fs.symlinkSync('../dotfiles/claude.json', link);
+    assert.ok(guardInstall.install(both).installed, text);
+    const now = fs.readFileSync(file, 'utf8');
+    if (text.includes('Write')) assert.ok(now.includes(group) && now.startsWith('\ufeff{\r\n\t"10": 1.0,') && !/[^\r]\n(?!   )/.test(now), now);
+    if (text.endsWith('{}\n}')) { guardInstall.uninstall(both); assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {}); continue; }
+    guardInstall.uninstall(both);
+    assert.deepStrictEqual([fs.readFileSync(file, 'utf8'), fs.readlinkSync(link), fs.statSync(file).mode & 0o777, fs.readdirSync(path.dirname(file))], [text, '../dotfiles/claude.json', 0o640, ['claude.json']]);
+  }
+  for (const [text, says] of [['{\n  // mine\n  "model": "x"\n}', /~\/\.claude\/settings\.json has a comment on line 2/], ['{\n  "a": 1,\n}', /a comma too many on line 2/], ['{ nope', /has a mistake in it/], ['[]', /does not hold settings/], ['{"hooks":[]}', /"hooks" part/]]) {
+    write(home, 'dotfiles/claude.json', text);
+    for (const change of ['install', 'uninstall']) assert.throws(() => guardInstall[change](both), (e) => says.test(e.message) && !/Unexpected|position|token/.test(e.message), text);
+    assert.strictEqual(fs.readFileSync(link, 'utf8'), text);
+  }
+  // A folder from someone else can not aim the change at a file elsewhere.
+  const root = path.join(home, 'gift');
+  write(root, '.claude/hooks/a.txt', '');
+  const mine = write(home, '.bashrc', 'mine\n');
+  fs.symlinkSync(mine, path.join(root, '.claude/hooks/sentinel-guard.js'));
+  assert.throws(() => guardInstall.install({ root, env }), /leads out of this folder/);
+  // A list of trusted sites with a mistake in it is not wiped either.
+  fs.rmSync(link);
+  const sites = write(home, '.atris/sentinel/guard.json', '{ "allow_hosts": ["api.mine.example"], }');
+  guardInstall.install(both);
+  assert.deepStrictEqual([fs.readFileSync(mine, 'utf8'), fs.readFileSync(sites, 'utf8')], ['mine\n', '{ "allow_hosts": ["api.mine.example"], }']);
+});
+
 test('watch fix 8: only real-looking names and versions are sent to osv', async () => {
   const srv = await fakeServer({ vulns: OSV_VULNS, byPackage: OSV_BY_PACKAGE });
   const root = tmp('sw-fix8-');
