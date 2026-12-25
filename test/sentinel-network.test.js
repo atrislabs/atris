@@ -145,7 +145,7 @@ const ATTACKS = {
   'a name with signs that do not show': [(w) => stranger(w, 'Mom\u202e\u0007\u001b[2J'), /holds signs that do not show, or is very long\. It is shown as "Mom \[2J"/],
   'a name that looks like another': [(w) => stranger(w, 'S\u0430rn'), /names that look the same: "Sam" and "S\u0430rn"/],
   'the shared folder gone': [(w) => fs.renameSync(w.shared, `${w.shared}-off`), /The shared folder is not there: .*Nothing was sent or read this time/],
-  'a private key others can read': [(w) => fs.chmodSync(path.join(w.dad.deps.homeDir, '.atris', 'sentinel', 'network', 'key.json'), 0o644), /Other people who use this computer could read the key this Sentinel signs with/],
+  'a private key others can read': [(w) => fs.chmodSync(path.join(w.dad.deps.homeDir, '.atris', 'sentinel', 'network', 'key.json'), 0o644), /The file with the key this Sentinel signs with was open to other people who use this computer/],
 };
 test('an attack on the shared folder ends in a plain sentence and never takes a warning away', async (t) => {
   for (const [name, [attack, said]] of Object.entries(ATTACKS)) await t.test(name, async (tt) => {
