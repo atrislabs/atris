@@ -8760,7 +8760,7 @@ function spawnClaudeTick(mission, opts) {
     const childEnv = { ...gitGuard.env, ATRIS_DISPATCH_DEPTH: String(dispatchDepth.depth + 1) };
     // The slim launch skips the user-level spend guard hook, so its decision
     // runs here first; a stop means the run never starts.
-    const spendStop = slimArgs.length || opts.reviewOnly ? slimLaunchSpendStop({ model, env: childEnv }) : '';
+    const spendStop = slimArgs.length || opts.reviewOnly || childEnv.ATRIS_SPEND_GUARD === '1' ? slimLaunchSpendStop({ model, env: childEnv }) : '';
     if (spendStop) {
       gitGuard.cleanup();
       resolve({ ok: false, reason: 'claude-spend-blocked', error: spendStop, summary: spendStop, receipt_text: spendStop,

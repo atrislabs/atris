@@ -53,7 +53,8 @@ function showHelp(log = console.log) {
   log('');
   log('atris swarm: natural 1-lead + N-worker swarm over Git, Swarlo, and atris/team/');
   log('');
-  log('  atris swarm "<anything>"             plain English: LLM reads team + MAP + wiki, picks seats (or solo), executes parallel waves');
+  log('  atris swarm "<anything>"             plain English: plans the work, starts the workers now, runs each task once and stops');
+  log('                                       starts nothing new after 1 hour. --dry-run plans without starting anyone');
   log('  atris swarm up <23 min | 1 hr>       run a timed swarm loop (auto-staffs if none active; member names go to fleet up)');
   log('    [--mission] [--exec "<cmd>"] [--verify "<cmd>"] [--dispatch] [--parallel N] [--in-place]');
   log('    [--stop-on-empty] [--watch-only] [--every 10m] [--max-cycles N] [--max-ticks 4] [--max-repeat-errors 2]');
@@ -85,34 +86,63 @@ function showHelp(log = console.log) {
   log('');
 }
 
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// Shown before the first agent starts, so the person knows who is on it and when it stops.
+function printNaturalStart(plan, { untimed }, log) {
+  const seats = plan.solo ? [plan.lead] : plan.workers;
+  log(`Goal: ${plan.objective}`);
+  log(`Team: ${seats.join(', ')}${plan.solo ? '' : ` (led by ${plan.lead})`}`);
+  log(untimed
+    ? `Stops when ${count(plan.tasks.length, 'task')} ${plan.tasks.length === 1 ? 'is' : 'are'} done. Starts nothing new after 1 hour.`
+    : `Runs for up to ${plan.duration_label}.`);
+}
+
+const STOP_WORDS = {
+  signal: 'it was stopped by hand',
+  deadline: 'the time ran out',
+  max_cycles: 'it reached the number of rounds you set',
+  repeated_error: 'the same problem came up twice',
+  frozen_module_modified: 'a locked file was changed',
+  tasks_blocked: 'the rest were waiting on a task that did not finish',
+};
+
+function printLoopEnd(loop, planned, log) {
+  const steps = loop.history.flatMap((h) => h.steps || []);
+  const ran = steps.filter((s) => s.ran);
+  const unchecked = ran.filter((s) => s.ok && !s.checked).length;
+  const stopped = STOP_WORDS[loop.stop_reason];
+  if (!ran.length) {
+    const why = (steps.find((s) => s.error) || {}).error || stopped || 'no task was ready';
+    log(`No agent did any work: ${why}.`);
+    return;
+  }
+  const total = Math.max(planned || 0, ran.length);
+  log(`${loop.succeeded_count} of ${count(total, 'task')} finished${loop.failed_count ? `, ${loop.failed_count} failed` : ''}${unchecked ? `, ${unchecked} not checked yet` : ''}.`);
+  if (stopped && loop.succeeded_count < total) log(`Stopped early because ${stopped}.`);
+}
+
 function printNaturalResult(res, log) {
   if (!res.ok && res.error) {
-    log(`swarm failed: ${res.error}`);
+    log(`Swarm did not start. ${res.error}`);
+    if (res.next) log(res.next);
     return;
   }
   const p = res.plan;
   if (res.needs_human_yes) {
-    log(`paused (tier ${p.tier} needs your yes): ${p.objective}`);
-    log(`  why:    ${p.reason}`);
-    log(`  next:   re-run with --yes if you want to proceed`);
+    log(`Swarm did not start. This needs your yes first: ${p.objective}`);
+    log(`Why: ${p.reason}`);
+    log('Run it again with --yes to go ahead.');
     return;
   }
-  const seats = p.solo ? `${p.lead} (solo)` : `${p.lead} + ${p.workers.join(', ')}`;
-  log(`swarm ${res.dry_run ? 'planned' : 'started'} (${p.planner}${p.planner_engine ? `/${p.planner_engine}` : ''}): ${p.objective}`);
-  log(`  seats:  ${seats}`);
-  if (p.duration_label) log(`  clock:  ${p.duration_label}`);
-  if (p.context_paths.length) log(`  files:  ${p.context_paths.join(', ')}`);
-  if (p.tasks.length) log(`  tasks:  ${p.tasks.map((t) => t.task_key).join(', ')}`);
-  log(`  why:    ${p.reason}`);
-  if (res.loop) {
-    const workPart = res.loop.executed_count
-      ? `, executed ${res.loop.executed_count} (${res.loop.succeeded_count} ok, ${res.loop.failed_count} failed)`
-      : '';
-    log(`  loop:   ${res.loop.cycles} cycle(s)${workPart}, stop=${res.loop.stop_reason}, log=${res.loop.loop_log}`);
-    if (res.loop.dream) {
-      log(`  dream:  ${res.loop.dream.applied ? 'applied' : 'dry-run'} (${res.loop.dream.memory_core_count} core rules, ${res.loop.dream.poisoned_count} flagged)`);
-    }
+  if (res.loop && !res.dry_run) {
+    printLoopEnd(res.loop, p.tasks.length, log);
+    return;
   }
+  log(`Planned only. No agent is working on: ${p.objective}`);
+  log(`Team: ${p.solo ? p.lead : `${p.workers.join(', ')} (led by ${p.lead})`}`);
+  for (const t of p.tasks) log(`  ${t.task_key}: ${t.content}`);
+  if (p.duration_label) log(`Time: ${p.duration_label}`);
 }
 
 function splitCsv(value) {
@@ -251,6 +281,7 @@ async function swarmCommand(args = [], options = {}) {
         json: asJson,
         home: options.home,
         log,
+        onStart: asJson ? undefined : (plan, info) => printNaturalStart(plan, info, log),
       }, deps);
       if (asJson) log(JSON.stringify(res, null, 2));
       else printNaturalResult(res, log);
@@ -278,13 +309,7 @@ async function swarmCommand(args = [], options = {}) {
       log,
     }, deps);
     if (asJson) log(JSON.stringify(res, null, 2));
-    else {
-      const workPart = res.executed_count ? `, executed ${res.executed_count} (${res.succeeded_count} ok, ${res.failed_count} failed)` : '';
-      log(`swarm up finished (${res.cycles} cycle(s), ${res.duration_label}${workPart}, stop=${res.stop_reason}). log: ${res.loop_log}`);
-      if (res.dream) {
-        log(`  dream:  ${res.dream.applied ? 'applied' : 'dry-run'} (${res.dream.memory_core_count} core rules, ${res.dream.poisoned_count} flagged)`);
-      }
-    }
+    else printLoopEnd(res, 0, log);
     return res.exitCode;
   }
 
@@ -598,6 +623,7 @@ async function swarmCommand(args = [], options = {}) {
     json: asJson,
     home: options.home,
     log,
+    onStart: asJson ? undefined : (plan, info) => printNaturalStart(plan, info, log),
   }, deps);
   if (asJson) log(JSON.stringify(res, null, 2));
   else printNaturalResult(res, log);
