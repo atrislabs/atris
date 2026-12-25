@@ -169,6 +169,7 @@ function printStartOrExpand(verb, res, log) {
     log(`  workers: ${s.workers.join(', ') || 'none'}`);
     log(`  hub:     ${s.hub} (${s.server}) #${s.channel}${res.hub_reachable ? '' : ' [offline, local state saved]'}`);
     if (res.announced) log('  brief:   posted to Swarlo');
+    else if (res.hub_reachable) log('  brief:   not posted, the shared board did not take it');
   } else {
     log(`swarm ${res.dry_run ? 'would add' : 'added'}: ${res.added.map((m) => m.member).join(', ')}`);
     log(`  workers: ${s.workers.join(', ')}`);
@@ -333,7 +334,8 @@ async function swarmCommand(args = [], options = {}) {
     else if (!res.ok) log(`swarm brief failed: ${res.error}`);
     else {
       log(`brief (${res.scorer}): ${res.task}`);
-      log(`  board hits:  ${res.board_posts.length}${res.hub_reachable ? '' : ' (hub offline)'}`);
+      log(`  board hits:  ${res.board_posts.length}${res.hub_reachable ? '' : ' (hub offline)'}${res.board_error ? ` (${res.board_error})` : ''}`);
+      if (res.board_search_shortened) log('  board search used only the first 4,000 characters of the task');
       for (const p of res.board_posts.slice(0, 5)) log(`    - [${p.member_name || p.member_id}] ${String(p.content || '').slice(0, 100)}`);
       if (res.memory_core.length) {
         log(`  core rules:  ${res.memory_core.length}`);
@@ -368,7 +370,7 @@ async function swarmCommand(args = [], options = {}) {
     }, deps);
     if (asJson) log(JSON.stringify(res, null, 2));
     else if (!res.ok) log(`swarm route failed: ${res.error}`);
-    else log(`routed tier ${res.tier} -> ${res.seat} (${res.engine}) in #${res.channel}${res.posted ? ' [posted]' : ' [local]'}.`);
+    else log(`routed tier ${res.tier} -> ${res.seat} (${res.engine}) in #${res.channel}${res.posted ? ' [posted]' : ` [local${res.post_error ? `, ${res.post_error}` : ''}]`}.`);
     return res.exitCode;
   }
 
@@ -390,7 +392,7 @@ async function swarmCommand(args = [], options = {}) {
     }, deps);
     if (asJson) log(JSON.stringify(res, null, 2));
     else if (!res.ok) log(`swarm escalate failed: ${res.error}`);
-    else log(`escalated tier ${res.tier} -> ${res.seat} in #${res.channel}${res.posted ? ' [posted]' : ' [local]'}.`);
+    else log(`escalated tier ${res.tier} -> ${res.seat} in #${res.channel}${res.posted ? ' [posted]' : ` [local${res.post_error ? `, ${res.post_error}` : ''}]`}.`);
     return res.exitCode;
   }
 
@@ -503,7 +505,10 @@ async function swarmCommand(args = [], options = {}) {
     }, deps);
     if (asJson) log(JSON.stringify(res, null, 2));
     else if (!res.ok && res.error) log(`swarm plan failed: ${res.error}`);
-    else log(`planned ${res.planned} task(s) in #${res.channel}${res.failed ? ` (${res.failed} failed)` : ''}.`);
+    else {
+      log(`planned ${res.planned} task(s) in #${res.channel}${res.failed ? ` (${res.failed} failed)` : ''}.`);
+      for (const t of res.tasks) if (t.error) log(`  ${t.task_key || 'task'} was not posted: ${t.error}`);
+    }
     return res.exitCode;
   }
 

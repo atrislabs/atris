@@ -9,6 +9,7 @@ const http = require('node:http');
 
 const { swarmCommand } = require('../commands/swarm');
 const comms = require('../lib/swarm-comms');
+const swarlo = require('../lib/swarlo-members');
 const { runDreamConsolidate } = require('../lib/dream-consolidate');
 
 function makeSandbox(t, withTeam = true) {
@@ -878,4 +879,23 @@ test('finished swarm work is joined on one branch, later tasks start from it, an
   assert.equal(git('show', `${branch}:two.txt`), 'two');
   assert.doesNotMatch(git('ls-tree', '-r', '--name-only', branch), /atris\/runs/);
   assert.equal(git('rev-parse', 'HEAD'), main);
+});
+
+test('text over the board limit is shortened with a pointer, never dropped in silence', async (t) => {
+  const { home, root } = makeSandbox(t, true);
+  const long = `fix auth ${'🙂'.repeat(4100)}`;
+  const sent = [];
+  const sw = {
+    ...swarlo,
+    hubHealth: async () => ({ ok: true }),
+    postChannelNote: async ({ content }) => { sent.push(content); return { ok: true }; },
+  };
+  const url = 'http://127.0.0.1:9';
+  swarlo.saveIdentity(swarlo.identityDirFor({ server: url, hub: 'h', member: 'coordinator' }, home), { server: url, hub: 'h', member_id: 'coordinator', token: 'k' });
+  const res = await comms.routeIntent(root, { intent: long, tier: 1, to: 'builder', as: 'coordinator', server: url, hub: 'h', home }, { swarlo: sw });
+  assert.equal([...sent[0]].length, 4000);
+  assert.ok(sent[0].endsWith(`(${res.id})]`));
+  assert.ok(fs.readFileSync(path.join(root, comms.TRACE_REL), 'utf8').includes(long));
+  await swarlo.fetchBriefing({ server: url, hub: 'h', task: long }, { request: async (_m, _u, body) => { sent.push(body.task); return { status: 200 }; } });
+  assert.equal([...sent[1]].length, 4000);
 });
