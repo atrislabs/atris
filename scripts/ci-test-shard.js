@@ -26,7 +26,8 @@ function splitParent(file) {
 
 function assign(files, count, weights = durations, { split = false } = {}) {
   const shards = Array.from({ length: count }, () => ({ files: [], milliseconds: 0 }));
-  // A part file shares its parent file's measured whole-suite cost. Spread one
+  // A part file with its own recorded cost uses it; the parent then carries what
+  // is left. Otherwise parts share the parent's whole-file cost. Spread one
   // family over shards before packing by weight so a serial suite uses every runner.
   const splitParts = new Map();
   const splitFamily = new Map();
@@ -43,10 +44,19 @@ function assign(files, count, weights = durations, { split = false } = {}) {
     }
   }
   const measured = (file) => Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 1000;
-  const cost = (file) => {
-    const parent = splitFamily.get(file);
-    return parent ? measured(parent) / splitParts.get(parent) : measured(file);
-  };
+  // The parent's weight is the whole file, so runs that do not split stay right.
+  const recorded = (file) => (Number.isFinite(weights[file]) && weights[file] > 0 ? weights[file] : 0);
+  const splitCost = new Map();
+  for (const [parent, total] of splitParts) {
+    const parts = [...splitFamily].filter(([file, owner]) => owner === parent && file !== parent).map(([file]) => file);
+    const own = parts.reduce((sum, file) => sum + recorded(file), 0);
+    const rest = measured(parent) - own;
+    const measuredParts = parts.length === total - 1 && parts.every(recorded) && rest > 0;
+    for (const file of [parent, ...parts]) {
+      splitCost.set(file, measuredParts ? (file === parent ? rest : recorded(file)) : measured(parent) / total);
+    }
+  }
+  const cost = (file) => splitCost.get(file) ?? measured(file);
   const ordered = [...files].sort((a, b) => cost(b) - cost(a) || a.localeCompare(b, 'en'));
   const usedFamilies = shards.map(() => new Set());
   for (const file of ordered) {

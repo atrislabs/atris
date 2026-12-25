@@ -1,6 +1,6 @@
 'use strict';
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/2');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -570,33 +570,40 @@ function filledStarter(dir) {
   return filled;
 }
 
-test('the real gate, in a real browser, passes the filled starter and names each fault put into a copy', (t) => {
+// Each gate run takes about 40 seconds, so the two canvases are two tests and CI runs them side by side.
+const NO_CHROME = 'no browser on this machine, so the gate did not run';
+function withCanvas(use) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-taste-gate-'));
   try {
-    const good = path.join(root, 'good');
-    const filled = filledStarter(good);
-    const passed = gate(path.join(good, 'index.html'), path.join(good, 'shots'));
-    if (/^No Chrome/m.test(passed.output)) return t.skip('no browser on this machine, so the gate did not run');
-    assert.equal(passed.status, 0, passed.output);
-    assert.deepEqual(passed.problems, []);
-    assert.equal(passed.partial, false);
-    assert.match(passed.output, /7 items\n\nNo problems\./);
-    assert.match(passed.output, /7 of 7 pieces stayed still/);
-    assert.ok(fs.existsSync(path.join(good, 'shots', 'application.png')));
-
-    const bad = path.join(root, 'bad');
-    filledStarter(bad);
-    fs.writeFileSync(path.join(bad, 'source.png'), PIXEL);
-    fs.writeFileSync(path.join(bad, 'index.html'), filled
-      .replace('Take:     the single accent\n', '')
-      .replace('<p>Nothing here yet.</p>', '<p>Nothing here yet.</p><img srcset="source.png 2x" alt="" width="8"><b style="display:block;animation:spin 1s linear infinite">x</b><style>@keyframes spin { to { transform: rotate(360deg) } }</style>'));
-    const failed = gate(path.join(bad, 'index.html'), path.join(bad, 'shots'));
-    assert.equal(failed.status, 1, failed.output);
-    assert.ok(failed.problems.length >= 4, failed.output);
-    for (const named of [/Take/, /application uses source\.png/, /application: still moving when the device asks for reduced motion/, /Add a \.gitignore beside the canvas/]) {
-      assert.ok(failed.problems.some((line) => named.test(line)), `${named} in ${failed.output}`);
-    }
+    return use(root);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}
+
+test('the real gate, in a real browser, passes the filled starter', (t) => withCanvas((good) => {
+  filledStarter(good);
+  const passed = gate(path.join(good, 'index.html'), path.join(good, 'shots'));
+  if (/^No Chrome/m.test(passed.output)) return t.skip(NO_CHROME);
+  assert.equal(passed.status, 0, passed.output);
+  assert.deepEqual(passed.problems, []);
+  assert.equal(passed.partial, false);
+  assert.match(passed.output, /7 items\n\nNo problems\./);
+  assert.match(passed.output, /7 of 7 pieces stayed still/);
+  assert.ok(fs.existsSync(path.join(good, 'shots', 'application.png')));
+}));
+
+test('the real gate, in a real browser, names each fault put into a copy of the starter', (t) => withCanvas((bad) => {
+  const filled = filledStarter(bad);
+  fs.writeFileSync(path.join(bad, 'source.png'), PIXEL);
+  fs.writeFileSync(path.join(bad, 'index.html'), filled
+    .replace('Take:     the single accent\n', '')
+    .replace('<p>Nothing here yet.</p>', '<p>Nothing here yet.</p><img srcset="source.png 2x" alt="" width="8"><b style="display:block;animation:spin 1s linear infinite">x</b><style>@keyframes spin { to { transform: rotate(360deg) } }</style>'));
+  const failed = gate(path.join(bad, 'index.html'), path.join(bad, 'shots'));
+  if (/^No Chrome/m.test(failed.output)) return t.skip(NO_CHROME);
+  assert.equal(failed.status, 1, failed.output);
+  assert.ok(failed.problems.length >= 4, failed.output);
+  for (const named of [/Take/, /application uses source\.png/, /application: still moving when the device asks for reduced motion/, /Add a \.gitignore beside the canvas/]) {
+    assert.ok(failed.problems.some((line) => named.test(line)), `${named} in ${failed.output}`);
+  }
+}));
