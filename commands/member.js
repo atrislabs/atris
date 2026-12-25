@@ -5672,7 +5672,7 @@ function fallbackSupervisorAnalysis(receipts) {
     current.total += 1;
     if (receipt.ok) current.ok += 1;
     if (Number.isFinite(Number(receipt.duration_ms))) current.durations.push(Number(receipt.duration_ms));
-    if (!receipt.ok || receipt.reason) {
+    if (!receipt.ok) {
       const reason = compactSentence(receipt.reason || 'unspecified', 180);
       current.reasons.set(reason, (current.reasons.get(reason) || 0) + 1);
     }
