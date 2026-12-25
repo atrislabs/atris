@@ -10,6 +10,7 @@ const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines 
 const { ensureRunIgnore } = require('../lib/gitignore');
 const { snapshotBeforeInit, commitInitFiles } = require('../lib/init-commit');
 const { INTENTS } = require('../lib/intents');
+const { npmTestScript } = require('../lib/default-verifier');
 const {
   upsertAgentVoiceCard,
   upsertClaudeVoiceHook,
@@ -158,6 +159,8 @@ function detectProjectContext(projectRoot = process.cwd()) {
   if (detected.type !== 'unknown' && testCommands[detected.type]) {
     detected.testCommand = testCommands[detected.type];
   }
+  // Never name a command that is not there: `npm test` needs a real test script.
+  if (detected.type === 'nodejs' && !npmTestScript(projectRoot)) detected.testCommand = 'none';
 
   // Check if it's a knowledge base (only markdown files, no code)
   if (detected.type === 'unknown' && detected.fileStructure.length === 0) {
@@ -174,18 +177,6 @@ function detectProjectContext(projectRoot = process.cwd()) {
       detected.testCommand = 'none';
       detected.framework = 'none';
     }
-  }
-
-  // Check for test directories to confirm test command
-  const testDirs = ['test', 'tests', '__tests__', 'spec'];
-  const hasTestDir = testDirs.some(dir => 
-    fs.existsSync(path.join(projectRoot, dir)) && 
-    fs.statSync(path.join(projectRoot, dir)).isDirectory()
-  );
-  
-  // If no test dir and we're a codebase, testCommand might be custom
-  if (!hasTestDir && detected.hasCode && detected.testCommand !== 'none') {
-    // Keep detected test command but note it might be custom
   }
 
   return detected;
@@ -207,7 +198,13 @@ function upsertProjectContext(content, section) {
 
 // A member card as shipped: what init inserted is not a change the project made.
 function withoutProjectContext(content) {
-  return content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n');
+  return shippedMemberCard(content.replace(PROJECT_CONTEXT_BLOCK, '---\n\n'));
+}
+
+// The starter cards double as this repo's own team. The code they own here
+// (`commands/task/...`) does not exist in anyone else's project.
+function shippedMemberCard(content) {
+  return content.replace(/\n+## Code I own\n[\s\S]*?(?=\n## |$)/, '\n');
 }
 
 /**
@@ -218,6 +215,9 @@ function withoutProjectContext(content) {
  */
 function injectProjectPatterns(agentTeamDir, profile) {
   let changed = 0;
+  const framework = ['none', profile.type].includes(profile.framework) ? '' : profile.framework;
+  const hasTests = profile.testCommand !== 'none';
+  const noTests = 'No test command found yet. Check changes by running the code, and add a test when you can.';
   const executorFile = path.join(agentTeamDir, 'executor', 'MEMBER.md');
   const navigatorFile = path.join(agentTeamDir, 'navigator', 'MEMBER.md');
   const validatorFile = path.join(agentTeamDir, 'validator', 'MEMBER.md');
@@ -231,11 +231,11 @@ function injectProjectPatterns(agentTeamDir, profile) {
     // Add project-specific test command section
     const testSection = `## Project Context
 
-This is a **${profile.type}** project${profile.framework !== 'none' ? ` using **${profile.framework}**` : ''}.
+This is a **${profile.type}** project${framework ? ` using **${framework}**` : ''}.
 
-**Test Command:** ${profile.hasCode ? `\`${profile.testCommand}\`` : 'None (knowledge base)'}
+**Test Command:** ${!profile.hasCode ? 'None (knowledge base)' : hasTests ? `\`${profile.testCommand}\`` : 'None found'}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
 
 **File Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard project structure'}
 
@@ -256,7 +256,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marki
     
     const projectNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
 **Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard structure'}
 
@@ -278,9 +278,9 @@ When planning tasks, consider the project structure and conventions above.
     
     const validationNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
 
 ---
 
@@ -291,34 +291,6 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify ch
   }
   } catch {}
   return changed;
-}
-
-function mapStubFromTree(projectRoot = process.cwd()) {
-  let entries = [];
-  try {
-    entries = fs.readdirSync(projectRoot, { withFileTypes: true })
-      .filter((entry) => !entry.name.startsWith('.') && entry.name !== 'node_modules' && entry.name !== 'atris')
-      .slice(0, 40)
-      .map((entry) => `- \`${entry.name}${entry.isDirectory() ? '/' : ''}\``);
-  } catch {
-    entries = [];
-  }
-  const body = entries.length
-    ? entries.join('\n')
-    : '- (empty project, add file:line refs as you explore)';
-  // Keep the classic placeholder markers so post-init does not treat this as a
-  // finished MAP and auto-run `atris do` before team members exist.
-  return `# MAP.md
-
-> Generated by your AI agent after reading atris.md
-> Lean stub from \`atris init --minimal\`. Expand with file:line refs as you work.
-
-Run your AI agent with atris.md to populate this file.
-
-## Top level
-
-${body}
-`;
 }
 
 function initAtris() {
@@ -506,15 +478,6 @@ function initAtris() {
     markReady('workspace', name, `✓ Created ${name}`);
   }
 
-  if (minimal) {
-    const mapFile = path.join(targetDir, 'MAP.md');
-    const currentMap = fs.existsSync(mapFile) ? fs.readFileSync(mapFile, 'utf8') : '';
-    if (!currentMap || /Generated by your AI agent after reading atris\.md/i.test(currentMap)) {
-      fs.writeFileSync(mapFile, mapStubFromTree(cwd));
-      markReady('workspace', 'MAP.md', '✓ Wrote lean MAP.md stub from the project tree');
-    }
-  }
-
   // INTUITION.md was retired into lessons.md. Do not write a parallel lesson file.
   // Leave a user's existing INTUITION.md alone if one is already on disk.
 
@@ -617,7 +580,7 @@ function initAtris() {
       });
       starterMemberFiles.forEach(fileName => {
         const source = path.join(sourceMemberDir, fileName);
-        if (fs.existsSync(source)) fs.copyFileSync(source, path.join(targetMemberDir, fileName));
+        if (fs.existsSync(source)) fs.writeFileSync(path.join(targetMemberDir, fileName), shippedMemberCard(fs.readFileSync(source, 'utf8')));
       });
       ensureMemberBundle(targetMemberDir, {
         name,
@@ -628,6 +591,14 @@ function initAtris() {
       markReady('team', name, `✓ Created team/${name}/ (identity + skills/ + tools/ + context/)`);
     }
   });
+
+  // The executor and validator cards read this before writing or reviewing text.
+  const antislop = path.join(targetDir, 'policies', 'ANTISLOP.md');
+  if (!fs.existsSync(antislop)) {
+    fs.mkdirSync(path.dirname(antislop), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, '..', 'atris', 'policies', 'ANTISLOP.md'), antislop);
+    markReady('workspace', 'policies/ANTISLOP.md', '✓ Created policies/ANTISLOP.md');
+  }
 
   // Copy the complete identity template for creating custom members.
   const templateSourceDir = path.join(__dirname, '..', 'atris', 'team', '_template');

@@ -627,7 +627,7 @@ function syncAtris(options = {}) {
     // team/_archived/) and never replaces one the project has changed.
     if (target.startsWith('team/')) {
       const { withoutProjectContext } = require('./init');
-      if (fs.existsSync(targetFile) && withoutProjectContext(currentContent) !== newContent) {
+      if (fs.existsSync(targetFile) && withoutProjectContext(currentContent) !== withoutProjectContext(newContent)) {
         console.log(`- Kept ${target} (newer template exists in the package, yours not replaced)`);
       }
       skipped++;
