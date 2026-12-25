@@ -824,6 +824,25 @@ function syncRecursiveCount(src, dest, label, silent) {
   return count;
 }
 
+// Which shipped skills may be written into a shared folder like ~/.claude/skills.
+// A folder with a shipped name that Atris did not put there is the person's own
+// skill (writing, memory, github), and a link points at someone's real files:
+// both stay as they are. The list of what Atris put there is saved beside them.
+// A shared folder synced before the list existed has every shipped name from us.
+function claimSharedSkills(globalDir, skills) {
+  const listFile = path.join(globalDir, '.atris-synced.json');
+  const isLink = (dir) => fs.lstatSync(dir).isSymbolicLink();
+  const has = (skill) => fs.existsSync(path.join(globalDir, skill));
+  let ours = [];
+  try { ours = JSON.parse(fs.readFileSync(listFile, 'utf8')); } catch (error) {
+    if (error.code === 'ENOENT' && has('atris') && !isLink(path.join(globalDir, 'atris'))) ours = skills;
+  }
+  const claimed = skills.filter((skill) => !has(skill)
+    || (ours.includes(skill) && !isLink(path.join(globalDir, skill))));
+  fs.writeFileSync(listFile, `${JSON.stringify(claimed)}\n`);
+  return claimed;
+}
+
 /**
  * Lightweight skill-only sync. Syncs skills from the npm package to:
  *   1. Global skill dirs (~/.claude/skills/, ~/.codex/skills/), always, if they exist
@@ -855,14 +874,15 @@ function syncSkills({ silent = false } = {}) {
     if (!fs.existsSync(globalDir)) continue;
     const dirName = path.basename(path.dirname(globalDir)); // .claude or .codex
 
-    for (const skill of skillFolders) {
+    const claimed = claimSharedSkills(globalDir, skillFolders);
+    for (const skill of claimed) {
       const srcSkillDir = path.join(packageSkillsDir, skill);
       const destSkillDir = path.join(globalDir, skill);
-
-      if (fs.existsSync(destSkillDir) || fs.existsSync(globalDir)) {
-        updated += syncRecursiveCount(srcSkillDir, destSkillDir, `~/${dirName}/skills/${skill}`, silent);
-      }
+      updated += syncRecursiveCount(srcSkillDir, destSkillDir, `~/${dirName}/skills/${skill}`, silent);
     }
+    const kept = skillFolders.filter((skill) => !claimed.includes(skill)
+      && !fs.lstatSync(path.join(globalDir, skill)).isSymbolicLink());
+    if (kept.length) console.error(`kept your own ${kept.join(', ')} in ~/${dirName}/skills`);
   }
 
   // --- 2. Project-level (only if inside an atris project AND not a business workspace) ---

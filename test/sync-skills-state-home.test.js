@@ -147,3 +147,16 @@ test('the real-home opt-out still permits deliberate skill synchronization', (t)
   assertProjectSkills(f.cwd);
   assert.deepEqual(snapshot(f.fence), beforeFence);
 });
+
+test('a personal skill that shares a shipped name is never overwritten, on the first sync or later', (t) => {
+  const f = fixture(t);
+  const skills = path.join(f.home, '.claude', 'skills');
+  const mine = path.join(skills, 'writing', 'SKILL.md');
+  fs.rmSync(path.join(skills, 'atris'), { recursive: true });
+  fs.mkdirSync(path.dirname(mine));
+  fs.writeFileSync(mine, 'my own notes\n');
+  f.env.ATRIS_TEST_REAL_HOME = '1';
+  assert.match(run(f, ['-e', syncProbe, path.join(repo, 'commands', 'sync.js')]).stderr, /kept your own .*writing/);
+  assert.equal(fs.readFileSync(mine, 'utf8'), 'my own notes\n');
+  assert.deepEqual(fs.readFileSync(path.join(skills, skill)), packagedSkill);
+});
