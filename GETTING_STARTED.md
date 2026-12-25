@@ -10,10 +10,9 @@ You need Node.js 22.13 or newer, a project in git and a coding tool that is sign
 npm install -g atris
 cd your-project
 atris init
-git add -A && git commit -m "Set up atris"
 ```
 
-Commit your own work before `atris init`. This commit then holds only the setup. In a repo with no commits yet, init makes the commit for you.
+Then run the commit command `atris init` prints. It holds only the setup files, not your unsaved work. In a repo with no commits yet, init makes the commit for you.
 
 You get an `atris/` folder:
 
@@ -40,13 +39,13 @@ When it is done, run `atris`. It says the task is waiting for your ok and prints
 
 ## Ask for something you want
 
-Say it to your coding tool in plain words, or save it from the terminal:
+Say it to your coding tool in plain words, or start it from the terminal:
 
 ```bash
 atris "add dark mode to the settings page"
 ```
 
-Atris saves it as a task and prints the line that starts your coding tool on it. For a thought you do not want to start yet:
+Atris starts your coding tool on it, checks the result and leaves it for you to approve. If the map job above is not done yet, it saves your words and prints the command to run instead. For a thought you do not want to start yet:
 
 ```bash
 atris log "maybe add dark mode later"
@@ -67,7 +66,7 @@ atris autopilot --yes --engine claude
 atris autopilot stop
 ```
 
-`--engine claude` uses your own Claude Code. `--engine codex` uses Codex. Without it, both commands use Atris 2 and need `atris login`. They use your plan with that tool and do not ask at each step. Try one goal first.
+`--engine claude` uses your own Claude Code. `--engine codex` uses Codex. Without it, both commands use Atris 2 if you ran `atris login`, or a coding tool on this computer if you did not. They use your plan with that tool and do not ask at each step. Try one goal first.
 
 For bigger work, say `/endgame` in Claude Code. It picks what done looks like from your notes and writes the steps to `atris/TODO.md`. Then ask for them one at a time.
 
