@@ -140,7 +140,7 @@ test('switched off half way, it keeps what was proven and goes on later', async 
 
 test('nothing leaves this computer without a yes, and then no papers of your own and no secrets', async (t) => {
   const key = ['sk', 'proj', 'q7Rt2LmX9vKd4HsB8nWc3FzY6pGj1TaE'].join('-');
-  const s = await setup(t, { files: { 'a.eml': `${TRICK}\nthe wifi password: Tr0ub4dor-Kestrel\nmy key ${key}\ncard 4111 1111 1111 1111\n`, 'diary.txt': 'Today I bought a gift for my sister and hid it behind the books.\n', 'page.html': '<html><body>My own notes about a gift for my sister and the party.</body></html>\n' } });
+  const s = await setup(t, { files: { 'a.eml': `${TRICK}\nthe wifi password:\nTr0ub4dor-Kestrel\nand the door code: Birchwood\nmy key ${key}\ncard 4111 1111 1111 1111\n`, 'table.eml': `${PLAIN}\nsite\tuser\tpassword\nbank\tana\tGr33n-Lantern\nmail\tana\tBlu3-Harbor\n`, 'diary.txt': 'Today I bought a gift for my sister and hid it behind the books.\n', 'page.html': '<html><body>My own notes about a gift for my sister and the party.</body></html>\n' } });
   const sent = [];
   s.deps.aiRequest = async (method, url, o) => { sent.push({ url, ...o }); return { status: 200, json: { choices: [{ message: { content: reader(o.body.messages[1].content) } }] } }; };
   s.deps.env.MY_KEY = 'made-up-key';
@@ -156,8 +156,8 @@ test('nothing leaves this computer without a yes, and then no papers of your own
   assert.deepStrictEqual(findings.map((f) => f.file), ['a.eml']);
   const words = JSON.stringify(sent.map((x) => x.body));
   assert.ok(sent.every((x) => new URL(x.url).hostname === 'ai.example' && x.token === 'made-up-key'));
-  for (const secret of ['Kestrel', key, '4111', 'sister']) assert.ok(!words.includes(secret), `sent ${secret}`);
-  assert.match(area.missing, /2 files did not leave this computer/);
+  for (const secret of ['Kestrel', 'Birchwood', key, '4111', 'Lantern', 'Harbor', 'sister']) assert.ok(!words.includes(secret), `sent ${secret}`);
+  assert.match(area.missing, /3 files did not leave this computer/);
   const store = path.join(s.homeDir, '.atris', 'sentinel', 'ai', 'helpers.json');
   const saved = JSON.parse(fs.readFileSync(store, 'utf8'));
   assert.ok(!JSON.stringify(saved).includes('made-up-key'));
