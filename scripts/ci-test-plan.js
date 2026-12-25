@@ -11,7 +11,8 @@ const groupBudgetMs = 30000;
 // The complete suite: enough machines that the longest single test sets the
 // pace, not the queue of files behind it.
 const fullGroups = 30;
-// The quick pull request screen, and the most a focused selection may use.
+// Machines for one pull request, and the most a queued focused selection may use.
+// .github/workflows/ci.yml writes out both group lists; a test keeps them equal.
 const quickGroups = 12;
 const mostSelectedGroups = 20;
 
