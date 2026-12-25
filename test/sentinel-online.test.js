@@ -107,8 +107,10 @@ test('what is over is closed with the reason, and what could not be looked at st
   assert.ok(a.open().includes(BOTH[1]));
   await run('loop');
   fs.rmSync(at('My Documents/wifi for guests.txt'));
+  const gone = new Date().toISOString();
   await run('loop');
   assert.deepStrictEqual([a.open(), a.over(PASSWORD)], [[BOTH[0]], ['The last check did not find it any more.']]);
+  assert.ok([...a.rows.values()].find((e) => e.title === PASSWORD).occurred_at >= gone, 'the time it was over, not the time it was found');
   // Nobody can look at it for two days in a row.
   fs.renameSync(at('My Documents'), at('away'));
   for (const days of [2, 1]) {
@@ -116,6 +118,7 @@ test('what is over is closed with the reason, and what could not be looked at st
     await online.sync(deps);
   }
   assert.deepStrictEqual([a.open(), a.over('This folder could not be checked.')], [[BOTH[0], 'My-Documents: This folder could not be checked.'], ['not solved: A newer check took its place.']]);
+  assert.deepStrictEqual([...a.rows.values()].filter((e) => e.title === 'This folder could not be checked.').map((e) => Math.round((Date.now() - Date.parse(e.occurred_at)) / 86400000)), [2, 1], 'each check keeps its own time');
   fs.renameSync(at('away'), at('My Documents'));
   await run('loop');
   // It is still there, but by now only worth a note.
@@ -155,7 +158,7 @@ test('what is over is closed with the reason, and what could not be looked at st
   assert.match((await post('online', { on: true })).error, /^It is on, but your account does not show it yet\. Atris had a problem and did not take it\.$/);
   await post('online', { on: false });
   a.down = false; // the person comes back to the page later
-  assert.strictEqual(row(await (await fetch(`${live.url}state`)).json()), 'Off. ');
+  assert.strictEqual(row(await (await fetch(`${live.url}state`)).json()), 'Off. The page for your phone is part of Atris Pro');
   assert.deepStrictEqual(a.open(), NONE);
 });
 
@@ -348,6 +351,10 @@ test('each folder has a name of its own there, and a check for the page does not
   assert.deepStrictEqual(names(), all);
   await run('protect', '--stop', at('Café')); // the other one keeps its name
   assert.deepStrictEqual([names(), a.open()], [all, [NONE[0], BOTH[1]]]);
+  // The person takes both lines off the page. What is still there comes back.
+  for (const e of a.rows.values()) e.status = 'resolved';
+  await run('loop');
+  assert.deepStrictEqual(a.open(), [BOTH[1]]);
 
   const { id } = project('My Documents');
   const live = await page.serve({ deps, check: () => run('loop', '--only', id) });
@@ -360,7 +367,7 @@ test('each folder has a name of its own there, and a check for the page does not
   await fetch(`${live.url}check`, { method: 'POST', headers: { Origin: new URL(live.url).origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
   answered = true;
   await until(() => !a.open().includes(BOTH[1]));
-  assert.deepStrictEqual([first, a.open(), a.heard.length - heard], [true, [NONE[0]], 1]);
+  assert.deepStrictEqual([first, a.open(), a.heard.length - heard], [true, [], 1]);
 });
 
 test('a person waits for the account for three seconds at most', async (t) => {

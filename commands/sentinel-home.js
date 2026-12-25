@@ -59,9 +59,10 @@ const HELP = {
   atris sentinel online               see your folders in your Atris account
 
   off until you switch it on. then your account shows how your folders are
-  doing, so you can look from your phone or ask your AI. it gets the names of
-  the folders, what kind of problems they have and what could not be checked.
-  never a file, its name or what is in it.
+  doing, so you can look from your phone or ask your AI. the page for that is
+  part of Atris Pro. your account gets the names of the folders, what kind of
+  problems they have and what could not be checked. never a file, its name or
+  what is in it.
 
     atris sentinel online                     is it on, and exactly what is sent
     atris sentinel online --on                switch it on (sign in first: atris login)
@@ -410,7 +411,7 @@ async function onlineCommand(argv, deps = {}) {
   const by = Object.entries(Object.groupBy(sent, (e) => e.repo));
   if (o.on) {
     if (!is.on) console.error(`  not switched on. ${no}`);
-    else console.log(no ? `  on, but ${whose} does not show it yet. ${no}\n  it tries again with the next check` : `  on. ${whose} now shows ${health.one(by.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
+    else console.log(no ? `  on, but ${whose} does not show it yet. ${no}\n  it tries again with the next check` : `  on. ${whose} now shows ${health.one(by.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  that page is part of Atris Pro.\n  to stop: atris sentinel online --off`);
     return no ? 1 : 0;
   }
   if (o.json) { console.log(JSON.stringify({ ...is, events: sent }, null, 2)); return 0; }
@@ -419,7 +420,7 @@ async function onlineCommand(argv, deps = {}) {
     `  ${is.on ? 'after each check your account gets this' : 'switched on, your account would get this after each check'}, and nothing else:`,
     ...(by.length ? by : [['nothing yet. protect a folder first', []]]).flatMap(([name, list]) => ['', `  ${name}`, ...list.flatMap((e) => [`    ${e.title}`, ...(e.detail ? [`      ${e.detail}`] : [])])]), '',
     '  with the time of each, and the reason when one is over. your files, their names and what is in them stay here.',
-    `  ${is.on ? 'to stop: atris sentinel online --off' : 'to switch it on: atris sentinel online --on'}`, ''].join('\n'));
+    `  ${is.on ? 'to stop: atris sentinel online --off' : 'to switch it on: atris sentinel online --on. the page for your phone is part of Atris Pro.'}`, ''].join('\n'));
   return 0;
 }
 
