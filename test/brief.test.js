@@ -428,3 +428,8 @@ test('brief ledger default output hides generated ids', async () => {
     cleanup(dir);
   }
 });
+
+test('a title keeps names that only look like a job code', () => {
+  const title = 'Phase-2: move replies to GPT-5';
+  assert.ok(renderBrief({ needs_you: [{ title, why: '' }] }).includes(title));
+});

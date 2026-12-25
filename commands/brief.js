@@ -14,6 +14,7 @@ const {
   stampBriefOutcome,
 } = require('../lib/brief-ledger');
 const { renderHtml } = require('../lib/html-render');
+const { JOB_CODE } = require('../lib/job-code');
 const { nextMoves, recordDecision, seedInboxFromMove } = require('../lib/next-moves');
 const { SHOWN, buildOwnerBrief, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
 const { buildWeekReportData, renderWeekReport } = require('./report');
@@ -168,17 +169,17 @@ function setAside(text) {
 function operatorTitle(value, max = 140) {
   const clean = inlineText(value, '').replace(/[\u0001-\u0003]/g, ' ');
   const { masked: raw, words } = setAside(clean);
-  const plumbing = /`|(?:^|\s)(?:node|npm|git|rg|grep)\s+|\S+\.(?:js|md|json|ts|py|sh)(?::\d+)?|\b[A-Z]{2,5}-\d+\b|\bpr\s*#?\s*\d+\b/i;
+  const plumbing = /`|(?:^|\s)(?:node|npm|git|rg|grep)\s+|\S+\.(?:js|md|json|ts|py|sh)(?::\d+)?|\bpr\s*#?\s*\d+\b/i;
   // Plumbing anywhere makes what follows a colon detail, in a link or a path too; but a colon
   // inside a link or a path is not that colon.
-  const source = plumbing.test(clean) && raw.includes(':') ? raw.split(':')[0] : raw;
+  const source = (plumbing.test(clean) || clean.search(JOB_CODE) >= 0) && raw.includes(':') ? raw.split(':')[0] : raw;
   const scrubbed = source
     .replace(/`[^`]*`/g, ' ')
     .replace(/\b(?:done|check|verify|proof):\s+.*$/i, ' ')
     .replace(/\b(?:node|npm|git|rg|grep)\s+(?:[^.;,]|\.(?=\S))+/gi, ' ')
     .replace(MARKED_FILES, ' ')
     .replace(FILE_NAMES, ' ')
-    .replace(/\b[A-Z]{2,5}-\d+\b/g, ' ')
+    .replace(JOB_CODE, ' ')
     .replace(/\bpr\s*#?\s*\d+\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .replace(/\([^a-z0-9]*\)/gi, ' ')
