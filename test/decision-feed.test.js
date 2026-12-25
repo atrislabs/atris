@@ -30,12 +30,12 @@ function cardsOf(ctx, taskId, filter = 'all') {
   return cards(ctx, filter).filter((card) => card.source.id === taskId);
 }
 
-function receipt(ctx, taskId, passed, stamp, at) {
+function receipt(ctx, taskId, passed, stamp, at, exit = passed ? 0 : 1) {
   const dir = path.join(ctx.root, 'atris', 'runs');
   fs.mkdirSync(dir, { recursive: true });
   const slug = taskId.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
   fs.writeFileSync(path.join(dir, `2026-11-14-task-${slug}-${stamp}.json`), JSON.stringify({
-    schema: 'atris.task_receipt.v1', task_id: taskId, command: 'npm test', result: { passed, exit: passed ? 0 : 1 }, ...(at ? { at } : {}),
+    schema: 'atris.task_receipt.v1', task_id: taskId, command: 'npm test', result: { passed, exit }, ...(at ? { at } : {}),
   }));
 }
 
@@ -605,9 +605,26 @@ test('decide --seen: a yes is for the words that were read. The same words have 
   assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null, 'nothing was recorded');
   assert.equal(yes(told.at(-1)).card.stamp, told.at(-1), 'the yes itself does not change the words');
   assert.equal(ctx.spawned.length, 1);
-  const held = add(ctx, { title: 'Pick the price for the new plan', metadata: { tags: ['needs-human'], assigned_to: 'closer', objective: 'Look at three rivals', exit_condition: 'One price is picked.' } });
+  const held = add(ctx, { title: 'Pick the price for the new plan', metadata: { tags: ['needs-human'], assigned_to: 'writer', feed: { lane: 'money' }, objective: 'Look at three rivals', exit_condition: 'One price is picked.' } });
+  const stamps = (id, changes) => [cardsOf(ctx, id)[0].stamp, ...changes.map((change) => {
+    if (typeof change === 'function') change();
+    else tasks.updateTaskMetadata(ctx.db, id, (metadata) => ({ ...metadata, ...change }));
+    return cardsOf(ctx, id)[0].stamp;
+  })];
+  const [guarded, handedOver, free] = stamps(held, [{ assigned_to: 'closer' }, { feed: {} }]);
+  assert.equal(new Set([guarded, handedOver, free]).size, 3, 'another teammate or no lane any more makes another stamp');
   const [asked] = cardsOf(ctx, held);
+  assert.throws(() => feed.decide(ctx.root, asked.id, 'approve', { env: ctx.env, deps: ctx.deps, seen: handedOver }), (e) => e.code === 'card_changed');
+  assert.equal(ctx.spawned.length, 1, 'a lane taken away after it was read starts nothing');
   assert.equal(feed.decide(ctx.root, asked.id, 'approve', { env: ctx.env, deps: ctx.deps, seen: asked.stamp }).card.stamp, asked.stamp);
+  const finished = add(ctx, { title: 'Rewrite the welcome note', status: 'review', claimedBy: 'writer' });
+  const [first, passed, failed, committed] = stamps(finished, [() => receipt(ctx, finished, true, '2026-11-29T10-05-00-000Z'),
+    () => receipt(ctx, finished, false, '2026-11-29T10-06-00-000Z'), { work_commit: 'a'.repeat(40) }]);
+  assert.equal(first, passed);
+  assert.equal(new Set([first, failed, committed]).size, 3, 'so does a failed check or another commit on finished work');
+  const accept = (seen) => feed.decide(ctx.root, cardsOf(ctx, finished)[0].id, 'approve', { env: ctx.env, deps: { accept: () => ({ ok: true }) }, seen });
+  assert.throws(() => accept(failed), (e) => e.code === 'card_changed');
+  assert.equal(accept(committed).outcome.accepted, true);
 });
 
 test('decide: the runner starts the member on the model in effect, marks the run ended and starts the next', async (t) => {
@@ -716,20 +733,32 @@ test('decide: a yes whose check has not ended is not an answer yet. Once its tim
 test('decide: approved work nobody could review comes back as finished and says so; a failed check does not', (t) => {
   const ctx = project(t);
   const nobody = { passed: false, status: 0, command: 'git diff --check', referee: { mode: 'engine-unavailable', reason: 'no reviewer' } };
-  const work = (as, title, verifier_result, handIn) => {
+  const { takeDecision, acceptProof, STANDING_YES } = feed._internal;
+  const work = (as, title, verifier_result, handIn, yes = (id) => feed.decide(ctx.root, id, 'approve', { env: ctx.env, deps: ctx.deps })) => {
     const { card } = propose(ctx, { as, title });
-    feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+    yes(card.id);
     const task = tasks.claimTask(ctx.db, { id: card.source.id, claimedBy: as }) && tasks.getTask(ctx.db, card.source.id);
     if (handIn) tasks.readyTask(ctx.db, { id: task.id, actor: as, ...handIn });
     const { outcome } = require('../commands/member').memberGoFinishTask(as, task, { started: true, ok: false, mission: { verifier_result }, work_step: { summary: 'Wrote the list of ten leads.' } });
-    return { outcome, finished: cardsOf(ctx, task.id).find((c) => c.result_of === card.id), proof: (actor) => feed._internal.acceptProof(ctx.root, tasks.getTask(ctx.db, task.id), actor) };
+    const row = () => tasks.getTask(ctx.db, task.id);
+    return { outcome, row, finished: cardsOf(ctx, task.id).find((c) => c.result_of === card.id), proof: (actor) => acceptProof(ctx.root, row(), actor) };
   };
   const done = work('scout', 'Call the warm leads today', nobody);
   assert.equal(done.outcome, 'review');
   assert.equal(done.finished.body, 'Wrote the list of ten leads.');
   assert.match(done.finished.detail, /^Nobody else checked this\. scout finished the work, and there is no second coding tool here/);
   assert.match(done.proof('user:owner'), /Approved by the owner, who read it on its card\.$/);
-  assert.doesNotMatch(done.proof('standing-yes'), /Approved by the owner/);
+  assert.doesNotMatch(done.proof(STANDING_YES), /Approved by the owner/);
+  // Accept-all takes a trusted teammate's work without a check, so only the hold keeps this for the owner.
+  for (const [file, rows] of [['career_xp_receipts', 10], ['scorecards', 0]]) {
+    fs.writeFileSync(path.join(ctx.root, '.atris', 'state', `${file}.jsonl`),
+      Array.from({ length: rows }, (_, i) => `${JSON.stringify({ builder: 'scout', outcome: 'accepted', source_episode_id: `job-${i}` })}\n`).join(''));
+  }
+  const lands = (task) => require('../lib/auto-accept-certified').evaluateAutoAccept(task, { acceptAll: true, strictVerify: false }).eligible;
+  const { work_check_unbound: held, ...unheld } = done.row().metadata;
+  assert.deepEqual([held, lands(done.row()), lands({ ...done.row(), metadata: unheld })], ['unsupported', false, true]);
+  const alone = work('scout', 'Sort the leads by town', nobody, null, (id) => takeDecision(ctx.root, id, 'approve', { env: ctx.env, deps: ctx.deps, viewer: { agent: '', person: STANDING_YES }, actor: STANDING_YES }));
+  assert.deepEqual([alone.outcome, alone.finished.needs_decision, lands(alone.row())], ['review', true, false], 'work the standing yes started waits for the owner too');
   const own = work('writer', 'Write the spring price note', nobody, { proof: 'I read the note twice.', result: 'The note is ready.' });
   assert.deepEqual([own.outcome, own.finished.body, own.finished.detail], ['review', 'The note is ready.', 'I read the note twice.']);
   const failed = work('closer', 'Ask three owners for a quote', { ...nobody, status: 1 });
@@ -745,6 +774,15 @@ test('decide: a yes on finished work stands on the check its member recorded; a 
   assert.equal(evidence(passed), 'Element verifier exit 0 at 2026-11-29T10:00:00.000Z. Command: node --test test/welcome.test.js');
   const skipped = add(ctx, { title: 'Rewrite the goodbye note', status: 'review', claimedBy: 'writer', metadata: handedIn(75) });
   assert.equal(evidence(skipped), 'done', 'a check that skipped itself proves nothing');
+  // Nor does the owner's look stand in for it, or for a receipt of its own that failed or skipped itself.
+  const yes = (id) => feed._internal.acceptProof(ctx.root, tasks.getTask(ctx.db, id), 'user:owner');
+  assert.equal(yes(skipped), 'done');
+  const plain = add(ctx, { title: 'List ten cafes', status: 'review', claimedBy: 'writer', metadata: { latest_agent_proof: 'done' } });
+  assert.match(yes(plain), /Approved by the owner/);
+  for (const [i, exit] of [1, 75].entries()) {
+    receipt(ctx, plain, false, `2026-11-29T10-0${i}-00-000Z`, `2026-11-29T10:0${i}:00.000Z`, exit);
+    assert.equal(yes(plain), 'done', `exit ${exit}`);
+  }
   receipt(ctx, passed, true, '2026-11-29T10-05-00-000Z', '2026-11-29T10:05:00.000Z');
   assert.match(evidence(passed), /^Verified: npm test \(exit 0\)\. Receipt: atris\/runs\//, 'a newer passing receipt for this task wins');
 });

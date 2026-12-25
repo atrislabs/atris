@@ -10374,7 +10374,7 @@ function memberGoSettleTask(owner, task, result, thrown) {
   const passed = !thrown && result && result.started && ['complete', 'ready'].includes(mission.status) && checked;
   const changedNothing = passed && selfWrittenJob(task) && !runChangedSomething(taskDb, db, task, result, workRoot);
   // Nothing turned the work down: there was only nobody to review it, as on a cloud computer with one coding tool.
-  // Work the owner approved on a card goes back to that card as finished, and says that nobody checked it.
+  // Work approved on a card goes back to that card as finished, says that nobody checked it, and waits for the owner.
   const unreviewed = !passed && !thrown && result && !result.needs_review && approvedOnCard(task)
     && memberRunSaveDecision({ started: result.started, ok: result.ok, verdict: mission.verifier_result }) === 'unchecked'
     && (!required || String(mission.verifier_result.command || '').trim() === required);
@@ -10384,8 +10384,13 @@ function memberGoSettleTask(owner, task, result, thrown) {
       ? 'there is no second coding tool here to review it' : 'the second review could not run'}.`,
     receipt ? `Receipt: ${receipt}` : ''].filter(Boolean).join('\n');
     // A member that handed the work in itself keeps its own words and proof.
-    const handedIn = taskDb.getTask(db, task.id)?.status === 'review' || taskDb.readyTask(db, { id: task.id, actor: owner, proof, workRoot,
-      result: require('../lib/feed-core')._internal.firstPlainSentence(result.work_step?.summary) }).ready !== false;
+    let handedIn = taskDb.getTask(db, task.id)?.status === 'review';
+    if (!handedIn) {
+      handedIn = taskDb.readyTask(db, { id: task.id, actor: owner, proof, workRoot,
+        result: require('../lib/feed-core')._internal.firstPlainSentence(result.work_step?.summary) }).ready !== false;
+      // Held from every automatic accept, whoever did the work.
+      if (handedIn) taskDb.updateTaskMetadata(db, task.id, (metadata) => ({ ...metadata, work_check_unbound: 'unsupported' }));
+    }
     if (handedIn) return { id: task.id, title: task.title, outcome: 'review', receipt: receipt || null };
   }
   if (passed && !changedNothing) {
