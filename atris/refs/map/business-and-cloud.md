@@ -183,7 +183,7 @@ rg "liveCommand|runFreshnessCycle|collectSnapshot" commands/live.js  # Keep busi
 - **Commands:** `run` in `commands/computer-use.js` exits with the remote exit code, 255 when the command never ran, 124 when it was stopped for taking too long; `readRun` keeps the command's own options apart
 - **Networks:** `show`, `add`, `change`, `decide`, `group` and `join` in `commands/network.js`. An invite link goes to `join` in `commands/social.js`, the same steps as `atris join <link>`. `yoursThere` lets a team change its computer or take it out of a network they are not in themselves
 - **Repeats:** sent again once after a dropped answer: reads, saving a file, messages and new tasks (same `Idempotency-Key`), a step of a task, putting a computer in and changing it. Never sent twice: a command, waking, making a group, joining and leaving
-- **Routes:** the answers are written down in `docs/NETWORK_COMPUTERS.md` in atrisos-backend. The stand-in speaks them
+- **Routes:** the answers are written down in atrisos-backend, docs/NETWORK_COMPUTERS.md. The stand-in speaks them
 - **Owner's lock:** `computerUse` in `lib/yes-lock.js` reads the first words the same way: looking is free, `run` and `wake` are spend, the rest is send
 - **Tests:** `test/computer-use.test.js`, `test/network-command.test.js`; `test/helpers/network-stand-in.js` is a stand-in server. Run it by hand with the word `serve` and it prints the variables to try the commands against it
 
