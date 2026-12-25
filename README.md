@@ -96,8 +96,7 @@ npm install -g atris
 atris --version
 ```
 
-Requires Node.js 18+.
-`atris task` uses built-in SQLite and requires Node.js 22+.
+Requires Node.js 22.13 or newer. On an older Node every command stops and says so.
 
 If you want Atris cloud workspaces, businesses, or integrations, run `atris setup` after install.
 
