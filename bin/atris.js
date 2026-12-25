@@ -343,9 +343,10 @@ if (!helpRequested && !dryRunRequested && (
 )) {
   try {
     const { syncSkills } = require('../commands/sync');
-    const skillsUpdated = syncSkills({ silent: true });
+    const places = [];
+    const skillsUpdated = syncSkills({ silent: true, places });
     if (skillsUpdated > 0) {
-      console.log(`${skillsUpdated} skill${skillsUpdated > 1 ? 's' : ''} updated`);
+      console.log(`${skillsUpdated} skill file${skillsUpdated > 1 ? 's' : ''} updated in ${places.join(' and ')}`);
     }
   } catch (e) {
     // Non-critical
@@ -2489,7 +2490,7 @@ if (command === 'guide') {
       preserveCustomClaudeStart: command === 'update',
       dryRun: args.includes('--dry-run'),
       yes: args.includes('--yes') || args.includes('-y'),
-      force: args.includes('--force') || args.includes('--yes') || args.includes('-y'),
+      force: args.includes('--force'),
     });
   }
 } else if (command === 'upgrade') {

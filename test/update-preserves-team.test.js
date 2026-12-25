@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 
@@ -109,6 +110,39 @@ test('update --yes never replaces a project hook that differs from the shipped o
     assert.equal(fs.readFileSync(globalHook, 'utf8'), STRONG_HOOK, 'global hook was downgraded');
     // Non-hook skill files still sync.
     assert.ok(fs.existsSync(path.join(fixture.atrisDir, 'skills', 'autopilot', 'SKILL.md')));
+  } finally {
+    fs.rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test('update --yes keeps files the person changed and refreshes ones only atris wrote', () => {
+  const fixture = makeProject();
+  const put = (root, rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), text);
+  };
+  const read = (root, rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const { workspace, home } = fixture;
+  try {
+    const oldGuide = 'guide text an earlier atris wrote\n';
+    put(workspace, '.atris/shipped-files.json', JSON.stringify([createHash('sha256').update(oldGuide.trimEnd()).digest('hex').slice(0, 16)]));
+    put(workspace, 'atris/GETTING_STARTED.md', oldGuide);
+    put(workspace, 'atris/PERSONA.md', 'my voice\n');
+    put(workspace, 'atris/skills/writing/SKILL.md', 'my writing rules\n');
+    put(home, '.claude/skills/github/SKILL.md', 'my own github skill\n');
+    const result = runUpdateYes(fixture);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.equal(read(workspace, 'atris/PERSONA.md'), 'my voice\n');
+    assert.equal(read(workspace, 'atris/skills/writing/SKILL.md'), 'my writing rules\n');
+    assert.equal(read(home, '.claude/skills/github/SKILL.md'), 'my own github skill\n');
+    assert.notEqual(read(workspace, 'atris/GETTING_STARTED.md'), oldGuide);
+    assert.match(result.stdout, /Kept atris\/PERSONA\.md \(you changed it\)/);
+    assert.match(result.stdout, /skill files updated in ~\/\.claude\/skills and atris\/skills/);
+    // A business workspace: --yes alone never resets a customized file.
+    put(workspace, '.atris/business.json', '{"slug":"acme"}');
+    put(workspace, 'atris/goals.md', 'our goals\n');
+    assert.equal(runUpdateYes(fixture).status, 0);
+    assert.equal(read(workspace, 'atris/goals.md'), 'our goals\n');
   } finally {
     fs.rmSync(fixture.root, { recursive: true, force: true });
   }

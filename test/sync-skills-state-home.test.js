@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 
@@ -38,6 +39,9 @@ function fixture(t, { project = true } = {}) {
       fs.writeFileSync(path.join(skills, hook), customHook, { mode: 0o700 });
     }
     fs.writeFileSync(path.join(base, 'sentinel'), 'owned home marker\n');
+    // The stale text is one atris shipped, so a sync may replace it.
+    fs.mkdirSync(path.join(base, '.atris'));
+    fs.writeFileSync(path.join(base, '.atris', 'shipped-files.json'), JSON.stringify([createHash('sha256').update('stale owned skill').digest('hex').slice(0, 16)]));
   }
   if (project) fs.mkdirSync(path.join(cwd, 'atris'));
   const env = {

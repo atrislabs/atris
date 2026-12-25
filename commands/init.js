@@ -1126,6 +1126,8 @@ Read atris/MAP.md. Begin iteration 1.`;
   }
 
   if (fs.existsSync(sourceFile)) {
+    const { SHIPPED_FILES } = require('./sync');
+    require('../lib/shipped-files').recordShipped(cwd, SHIPPED_FILES);
     printReadyCounts();
     if (gitSnapshot) {
       const saved = commitInitFiles(gitSnapshot);
