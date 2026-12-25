@@ -43,6 +43,7 @@ function runCli(args, options = {}) {
 test('runObjective keeps words, drops flags and their values', () => {
   assert.equal(runObjective(['Fix', 'the', 'login', 'bug', '--minutes', '30', '--json']), 'Fix the login bug');
   assert.equal(runObjective(['--runner', 'codex_goal', '--minutes', '30']), '');
+  assert.equal(runObjective(['Fix it', '--engine', 'claude']), 'Fix it');
   assert.equal(runObjective(['--owner', 'growth', '--max-ticks', '4']), '');
 });
 

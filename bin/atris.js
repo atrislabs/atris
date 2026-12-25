@@ -2848,6 +2848,7 @@ if (command === 'guide') {
     console.log('');
     console.log('Options:');
     console.log('  --owner NAME      Mission owner (default: mission-lead)');
+    console.log('  --engine NAME     Coding tool for this run, such as claude or codex');
     console.log('  --minutes N | --hours N   Time budget for the pursuit');
     console.log('  --max-ticks N     Override the tick budget');
     console.log('  --max-wall N      Override the wall clock in seconds');
