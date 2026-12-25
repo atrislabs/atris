@@ -357,13 +357,6 @@ function getSessionProfile() {
   }
 }
 
-function clearSessionProfile() {
-  const sessionPath = getSessionFilePath();
-  if (sessionPath && fs.existsSync(sessionPath)) {
-    fs.unlinkSync(sessionPath);
-  }
-}
-
 function cleanStaleSessions() {
   // Remove session files older than 7 days
   const dir = path.join(getAtrisDir(), 'sessions');
@@ -1052,6 +1045,5 @@ module.exports = {
   getSessionsDir,
   setSessionProfile,
   getSessionProfile,
-  clearSessionProfile,
   cleanStaleSessions,
 };

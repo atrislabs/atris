@@ -57,7 +57,7 @@ const { collectState } = require('../../commands/brain');
 const {
   buildBusinessSyncPlan,
   canPreviewPush,
-  collectBrainSnapshot,
+  collectWorkspaceSnapshot,
   collectConflictResolutionEntries,
   collectLocalSyncStatus,
   collectWorkspaceWarnings,
@@ -456,7 +456,7 @@ module.exports = {
   collectState,
   buildBusinessSyncPlan,
   canPreviewPush,
-  collectBrainSnapshot,
+  collectWorkspaceSnapshot,
   collectConflictResolutionEntries,
   collectLocalSyncStatus,
   collectWorkspaceWarnings,

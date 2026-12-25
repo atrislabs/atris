@@ -123,8 +123,6 @@ function collectWorkspaceSnapshot(root) {
   return snapshot;
 }
 
-const collectBrainSnapshot = collectWorkspaceSnapshot;
-
 function snapshotsDiffer(before, after) {
   if (before.size !== after.size) return true;
   for (const [key, value] of before.entries()) {
@@ -1005,7 +1003,6 @@ module.exports = {
   buildBusinessSyncPlan,
   buildConflictMarkers,
   canPreviewPush,
-  collectBrainSnapshot,
   collectWorkspaceWarnings,
   collectLocalSyncStatus,
   collectConflictResolutionEntries,
@@ -1021,6 +1018,7 @@ module.exports = {
   safeLineMerge,
   safeMarkdownMerge,
   shouldIgnoreWatchPath,
+  collectWorkspaceSnapshot,
   snapshotsDiffer,
   writeSyncStatus,
 };
