@@ -228,6 +228,9 @@ test('built-file helpers ignore atris state and dotfiles and lead with the page'
     assert.equal(spokenBuiltList(built), 'dist/index.html, happy-trails.zip, README.md');
     assert.equal(spokenBuiltList([...built, 'a.css']), 'dist/index.html, happy-trails.zip, README.md and 1 more');
     assert.deepEqual(listBuiltSince(dir, Date.now() + 60000), []);
+    spawnSync('git', ['init', '-q', dir]);
+    fs.writeFileSync(path.join(dir, '.gitignore'), 'dist/\n');
+    assert.deepEqual(listBuiltSince(dir, since), ['happy-trails.zip', 'README.md'], 'ignored output is not the work');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
