@@ -65,9 +65,11 @@ function token(env = process.env) {
   }
 }
 
-function turnBody(state, message, { opener = false } = {}) {
+function turnBody(state, message, { opener = false, typed = false } = {}) {
   const body = {
     message,
+    // Only the person's own words. Never a picked choice, the opener or a piped line.
+    ...(typed ? { typed_message: message } : {}),
     surface: 'dashboard_orb',
     model: 'atris:fast',
     memory_enabled: true,
@@ -99,7 +101,7 @@ function parseSseLines(buffer, onEvent) {
   return rest;
 }
 
-async function sendTurn(state, message, { opener = false, out = process.stdout, fetchImpl = globalThis.fetch } = {}) {
+async function sendTurn(state, message, { opener = false, typed = false, out = process.stdout, fetchImpl = globalThis.fetch } = {}) {
   const auth = token();
   if (!auth) throw new Error('Not signed in. Run: atris login');
   const response = await fetchImpl(`${getApiBaseUrl()}/atris2/turn`, {
@@ -109,7 +111,7 @@ async function sendTurn(state, message, { opener = false, out = process.stdout, 
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
     },
-    body: JSON.stringify(turnBody(state, message, { opener })),
+    body: JSON.stringify(turnBody(state, message, { opener, typed })),
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
@@ -182,7 +184,8 @@ async function say(state, input, io) {
   if (!message) return;
   if (echo) io.out.write(`\x1b[2m> ${echo}\x1b[0m\n`);
   io.out.write('\n');
-  const { options } = await sendTurn(state, message, io);
+  // A picked choice is the orb's text, so it is not typed.
+  const { options } = await sendTurn(state, message, { ...io, typed: Boolean(io.typed && !echo) });
   renderOptions(options, io.out);
 }
 
@@ -195,7 +198,9 @@ async function openFresh(io) {
 
 async function interactive(io) {
   let state = await openFresh(io);
-  const rl = readline.createInterface({ input: process.stdin, output: io.out });
+  // A script can pipe lines in here. Only a terminal has a person typing.
+  const { input: keyboard = process.stdin } = io;
+  const rl = readline.createInterface({ input: keyboard, output: io.out });
   const ask = () => new Promise((resolve) => rl.question('\n\x1b[2mpick a number or say anything (q to leave)\x1b[0m\n> ', resolve));
   try {
     for (;;) {
@@ -204,7 +209,7 @@ async function interactive(io) {
       if (/^(q|quit|exit|bye)$/i.test(input)) break;
       if (/^new$/i.test(input)) { state = await openFresh(io); continue; }
       try {
-        await say(state, input, io);
+        await say(state, input, { ...io, typed: Boolean(keyboard.isTTY) });
       } catch (error) {
         io.out.write(`\n${error.message || error}\n`);
       }

@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { PassThrough } = require('node:stream');
 
 const { resolveInput, turnBody, parseSseLines, runOrbChat } = require('../commands/orb-chat');
 
@@ -85,6 +86,12 @@ test('say streams the words, prints numbered choices and saves the thread', asyn
     const saved = JSON.parse(fs.readFileSync(path.join(home, '.atris', 'orb-chat.json'), 'utf8'));
     assert.strictEqual(saved.options[1].message, 'Build anyway');
     assert.strictEqual(saved.messages.length, 2);
+    for (const isTTY of [true, false]) {
+      const [input, typed] = [Object.assign(new PassThrough(), { isTTY }), []];
+      const answer = () => input.write(['send it\n', '1\n', 'q\n'][typed.push(sent.body.typed_message) - 1]);
+      await runOrbChat([], { input, out: { write: (s) => s.endsWith('\n> ') && answer() } });
+      assert.deepStrictEqual(typed, [undefined, isTTY ? 'send it' : undefined, undefined], 'opener, own words, picked choice');
+    }
   } finally {
     globalThis.fetch = prevFetch;
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
