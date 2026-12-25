@@ -330,6 +330,12 @@ test('watch tick keeps printed videos when yt-dlp exits 429', async () => {
   const now = '2026-08-15T19:30:00.000Z';
   await youtubeCommand(['watch', 'add', '@mkbhd'], { cwd, now, output: () => {} });
 
+  // Notes that fail are not counted as briefed, and the video gets another try.
+  const early = collect();
+  const flat = () => ({ status: 0, stdout: 'new1|Partial Upload\n' });
+  await youtubeCommand(['watch', 'tick'], { cwd, workDir, now, output: early.output, spawnSync: flat, runner: () => ({ status: 2 }), briefFiler: () => assert.fail('nothing to file') });
+  assert.match(early.text(), /no notes for .*new1[^]*total: 1 new, 0 briefed/);
+
   const ran = [];
   const briefed = [];
   const out = collect();

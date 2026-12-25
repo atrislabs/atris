@@ -547,13 +547,24 @@ async function tickWatch(deps = {}) {
     }
 
     let briefed = 0;
+    const noNotes = new Set();
     for (const video of toBrief) {
       if (!video?.id) continue;
       const url = `https://www.youtube.com/watch?v=${video.id}`;
+      let result;
       try {
-        runner(url, deps);
+        result = runner(url, deps);
       } catch {
         // notes failure must not stop the rest of the tick
+        result = { status: 1 };
+      }
+      // New videos often get captions hours later, so leave this one unseen.
+      if (result?.status !== undefined && result.status !== 0 && !keptPrintedNotes({ url, workDir })) {
+        output(`warning: no notes for ${url}. the next tick tries it again.`);
+        delete state.seen[video.id];
+        delete channelSeenMap(state, row.channel)[video.id];
+        noNotes.add(video.id);
+        continue;
       }
       try {
         briefFiler({ cwd, url, workDir, now });
@@ -568,7 +579,7 @@ async function tickWatch(deps = {}) {
 
     if (!isFresh) {
       for (const video of unseen) {
-        if (video?.id) markSeen(state, row.channel, video.id, timestamp);
+        if (video?.id && !noNotes.has(video.id)) markSeen(state, row.channel, video.id, timestamp);
       }
     }
 
