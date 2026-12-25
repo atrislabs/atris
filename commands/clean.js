@@ -275,6 +275,7 @@ function cleanAtris(options = {}) {
     const dead = findDeadCode(cwd);
     results.deadFiles = dead.dead.map((f) => path.relative(cwd, f));
     results.testOnlyFiles = dead.testOnly.map((f) => path.relative(cwd, f));
+    results.deadFilesChecked = dead.candidates;
   } catch { results.deadFiles = []; results.testOnlyFiles = []; }
 
   if (options.json) {
@@ -375,8 +376,10 @@ function cleanAtris(options = {}) {
     results.deadFiles.slice(0, 5).forEach((f) => console.log(`   • ${f}`));
     if (results.deadFiles.length > 5) console.log(`   ... and ${results.deadFiles.length - 5} more`);
     console.log('');
-  } else {
+  } else if (results.deadFilesChecked) {
     console.log('✓ No dead code');
+  } else {
+    console.log('○ dead code not checked, it reads .js files in commands/ and lib/ only');
   }
 
   // Git working-tree hygiene

@@ -666,6 +666,10 @@ function deadCommand(argv) {
     }, null, 2));
     return bad ? 1 : 0;
   }
+  if (!res.candidates) {
+    console.log('\n  ○ nothing checked: this reads .js files in commands/ and lib/ only, and there are none here\n');
+    return 0;
+  }
   if (!bad && !res.testOnly.length) {
     console.log(`\n  ✓ no dead code, all ${res.candidates} files reachable from the entrypoints\n`);
     return 0;

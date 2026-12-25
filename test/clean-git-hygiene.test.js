@@ -101,6 +101,7 @@ test('atris clean --dry-run --json and default clean report categorized git dirt
   assert.equal(textClean.status, 0, textClean.stderr);
   assert.doesNotMatch(textClean.stdout, /Target state:\s*0/);
   assert.match(textClean.stdout, /4 dirty git files/);
+  assert.match(textClean.stdout, /dead code not checked/);
   assert.match(textClean.stdout, /UNFINISHED_CODE: 2/);
   assert.match(textClean.stdout, /AGENT_EXHAUST: 1/);
   assert.match(textClean.stdout, /LOOSE_SCRATCH: 1/);
