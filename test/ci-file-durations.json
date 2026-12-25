@@ -638,7 +638,7 @@
   "test/gm-phone-health.test.js": 95818,
   "test/gm-phone-layout.test.js": 136326,
   "test/gm-phone-motion.test.js": 157443,
-  "test/gm-phone-session.test.js": 142454,
+  "test/gm-phone-session.test.js": 66000,
   "test/gm-phone.test.js": 99588,
   "test/gm-season--mut-L936-7.test.js": 69,
   "test/gm-season.test.js": 2160,

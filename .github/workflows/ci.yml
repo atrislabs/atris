@@ -97,6 +97,8 @@ jobs:
           BASE: ${{ needs.plan.outputs.base }}
           GROUP: ${{ matrix.group }}
           FILES: ${{ toJSON(matrix.files) }}
+          # The daily run keeps the full 100-card phone session; merges run a shorter one.
+          ATRIS_LONG_SESSION: ${{ github.event_name == 'schedule' && '1' || '' }}
         run: |
           if [ -z "${NODE_V8_COVERAGE:-}" ] && [ -z "${NODE_COMPILE_CACHE:-}" ]; then
             export NODE_COMPILE_CACHE="$RUNNER_TEMP/atris-node-compile-cache"
