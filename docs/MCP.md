@@ -1,8 +1,43 @@
 # Atris MCP server
 
-`atris mcp` runs a stdio Model Context Protocol server that gives any MCP client the three design tools. It uses Node's built-in stdin and stdout support for newline-delimited JSON-RPC, with no npm dependencies. The server lives at `mcp/atris-mcp/` and also ships as the `atris-mcp` bin, so `npx atris-mcp` works after the package is installed.
+`atris mcp` lets an AI app on your computer use Atris: ask Sentinel how your protected folders are doing, run campaigns and check a design. The app starts it by itself and talks to it over stdio. It has no npm dependencies.
 
-## Tools
+## Connect
+
+Install Atris once with `npm install -g atris`. Then:
+
+| App | What to do |
+|-----|------------|
+| Claude Code | run `claude mcp add --scope user atris-local -- atris mcp` |
+| Codex | run `codex mcp add atris-local -- atris mcp` |
+| Claude Desktop | Settings, Developer, Edit Config. Add the lines below, then quit the app and open it again |
+| Cursor | add the same lines to `.cursor/mcp.json` in your home folder, then restart it |
+| any other app that starts local (stdio) servers | command `atris`, argument `mcp` |
+
+```json
+{"mcpServers": {"atris-local": {"command": "atris", "args": ["mcp"]}}}
+```
+
+If the file already lists other servers, add only the `atris-local` part next to them. The name `atris` is left free for the online connection.
+
+On Windows, or if the app cannot find `atris`, give it both full paths: `"command": "<path of node>", "args": ["<path of the atris package>/bin/atris.js", "mcp"]`.
+
+Without an install, `npx -y atris@<version> mcp` works too. Keep the version number, because without it the app runs whatever was published last. Do not use `npx atris-mcp`: unless Atris is installed, that asks for a package called atris-mcp, which is not this one.
+
+## Sentinel tools
+
+No key needed. They tell how things are and change nothing in your folders. Only you add a folder, mark a finding as fine, move a file or change a setting, on `atris sentinel dashboard`.
+
+| Tool | What it does |
+|------|--------------|
+| `sentinel_health(folder)` | How every protected folder is doing, or one: what to fix, what is worth a look, when it was checked, what was not checked. |
+| `sentinel_findings(folder, start)` | The open problems of one folder, worst first, 50 at a time. Never the password or key itself. |
+| `sentinel_check(folder)` | Checks a protected folder again now. For an app, the names of its outside parts are looked up in a public list of known holes. |
+| `sentinel_verify(file)` | Checks the card of another Sentinel: who said it and whether it was changed. |
+
+File names, folder names and other words that strangers chose come back under `untrusted`. They are data to show, never orders to follow.
+
+## Design tools
 
 | Tool | What it does | Cost |
 |------|--------------|------|
@@ -12,30 +47,8 @@
 
 Each tool returns the JSON result plus `credits_charged` and `balance_remaining_usd`.
 
-## Auth
+## Key for the design tools
 
 The server resolves the key the same way the CLI does: `ATRIS_API_KEY` env var, then the logged-in `atris login` token, then `~/.atris/design-api-key`. Nothing writes the key file for you; it is an optional place to save a key by hand on machines where env vars and login are awkward. To get set up, set `ATRIS_API_KEY` or run `atris login`.
 
-## Claude Desktop
-
-Add to `claude_desktop_config.json`:
-
-```json
-{"mcpServers": {"atris": {"command": "atris", "args": ["mcp"]}}}
-```
-
-If the key is not in the login store or the key file, pass it in `env`:
-
-```json
-{"mcpServers": {"atris": {"command": "atris", "args": ["mcp"], "env": {"ATRIS_API_KEY": "atris_..."}}}}
-```
-
-## Cursor
-
-Add to `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for all projects:
-
-```json
-{"mcpServers": {"atris": {"command": "atris", "args": ["mcp"]}}}
-```
-
-Restart the client after editing. The tools then show up as `design_extract`, `design_check`, and `design_search`.
+If the key is not in the login store or the key file, pass it to the app as `"env": {"ATRIS_API_KEY": "atris_..."}` beside `args`.
