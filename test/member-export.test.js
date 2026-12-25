@@ -171,7 +171,7 @@ test('task ready --as twin warns when exported copy is behind and not when fresh
       '--result', 'Operators can now trust the updated copy on the first read, which saves review time.',
     ], { cwd: root, env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr + r.stdout);
-    assert.match(r.stdout + r.stderr, /twin's exported copy is behind its page/);
+    assert.match(r.stdout + r.stderr, /twin's exported copy is behind its page\. your hand-in is not affected/);
 
     // Re-export so copies are fresh, then hand in a second task.
     exportMembers(root);
