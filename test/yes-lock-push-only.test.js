@@ -85,6 +85,12 @@ test('a push to a network remote runs only as a branch push that is not master',
     ['push', 'origin', ':'], ['push', '--prune', 'origin', 'feature'], ['push', 'origin', 'HEAD:@{-1}']]) {
     assert.ok(held(w.verdict('git', args)), args.join(' '));
   }
+  // git runs the push inside these with its own git, so the wrapper never sees it
+  for (const args of [['subtree', 'push', '--prefix=site', 'origin', 'gh-pages'], ['subtree', '-P', 'site', 'push', 'origin', 'master'], ['submodule', 'foreach', 'git push origin HEAD:master'], ['send-email', 'a.patch']]) {
+    assert.ok(held(w.verdict('git', args)), args.join(' '));
+    assert.ok(yesLock.analyze('git', args, yesLock.gitContext(gitBin, w.root, GIT_ENV)).refuse, `${args.join(' ')} in a bet`);
+  }
+  for (const args of [['subtree', 'split', '--prefix=push'], ['submodule', 'foreach', 'git stash push']]) assert.ok(runs(w.verdict('git', args)), args.join(' '));
   w.git('config', 'remote.origin.mirror', 'true');
   assert.ok(held(w.verdict('git', ['push', 'origin', 'feature'])), 'origin set up as a mirror pushes everything');
 });
