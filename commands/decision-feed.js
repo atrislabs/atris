@@ -41,8 +41,8 @@ function parse(args) {
     if (token === '--') { positional.push(...args.slice(i + 1).map(String)); break; }
     const eq = token.indexOf('=');
     const name = token.startsWith('--') && eq > 0 ? token.slice(0, eq) : token;
-    // "say please send the list --to Bob" is all words: --to is an option of move and of nothing else.
-    if (VALUE_FLAGS.has(name) || (sub === 'move' && name === '--to')) {
+    // "say please send the list --to Bob" is all words: --to is an option of move and of nothing else, --seen of decide.
+    if (VALUE_FLAGS.has(name) || (sub === 'move' && name === '--to') || (sub === 'decide' && name === '--seen')) {
       const value = eq > 0 && token.startsWith('--') ? token.slice(eq + 1) : args[i + 1];
       if (!(eq > 0 && token.startsWith('--'))) i += 1;
       if (value === undefined) throw new feed.FeedError(400, `${name} needs a value`);
@@ -125,7 +125,8 @@ const HELP = [
   '                          [--engine "<what powers this, like Claude Code on Sam\'s Mac>"]   on propose, revise, talk --as,',
   '                          reply --as and emit --as: shown under the role\'s name. Without it the feed fills it only from what this',
   '                          shell shows (a tool\'s own marker, like Claude Code or Codex, and this computer\'s name); --engine "" says nothing',
-  '       atris feed decide <card> approve|dismiss [--note "<text>"] [--person-grant <grant>]',
+  '       atris feed decide <card> approve|dismiss [--note "<text>"] [--seen <stamp>] [--person-grant <grant>]',
+  '                          (--seen: the stamp of the card as you read it, from --json. An approve is refused if it changed since.)',
   '                          (--person-grant: what a person did in the Atris app, proven by the Atris server. It lets them do what',
   '                          only a person may, on a computer whose commands run as an agent, and works once. Here, and on a dismiss',
   '                          of one card, it is for that card and that choice, with no note. On say, reply, react, work, discuss, talk,',
@@ -538,7 +539,7 @@ async function run(args = [], context = {}) {
         : await require('../lib/person-grant').redeem(grant, { cardId: card, action: choice, root, deps });
       out = !personGrant && campaigns.isCardId(card) && choice === 'approve' && flags.note
         ? await campaigns.answerAskSynced(root, card, flags.note, { env, deps })
-        : feed.decide(root, card, choice, { note: flags.note, env, deps, personGrant });
+        : feed.decide(root, card, choice, { note: flags.note, seen: flags.seen, env, deps, personGrant });
     } else if (sub === 'pass') {
       // --cards '[{"id": "...", "seen": false}]' lets the screen say which cards were never on screen.
       let items = positional.slice(1);

@@ -55,6 +55,17 @@ function freshProject(t) {
   return { root, git, atris };
 }
 
+test('a project without git is not judged by a check that asks git', (t) => {
+  const { root, atris } = freshProject(t);
+  assert.equal(atris(['init', '--yes'], 30000).status, 0);
+  fs.rmSync(path.join(root, '.git'), { recursive: true });
+  const run = atris(['member', 'run', 'executor', 'Write work.txt', '--engine', 'claude', '--referee-engine', 'codex', '--json']);
+  assert.equal(run.status, 0, run.stderr || run.stdout);
+  const { mission } = JSON.parse(run.stdout);
+  assert.equal(mission.verifier_result.passed, true);
+  assert.notEqual(mission.verifier_result.command, 'git diff --check');
+});
+
 test('a brand new project runs a member job from start to finish', (t) => {
   const { root, git, atris } = freshProject(t);
 

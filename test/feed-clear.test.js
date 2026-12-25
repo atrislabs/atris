@@ -36,6 +36,18 @@ test('clear deletes posts and comments, hides old cards, and preserves tasks and
   assert.ok(feed.listCards(ctx.root, { env: ctx.env }).cards.some((card) => card.id === fresh.id));
 });
 
+test('clear gives a member its room for ideas back', async (t) => {
+  const ctx = project(t, ['writer']);
+  const env = { ...ctx.env, ATRIS_FEED_MAX_PENDING_PER_AUTHOR: '1' };
+  const idea = (title) => feed.proposeCard(ctx.root, { as: 'writer', title, why: 'Help new people', env });
+  idea('Draft a welcome message');
+  assert.throws(() => idea('Call the oldest customers'), (error) => error.status === 429);
+  room.clear(ctx.root, { env: ctx.env, confirmed: true });
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(idea('Call the oldest customers').created, true);
+  assert.throws(() => idea('Raise the starter price'), (error) => error.status === 429, 'the new one counts again');
+});
+
 test('clear refuses unreadable feed data before touching posts', (t) => {
   const ctx = project(t, ['writer']);
   const post = room.say(ctx.root, { text: 'Keep this until clear succeeds.', env: ctx.env }).card;

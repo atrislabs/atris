@@ -9636,15 +9636,17 @@ async function executeMissionRunTicksPhase(context) {
 
     // Freeze run-start contract (verifier, lane). Stored on receipts, not the mission record.
     const storedVerifier = effectiveMissionVerifier(mission);
+    const runWorktreeBefore = gitWorktreeSnapshot(cwd);
+    // The default check asks git. In a folder without git it can only fail, whatever the work was worth.
+    const defaultCheck = verifyEach && runWorktreeBefore.reason !== 'not-git-worktree';
     const frozen = {
-      verifier: storedVerifier || (verifyEach ? resolveDefaultVerifier(cwd, { allowBroadSuite: false }) : ''),
+      verifier: storedVerifier || (defaultCheck ? resolveDefaultVerifier(cwd, { allowBroadSuite: false }) : ''),
       lane: mission.lane || 'workspace',
       runner: runtimeMission.runner || 'manual',
       model: runtimeMission.model || null,
       ...(runnerOverride ? { stored_runner: mission.runner || null, stored_model: mission.model || null } : {}),
       started_at: stampIso(),
     };
-    const runWorktreeBefore = gitWorktreeSnapshot(cwd);
     const runWorktreeBaseline = loadMissionWorktreeBaseline(mission.id, cwd);
     const cadence = cadenceOverride || mission.cadence || 'manual';
     let cadenceSeconds = parseCadenceSeconds(cadence);

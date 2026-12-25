@@ -578,6 +578,38 @@ test('decide: at most two members run at once; the rest wait in order', (t) => {
   assert.equal(ctx.spawned[2].card_id, ids[2]);
 });
 
+test('decide: one piece of work at a time where all work in one folder', (t) => {
+  const ctx = project(t);
+  const deps = { ...ctx.deps, oneFolder: () => true };
+  const [first, second] = ['scout', 'writer'].map((as, i) => propose(ctx, { as, title: ['Call the warm leads today', 'Write the spring price note'][i] }).card.id);
+  assert.equal(feed.decide(ctx.root, first, 'approve', { env: ctx.env, deps }).outcome.started, true);
+  assert.equal(feed.decide(ctx.root, second, 'approve', { env: ctx.env, deps }).outcome.reason, 'queued');
+  feed.pump(ctx.root, { ...deps, isAlive: () => false });
+  assert.deepEqual(ctx.spawned.map((entry) => entry.card_id), [first, second]);
+});
+
+test('decide --seen: a yes is for the words that were read. The same words have the same stamp everywhere', (t) => {
+  const ctx = project(t);
+  const { card } = propose(ctx);
+  const read = () => feed.readCard(ctx.root, card.id, { env: ctx.env }).stamp;
+  const before = read();
+  assert.match(before, /^[0-9a-f]{16}$/);
+  assert.equal(cards(ctx).find((c) => c.id === card.id).stamp, before);
+  assert.equal(require('../lib/feed-room').replies(ctx.root, card.id, { env: ctx.env }).card.stamp, before);
+  const changes = [{ detail: 'Start with Lisbon' }, { why: 'They answer most' }, { body: 'Ten calls' }, { title: 'Call the five oldest leads' }, { visual: { kind: 'metric', label: 'Leads', value: '5' } }];
+  const told = changes.map((change) => { feed.revise(ctx.root, card.id, { as: 'scout', env: ctx.env, ...change }); return read(); });
+  assert.equal(new Set([before, ...told]).size, 6, 'every change a person would read makes another stamp');
+  const yes = (seen) => feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps, seen });
+  assert.throws(() => yes(before), (e) => e.status === 409 && e.code === 'card_changed');
+  assert.equal(ctx.spawned.length, 0);
+  assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null, 'nothing was recorded');
+  assert.equal(yes(told.at(-1)).card.stamp, told.at(-1), 'the yes itself does not change the words');
+  assert.equal(ctx.spawned.length, 1);
+  const held = add(ctx, { title: 'Pick the price for the new plan', metadata: { tags: ['needs-human'], assigned_to: 'closer', objective: 'Look at three rivals', exit_condition: 'One price is picked.' } });
+  const [asked] = cardsOf(ctx, held);
+  assert.equal(feed.decide(ctx.root, asked.id, 'approve', { env: ctx.env, deps: ctx.deps, seen: asked.stamp }).card.stamp, asked.stamp);
+});
+
 test('decide: the runner starts the member on the model in effect, marks the run ended and starts the next', async (t) => {
   const ctx = project(t, ['scout', 'writer', 'closer']);
   const ids = ['scout', 'writer', 'closer'].map((as, i) => propose(ctx, { as, title: ['Call the warm leads today', 'Write the spring price note', 'Ask three owners for a quote'][i] }).card.id);
@@ -667,6 +699,41 @@ test('decide: approving finished work goes through the human accept path', (t) =
   const out = feed.decide(ctx.root, cardIdOf, 'approve', { env: ctx.env, deps: { accept: (root, taskId, actor) => { seen.push([taskId, actor]); return { ok: true }; } } });
   assert.equal(out.outcome.reason, 'accepted');
   assert.deepEqual(seen, [[id, 'user:owner']]);
+});
+
+test('decide: a yes whose check has not ended is not an answer yet. Once its time is over it counts for nothing', (t) => {
+  const ctx = project(t);
+  const id = add(ctx, { title: 'Rewrite the welcome note', status: 'review', claimedBy: 'writer' });
+  const yes = (accept) => feed.decide(ctx.root, cardsOf(ctx, id)[0].id, 'approve', { env: ctx.env, deps: { accept } });
+  assert.throws(() => yes(() => {
+    assert.throws(() => yes(assert.fail), (e) => e.status === 409 && e.code === 'still_checking');
+    ctx.db.prepare("UPDATE task_events SET created_at = created_at - 901000 WHERE event_type = 'feed_decision'").run();
+    assert.equal(yes(() => ({ ok: true })).outcome.accepted, true);
+    throw new Error('the first one stopped');
+  }), /the first one stopped/);
+});
+
+test('decide: approved work nobody could review comes back as finished and says so; a failed check does not', (t) => {
+  const ctx = project(t);
+  const nobody = { passed: false, status: 0, command: 'git diff --check', referee: { mode: 'engine-unavailable', reason: 'no reviewer' } };
+  const work = (as, title, verifier_result, handIn) => {
+    const { card } = propose(ctx, { as, title });
+    feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+    const task = tasks.claimTask(ctx.db, { id: card.source.id, claimedBy: as }) && tasks.getTask(ctx.db, card.source.id);
+    if (handIn) tasks.readyTask(ctx.db, { id: task.id, actor: as, ...handIn });
+    const { outcome } = require('../commands/member').memberGoFinishTask(as, task, { started: true, ok: false, mission: { verifier_result }, work_step: { summary: 'Wrote the list of ten leads.' } });
+    return { outcome, finished: cardsOf(ctx, task.id).find((c) => c.result_of === card.id), proof: (actor) => feed._internal.acceptProof(ctx.root, tasks.getTask(ctx.db, task.id), actor) };
+  };
+  const done = work('scout', 'Call the warm leads today', nobody);
+  assert.equal(done.outcome, 'review');
+  assert.equal(done.finished.body, 'Wrote the list of ten leads.');
+  assert.match(done.finished.detail, /^Nobody else checked this\. scout finished the work, and there is no second coding tool here/);
+  assert.match(done.proof('user:owner'), /Approved by the owner, who read it on its card\.$/);
+  assert.doesNotMatch(done.proof('standing-yes'), /Approved by the owner/);
+  const own = work('writer', 'Write the spring price note', nobody, { proof: 'I read the note twice.', result: 'The note is ready.' });
+  assert.deepEqual([own.outcome, own.finished.body, own.finished.detail], ['review', 'The note is ready.', 'I read the note twice.']);
+  const failed = work('closer', 'Ask three owners for a quote', { ...nobody, status: 1 });
+  assert.deepEqual([failed.outcome, failed.finished], ['released', undefined]);
 });
 
 test('decide: a yes on finished work stands on the check its member recorded; a check that did not pass is not proof', (t) => {
