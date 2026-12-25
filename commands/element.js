@@ -14,7 +14,7 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
-  'result', 'publish', 'walk', 'listen', 'review',
+  'business', 'approve', 'result', 'publish', 'walk', 'listen', 'review',
   'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
@@ -32,6 +32,8 @@ const HELP = [
   '          yes approves, no dismisses, pass skips. Use yes 2 to pick card two, next to turn the page or done to exit.',
   '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
+  '       atris element business [team] [--propose <member>] [--watch] [--json]   today’s work, networks and groups. propose a private draft in a linked folder',
+  '       atris element approve [card] [--seen <stamp>]   start the named proposal or the next waiting decision',
   '       atris element yes [<card>] [--note "<text>"]                approve the top decision card (or <card>) and start work',
   '       atris element no [<card>] [--note "<text>"]                 dismiss the top card (or <card>)',
   '       atris element pass [<card>]                                 scroll past the top card (or <card>)',
@@ -200,6 +202,29 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   const { positional, flags, json, help } = splitArgs(args);
   const sub = positional[0] || 'next';
 
+  if ((sub === 'business' || sub === 'approve') && args[0] !== sub) {
+    return fail(new feed.FeedError(400, 'put the action before its options'), json);
+  }
+  if (sub === 'business') {
+    try {
+      return await require('../lib/element-business').business(args.slice(1), { cwd, env, deps });
+    } catch (caught) {
+      return fail(caught, json);
+    }
+  }
+  if (sub === 'approve') {
+    const { parseArgs } = require('../lib/business-target');
+    const parsed = parseArgs(args.slice(1), { values: ['seen', 'note'] });
+    const { seen, note } = parsed.flags;
+    if (help) { console.log(HELP.join('\n')); return 0; }
+    if (parsed.error || parsed.pos.length > 1 || parsed.flags.business || (seen && !parsed.pos.length)
+      || (parsed.pos.length && !parsed.pos[0].trim())) {
+      return fail(new feed.FeedError(400, parsed.error || 'usage: atris element approve [card] [--seen <stamp>]'), json);
+    }
+    const extras = [...(note ? ['--note', note] : []), ...(json ? ['--json'] : [])];
+    if (!parsed.pos.length) return run(['yes', ...extras], { cwd, env, deps });
+    return decisionFeed.run(['decide', parsed.pos[0], 'approve', ...(seen ? ['--seen', seen] : []), ...extras], { cwd, env, deps });
+  }
   if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk', 'listen', 'review'].includes(sub))) {
     console.log(HELP.join('\n'));
     return 0;

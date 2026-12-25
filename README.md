@@ -182,6 +182,20 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 `atris computer card` shows the card for this folder. Cloud computers need `atris login`.
 
+## Run a business through Element
+
+Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. Joining a network does not give anyone permission to run commands on the computer.
+
+In the linked business folder, choose a member from `atris element members`. For example, if you have a member named scout, run:
+
+```sh
+atris element business --propose scout --watch
+```
+
+Leave that process running on an always-on computer. It reads the plan now and hourly, with one local draft proposal per business day. Stop with Ctrl+C. Omit `--watch` for one pass. The proposal asks for private work only. No network or group membership changes automatically.
+
+Review the actual proposal. Use the printed `atris element approve <card> --seen <stamp>` to approve exactly what you saw. Bare `atris element approve` chooses the next waiting local decision, which could be a different card. Check `atris element --filter working` for progress and `atris element --filter done` for results. Approval can queue work or leave protected work on hold.
+
 ## Skills
 
 Atris ships a skill catalog in `atris/skills/`. `atris init` installs it and links it for your coding tools.

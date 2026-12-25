@@ -238,3 +238,12 @@ test('standing yes: a ping round that ends starts what became able to start', as
   assert.equal(ctx.spawned.length, 1);
   assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision.by, 'standing-yes');
 });
+
+test('the daily business proposal waits for the owner even when a teammate backs it', t => {
+  const ctx = project(t);
+  turnOn(ctx);
+  backedIdea(ctx, FIRST, { businessDay: 'pine/2026-12-25' });
+  apply(ctx);
+  assert.equal(ctx.spawned.length, 0);
+  assert.equal(feed.listCards(ctx.root, { env: ctx.env, filter: 'needs_decision' }).cards.length, 1);
+});

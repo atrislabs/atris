@@ -1,0 +1,144 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const element = require('../commands/element');
+const feed = require('../lib/feed-core');
+const { project } = require('./helpers/feed-project');
+
+function setup(t) {
+  const ctx = project(t);
+  fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1' }));
+  const team = { id: 'biz1', kind: 'team', slug: 'pine', name: 'Pine', status: 'running',
+    networks: [{ name: 'Founders', slug: 'founders', state: 'in' }] };
+  const story = { day: '2026-12-25', purpose: 'Help dentists get found',
+    moves: [{ title: 'Review local listings', why: 'Three listings are missing', done_when: 'Compare three profiles' }],
+    decisions: [{ title: 'Check the offer' }] };
+  const routes = {
+    '/computers': { computers: [team] },
+    '/business/biz1/story': story,
+    '/networks/founders/groups': { groups: [{ name: 'Dental', slug: 'dental', you: { member: true } }] },
+  };
+  const calls = [];
+  const deps = { ...ctx.deps, token: 'test-business-token', apiRequestJson: async (url, options) => {
+    assert.equal(options.method, 'GET');
+    calls.push(url);
+    return routes[url] ? { ok: true, data: routes[url] } : { ok: false, status: 403 };
+  } };
+  async function run(args, env = ctx.env) {
+    const lines = [];
+    const prev = console.log;
+    console.log = text => lines.push(text);
+    try {
+      const code = await element.run([...args, '--json'], { cwd: ctx.root, env, deps });
+      return { code, ...JSON.parse(lines.join('')) };
+    } finally { console.log = prev; }
+  }
+  return { ...ctx, team, story, calls, routes, run, deps };
+}
+
+test('business explains the next move, its finish line and only connected groups', async t => {
+  const x = setup(t);
+  x.team.networks.push({ slug: 'closed', state: 'in', paused: true }, { slug: 'pending', state: 'waiting' });
+  const out = await x.run(['business', 'Pine']);
+  assert.equal(out.code, 0);
+  assert.equal(out.move.done_when, 'Compare three profiles');
+  assert.deepEqual(out.decisions, ['Check the offer']);
+  assert.equal(out.networks[0].groups[0].joined, true);
+  assert.deepEqual(out.networks.map(n => n.state), ['in', 'paused', 'waiting']);
+  assert.equal(x.calls.length, 3);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+});
+
+test('unread groups are distinct from an empty network or no network', async t => {
+  const x = setup(t);
+  delete x.routes['/networks/founders/groups'];
+  assert.equal((await x.run(['business'])).networks[0].groups, null);
+  x.routes['/networks/founders/groups'] = { groups: [] };
+  assert.deepEqual((await x.run(['business'])).networks[0].groups, []);
+  x.team.networks = [];
+  assert.deepEqual((await x.run(['business'])).networks, []);
+});
+
+test('never cross a team boundary or treat a guest computer as the business', async t => {
+  const x = setup(t);
+  x.team.kind = 'network';
+  assert.notEqual((await x.run(['business', 'pine'])).code, 0);
+  x.team.kind = 'team';
+  x.team.id = 'other';
+  assert.notEqual((await x.run(['business', 'pine', '--propose', 'scout'])).code, 0);
+  assert.deepEqual(x.calls, ['/computers', '/computers']);
+});
+
+test('one private proposal, stale decision rejected, owner starts a single run', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  assert.ok(proposal.created && proposal.waiting && proposal.stamp);
+  assert.equal((await x.run(args)).proposal.id, proposal.id);
+  assert.equal(x.spawned.length, 0);
+  assert.notEqual((await x.run(['approve', proposal.id, '--seen', 'old'])).code, 0);
+  assert.notEqual((await x.run(['approve', '--dry-run'])).code, 0);
+  assert.notEqual((await x.run(['approve', proposal.id], { ...x.env, CODEX_THREAD_ID: 'agent' })).code, 0);
+  assert.equal(x.spawned.length, 0);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.equal(answer.outcome.started, true);
+  assert.equal(answer.decision.choice, 'approve');
+  assert.equal(x.spawned.length, 1);
+});
+
+test('real CLI refuses an unbound business without a target', t => {
+  const x = setup(t);
+  const cli = path.resolve(__dirname, '../bin/atris.js');
+  assert.throws(() => execFileSync(process.execPath, [cli, 'element', 'business', '--json'],
+    { cwd: path.dirname(x.root), env: x.env }), e => JSON.parse(e.stdout).error === 'bad_input');
+});
+
+test('watch reads again hourly and proposes once per business day', async t => {
+  const x = setup(t);
+  let waits = 0;
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = ms => {
+    assert.equal(ms, 3600000);
+    waits++;
+    if (waits === 2) x.story.day = '2026-12-26';
+    return waits < 3;
+  };
+  const code = await element.run(['business', '--watch', '--propose', 'scout', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps });
+  assert.equal(code, 0);
+  assert.deepEqual(reports.map(r => r.proposal.created), [true, false, true]);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('approve with no id starts the top decision through the normal owner checks', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const result = await x.run(['approve']);
+  assert.equal(result.card.id, proposal.id);
+  assert.equal(result.outcome.started, true);
+  const again = await x.run(['business', '--propose', 'scout']);
+  assert.equal(again.proposal.created, false);
+  assert.equal(again.proposal.waiting, false);
+  assert.equal(x.spawned.length, 1);
+});
+
+test('a watch stops when a team name starts referring to another business', async t => {
+  const x = setup(t);
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = () => {
+    x.team.id = 'another';
+    return reports.length < 2;
+  };
+  const code = await element.run(['business', 'pine', '--watch', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps });
+  assert.notEqual(code, 0);
+  assert.match(reports[1].message, /changed/);
+  assert.ok(!x.calls.includes('/business/another/story'));
+});
