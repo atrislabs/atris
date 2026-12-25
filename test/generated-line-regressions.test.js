@@ -10188,10 +10188,10 @@ test('a git repo with no .gitignore gets one with the run entries', () => {
   const result = ensureRunIgnore(root);
   assert.equal(result.changed, true);
   assert.equal(result.created, true);
-  assert.deepEqual(result.missing, ['atris/runs/', 'atris/status/']);
+  assert.deepEqual(result.missing, ['atris/runs/', 'atris/status/', '.atris/state/usage.jsonl', '.atris/boot-receipts.jsonl']);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    '# atris run output\natris/runs/\natris/status/\n',
+    '# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n',
   );
 });
 
@@ -10207,7 +10207,7 @@ test('existing content is kept and separated by a blank line', () => {
   ensureRunIgnore(root);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    'node_modules\n\n# atris run output\natris/runs/\natris/status/\n',
+    'node_modules\n\n# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n',
   );
 });
 
@@ -10215,10 +10215,10 @@ test('only missing entries are appended, without repeating the comment', () => {
   const root = tempRoot();
   fs.writeFileSync(path.join(root, '.gitignore'), '# atris run output\r\natris/runs/\r\n');
   const result = ensureRunIgnore(root);
-  assert.deepEqual(result.missing, ['atris/status/']);
+  assert.deepEqual(result.missing, ['atris/status/', '.atris/state/usage.jsonl', '.atris/boot-receipts.jsonl']);
   assert.equal(
     fs.readFileSync(path.join(root, '.gitignore'), 'utf8'),
-    '# atris run output\r\natris/runs/\r\n\natris/status/\n',
+    '# atris run output\r\natris/runs/\r\n\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n',
   );
 });
 

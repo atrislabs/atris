@@ -63,7 +63,7 @@ test('fresh init in a git repo creates .gitignore with the run output lines', ()
     assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
     assert.equal(
       readGitignore(fixture.project),
-      '# atris run output\natris/runs/\natris/status/\n'
+      '# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n'
     );
   } finally {
     cleanup(fixture);
@@ -81,7 +81,7 @@ test('init keeps existing .gitignore content and appends only missing lines', ()
     const content = readGitignore(fixture.project);
     assert.equal(
       content,
-      'node_modules/\natris/runs/\n.env\n\n# atris run output\natris/status/\n'
+      'node_modules/\natris/runs/\n.env\n\n# atris run output\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n'
     );
     assert.equal(content.match(/atris\/runs\//g).length, 1);
   } finally {
@@ -149,14 +149,14 @@ test('update --yes writes the missing run output lines once', () => {
     assert.match(write.stdout, /Updated \.gitignore/);
     assert.equal(
       readGitignore(fixture.project),
-      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n'
+      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n'
     );
 
     const again = runCli(['update', '--yes'], { cwd: fixture.project, home: fixture.home });
     assert.equal(again.status, 0, `stdout:\n${again.stdout}\nstderr:\n${again.stderr}`);
     assert.equal(
       readGitignore(fixture.project),
-      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n'
+      'node_modules/\n\n# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n'
     );
   } finally {
     cleanup(fixture);
