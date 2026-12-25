@@ -207,7 +207,7 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       for (const p of (st && st.problems) || []) console.error(`  your network: ${p}`);
     } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
   } finally { held.free(); }
-  await tellAccount(deps);
+  tellAccount(deps);
   // One AI round at a time, and it never keeps the rules of another one waiting.
   const reading = lock('ai.lock', deps);
   let more = false;
@@ -217,15 +217,21 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) { more = true; keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
     }
   } finally { reading.free(); }
-  if (more) await tellAccount(deps);
+  if (more) tellAccount(deps);
   return results;
 }
 
-// The person's Atris account shows the same, if they switched that on. It never
-// changes how a check ends.
-async function tellAccount(deps, o) {
-  const no = await account.sync(deps, o);
-  if (no) console.error(`  warning: your Atris account was not updated. ${no}`);
+// The person's Atris account shows the same, if they switched that on. This
+// goes on beside the rest, so a slow answer keeps nobody waiting for a result,
+// and never changes how a check ends. homeCommand waits for the last one.
+let told = Promise.resolve('');
+function tellAccount(deps) {
+  told = told.then(async (before) => {
+    const no = await account.sync(deps);
+    if (no && no !== before) console.error(`  warning: your Atris account was not updated. ${no}`);
+    return no;
+  });
+  return told;
 }
 
 // Null when no AI is set up, else what it says about itself.
@@ -263,11 +269,14 @@ async function stopLooking(folders, deps) {
     if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back: atris sentinel dashboard, then History, then Put it back`].join('\n'));
   }
   await tellAccount(deps);
-  if (health.readProjects(deps).projects.length) return code;
+  if (inUse(deps)) return code;
   const r = stopTimer(deps);
   if (!r.ok) console.error(`  the timer is still set: ${r.error}`);
   return r.ok ? code : 1;
 }
+
+// The timer goes when no folder is left and the account knows it.
+const inUse = (deps) => health.readProjects(deps).projects.length > 0 || account.owes(deps);
 
 async function protectCommand(argv, deps = {}) {
   const o = parse(argv, ['no-timer', 'stop', 'json']);
@@ -313,8 +322,12 @@ async function loopCommand(argv, deps = {}) {
   if (o.timer) for (const p of health.readProjects(deps).projects) if (macAsks(p, deps)) try { fs.readdirSync(p.path); } catch {}
   // An AI with files still to read goes on every hour, also when no folder is due.
   const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
-  if (o.timer && !projects.length && !reads) { await tellAccount(deps, { again: true }); return 0; }
-  if (!projects.length && !reads) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
+  if (!projects.length && !reads) {
+    await tellAccount(deps);
+    if (!o.timer) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
+    if (!inUse(deps)) stopTimer(deps);
+    return 0;
+  }
   if (o.every) { const no = setTimer(o.every, deps); console.log(no ? `  ${no}` : `  Sentinel now checks every ${o.every}. stop that with: atris sentinel loop --off`); if (no && !o.stay) return 1; }
   const alone = o.timer || o.stay;
   for (;; projects = pick()) { // someone may have added or stopped a folder in the meantime
@@ -375,21 +388,31 @@ async function dashboardCommand(argv, deps = {}) {
 
 async function onlineCommand(argv, deps = {}) {
   const o = parse(argv, ['on', 'off', 'json']);
-  if (o.on || o.off) {
-    const no = await account.turn(!o.off, deps);
-    if (o.off) console.log(no === null ? '  it was off already. nothing is sent.' : `  off. nothing more is sent. ${no ? `your account could not be told, so it may go on showing old problems. ${no}\n  to try again: atris sentinel online --off` : 'your account now says that it hears nothing from here any more. what it heard before stays in it.'}`);
-    else if (!account.online(deps).on) console.error(`  not switched on. ${no}`);
-    else console.log(no ? `  on, but your account does not show it yet. ${no}\n  it tries again with the next check` : `  on. your account now shows ${health.one(health.readProjects(deps).projects.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
+  const was = account.online(deps).on;
+  if (o.off) {
+    const turned = account.turn(false, deps); // off counts from here, however long the account takes
+    if (!account.online(deps).on) console.log(was ? '  off. nothing more is sent.' : '  it was off already. nothing is sent.');
+    const no = await turned;
+    if (no) console.log(`  your account was not told yet, so it may go on showing old problems. ${no}\n  it tries again with the next check, or now with: atris sentinel online --off`);
+    else if (no === '') console.log('  your account now says that it hears nothing from here any more. what it heard before stays in it.');
     return no ? 1 : 0;
   }
+  const no = o.on && await account.turn(true, deps);
   const is = account.online(deps);
+  const whose = is.email ? `the Atris account ${is.email}` : 'your Atris account';
+  if (o.on) {
+    if (!is.on) console.error(`  not switched on. ${no}`);
+    else console.log(no ? `  on, but ${whose} does not show it yet. ${no}\n  it tries again with the next check` : `  on. ${whose} now shows ${health.one(health.readProjects(deps).projects.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
+    return no ? 1 : 0;
+  }
   const sent = account.preview(deps);
   if (o.json) { console.log(JSON.stringify({ ...is, events: sent }, null, 2)); return 0; }
   const by = Object.entries(Object.groupBy(sent, (e) => e.repo));
-  console.log(['', is.on ? `  on${is.problem ? `, but your account is not up to date. ${is.problem}` : is.sent_at ? `. your account was updated ${page.ago(is.sent_at)}.` : '. nothing was sent yet.'}` : '  off. nothing is sent.', '',
+  const how = is.on ? (is.problem ? `on, but ${whose} is not up to date. ${is.problem}` : `on. ${whose} was updated ${page.ago(is.sent_at)}.`) : is.problem ? `off. your account was not told that yet, so it may go on showing old problems. ${is.problem}` : 'off. nothing is sent.';
+  console.log(['', `  ${how}`, '',
     `  ${is.on ? 'after each check your account gets this' : 'switched on, your account would get this after each check'}, and nothing else:`,
     ...(by.length ? by : [['nothing yet. protect a folder first', []]]).flatMap(([name, list]) => ['', `  ${name}`, ...list.flatMap((e) => [`    ${e.title}`, ...(e.detail ? [`      ${e.detail}`] : [])])]), '',
-    '  with the time of each. your files, their names and what is in them stay here.',
+    '  with the time of each, and the reason when one is over. your files, their names and what is in them stay here.',
     `  ${is.on ? 'to stop: atris sentinel online --off' : 'to switch it on: atris sentinel online --on'}`, ''].join('\n'));
   return 0;
 }
@@ -398,7 +421,8 @@ const COMMANDS = { protect: protectCommand, dashboard: dashboardCommand, loop: l
 
 async function homeCommand(word, argv, deps = {}) {
   if (argv.includes('--help') || argv.includes('-h')) { console.log(HELP[word]); return 0; }
-  try { return await COMMANDS[word](argv, deps); } catch (e) { console.error(`  ${e.message}`); return 2; }
+  told = Promise.resolve('');
+  try { return await COMMANDS[word](argv, deps); } catch (e) { console.error(`  ${e.message}`); return 2; } finally { await told; }
 }
 
 module.exports = { homeCommand, notify };

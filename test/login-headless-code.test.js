@@ -180,3 +180,15 @@ test('--agent --token with a browser code signs in with the code, never saves it
   const mintAt = calls.findIndex((c) => c.url.includes('/auth/agent-token'));
   if (mintAt !== -1) assert.ok(exchangeAt < mintAt, 'minted before signing in');
 });
+
+test('a token of somebody else never gets the name of the login before', async (t) => {
+  const { url } = await fakeBackend(t); // it can not say whose token this is
+  const home = makeHome(t);
+  const { creds: mine } = await run(t, ['--code', CODE], { api: url, home });
+  const { creds } = await run(t, ['--token', OTHER_JWT], { api: url, home });
+  assert.deepEqual([creds.token, creds.email, creds.user_id], [OTHER_JWT, null, 'user-2']);
+  const profile = path.join(home, '.atris', 'profiles', 'person.json');
+  assert.equal(JSON.parse(fs.readFileSync(profile, 'utf8')).token, mine.token, 'the saved login of the person before is still theirs');
+  await run(t, ['--code', CODE], { api: url, home });
+  assert.equal((await run(t, ['--token', `${JWT}x`], { api: url, home })).creds.email, 'person@example.com', 'another token of their own keeps it');
+});

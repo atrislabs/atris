@@ -185,3 +185,20 @@ test('abortOnAuthFailure stops on 401/403 and ignores other statuses', () => {
   assert.equal(auth.abortOnAuthFailure({ status: 401 }, false, exitFn), true);
   assert.equal(exited, 1);
 });
+
+test('whoever signs in or out while a login is renewed stays signed in or out', async () => {
+  const globalPath = path.join(scratchHome, '.atris', 'credentials.json');
+  const renewWhile = async (then) => {
+    auth.saveCredentials('old-token', 'old-refresh', 'keshav@atrislabs.com', 'user-1', 'google');
+    const { payload } = await auth.performTokenRefresh(auth.loadCredentials(), async (pathname) => {
+      if (pathname === '/auth/refresh') then();
+      return fakeApi(pathname);
+    });
+    assert.equal(payload.credentials.token, 'new-token', 'the command that asked goes on with its own login');
+    assert.equal(auth.loadProfile('keshav').refresh_token, 'new-refresh', 'atris switch still finds the renewed one');
+  };
+  await renewWhile(() => auth.saveCredentials('b-token', 'b-refresh', 'other@atrislabs.com', 'user-2', 'google'));
+  assert.equal(readJson(globalPath).token, 'b-token');
+  await renewWhile(() => auth.deleteCredentials());
+  assert.equal(fs.existsSync(globalPath), false);
+});
