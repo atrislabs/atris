@@ -95,7 +95,10 @@ const STATE_FILE = path.join(os.homedir(), '.swarlo', 'fleet-state.json');
 
 function loadState() {
   try {
-    return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    const state = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+    // Older versions left this key readable by other users of the machine.
+    try { fs.chmodSync(STATE_FILE, 0o600); } catch {}
+    return state;
   } catch {
     return {};
   }
@@ -104,7 +107,7 @@ function loadState() {
 function saveState(state) {
   const dir = path.dirname(STATE_FILE);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), { mode: 0o600 });
 }
 
 // ── Auto-register ───────────────────────────────────────

@@ -65,3 +65,9 @@ test('swarm lookups follow the same rule, and a key with no saved address stays 
   assert.equal(savedFleetKey(old, { server: 'https://hub.example', hub: 'atris' }), '');
   assert.equal(savedFleetKey(old, { server: 'http://localhost:8090', hub: 'atris' }), 'saved-key');
 });
+
+test('the saved hub key file is readable only by its owner', { skip: process.platform === 'win32' }, async (t) => {
+  const other = await hub(t);
+  const home = await setup(t, other, { hub_url: 'http://localhost:8090' });
+  assert.equal(fs.statSync(path.join(home, '.swarlo', 'fleet-state.json')).mode & 0o077, 0);
+});
