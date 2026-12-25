@@ -74,13 +74,19 @@ function safePath(workingDir, requestedPath) {
   if (!realParent.startsWith(realWd + path.sep) && realParent !== realWd) {
     throw new Error('path escapes working directory');
   }
+  // The file itself can be a link. One that leads outside, or nowhere, is refused.
+  if (fs.lstatSync(resolved, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    let real = null;
+    try { real = fs.realpathSync(resolved); } catch { /* broken link */ }
+    if (!real || !real.startsWith(realWd + path.sep)) throw new Error('path escapes working directory');
+  }
   return resolved;
 }
 
 /**
  * Apply a single operation locally. Returns { status, result }.
  */
-async function applyOp(workingDir, op) {
+async function applyOp(workingDir, op, { allowBash = false } = {}) {
   try {
     const type = op.type;
 
@@ -137,9 +143,11 @@ async function applyOp(workingDir, op) {
     }
 
     if (type === 'bash') {
-      // Execute bash in the working directory with a timeout.
-      // Note: This is a powerful op, only the session owner can dispatch it,
-      // AND the session must have been created with allow_bash=true.
+      // Execute bash in the working directory with a timeout. The person at this
+      // computer turns it on. The server's word alone is not enough.
+      if (!allowBash) {
+        return { status: 'error', result: { error: 'bash is off for this session. restart with: atris serve --allow-bash' } };
+      }
       try {
         const stdout = execSync(op.command, {
           cwd: workingDir,
@@ -178,7 +186,7 @@ async function applyOp(workingDir, op) {
 /**
  * Open an SSE stream to /api/cli/sessions/{id}/events and apply each op.
  */
-function streamSession(token, sessionId, workingDir) {
+function streamSession(token, sessionId, workingDir, { allowBash = false } = {}) {
   const baseUrl = getApiBaseUrl();
   const url = new URL(`${baseUrl}/cli/sessions/${sessionId}/events`);
   const isHttps = url.protocol === 'https:';
@@ -268,7 +276,7 @@ function streamSession(token, sessionId, workingDir) {
 
           // Apply the operation
           const startMs = Date.now();
-          const ackPayload = await applyOp(workingDir, event);
+          const ackPayload = await applyOp(workingDir, event, { allowBash });
           const durationMs = Date.now() - startMs;
 
           const icon = ackPayload.status === 'ok' ? '✓' : '✗';
@@ -372,7 +380,7 @@ async function serveAtris(options = {}) {
   let reconnectDelay = RECONNECT_DELAY_MS;
   while (!shuttingDown) {
     try {
-      await streamSession(token, session.session_id, workingDir);
+      await streamSession(token, session.session_id, workingDir, { allowBash });
       reconnectDelay = RECONNECT_DELAY_MS; // reset on clean disconnect
     } catch (err) {
       if (shuttingDown) break;

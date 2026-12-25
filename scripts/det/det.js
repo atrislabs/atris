@@ -16,6 +16,7 @@
 const extract = require('./extract');
 const json = require('./json');
 const text = require('./text');
+const { readStdin } = text;
 const hash = require('./hash');
 const date = require('./date');
 const voice = require('./voice');
@@ -98,16 +99,6 @@ function catalogJson() {
   const git = {};
   for (const g of GIT_SCRIPTS) git[g.name] = { ask: g.ask, usage: g.usage };
   return JSON.stringify({ ...out, git }, null, 2);
-}
-
-function readStdin() {
-  return new Promise((resolve) => {
-    let data = '';
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', (c) => (data += c));
-    process.stdin.on('end', () => resolve(data));
-    if (process.stdin.isTTY) resolve('');
-  });
 }
 
 async function main() {

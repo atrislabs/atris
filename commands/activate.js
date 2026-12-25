@@ -161,10 +161,6 @@ function buildActivationSummary(workspaceDir) {
     process.exit(1);
   }
 
-  const personaFile = path.join(targetDir, 'PERSONA.md');
-  const mapFile = path.join(targetDir, 'MAP.md');
-  const todoFile = path.join(targetDir, 'TODO.md');
-  const legacyTaskContextsFile = path.join(targetDir, 'TASK_CONTEXTS.md');
 
   const logFile = path.join(workspaceDir, 'atris', 'logs', path.relative(path.join(process.cwd(), 'atris', 'logs'), getLogPath().logFile));
 
@@ -223,19 +219,6 @@ function buildActivationSummary(workspaceDir) {
   }
 
   const rel = (p) => path.relative(workspaceDir, p);
-  const taskFilePath = fs.existsSync(todoFile)
-    ? todoFile
-    : (fs.existsSync(legacyTaskContextsFile) ? legacyTaskContextsFile : null);
-
-  // Keep loading learnings for parity with the existing activation path.
-  let learningCount = 0;
-  try {
-    const learningsPath = path.join(targetDir, 'learnings.jsonl');
-    if (fs.existsSync(learningsPath)) {
-      const lines = fs.readFileSync(learningsPath, 'utf8').trim().split('\n').filter(Boolean);
-      learningCount = lines.length;
-    }
-  } catch {}
 
   let moves = [];
   let clarityLine = null;

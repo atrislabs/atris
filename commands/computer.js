@@ -829,6 +829,11 @@ async function computerPull(token, remotePath, localDir, ctx = null) {
 
   let pulled = 0;
   for (const f of files) {
+    // A listing names files in one folder. Anything with a path in it is skipped.
+    if (!f.name || f.name === '..' || path.win32.basename(f.name) !== f.name) {
+      console.log(`  skipped ${JSON.stringify(f.name)}: not a plain file name`);
+      continue;
+    }
     const filePath = ctx
       ? `/business/${ctx.businessId}/workspaces/${ctx.workspaceId}/file?path=${encodeURIComponent(rPath + '/' + f.name)}`
       : `/ai-computer/file?path=${encodeURIComponent(rPath + '/' + f.name)}`;
@@ -2891,6 +2896,7 @@ async function runComputer(argv = process.argv.slice(3), deps = {}) {
 module.exports = {
   runComputer,
   computerSetup,
+  computerPull,
   // `atris pack run` starts a packet as a free local computer, so it needs the
   // local starter and the business-binding check as seams, not copies.
   computerLocal,

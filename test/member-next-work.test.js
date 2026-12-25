@@ -188,6 +188,66 @@ test('unrelated projects, old logs and finished entries do not supply ideas', (t
   assert.equal(idea.verifier, 'open the index and confirm the first entry is A');
 });
 
+test('recorded chat and previous run summaries are not unfinished work', (t) => {
+  const f = fixture(t);
+  const chat = [
+    '## 01:27 · Why is my map broken?',
+    '- team: navigator',
+    '- ask: Is the map still broken?',
+    '- result: **The project is paused. Nothing is broken.**',
+    '- status: done',
+    '- thread: desk_project_team_navigator',
+    '- 02:17 Waited: Missing access. Why: The previous check failed. Proof: atris/runs/example.json',
+    '- [ ] result: link failed yesterday',
+    '- [ ] Any updates on MAP-42?',
+  ];
+  f.write(`${team}/logs/${today}.md`, chat.join('\n'));
+  assert.equal(f.pick().source, 'mission');
+  f.write(`${team}/logs/${today}.md`, [
+    '## Open issues', '- Map search drops the last result', 'Check: search by name',
+    ...chat, '## 02:20 · Conversation', '- result: Items were missing yesterday.',
+  ].join('\n'));
+  assert.equal(f.pick().pick.title, 'Map search drops the last result');
+  assert.equal(f.pick().pick.verifier, 'search by name');
+  f.write(`${team}/logs/${today}.md`, '## 02:22 · Another report\n- Nothing is broken.\n- No missing items.');
+  assert.equal(f.pick().source, 'mission');
+  f.write(`${team}/logs/${today}.md`, '## 02:23 · Report\n- Map search fails on empty text.');
+  assert.equal(f.pick().pick.title, 'Map search fails on empty text.');
+  f.write(`${team}/logs/${today}.md`, '## 02:24 · Map search drops the last entry');
+  assert.equal(f.pick().pick.title, 'Map search drops the last entry');
+});
+
+test('room questions stay in chat while requests about the status button reach wake', (t) => {
+  const f = fixture(t);
+  f.run(['goal-from-mission', member, '--json']);
+  const wake = (messages) => {
+    f.write('.obelisk/threads/project/room.json', {
+      id: 'room-one', updatedAt: Date.now(), atrisContext: { teamMember: member, linkedTasks: [] },
+      messages: messages.map(text => ({ role: 'user', text })),
+    });
+    return JSON.parse(f.run(['wake', member, '--plan', '--json']));
+  };
+  const question = wake(['status?', 'Any update?', 'Can you give me an update?']);
+  assert.equal(question.checks.has_member_room_evidence, false, question.evidence.member_room.nearest?.title);
+  const request = wake(['Fix the status button', 'Any update?']);
+  assert.equal(request.evidence.member_room.nearest?.title, 'Fix the status button');
+  const mixed = wake(['Status? Then fix the broken search filter']);
+  assert.equal(mixed.evidence.member_room.nearest?.title, 'Status? Then fix the broken search filter');
+});
+
+test('next-work skips captured chat when run from the CLI', (t) => {
+  const f = fixture(t);
+  const date = new Date().toISOString().slice(0, 10);
+  f.write(`${team}/logs/${date}.md`, [
+    'Next: Repair the broken map legend',
+    '## 01:27 · Checking in', '- team: navigator', '- ask: status?',
+    '- result: **Nothing is broken.**', '- status: done', '- thread: desk_project_team_navigator',
+  ].join('\n'));
+  const response = JSON.parse(f.run(['next-work', member, '--json']));
+  assert.equal(response.pick.title, 'Repair the broken map legend');
+  assert.equal(response.pick.source, 'spark_log');
+});
+
 test('recent failed operate receipts produce checked ideas and successful or older receipts are skipped', (t) => {
   const f = fixture(t);
   function receipt(date, status, title) {
@@ -196,6 +256,8 @@ test('recent failed operate receipts produce checked ideas and successful or old
     });
   }
   receipt(today, 'operated', 'Already fixed');
+  receipt(today + 'T01-05-00', 'failed', 'result: Map search was broken');
+  receipt(today + 'T01-08-00', 'failed', 'Any updates on MAP-42?');
   receipt('2026-12-01', 'failed', 'Restore the missing map legend');
   receipt('2025-12-01', 'failed', 'Replace retired map symbols');
   const result = f.pick();

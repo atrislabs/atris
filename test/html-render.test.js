@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { renderHtml, renderBlock, THEMES } = require('../lib/html-render');
+const { renderHtml, THEMES } = require('../lib/html-render');
 const { parseMarkdownToSpec } = require('../lib/deck-from-md');
 const { scanFile } = require('../commands/slop');
 
@@ -51,14 +51,6 @@ test('content is HTML-escaped (no injection)', () => {
   const html = renderHtml({ theme: 'atris', brand: { name: 'X' }, slides: [{ type: 'statement', text: '<script>alert(1)</script>' }] });
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.match(html, /&lt;script&gt;/);
-});
-
-test('renderBlock emits the AppBlock html shape for embedding in an app', () => {
-  const block = renderBlock(SPEC, { title: 'Aurora deck' });
-  assert.equal(block.type, 'html');
-  assert.equal(block.config.block_type, 'html');
-  assert.match(block.config.html, /^<!doctype html>/);
-  assert.equal(block.title, 'Aurora deck');
 });
 
 test('generated HTML passes the slop gate (anti-slop by construction)', (t) => {

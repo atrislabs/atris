@@ -1154,7 +1154,7 @@ async function pullMemberJournal(token, agentId, memberName, memberDir) {
     if (!file.path || !file.content) continue;
 
     const localPath = path.resolve(memberDir, file.path);
-    if (!localPath.startsWith(path.resolve(memberDir))) continue;
+    if (!localPath.startsWith(path.resolve(memberDir) + path.sep)) continue;
     const localContent = fs.existsSync(localPath) ? fs.readFileSync(localPath, 'utf8') : '';
 
     if (localContent.trim() === file.content.trim()) continue;
@@ -1173,4 +1173,4 @@ async function pullMemberJournal(token, agentId, memberName, memberDir) {
   return synced;
 }
 
-module.exports = { buildPullConflictReviewPacket, mergeSmartPullFiles, normalizePullFilePath, pullAtris, pullGeneralJournal };
+module.exports = { buildPullConflictReviewPacket, mergeSmartPullFiles, normalizePullFilePath, pullAtris, pullGeneralJournal, pullMemberJournal };

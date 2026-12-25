@@ -81,7 +81,7 @@ To add an account, run `atris login`. It opens your browser.
 | Command | What it does |
 |---|---|
 | `atris` | Shows where things stand and the one next step |
-| `atris "<what you want>"` | Saves it as a task and gives you the line to start your coding tool |
+| `atris "<what you want>"` | Starts your coding tool on it and hands you the result to approve. Until the first map job is done, it saves the idea and prints the command to run |
 | `atris log "<note>"` | Adds a note to today's journal |
 | `atris task list` | Lists open work |
 | `atris task new "<title>" --verify "npm test"` | Adds a job with the check that proves it |
@@ -140,8 +140,10 @@ You get a score out of 100, each gap with its fix, a side-by-side score against 
 | Let an agent work the controls on your web page | [docs/agent-page.md](docs/agent-page.md) |
 | Play the proof-backed game | [docs/agentxp.md](docs/agentxp.md) |
 | Turn a rough idea into finished work | [docs/wish.md](docs/wish.md) |
+| See how tasks are stored and approved | [tasks.md](tasks.md) |
+| Pick the right checks for a change and push it | [docs/check.md](docs/check.md) |
 | Connect over MCP | [docs/MCP.md](docs/MCP.md) |
-| Work on Atris itself | [docs/releasing.md](docs/releasing.md) |
+| Work on Atris itself | [atris/MAP.md](atris/MAP.md) for the code, [docs/releasing.md](docs/releasing.md) for tests and releases |
 
 ## Chat with Atris 2
 

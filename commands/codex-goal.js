@@ -3,6 +3,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { hasFlag } = require('../lib/arg-parser');
+const { expandHome, sqlString } = require('../lib/xp-core');
 
 const SCHEMA = 'atris.codex_goal.v1';
 
@@ -11,17 +12,6 @@ function readFollowingFlag(args, name, fallback = '') {
   const index = args.indexOf(name);
   if (index === -1 || index + 1 >= args.length) return fallback;
   return args[index + 1];
-}
-
-function expandHome(filePath) {
-  if (!filePath) return filePath;
-  if (filePath === '~') return os.homedir();
-  if (filePath.startsWith('~/')) return path.join(os.homedir(), filePath.slice(2));
-  return filePath;
-}
-
-function sqlString(value) {
-  return `'${String(value).replace(/'/g, "''")}'`;
 }
 
 function resolveStatePath(args = []) {

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { bootTeamLine } = require('../lib/team-lineup');
+const { bootTeamSentence } = require('../lib/team-lineup');
 
 test('boot shows the search job only once when all built-in jobs are assigned', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'boot-job-order-'));
@@ -21,8 +21,8 @@ test('boot shows the search job only once when all built-in jobs are assigned', 
     const registry = require('../lib/engine-registry');
     registry.readEngineRegistry(root);
     for (const engine of ['claude', 'codex']) registry.setEngineHealth(engine, 'ready', root);
-    const line = bootTeamLine(root, { width: 200, now: new Date('2026-09-27T12:00:00Z') });
-    assert.strictEqual((line.match(/\bsearch\b/g) || []).length, 1);
+    const line = bootTeamSentence(root, { now: new Date('2026-09-27T12:00:00Z') });
+    assert.strictEqual((line.match(/looks things up/g) || []).length, 1);
   } finally {
     keys.forEach((key, index) => {
       if (saved[index] === undefined) delete process.env[key];

@@ -1,58 +1,43 @@
 # Working on Atris itself
 
-These steps need a clone of this repo. They are for people who change Atris, not for projects that use it.
+These steps need a clone of this repo. They are for people who change Atris, not for projects that use it. To find code, start with [atris/MAP.md](../atris/MAP.md).
 
-## Benchmark harness
+After an edit, run `node bin/atris.js <command>` to try it, or `npm link` once so `atris` on your PATH is this copy.
 
-Atris ships one public head-to-head benchmark harness for comparing a pinned
-single-model baseline against a coordinated stack run on the same task brief.
+## Tests
 
-The dry runs also need the Atris backend, which is private: set `ATRIS_BACKEND_ROOT` to your copy of it. `validate` and `compare` work from this repo alone.
+```bash
+node --test test/<file>.test.js   # the tests for what you changed
+npm run test:fast                 # the quick set, listed in test/fast-tests.txt
+npm test                          # everything
+```
 
-Quickstart:
+Do not pipe a test run into `tail` or `grep`. That hides a failing exit code.
+
+On a pull request, CI runs the changed tests, the tests that cover the changed code and two quick repository checks. Changes to shared code, or to files with no known owner, also run the full suite in the merge queue. The full suite runs every day too.
+
+`node scripts/merge-time.js <pull request number>` shows how long a merged change took. It needs the GitHub CLI signed in.
+
+## Release
+
+Pushing a `v*` tag from master starts `.github/workflows/publish.yml`, which tests and publishes to npm. Never publish from a feature branch.
+
+```bash
+atris release --dry-run     # print the planned version, change nothing
+atris release preflight     # master, clean, level with origin, tag free, full tests
+atris release               # bump, commit, tag, push and make the GitHub release
+```
+
+`atris release` runs the preflight itself first. npm can take up to an hour to show a new version. Check with `npm view atris version` before calling a release failed.
+
+## Benchmark
+
+The repo ships one public benchmark that compares a single model with a team of agents on the same task.
 
 ```bash
 node bin/atris.js experiments validate endstate-baseline
 node bin/atris.js experiments validate endstate-stack
-node bin/atris.js experiments run endstate-baseline --dry-run
-node bin/atris.js experiments run endstate-stack --dry-run
 node bin/atris.js experiments compare endstate
 ```
 
-One-command rehearsal:
-
-```bash
-node bin/atris.js experiments replay endstate
-```
-
-What to inspect:
-
-- receipts land in `atris/experiments/endstate-baseline/artifacts/` and
-  `atris/experiments/endstate-stack/artifacts/`
-- scores append to each pack's `results.tsv`
-- `atris experiments compare endstate` prints the latest side-by-side comparison
-- `atris experiments replay endstate` runs the full public dry-run rehearsal
-- the benchmark contract lives at `atris/features/endstate/contract.md`
-- the verification log lives at `atris/features/endstate/validate.md`
-
-The stack wins Level 1 only if it beats the baseline on total score and does
-not lose the reviewed completion category.
-
-## Before a new version
-
-Run the release-facing checks before bumping:
-
-```bash
-node bin/atris.js --help
-node bin/atris.js pulse --help
-node bin/atris.js release --help
-node --test
-```
-
-Then dry-run the release:
-
-```bash
-atris release --dry-run
-```
-
-`atris release` drafts or publishes from local git history. `--dry-run` prints the planned bump without committing, tagging, or pushing.
+The runs themselves (`experiments replay endstate`) also need the Atris backend. The rules are in [the contract](../atris/features/endstate/contract.md).

@@ -5,12 +5,19 @@ const os = require('os');
 const fs = require('fs');
 const { spawnSync } = require('child_process');
 const { getSessionProfile, loadCredentials } = require('../utils/auth');
-const { hasFlag: hasExactFlag } = require('../lib/arg-parser');
 const { localDay } = require('../lib/local-day');
 const { wrap } = require('../lib/plain-status');
-
-const AGENTXP_LEADERBOARD_URL = 'https://api.atris.ai/api/agentxp/leaderboard';
-const AGENTXP_GLOBAL_SYNC_RULE = 'Run atris login, then sync. Owner-provided sync tokens are guided-demo fallback only.';
+const {
+  AGENTXP_GLOBAL_SYNC_RULE,
+  AGENTXP_LEADERBOARD_URL,
+  flag,
+  globalSyncCommands,
+  hasFlagOrValue,
+  positional,
+  starterMissionTitle,
+  taskAssignee,
+  taskRef,
+} = require('./gm');
 
 function showHelp() {
   console.log('');
@@ -31,29 +38,6 @@ function showHelp() {
   console.log('');
 }
 
-function flag(args, name) {
-  const inline = args.find(arg => arg.startsWith(`${name}=`));
-  if (inline) return inline.slice(name.length + 1);
-  const index = args.indexOf(name);
-  if (index >= 0 && args[index + 1] && !args[index + 1].startsWith('--')) {
-    return args[index + 1];
-  }
-  return null;
-}
-
-// This command treats --name=value as flag presence as well as a standalone flag.
-function hasFlagOrValue(args, name) {
-  return hasExactFlag(args, name) || args.some(arg => arg.startsWith(`${name}=`));
-}
-
-function positional(args) {
-  return args.filter((arg, index) => {
-    if (arg.startsWith('--')) return false;
-    if (index > 0 && args[index - 1].startsWith('--')) return false;
-    return true;
-  });
-}
-
 function normalizeOwner(value) {
   return String(value || '').trim().toLowerCase();
 }
@@ -63,21 +47,6 @@ function slugify(value) {
     .replace(/@.*$/, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-}
-
-function taskAssignee(task) {
-  const metadata = task && task.metadata && typeof task.metadata === 'object'
-    ? task.metadata
-    : {};
-  return metadata.assigned_to
-    || metadata.owner
-    || metadata.assignee
-    || task.claimed_by
-    || null;
-}
-
-function taskRef(task) {
-  return task.display_id || task.legacy_ref || String(task.id || '').slice(0, 8);
 }
 
 function clip(value, max = 320) {
@@ -245,10 +214,6 @@ function selectMission(tasks, player) {
   })[0] || null;
 }
 
-function starterMissionTitle() {
-  return 'AgentXP Mode first rep: complete one proof-backed useful mission';
-}
-
 function starterMissionPrompt(player) {
   return [
     `Player ${player}: enter AgentXP Mode in this local workspace.`,
@@ -267,14 +232,6 @@ function proofRecipe() {
     review: 'Accept only after reviewing the proof; weak proof should be revised.',
     solo_review_rule: 'For a solo public smoke, accept only after you inspect the proof. For team missions, use a separate human reviewer.',
   };
-}
-
-function globalSyncCommands(player) {
-  return [
-    'atris login',
-    'atris xp sync --local',
-    'atris xp sync --local --token <owner-provided-token>',
-  ];
 }
 
 function handleSourceLine(state) {

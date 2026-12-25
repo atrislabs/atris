@@ -321,7 +321,6 @@ function countTodoItems(todoText) {
   // Section classification (incl. emoji-decorated headings) lives in lib/todo-sections.
   const rendered = hasRenderedSections(text);
   let section = null;
-  let unchecked = 0;
   let checked = 0;
   let titled = 0;
   let legacyOpen = 0;
@@ -338,7 +337,6 @@ function countTodoItems(todoText) {
     const isUnchecked = /^\s*-\s+\[[ ]\]/.test(line);
     const isChecked = /^\s*-\s+\[[xX]\]/.test(line);
     const isTitled = /^\s*-\s+(?:\[[ xX]\]\s+)?\*\*[^*]+:?\*\*/.test(line);
-    if (isUnchecked) unchecked += 1;
     if (isChecked) checked += 1;
     if (!rendered && (isUnchecked || (isTitled && !isChecked))) legacyOpen += 1;
     if (!isTitled) continue;
@@ -509,7 +507,6 @@ function collectState(root) {
   const mapText = readText(path.join(atrisDir, 'MAP.md'));
   const nowText = readText(path.join(atrisDir, 'now.md'));
   const wikiStatus = readText(path.join(atrisDir, 'wiki', 'STATUS.md'));
-  const status = readText(path.join(atrisDir, 'STATUS.md'));
 
   const stateFiles = stateDirs.flatMap(stateDir => collectStateFileStats(stateDir));
 

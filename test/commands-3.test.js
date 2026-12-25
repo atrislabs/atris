@@ -12,7 +12,7 @@ const {
   normalizePullFilePath,
   collectState,
   canPreviewPush,
-  collectBrainSnapshot,
+  collectWorkspaceSnapshot,
   collectLocalSyncStatus,
   collectWorkspaceWarnings,
   describeWatchFailure,
@@ -432,16 +432,16 @@ test('business sync watch snapshot detects workspace changes and ignores runtime
     fs.writeFileSync(path.join(dir, 'workspace', 'sales', 'notes.md'), 'one\n', 'utf8');
     fs.writeFileSync(path.join(dir, '.atris', 'state', 'ignored.json'), '{}', 'utf8');
 
-    const before = collectBrainSnapshot(dir);
+    const before = collectWorkspaceSnapshot(dir);
     fs.writeFileSync(path.join(dir, '.atris', 'state', 'ignored.json'), '{"x":1}', 'utf8');
-    assert.equal(brainSnapshotsDiffer(before, collectBrainSnapshot(dir)), false);
+    assert.equal(brainSnapshotsDiffer(before, collectWorkspaceSnapshot(dir)), false);
 
     fs.writeFileSync(path.join(dir, 'atris', 'wiki', 'a.md'), 'two longer\n', 'utf8');
-    assert.equal(brainSnapshotsDiffer(before, collectBrainSnapshot(dir)), true);
+    assert.equal(brainSnapshotsDiffer(before, collectWorkspaceSnapshot(dir)), true);
 
-    const afterAtris = collectBrainSnapshot(dir);
+    const afterAtris = collectWorkspaceSnapshot(dir);
     fs.writeFileSync(path.join(dir, 'workspace', 'sales', 'notes.md'), 'two longer\n', 'utf8');
-    assert.equal(brainSnapshotsDiffer(afterAtris, collectBrainSnapshot(dir)), true);
+    assert.equal(brainSnapshotsDiffer(afterAtris, collectWorkspaceSnapshot(dir)), true);
   } finally {
     cleanupTempDir(dir);
   }
@@ -2092,7 +2092,7 @@ test('task command adds, claims, and completes workspace-scoped rows', () => {
     const claim = runCli(['task', 'claim', ref, '--as', 'codex'], { cwd: dir, env });
     assert.equal(claim.status, 0, claim.stderr);
     assert.match(claim.stdout, new RegExp(`claimed ${ref} as codex`));
-    assert.match(claim.stdout, new RegExp(`Next: do the work, commit it, then run: atris task ready ${ref} --verify "<a check that fails`));
+    assert.match(claim.stdout, new RegExp(`Next: do the work, commit it unless this job says not to, then run: atris task ready ${ref} --verify "<a check that fails`));
     assert.doesNotMatch(claim.stdout, /git diff --check|autoland/, 'never suggest a check approval refuses');
 
     const claimed = runCli(['task', 'list', '--status', 'claimed'], { cwd: dir, env });

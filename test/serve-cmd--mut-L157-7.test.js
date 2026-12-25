@@ -14,7 +14,7 @@ test('failed commands preserve the output printed before exiting', async () => {
     const response = await applyOp(home, {
       type: 'bash',
       command: "printf 'partial-output'; exit 7",
-    });
+    }, { allowBash: true });
     assert.strictEqual(response.result.stdout, 'partial-output');
   } finally {
     if (previousHome === undefined) delete process.env.HOME;

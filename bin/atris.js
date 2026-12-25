@@ -154,7 +154,6 @@ const ensureValidCredentials = (opts) => _ensureValidCredentials(apiRequestJson,
 
 // Run update check in background (non-blocking).
 // Skip for machine-readable JSON and help commands to avoid corrupting stdout.
-let updateCheckPromise = null;
 const updateCommand = process.argv[2];
 const updateArgs = process.argv.slice(3);
 const helpRequested = updateCommand === 'help'
@@ -170,7 +169,7 @@ const skipUpdateCheck = Boolean(dryRunRequested || updateCommand === 'upgrade' |
 // sentinel prints its own one-line notice at the end of the run instead.
 // listen is polled by scripts every minute and its stdout is read by them.
 if (!skipUpdateCheck && (!updateCommand || (updateCommand && !['version', 'update', 'mcp', 'recap', '99', 'sentinel', 'login', 'listen'].includes(updateCommand)))) {
-  updateCheckPromise = checkForUpdates()
+  checkForUpdates()
     .then((updateInfo) => {
       if (updateInfo) {
         const packageRoot = path.join(__dirname, '..');
@@ -494,10 +493,6 @@ function printAtrisGoalBanner(workspaceDir = process.cwd(), label = 'Atris goal'
   if (goal.next_command) console.log(`Next: ${goal.next_command}`);
   console.log('');
   return goal;
-}
-
-function showSearchHelp() {
-  require('../commands/search').showSearchHelp();
 }
 
 function consoleCmd() {
@@ -2673,7 +2668,7 @@ if (command === 'guide') {
     .then((code) => exitAfterStdoutDrain(typeof code === 'number' ? code : 0))
     .catch((err) => { console.error(String(err.message || err).replace(/\s+/g, ' ')); process.exit(1); });
 } else if (command === 'spend') {
-  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28, $900 day).
+  // Spend guard: stops an unattended Claude run that could bill, never swaps its model (2026-10-28).
   const code = require('../commands/spend').spendCommand(process.argv.slice(3));
   exitAfterStdoutDrain(typeof code === 'number' ? code : 0);
 } else if (command === 'usage') {

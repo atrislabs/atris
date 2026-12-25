@@ -465,6 +465,10 @@ test('result gate accepts a complete act-on phrase but rejects a dangling on end
   assert.equal(complete.ok, true, complete.reason);
   assert.equal(autoland.explainResult('Shoppers now pay $1.15 instead of $1.14 because prices keep every cent').ok, true);
   assert.equal(autoland.explainResult('Anyone opening this project can now find the invoice code and its tests without searching.').ok, true);
+  // Two real sentences agents wrote and task ready refused.
+  assert.equal(autoland.explainResult('The team can now see where an older small-iPhone customer gets stuck after paying, which helps users get value from Pro and reduces the risk of refunds.').ok, true);
+  assert.equal(autoland.explainResult('Operators can now read where a freelancer gets stuck between the first visit and using a paid plan, which helps users by showing what to fix first.').ok, true);
+  assert.match(autoland.explainResult('Reviewers can now read the landingResult without opening the code.').reason, /"landingResult"/);
   const dangling = autoland.explainResult('Atris now shows its refresh minute, so operators know the current truth and act on.');
   assert.equal(dangling.ok, false);
   assert.match(dangling.reason, /ends mid-thought/);

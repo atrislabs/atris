@@ -1,0 +1,119 @@
+{"say":"who has a birthday coming up","accept":["commands/nexus-birthdays.js"]}
+{"say":"start an overnight shift with a dollar cap","accept":["commands/night.js","lib/night-shift.js"]}
+{"say":"what did the last night shift learn","accept":["commands/morning.js","lib/night-learned.js"]}
+{"say":"schedule social posts","accept":["commands/popshare.js"]}
+{"say":"did my teammate actually see the note I sent them","accept":["commands/tell.js"]}
+{"say":"what tone should the morning and evening messages to the operator have","accept":["atris/policies/day-loop-voice.md"]}
+{"say":"plan for approving a login from your phone","accept":["atris/features/phone-approval-login/idea.md"]}
+{"say":"which team member do I ask for a second opinion before a big migration","accept":["atris/team/architect/MEMBER.md","atris/team/README.md"]}
+{"say":"who keeps the ci fast","accept":["atris/team/ci-keeper/MEMBER.md","atris/team/README.md","atris/loops/ci-speed.md","scripts/ci-speed.js"]}
+{"say":"where do we calculate shipping rates for a parcel","accept":[]}
+{"say":"why is the hotel room availability calendar wrong","accept":[]}
+{"say":"why did my upload to the cloud get blocked for deleting too many files at once","accept":["commands/push.js"]}
+{"say":"how do I answer someone from the same gmail inbox their message came to","accept":["commands/nexus-mail.js"]}
+{"say":"what order should I work my saved list of leads in","accept":["commands/nexus-rank.js"]}
+{"say":"agent email inboxes atrismail","accept":["commands/mail.js"]}
+{"say":"where do we stop unattended jobs from burning money on expensive claude models","accept":["lib/claude-spend-guard.js","commands/spend.js"]}
+{"say":"known attacks in dependencies","accept":["commands/sentinel-powers.js","lib/sentinel-watch.js"]}
+{"say":"onboard someone and make their booking link","accept":["commands/meet.js","commands/avail.js"]}
+{"say":"customer retention risk owner","accept":["atris/team/customer-lead/MEMBER.md","atris/team/README.md"]}
+{"say":"kubernetes ingress controller","accept":[]}
+{"say":"patient appointment reminders","accept":[]}
+{"say":"pulling from the cloud replaced my local edits, how do I keep my version","accept":["commands/pull.js","lib/company-brain-sync.js"]}
+{"say":"find duplicate contacts","accept":["commands/nexus-doubles.js"]}
+{"say":"flip through contacts one card at a time with the keyboard","accept":["commands/nexus-review.js"]}
+{"say":"buy more credits","accept":["commands/topup.js"]}
+{"say":"get back files that were cleaned up and saved in the vault","accept":["commands/restore.js","lib/hygiene-vault.js"]}
+{"say":"refuse a new work copy when the disk is nearly full","accept":["lib/worktree-space.js","commands/worktree.js"]}
+{"say":"rule against emailing raw html to a customer","accept":["atris/policies/outbound-artifact-gate.md","scripts/outbound-artifact-gate.js","lib/outbound-send-gate.js"]}
+{"say":"protect people who disagree with the founder","accept":["atris/policies/genesis.md"]}
+{"say":"why do the phone animation checks fail on busy ci machines","accept":["atris/features/motion-test-flake/findings.md"]}
+{"say":"payroll tax withholding","accept":[]}
+{"say":"import linkedin connections csv","accept":["commands/nexus-import.js"]}
+{"say":"where are my people cards kept so I can read them with no internet","accept":["commands/nexus-local.js"]}
+{"say":"add my own custom field to a person, like check size","accept":["commands/nexus-columns.js"]}
+{"say":"one hour outbound sprint","accept":["commands/nexus-hour.js"]}
+{"say":"send credits to a friend","accept":["commands/pay.js"]}
+{"say":"scan for leaked secrets and personal data before publishing","accept":["commands/security-review.js","lib/security-scan.js"]}
+{"say":"recover blocked missions","accept":["commands/recover.js"]}
+{"say":"new agent wants an account without a human, one call","accept":["commands/signup.js"]}
+{"say":"run shell command on business computer","accept":["commands/terminal.js"]}
+{"say":"make this folder a live computer that accepts file edits from the backend","accept":["commands/serve.js"]}
+{"say":"how often do people have to change files again after an agent landed them","accept":["lib/revision-metric.js","commands/revisions.js"]}
+{"say":"caption rules for videos","accept":["atris/policies/publishing.md"]}
+{"say":"student gradebook export","accept":[]}
+{"say":"apply a security finding fix on its own branch","accept":["commands/sentinel-fix.js","lib/sentinel-fix.js"]}
+{"say":"same button label written three different ways, how do we enforce one term","accept":["commands/strings.js"]}
+{"say":"where is the 25 to 99 score for a teammate worked out","accept":["lib/atris-rating.js","commands/rating.js"]}
+{"say":"warehouse barcode scanner","accept":[]}
+{"say":"where do we resize the kafka partitions","accept":[]}
+{"say":"turn a line of text into a short animated video","accept":["commands/reel.js","lib/reel.js"]}
+{"say":"today's github contributions game","accept":["commands/scoreboard.js"]}
+{"say":"detect ai looking frontend","accept":["commands/slop.js","lib/slop-kinds.js"]}
+{"say":"list what we do not know about a problem","accept":["commands/unknowns.js"]}
+{"say":"when I pull and both sides changed a file, where is the conflict review folder made","accept":["commands/pull.js","lib/company-brain-sync.js"]}
+{"say":"list orders fees and trades","accept":["commands/transactions.js"]}
+{"say":"why does every commit get an atris co-author line added","accept":["commands/sign.js","scripts/prepare-commit-msg"]}
+{"say":"export a signed audit log a reviewer can verify offline","accept":["commands/sentinel-record.js","lib/sentinel-record.js"]}
+{"say":"walk around the town","accept":["commands/town.js","lib/town-view.js","lib/town-door.js"]}
+{"say":"how does the video game handle enemy pathfinding","accept":[]}
+{"say":"which tests import the changed file","accept":["lib/check-imports.js","lib/check-select.js"]}
+{"say":"what did my coding agents do in this folder today","accept":["lib/agent-today.js","commands/recap.js"]}
+{"say":"how does the cli decide a newer version is out and update itself","accept":["utils/update-check.js","commands/update.js","bin/atris.js"]}
+{"say":"how do full test suites take turns so the mac doesn't run out of memory","accept":["lib/heavy-gate.js","commands/heavy.js"]}
+{"say":"two runs of the same campaign at once, what prevents that","accept":["lib/campaign-run-lock.js"]}
+{"say":"files campaign agents must not touch","accept":["lib/campaign-protect.js"]}
+{"say":"detect a verify command that can never fail","accept":["lib/falsifier-probe.js","lib/accept-verify-gate.js","lib/verifier-quality.js"]}
+{"say":"save agent chats with secrets hidden","accept":["lib/chat-history.js","commands/chat-save.js"]}
+{"say":"the pull request was merged on github but the job still says waiting in review","accept":["lib/held-pull-requests.js","lib/held-autosweep.js","lib/merged-review-close.js","lib/checked-merged-done.js","commands/autoland.js"]}
+{"say":"which engines are running right now on this machine","accept":["lib/engine-processes.js","commands/team.js"]}
+{"say":"claude login for sealed builds","accept":["lib/engine-login.js","commands/idea.js"]}
+{"say":"where do we look at slide thumbnails before calling a presentation ready","accept":["lib/deck-review.js","commands/deck.js"]}
+{"say":"launch chrome without a window","accept":["lib/headless-chrome.js"]}
+{"say":"line numbers in the map point to the wrong code, what checks them","accept":["lib/map-refs.js","commands/doc-health.js"]}
+{"say":"why does a job lose its login after a while, where is the access token refreshed","accept":["utils/auth.js"]}
+{"say":"where are http requests to the atris server actually sent and what base url do they use","accept":["utils/api.js"]}
+{"say":"typo in command name suggestion","accept":["lib/known-commands.js","bin/atris.js"]}
+{"say":"speed up cli startup by reusing compiled code","accept":["lib/compile-cache.js"]}
+{"say":"free memory and swap when an engine run ended","accept":["lib/engine-resource.js"]}
+{"say":"how does the fleet choose which engine gets each job","accept":["lib/builder-pick.js","lib/fleet.js","lib/engine-registry.js","lib/router-brain.js"]}
+{"say":"custom slash commands ax","accept":["lib/ax-commands.js"]}
+{"say":"let the team start safe ideas by themselves while I am away","accept":["lib/feed-standing-yes.js","commands/decision-feed.js"]}
+{"say":"member finished its run but never committed its files, who saves the work","accept":["lib/member-save-work.js"]}
+{"say":"thermostat temperature schedule","accept":[]}
+{"say":"how do players respawn after dying in the game level","accept":[]}
+{"say":"why am I told to pass --account when I run this in a scratch folder","accept":["lib/account-bound.js"]}
+{"say":"paid claude usage blocked","accept":["lib/claude-spend-guard.js","commands/spend.js"]}
+{"say":"a crashed flight still shows as running, what cleans up its receipt","accept":["lib/engine-receipt-sweep.js"]}
+{"say":"friendly model name to id","accept":["lib/model-names.js"]}
+{"say":"where do we pick how hard the model should think when nobody set it","accept":["lib/effort-router.js","lib/member-engine.js"]}
+{"say":"stop agents from reading the judge's hidden test data","accept":["lib/campaign-holdout.js","commands/campaign.js"]}
+{"say":"turn judge output into a score between 0 and 1","accept":["lib/campaign-reading.js"]}
+{"say":"export campaign as reinforcement learning rows","accept":["lib/campaign-trace.js","atris/features/campaign/traces.md"]}
+{"say":"what would the check plan have been for the last few commits","accept":["lib/check-replay.js","commands/check.js"]}
+{"say":"markdown to slides","accept":["lib/deck-from-md.js","lib/deck-compose.js","commands/deck.js"]}
+{"say":"clean up and dedupe old lessons offline","accept":["lib/dream-consolidate.js","commands/dream.js"]}
+{"say":"remove leaked password from feed","accept":["lib/feed-scrub.js","commands/decision-feed.js"]}
+{"say":"weekly target landed jobs","accept":["lib/gm-target.js","commands/gm.js"]}
+{"say":"how is a teammate's 25 to 99 rating worked out","accept":["lib/atris-rating.js","lib/gm-season.js","commands/rating.js"]}
+{"say":"park a team member","accept":["lib/member-park.js","commands/member.js"]}
+{"say":"sync memory folder laptop","accept":["lib/memory-folder.js","commands/memory.js","lib/memory-files.js","commands/memory-live.js"]}
+{"say":"where do we pick seats on the concert hall map","accept":[]}
+{"say":"bluetooth headset pairing","accept":[]}
+{"say":"how do we calculate shipping rates for international parcels","accept":[]}
+{"say":"agent signs in with client id and secret","accept":["utils/agent-client.js","commands/agent-client.js"]}
+{"say":"find backend folder","accept":["utils/backend-root.js"]}
+{"say":"how does a campaign's work on my laptop show up on the phone and web","accept":["lib/campaign-sync.js","atris/features/campaign/api.md"]}
+{"say":"does a change that only touches comments still need the tests","accept":["lib/check-comments.js"]}
+{"say":"starter checks.json for a project","accept":["lib/check-init.js","commands/check.js"]}
+{"say":"repeating posts on element","accept":["lib/element-schedules.js","commands/element.js"]}
+{"say":"mission history file keeps growing, where is it shrunk","accept":["lib/mission-ledger-compact.js","commands/mission.js"]}
+{"say":"kubernetes pod autoscaling","accept":[]}
+{"say":"why does the shopping cart lose its discount code at checkout","accept":[]}
+{"say":"where is the hotel room availability calendar computed","accept":[]}
+{"say":"switch between saved login profiles per terminal","accept":["utils/auth.js","commands/auth.js"]}
+{"say":"piped output gets cut off when the program exits","accept":["bin/atris.js"]}
+{"say":"campaign start at set times","accept":["lib/campaign-schedule.js","atris/features/campaign/schedule.md","commands/campaign.js"]}
+{"say":"undo a file edit made by ax","accept":["lib/ax-local-tools.js","ax"]}
+{"say":"patient prescription refill","accept":[]}
+{"say":"podcast episode transcoding","accept":[]}

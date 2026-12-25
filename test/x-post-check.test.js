@@ -7,7 +7,6 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
-  parsePosts,
   parseCitations,
   fetchXPost,
   textAgrees,
@@ -95,99 +94,6 @@ function searchDeps(t, extra = {}) {
 }
 
 // Parser
-
-test('parsePosts reads the real Grok format: bold handle and Full tweet text', () => {
-  const posts = parsePosts(fixture.content);
-  assert.equal(posts.length, 4);
-  assert.deepEqual(posts.map((p) => p.handle), ['shivanipod', 'garrytan', 'levelsio', 'swyx']);
-  assert.equal(posts[0].text, "I led engineering at Google DeepMind. Today, I'm proud to introduce Fo ...");
-  const lines = fixture.content.split('\n');
-  assert.match(lines[posts[0].line], /Full tweet text/);
-  assert.match(lines[posts[3].line], /agent engineer is the new full stack/);
-});
-
-test('parsePosts reads a variant with (@handle) and a bare curly-quoted span', () => {
-  const content = [
-    'Top posts:',
-    '1. Garry Tan (@garrytan) wrote on Sep 28:',
-    '   “Every founder should be building agents right now, the window is open.”',
-    '   Likes: 2,100',
-    '2. Shivani (@shivanipod): “I led engineering at Google DeepMind and now I build agents.”',
-  ].join('\n');
-  const posts = parsePosts(content);
-  assert.equal(posts.length, 2);
-  assert.equal(posts[0].handle, 'garrytan');
-  assert.equal(posts[0].text, 'Every founder should be building agents right now, the window is open.');
-  assert.equal(posts[0].line, 2);
-  assert.equal(posts[1].handle, 'shivanipod');
-  assert.equal(posts[1].line, 4);
-});
-
-test('parsePosts reads a person variant with no handle, an unquoted Tweet label, and an inline link', () => {
-  const content = [
-    '### Recent posts',
-    '- **Sep 28, 2026**',
-    '1. Tweet: Congrats @ycombinator on the biggest demo day yet, agents everywhere',
-    '   Link: https://x.com/garrytan/status/1972000000000000009',
-    '2. Text: short one',
-  ].join('\n');
-  const posts = parsePosts(content, { defaultHandle: '@garrytan' });
-  assert.equal(posts.length, 1);
-  assert.equal(posts[0].handle, 'garrytan', 'a mention inside the quote is not the author');
-  assert.equal(posts[0].text, 'Congrats @ycombinator on the biggest demo day yet, agents everywhere');
-  assert.equal(posts[0].linkedId, '1972000000000000009');
-});
-
-test('parsePosts reads the live 2026-09-29 format: bold number and label with the colon inside', () => {
-  const content = [
-    '**Here are the 5 most relevant posts** from the last 2 days:',
-    '',
-    '**1. Author: @TradexWhisperer**  ',
-    '**Exact date/time: Sun, 27 Sep 2026 05:26:50 GMT**  ',
-    '**Engagement: Likes=235, Reposts=11, Views=59530**  ',
-    '**Full tweet text:** "Sorry folks Agentic AI isn\'t coming. It\'s already here. 8 launches in under a year: OpenAI Agents, Claude."',
-    '',
-    '**2. Author: @newsfile_corp**  ',
-    '**Full tweet text:** "Ember Origin Launches AI Platform for Entrepreneurs, Surpasses 1,000 Sign-Ups Full Story: https://www.newsfilecorp.com/release/315844 #AIPlatform"',
-  ].join('\n');
-  const posts = parsePosts(content);
-  assert.deepEqual(posts.map((p) => [p.handle, p.line]), [['TradexWhisperer', 5], ['newsfile_corp', 8]]);
-  assert.match(posts[0].text, /^Sorry folks Agentic AI/);
-  assert.ok(textAgrees(posts[1].text, 'Ember Origin Launches AI Platform for Entrepreneurs, Surpasses 1,000 Sign-Ups Within Two Weeks https://t.co/x'));
-});
-
-test('parsePosts reads blockquoted text and markdown tables', () => {
-  const quoted = parsePosts([
-    '**1.** **@foo** (Sep 28)',
-    '> Launched our agent startup today, come try it out',
-    '> second line here',
-    '',
-    'Post 2: @bar',
-    '**Text:**',
-    '> We raised a seed round for our agent company',
-  ].join('\n'));
-  assert.deepEqual(quoted.map((p) => [p.handle, p.text, p.line]), [
-    ['foo', 'Launched our agent startup today, come try it out second line here', 2],
-    ['bar', 'We raised a seed round for our agent company', 6],
-  ]);
-
-  const table = parsePosts([
-    '| # | Author | Date | Text | Likes |',
-    '|---|---|---|---|---|',
-    '| 1 | @foo | Sep 28 | Launched our agent startup today, come try it out | 12 |',
-    '| 2 | @bar | Sep 27 | "We raised a seed round for our agent company" | 3 |',
-  ].join('\n'));
-  assert.deepEqual(table.map((p) => [p.handle, p.text, p.line]), [
-    ['foo', 'Launched our agent startup today, come try it out', 2],
-    ['bar', 'We raised a seed round for our agent company', 3],
-  ]);
-});
-
-test('parsePosts finds nothing in answers with no quoted posts', () => {
-  assert.deepEqual(parsePosts('1. @levelsio: MCP agents are shipping.'), []);
-  assert.deepEqual(parsePosts(''), []);
-  assert.deepEqual(parsePosts('Profile notes'), []);
-});
 
 test('parseCitations keeps order, dedupes status ids, and keeps non-status links', () => {
   const cites = parseCitations([

@@ -428,4 +428,5 @@ async function feedbackCommand() {
 module.exports = {
   feedbackCommand,
   triageFeedback,
+  extractFlag,
 };

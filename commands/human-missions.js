@@ -23,6 +23,7 @@ const {
   speakKeepWorkingMinute,
   speakNothingRunning,
 } = require('../lib/first-minute');
+const { hasLiveKeepWorkingRun } = require('./status');
 
 const PACKAGE_PATH = path.join(__dirname, '..', 'package.json');
 const HUMAN_STATES = Object.freeze({
@@ -632,32 +633,6 @@ async function loadCurrentMission(options = {}) {
   }
 }
 
-async function currentMissionCommand(args = [], options = {}) {
-  const asJson = args.includes('--json');
-  if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
-    (options.log || console.log)('Usage: atris mission [--json]');
-    return 0;
-  }
-  try {
-    credentialsOrThrow(options);
-    const mission = await loadCurrentMission(options);
-    const card = missionCard(mission, {}, options.now ? options.now() : Date.now());
-    outputCard(card, asJson, options.log || console.log);
-    return 0;
-  } catch (caught) {
-    if (options.fallbackOnMissing) {
-      const code = speakFirstMinute({
-        root: options.root || process.cwd(),
-        asJson,
-        log: options.log || console.log,
-      });
-      if (options.setProcessExitCode !== false) process.exitCode = code;
-      return code;
-    }
-    return reportError(caught, 'show the current mission', asJson, options);
-  }
-}
-
 async function proofCommand(args = [], options = {}) {
   const asJson = args.includes('--json');
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
@@ -747,15 +722,6 @@ async function approveCommand(args, options = {}) {
     return 0;
   }
   return changeCurrentMission('approve', {}, args, options);
-}
-
-function hasLiveKeepWorkingRun(root = process.cwd()) {
-  try {
-    const { pickLiveLocalMission } = require('./mission');
-    return Boolean(pickLiveLocalMission(root));
-  } catch {
-    return false;
-  }
 }
 
 async function stopCommand(args, options = {}) {
@@ -971,7 +937,6 @@ module.exports = {
   missionProofPayload,
   renderProofCard,
   askCommand,
-  currentMissionCommand,
   proofCommand,
   approveCommand,
   stopCommand,
