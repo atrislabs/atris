@@ -15,11 +15,11 @@ test('brief cleans private identifiers and shows held items', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-'));
   try {
     fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
-    fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [{ status: 'review', title: 'WEB-123 review access', updated_at: new Date().toISOString() }] }));
+    fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [{ status: 'done', title: 'call the pilots', done_at: Date.now() - 1000 }, { status: 'review', title: 'WEB-123 review access', updated_at: new Date().toISOString() }] }));
     const brief = collectShippedBrief(root, { gitLog: [{ sha: 'a'.repeat(40), when: new Date().toISOString(), title: 'CLI-456 update abcdef123 to gpt-5 — token=secretvalue' }] });
     const text = renderShippedBrief(brief);
     assert.doesNotMatch(text, /CLI-456|WEB-123|abcdef123|—|secretvalue/);
-    assert.match(text, /to gpt-5.*redacted/); assert.equal(brief.held.length, 1);
+    assert.match(text, /to gpt-5.*redacted[^]*call the pilots/); assert.equal(brief.held.length, 1);
     assert.match(renderHtml(), /Just Shipped/); assert.match(renderHtml(), /\/api\/undo/);
     assert.ok(stateSnapshot(root).shipped); assert.equal(suggestionCommand({ kind: 'shipped' }, 1), 'atris element shipped');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
