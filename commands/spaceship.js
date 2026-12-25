@@ -21,7 +21,7 @@
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { hasYesFlag, argsWantHelp, wantsJson } = require('../lib/noninteractive');
+const { hasYesFlag, argsWantHelp, wantsJson, yesCommand } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
 const { personName } = require('../lib/first-minute');
@@ -70,17 +70,10 @@ function canEmail(args = []) {
     && Boolean(process.env.SPACESHIP_EMAIL_CMD || resolveBackendRoot(spaceshipTargetRoot(args)));
 }
 
-function shellWord(value) {
-  return /^[\w./:=@-]+$/.test(value) ? value : `'${value.replace(/'/g, "'\\''")}'`;
-}
-
 function planLines(args = []) {
   const list = Array.isArray(args) ? args.map(String) : [];
   const hours = spokenHours(readFlagValue(list, '--hours') || '4');
-  // Keep the flags the person typed, so the next line starts the run they asked for.
-  const flags = list.filter((arg, i) => arg.startsWith('-')
-    || (i > 0 && list[i - 1].startsWith('--') && list[i - 1] !== '--no-email'));
-  const next = `next: ${['atris spaceship', ...flags.map(shellWord), '--yes'].join(' ')}`;
+  const next = `next: ${yesCommand('spaceship', list)}`;
   return [
     `${greet(personName())}I can keep working here for ${hours}.`,
     '',

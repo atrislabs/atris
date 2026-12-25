@@ -180,6 +180,7 @@ test('autopilot inviteLines talks keep-working English', () => {
     const text = inviteLines().join('\n');
     assert.match(text, /hey keshav, I can keep working until you stop\./);
     assert.match(text, /^next: atris autopilot --yes$/m);
+    assert.match(inviteLines(['--hours', '2']).join('\n'), /keep working for 120 minutes\.\n\nnext: atris autopilot --hours 2 --yes$/);
     assert.equal(spokenLineCount(text), 2);
     assert.doesNotMatch(text, /Usage: atris autopilot|always-on|runtime|tick/i);
   } finally {
