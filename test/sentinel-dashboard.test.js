@@ -134,3 +134,24 @@ test('the rows say what was checked, what was not, and for which folder', async 
   assert.deepStrictEqual([one.note, one.gaps, two.checked_at], ['Nothing to fix in the 1 of 50 files it could read.', true, '2026-01-02T03:04:05.000Z']);
   assert.deepStrictEqual(one.parts.map((a) => [a.result, a.say]), [['1 worth a look', 'Read 1 of 50 files. Not read: 49 7z and rar files.'], ['Not checked', 'Could not reach the public list.']]);
 });
+
+test('one harmful file is one thing to do, whoever warned about it', async (t) => {
+  const s = await setup(t, { 'invoice.pdf': PROGRAM, 'wifi.txt': 'password: Tr0ub4dor-Kestrel\n' });
+  const p = path.join(s.homeDir, '.atris', 'sentinel', 'health', `${s.project.id}.json`);
+  const h = JSON.parse(fs.readFileSync(p));
+  const say = (id, rule, level, file, title, why, more) => ({ id, rule, level, file, title, why, fix: '', todo: '', detail: '', line: 0, ...more });
+  h.findings.unshift(say('f-1', 'lookalike-site', 'danger', 'invoice.pdf', 'A web address uses look-alike letters', 'z', { detail: 'it says "a"' }), say('n-1', 'network:file', 'danger', 'invoice.pdf', 'Ana warned about this file', 'x'), say('i-1', 'ai:trick', 'look', 'invoice.pdf', 'This document looks like a trick', 'Qwen: Pay now.'),
+    say('n-2', 'network:site', 'look', 'wifi.txt', 'Ana warned about a site', 'y'), say('f-2', 'program-in-disguise', 'danger', 'invoice.pdf', 'A program', 'w', { inside: 'other.exe' }), say('f-3', 'password', 'danger', 'invoice.pdf', 'A password', 'v'));
+  fs.writeFileSync(p, JSON.stringify(h));
+  const st = page.state(s.deps);
+  assert.strictEqual(page.headline(st), '4 things need you, 1 is worth a look.');
+  const { todo } = page.pageData(st);
+  const [row] = todo.filter((r) => r.also.length);
+  assert.deepStrictEqual(todo.map((r) => r.title).sort(), ['A password', 'A password is written in a file', 'A program', 'A program is dressed up as a document', 'Ana warned about a site'], 'a password and another file in the same zip are other problems');
+  assert.deepStrictEqual([row.title, row.also], ['A program is dressed up as a document', ['A web address uses look-alike letters: it says "a".', 'Ana warned about this file.', 'Qwen: Pay now.']]);
+  assert.match(row.ask, /^Also: "A web address uses look-alike letters: it says 'a'\."$/m);
+  // The person judged the whole row.
+  assert.deepStrictEqual((await s.post('fine', { finding: row.id, fine: true })).todo.map((r) => r.title), ['A program', 'A password', 'A password is written in a file', 'Ana warned about a site']);
+  const back = (await s.post('fine', { finding: row.id, fine: false })).todo;
+  assert.deepStrictEqual([back.length, back.find((r) => r.id === row.id).also], [5, []], 'undo brings back that one');
+});

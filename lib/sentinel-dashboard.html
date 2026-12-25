@@ -228,15 +228,17 @@ async function get(what, body) {
   } catch { tell('The dashboard was closed. Open it again to use the buttons.'); return false; }
 }
 async function copy(text, say) {
+  let done = true;
   try { await navigator.clipboard.writeText(text); } catch {
     const t = el('textarea', { class: 'gone' });
     t.value = text;
     document.body.append(t);
     t.select();
-    document.execCommand('copy');
+    done = document.execCommand('copy');
     t.remove();
   }
-  tell(say);
+  tell(done ? say : 'This browser does not let a page copy. Open the dashboard in another one.');
+  return done;
 }
 const button = (k, text, on, kind = '') => el('button', { class: `btn ${kind}`, type: 'button', 'data-k': k, on, text });
 
@@ -279,7 +281,7 @@ const WORDS = { needs: 'Needs you', good: 'Looks good', part: 'Partly checked', 
 function todoRow(f, many) {
   const at = f.line ? `, line ${f.line}` : '';
   const ids = { id: f.project, finding: f.id };
-  const help = (e) => { const b = e.currentTarget; copy(f.ask, 'Copied. Paste it into any AI you use.').then(() => act(b, 'asked', ids)); };
+  const help = (e) => { const b = e.currentTarget; copy(f.ask, 'Copied. Paste it into any AI you use.').then((done) => done && act(b, 'asked', ids)); };
   return {
     k: `${f.project} ${f.id}`,
     name: f.title,
@@ -292,7 +294,7 @@ function todoRow(f, many) {
     ].filter(Boolean),
     inside: () => el('div', null,
       el('div', { class: 'facts' },
-        f.why && el('div', null, el('h3', { text: 'Why it matters' }), el('p', { text: f.why })),
+        f.why && el('div', null, el('h3', { text: 'Why it matters' }), ...[f.why, ...f.also].map((text) => el('p', { text }))),
         f.fix && el('div', null, el('h3', { text: 'What to do' }), el('p', { text: f.fix })),
         el('div', null, el('h3', { text: 'Where it is' }), el('p', { text: `${f.place ? `${f.place}${at}, in` : 'In'} the folder ${f.folder}` })),
         f.detail && el('div', null, el('h3', { text: 'What Sentinel saw' }), el('p', { text: sentence(f.detail) }))),
