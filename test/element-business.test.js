@@ -106,7 +106,7 @@ test('watch reads again hourly and proposes once per business day', async t => {
   x.deps.waitForBusinessCheck = ms => {
     assert.equal(ms, 3600000);
     waits++;
-    if (waits === 2) x.story.day = '2026-12-26';
+    if (waits === 2) { x.story.day = '2026-12-26'; x.story.moves[0].title = 'Review new customers'; }
     return waits < 3;
   };
   const code = await element.run(['business', '--watch', '--propose', 'scout', '--json'],
@@ -141,4 +141,74 @@ test('a watch stops when a team name starts referring to another business', asyn
   assert.notEqual(code, 0);
   assert.match(reports[1].message, /changed/);
   assert.ok(!x.calls.includes('/business/another/story'));
+});
+
+test('a new day does not duplicate unfinished work and a changed priority stays separate', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const first = (await x.run(args)).proposal;
+  x.story.moves[0].title = 'Compare reviews';
+  const second = (await x.run(args)).proposal;
+  assert.equal(second.changed, true);
+  assert.equal(second.id, first.id);
+  x.story.day = '2026-12-26';
+  x.story.moves[0].title = 'Review local listings';
+  const carried = (await x.run(args)).proposal;
+  assert.equal(carried.id, first.id);
+  assert.equal(carried.changed, false);
+});
+
+test('watch recovers from an outage and stops on a refused session', async t => {
+  const x = setup(t);
+  const delays = [];
+  const reports = [];
+  const original = x.deps.apiRequestJson;
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = ms => { delays.push(ms); return delays.length < 4; };
+  x.deps.apiRequestJson = async (...args) => delays.length === 2 ? original(...args)
+    : { ok: false, status: delays.length < 2 ? 503 : 401 };
+  assert.notEqual(await element.run(['business', '--watch', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps }), 0);
+  assert.deepEqual(delays, [60000, 120000, 3600000]);
+  assert.equal(reports[2].business.id, 'biz1');
+  assert.equal(reports[3].status, 401);
+});
+
+test('a member report reaches the business brief without claiming verification', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  await feed.runEntry(x.root, answer.outcome.run_id, {
+    ...x.deps,
+    spawnSync: () => {
+      require('../lib/feed-team').emit(x.root, { as: 'scout', type: 'result', card: proposal.id,
+        proof: 'Compared the three local profiles.', text: 'Three profiles reviewed', env: x.env });
+      return { status: 0 };
+    },
+  });
+  const updated = (await x.run(args)).proposal;
+  assert.equal(updated.id, proposal.id);
+  assert.equal(updated.result.verified, false);
+  assert.match(updated.result.summary, /profiles/i);
+  assert.equal(x.spawned.length, 1);
+});
+
+test('watch waits through an empty plan and proposes when work arrives', async t => {
+  const x = setup(t);
+  const moves = x.story.moves;
+  x.story.moves = [];
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = ms => {
+    assert.equal(ms, 3600000);
+    x.story.moves = moves;
+    return reports.length < 2;
+  };
+  assert.equal(await element.run(['business', '--watch', '--propose', 'scout', '--json'],
+    { cwd: x.root, env: x.env, deps: x.deps }), 0);
+  assert.equal(reports[0].idle, true);
+  assert.equal(reports[0].proposal, undefined);
+  assert.equal(reports[1].proposal.created, true);
+  assert.equal(x.spawned.length, 0);
 });

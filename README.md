@@ -186,13 +186,15 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. Joining a network does not give anyone permission to run commands on the computer.
 
-In the linked business folder, choose a member from `atris element members`. For example, if you have a member named scout, run:
+In the linked business folder, run `atris element inspect` and select **Read business brief**. Pick an available teammate and select **Create proposal**. Review the card under **Needs you** before approving it. Follow progress under **Working**. When a result needs review, check its evidence under **Needs you** before accepting it. A reported result can lack passing checks.
+
+For hourly checks, choose a member from `atris element members`. For example, if you have a member named scout, run:
 
 ```sh
 atris element business --propose scout --watch
 ```
 
-Leave that process running on an always-on computer. It reads the plan now and hourly, with one local draft proposal per business day. Stop with Ctrl+C. Omit `--watch` for one pass. The proposal asks for private work only. No network or group membership changes automatically.
+Leave that process running on an always-on computer. It reads the plan now and hourly, with at most one new local draft proposal per business day. It carries unfinished work forward, waits through empty plans and retries temporary outages. If access is refused or the business changes, the watch stops. Stop with Ctrl+C. Omit `--watch` for one pass. The proposal asks for private work only. No network or group membership changes automatically.
 
 Review the actual proposal. Use the printed `atris element approve <card> --seen <stamp>` to approve exactly what you saw. Bare `atris element approve` chooses the next waiting local decision, which could be a different card. Check `atris element --filter working` for progress and `atris element --filter done` for results. Approval can queue work or leave protected work on hold.
 

@@ -81,3 +81,91 @@ test('element inspect answers only requests addressed to this computer', async (
   assert.equal(await status(`other.example:${srv.port}`), 403);
   assert.equal(await status(`localhost:${srv.port}`), 200);
 });
+
+test('inspect scopes reads to the linked team and requires a current brief for proposals', async t => {
+  const ctx = project(t);
+  const paths = [];
+  let why = 'Check opening hours';
+  const deps = {
+    token: 'local-test-token', findBusiness: () => ({ businessId: 'pine' }),
+    apiRequestJson: async (path, options) => {
+      assert.equal(options.method, 'GET');
+      paths.push(path);
+      return { ok: true, data: path === '/computers' ? {
+        computers: [{ id: 'pine', name: 'Pine', kind: 'team', networks: [] }],
+      } : { purpose: 'List local businesses', day: '2026-12-25', moves: [{ title: 'Review listings', why }] } };
+    },
+  };
+  const srv = await inspect.startInspector(ctx.root, { port: 0, env: ctx.env, deps });
+  t.after(() => srv.close());
+  const read = origin => fetch(srv.url + '/api/brief', {
+    method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ team: 'another', propose: 'scout' }),
+  });
+  assert.equal((await read('http://127.0.0.1:1')).status, 403);
+  const brief = await (await read(srv.url)).json();
+  assert.equal(brief.business.id, 'pine');
+  assert.equal(brief.proposal, undefined);
+  assert.deepEqual(paths, ['/computers', '/business/pine/story']);
+  assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
+  const propose = (plan_key, member = 'scout') => fetch(srv.url + '/api/propose', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan_key, member }),
+  });
+  assert.equal((await propose(brief.plan_key, 'unknown')).status, 400);
+  why = 'Check addresses';
+  assert.equal((await propose(brief.plan_key)).status, 409);
+  assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
+  const fresh = await (await read(srv.url)).json();
+  const first = await (await propose(fresh.plan_key)).json();
+  assert.equal(first.proposal.created, true);
+  const repeat = await (await propose(fresh.plan_key)).json();
+  assert.equal(repeat.proposal.created, false);
+  assert.equal(repeat.proposal.id, first.proposal.id);
+  assert.equal(ctx.spawned.length, 0);
+});
+
+test('inspect requires a current approval, shows live work and separates review from completion', async t => {
+  const ctx = project(t);
+  const { root, env, deps } = ctx;
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Compare the practice listings', env });
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const cards = async filter => (await (await fetch(srv.url + '/api/state?filter=' + filter)).json()).cards;
+  const approve = (id, key) => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'yes', card_id: id, review_key: key }),
+  });
+  const [pending] = await cards('needs_decision');
+  assert.equal((await approve(card.id)).status, 409);
+  assert.equal((await approve(card.id, 'outdated')).status, 409);
+  assert.equal(ctx.spawned.length, 0);
+  const started = await (await approve(card.id, pending.review_key)).json();
+  assert.equal(started.outcome.started, true);
+  assert.equal((await approve(card.id, pending.review_key)).status, 409);
+  assert.equal(ctx.spawned.length, 1);
+  assert.equal((await cards('working'))[0].id, card.id);
+  await feed.runEntry(root, started.outcome.run_id, {
+    ...deps, spawnSync: () => {
+      require('../lib/feed-team').emit(root, { as: 'scout', type: 'result', env, card: card.id,
+        text: 'Three listings checked.', proof: 'Compared them with the practice websites.' });
+      return { status: 0 };
+    },
+  });
+  assert.deepEqual(await cards('done'), []);
+  const [review] = await cards('needs_decision');
+  assert.equal(review.result_of, card.id);
+  assert.equal(review.proof.status, 'unverified');
+  deps.accept = () => ({ ok: false, message: 'more evidence needed' });
+  assert.equal((await approve(review.id, review.review_key)).status, 409);
+  assert.deepEqual(await cards('done'), []);
+  // Simulate the owner accepting the review in this disposable team.
+  deps.accept = (_, id, actor) => ({
+    ok: require('../lib/task-db').acceptTask(ctx.db, { id, actor, proof: 'Checked all three listings.' }).updated,
+  });
+  const [current] = await cards('needs_decision');
+  assert.equal((await (await approve(current.id, current.review_key)).json()).outcome.accepted, true);
+  const done = await cards('done');
+  assert.equal(done.length, 1);
+  assert.equal(done[0].kind, 'result');
+  assert.equal(done[0].proof.status, 'unverified');
+});
