@@ -283,6 +283,14 @@ test('gone and fixed are said only for a file that was read or is not there any 
   assert.deepStrictEqual(signed(), ['high open', 'low open', 'high open', 'high fixed']);
 });
 
+test('a key that two checks find in the file of an AI helper is one problem', async (t) => {
+  const key = ['gh', 'p_', 'Zq8Lm3Vt7Rk2Wx9Pn4Hc6Jb1Fd5Gs0Ya3Ue8Io'].join('');
+  const s = setup(t, { 'CLAUDE.md': `use ${key} for github\nor ${key}\n`, 'notes.txt': `mine is ${key}\n` });
+  await s.run('protect', s.dir);
+  const rows = page.state(s.deps).projects[0].fix_now;
+  assert.deepStrictEqual(rows.map((f) => [f.file, f.line, f.ids.length, f.also, f.by]).sort(), [['CLAUDE.md', 1, 3, ['Line 2.'], ['agents', 'files']], ['notes.txt', 1, 1, [], []]]);
+});
+
 test('settings of an AI helper that could not be read are never gone', async (t) => {
   const s = setup(t, { 'CLAUDE.md': 'be kind\n' });
   const file = '.claude/settings.json';

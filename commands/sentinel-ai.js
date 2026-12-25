@@ -27,6 +27,7 @@ const HELP = `
     atris sentinel ai remove <name>           stop using it
 
   every AI takes an exam first. one that does no better than guessing is turned away.
+  the exam is public. it shows how well an AI reads, not that its maker is honest.
   if words would leave this computer, Sentinel says what and to whom, and waits for your yes.
 `;
 
