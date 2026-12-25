@@ -60,6 +60,7 @@
     "atris/team/_template/MEMBER.md",
     "atris/team/_template/SOUL.md",
     "atris/features/_templates/",
+    "atris/sentinel-bench/messages.jsonl.br",
     "atris/experiments/README.md",
     "atris/experiments/validate.py",
     "atris/experiments/benchmark_validate.py",

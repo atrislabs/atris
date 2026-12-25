@@ -138,7 +138,7 @@ test('a folder is never called better than what was checked', async (t) => {
   assert.deepStrictEqual([worst.word, worst.checked_at, part.word, part.note], ['3 to fix', '2026-01-02T03:04:05.000Z', 'Not fully checked', 'Nothing to fix in the 1 of 50 files it could read.']);
   assert.deepStrictEqual(part.review.map((a) => [a.name, a.value, a.note]), [['Files', '1 worth a look', 'Read 1 of 50 files. Not read: 49 7z and rar files.'], ['Add-ons', 'Not checked', 'Could not reach the public list.']]);
   assert.strictEqual(d.sees, 'Your files stay on this computer.');
-  const wide = page.pageData({ ...st, network: { members: [] }, ai: { helpers: [{ name: 'Far', where: 'far.example', passed: true, say: '' }] } });
+  const wide = page.pageData({ ...st, network: { members: [] }, ai: { helpers: [{ name: 'Far', where: 'far.example', passed: true, say: '' }], counts: true } });
   assert.match(wide.sees, /^Your network sees how many problems/, 'no promise that an AI on another computer breaks');
 });
 
