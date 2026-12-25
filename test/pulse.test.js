@@ -491,24 +491,15 @@ test('buildTickScript requires root, stateHome, and deadlineEpoch', () => {
   assert.throws(() => pulse.buildTickScript({ root: '/r', stateHome: '/s' }), /deadlineEpoch is required/);
 });
 
-test('buildCrontabLine produces a marked, scheduled line', () => {
-  const line = pulse.buildCrontabLine({ cron: '11,40 * * * *', scriptPath: '/x/tick.sh' });
-  assert.equal(line, '11,40 * * * * /x/tick.sh # ATRIS_PULSE_SELF_IMPROVE');
-});
-
-test('buildCrontabLine accepts human cadence shorthands', () => {
+test('normalizeCronCadence accepts human cadence shorthands', () => {
   assert.equal(pulse.normalizeCronCadence('13m'), '*/13 * * * *');
   assert.equal(pulse.normalizeCronCadence('2h'), '23 */2 * * *');
   assert.equal(pulse.normalizeCronCadence('hourly'), pulse.DEFAULT_CADENCE_CRON);
-  assert.equal(
-    pulse.buildCrontabLine({ cron: '13m', scriptPath: '/x/tick.sh' }),
-    '*/13 * * * * /x/tick.sh # ATRIS_PULSE_SELF_IMPROVE',
-  );
 });
 
-test('buildCrontabLine rejects invalid human cadence shorthands', () => {
+test('normalizeCronCadence rejects invalid human cadence shorthands', () => {
   assert.throws(() => pulse.normalizeCronCadence('90m'), /minute cadence/);
-  assert.throws(() => pulse.buildCrontabLine({ cron: 'soon', scriptPath: '/x/tick.sh' }), /invalid cadence/);
+  assert.throws(() => pulse.normalizeCronCadence('soon'), /invalid cadence/);
 });
 
 test('normalizeExpiryDuration accepts hours for short overnight runs', () => {
@@ -529,10 +520,6 @@ test('normalizeExpiryDuration accepts hours for short overnight runs', () => {
 test('normalizeExpiryDuration rejects invalid expiry values', () => {
   assert.throws(() => pulse.normalizeExpiryDuration({ hours: '0' }), /invalid hours/);
   assert.throws(() => pulse.normalizeExpiryDuration({ days: 'soon' }), /invalid days/);
-});
-
-test('buildCrontabLine requires a scriptPath', () => {
-  assert.throws(() => pulse.buildCrontabLine({}), /scriptPath is required/);
 });
 
 test('buildLaunchAgentPlist maps pulse cadences and configures launchd logging', () => {

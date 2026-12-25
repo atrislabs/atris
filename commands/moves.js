@@ -39,13 +39,6 @@ function renderMoves(moves) {
   return lines.join('\n');
 }
 
-function parseIndexes(value) {
-  return String(value || '')
-    .split(/[\s,]+/)
-    .map((s) => parseInt(s, 10))
-    .filter((n) => Number.isInteger(n) && n >= 1);
-}
-
 // Resolve --approve/--kill tokens to move objects. A token is either a stable
 // move id (m_...) or a 1-based position. The id is preferred because the list
 // can re-rank between viewing and acting, so a bare index can hit a different
@@ -153,4 +146,4 @@ async function movesCommand(args = [], root = process.cwd()) {
   return 0;
 }
 
-module.exports = { movesCommand, renderMoves, currentMoves, parseIndexes, resolveSelection };
+module.exports = { movesCommand, renderMoves, currentMoves, resolveSelection };

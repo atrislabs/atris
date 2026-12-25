@@ -9,12 +9,10 @@ const {
   countJournalCompletedReceipts,
   countOpenTodoItems,
   countOpenWorkItems,
-  countTaskReceiptsToday,
   compactCommitSubject,
   compactMissionCommand,
   ensureNowFile,
   formatLocalDate,
-  formatLocalTimestamp,
   nowAtris,
   refreshNowFile,
   renderDefaultNow,
@@ -365,7 +363,6 @@ test('renderDefaultNow counts today task receipts from task state', () => {
       '',
     ].join('\n'), 'utf8');
 
-    assert.equal(countTaskReceiptsToday(dir, today), 2);
     assert.match(renderDefaultNow(dir), /Completed receipts today: 2/);
   } finally {
     cleanup(dir);
@@ -428,7 +425,6 @@ test('While You Were Away shows every receipt behind the count, including accept
 
     // The count and the readable list must agree. A duplicate Career XP row
     // must not erase the richer landed result from the task episode.
-    assert.equal(countTaskReceiptsToday(dir, today), 2);
     assert.equal(receiptLineCount, 2);
     assert.match(content, /Completed receipts today: 2/);
     assert.match(content, /Operators can now read complete mission receipt lines in Atris now, preventing ellipsis and adjective fragments from making the overnight recap ambiguous\. - independently checked/);

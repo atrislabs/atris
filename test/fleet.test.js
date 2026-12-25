@@ -983,7 +983,6 @@ test('headTail keeps MODULE_NOT_FOUND head with a stack tail', () => {
   assert.ok(clipped.includes(' … '));
   assert.ok(clipped.length < text.length);
   assert.equal(fleet.headTail('short'), 'short');
-  assert.equal(fleet.clipHeadTail(text, { head: 400, tail: 500 }), clipped);
 });
 
 test('runFleetFlight ship failure receipt keeps the failing module at the head', async () => {

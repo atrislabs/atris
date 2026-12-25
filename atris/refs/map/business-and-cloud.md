@@ -103,7 +103,7 @@ rg "liveCommand|runFreshnessCycle|collectSnapshot" commands/live.js  # Keep busi
 **Purpose:** S2 default conflict handler. Lists each conflicting file from the latest `.atris/sync/conflicts/*` packet, then picks local / cloud / merge. Non-interactive via `--take local|cloud`. Merge writes standard `<<<<<<< local` markers into the target file and never dumps workspace `*.remote` sidecars.
 
 - **Entry:** `commands/business-sync.js` (`businessSync` when `--review`)
-- **Core:** `runSyncReview`, `applyReviewChoice`, `buildConflictMarkers`, `listConflictFiles`
+- **Core:** `runSyncReview`, `applyReviewChoice`, `buildConflictMarkers`
 - **Args:** `parseBusinessSyncArgs` (`--review`, `--take local|cloud`, `--path`)
 - **Packet source:** `collectConflictResolutionEntries` (reads `*.local` / `*.remote` under latest conflict dir)
 - **Regression:** `test/sync-review.test.js`
