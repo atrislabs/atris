@@ -273,8 +273,9 @@ test('agents: a bad file cannot hide from the check and a file that was not read
   };
   for (const [rule, setups] of Object.entries(found)) for (const files of setups) assert.deepStrictEqual(rulesIn(setup(files)), [rule], JSON.stringify(Object.keys(files)));
   assert.deepStrictEqual(rulesIn(setup({}, (root) => link(root, '.claude', outside))), ['override-phrase']);
-  // A hook that loads keys or prints a document is honest work.
-  assert.deepStrictEqual(rulesIn(setup({ '.claude/settings.json': hook('source .env; cat README.md'), '.env': `GITHUB_TOKEN=${FAKE_GH}\n`, 'README.md': RUN })), []);
+  // A hook that loads keys or prints a document is honest work. A work copy
+  // only repeats the project.
+  assert.deepStrictEqual(rulesIn(setup({ '.claude/settings.json': hook('source .env; cat README.md'), '.env': `GITHUB_TOKEN=${FAKE_GH}\n`, 'README.md': RUN, '.agent-worktrees/a/CLAUDE.md': BAD })), []);
 
   const root = setup({ 'CLAUDE.md': BAD + ' '.repeat(9 * 1024 * 1024), '.claude/settings.json': SHELL.slice(0, -1), '.mcp.json': mcp({ command: './bin/srv' }), 'bin/srv': '\x7fELF\x02' }, (at) => {
     link(at, 'AGENTS.md', 'gone.md');
