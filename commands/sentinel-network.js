@@ -32,8 +32,9 @@ const HELP = `
                                                          computer, for anyone
     atris sentinel network leave                         leave and forget it all
 
-  the others see how many of your folders need something, and warnings about
-  harmful files. never a file name, a folder name or anything inside a file.
+  the others see how many of your folders need something, the fingerprints of
+  harmful files and the names of harmful sites. never a file name, a folder
+  name or anything else from inside a file.
   add --json for a program or an AI.
 `;
 const VERIFY = `
@@ -55,7 +56,7 @@ function parse(argv) {
   return o;
 }
 
-const quoted = (name) => (/^[\w.-]+$/.test(name) ? name : `"${name.replace(/["\\$`]/g, '')}"`);
+const SHOWN = 20; // warnings in the terminal. all of them are in the dashboard
 
 function render(st, now = new Date()) {
   const L = ['', `  your network: ${one(st.members.length + 1, 'Sentinel')} in ${st.folder}`, ''];
@@ -63,15 +64,16 @@ function render(st, now = new Date()) {
   L.push(`    you told the others about ${one(st.me.warned, 'harmful thing')}.`, `    your key: ${st.me.id ? net.group(st.me.id) : 'none'}`, '');
   for (const m of st.members) {
     L.push(`  ${m.name}`, `    ${m.say}`);
-    if (m.confirmed) { if (m.seen_at && m.state !== 'silent') L.push(`    last checked in ${net.when(m.seen_at, now)}.`); } else L.push(`    call them. read them this number, and ask for theirs: ${m.safety}`, `    then type what they read: atris sentinel network trust ${quoted(m.name)}`);
+    if (m.confirmed) { if (m.seen_at && m.state !== 'silent') L.push(`    last checked in ${net.when(m.seen_at, now)}.`); } else L.push(`    call them. read them this number, and ask for theirs: ${m.safety}`, `    then type what they read: atris sentinel network trust ${m.id.slice(0, 12)}`);
     L.push('');
   }
   if (!st.members.length) L.push('  nobody else is here yet. on another computer: atris sentinel network join <the same folder>', '');
   if (st.warnings.length) L.push('  warnings from others:');
-  for (const w of st.warnings) {
+  for (const w of st.warnings.slice(0, SHOWN)) {
     L.push(`    ${net.when(w.at, now)}, ${w.from}: ${w.say}`);
-    if (w.confirmed && !w.withdrawn) L.push(`      ${w.here === null ? 'this computer looks for it at its next check.' : w.here.length ? `it is on this computer too: ${w.here.map((h) => cleanName(`${h.file} in ${h.project}`)).join(', ')}` : 'it is not in the folders Sentinel looks after here.'}`);
+    if (!w.withdrawn) L.push(`      ${w.here === null ? 'this computer looks for it at its next check.' : w.here.length ? `it is on this computer too: ${w.here.map((h) => cleanName(`${h.file} in ${h.project}`)).join(', ')}` : w.part ? 'it was not found here, but not every file could be opened and compared.' : 'it is not in the folders Sentinel looks after here.'}`);
   }
+  if (st.warnings.length > SHOWN) L.push(`    and ${st.warnings.length - SHOWN} older ones. all of them: atris sentinel dashboard`);
   if (st.warnings.length) L.push('');
   if (st.problems.length) L.push('  look at this:', ...st.problems.map((p) => `    ${p}`), '');
   const loose = st.members.filter((m) => m.second === 'unchecked').map((m) => m.name);

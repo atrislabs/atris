@@ -183,7 +183,11 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       try { keep(r, await health.checkProject(p, deps, { onFile, second: false })); } catch (e) { keep(r, null); console.error(`  the check of ${p.name} could not be saved: ${health.reason(e)}`); }
     }
     // Swap warnings with the people this computer is in touch with, if any.
-    try { const net = health.optional('sentinel-net', deps); if (net) await net.sync(deps); } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
+    try {
+      const net = health.optional('sentinel-net', deps);
+      const st = net && await net.sync(deps);
+      for (const p of (st && st.problems) || []) console.error(`  your network: ${p}`);
+    } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
   } finally { held.free(); }
   // One AI round at a time, and it never keeps the rules of another one waiting.
   const reading = lock('ai.lock', deps);

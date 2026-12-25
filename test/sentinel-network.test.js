@@ -63,7 +63,7 @@ test('what one member finds the others look for, with who said it and never what
   // Somebody who was not confirmed is listed, and nothing is looked for.
   const mail = seenOf({ 'mail/pack.zip': { sha: print('zip'), inner: [print('x'), BAD] }, 'notes.txt': { sha: print('notes') } });
   assert.strictEqual((await dad.check([], mail)).r.area.state, 'unchecked');
-  assert.deepStrictEqual(net.netState(dad.deps).warnings.map((x) => [x.from, x.here]), [['someone you have not confirmed', null]]);
+  assert.deepStrictEqual([net.netState(dad.deps).warnings, net.netState(dad.deps).members.map((m) => m.state)], [[], ['unconfirmed', 'unconfirmed']]);
   // The number is compared, never waved through.
   assert.strictEqual((await dad.network('trust', 'Sam', '--number', '11111 22222 33333 44444 55555 66666')).code, 1);
   assert.ok(!net.netState(dad.deps).members.some((m) => m.confirmed));
@@ -82,7 +82,7 @@ test('what one member finds the others look for, with who said it and never what
   assert.deepStrictEqual(net.netState(dad.deps).warnings.map((x) => [x.from, x.here]), [['Sam', [{ project: 'papers', file: 'mail/pack.zip' }]]]);
   const same = seenOf({ 'scan.pdf': { sha: BAD } });
   assert.strictEqual(net.checkWarned({}, same, [{ ...HARM, file: 'scan.pdf' }], dad.deps).findings[0].level, 'danger', 'the rules here flag it too');
-  assert.strictEqual(net.checkWarned({}, same, [{ ...HARM, file: 'scan.pdf', rule: 'password' }], dad.deps).findings[0].level, 'look', 'a password in it says nothing about the warning');
+  for (const other of [{ rule: 'password' }, { level: 'look' }]) assert.strictEqual(net.checkWarned({}, same, [{ ...HARM, file: 'scan.pdf', ...other }], dad.deps).findings[0].level, 'look', 'the rules here do not call it harmful');
   await till.check([{ ...HARM, file: 'till.pdf' }]);
   await dad.sync();
   await w.believe(dad, till);
@@ -90,18 +90,38 @@ test('what one member finds the others look for, with who said it and never what
   assert.deepStrictEqual([both.level, both.title], ['danger', 'Sam and Shop till warned about this file']);
   const copies = net.checkWarned({}, seenOf(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`${i}.pdf`, { sha: BAD }]))), [], dad.deps).findings;
   assert.deepStrictEqual(copies.map((f) => f.detail), ['a program is dressed up as a document, in 40 files']);
-  // A person who says it is fine takes the warning back, and that stays to be read.
-  const { project } = await sam.check([HARM]);
+  // A person who says it is fine takes the warning back, and that stays to be
+  // read. A letter with a bad link in it is told by the site alone.
+  const { project } = await sam.check([HARM, { ...HARM, id: 'f-2', rule: 'link-goes-elsewhere', sha: print('letter'), site: 'anna-jones.clinic.example.com' }]);
   health.markFine(project.id, HARM.id, true, sam.deps);
   await sam.sync();
   await dad.sync();
-  assert.match(net.netState(dad.deps).warnings.find((x) => x.from === 'Sam').say, /A program is dressed up as a document\. Sam took this back/);
+  assert.match(net.netState(dad.deps).warnings.find((x) => x.from === 'Sam' && x.sha256).say, /A program is dressed up as a document\. Sam took this back/);
   assert.strictEqual(net.checkWarned({}, same, [], dad.deps).findings[0].level, 'look');
   // Nothing private is in the shared folder, and nothing is open at home.
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const told = walk(w.shared).map((f) => fs.readFileSync(f, 'utf8')).join();
-  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip']) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
+  assert.ok(told.includes('"site":"example.com"'));
+  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip', 'anna', print('letter')]) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
   for (const f of walk(path.join(sam.deps.homeDir, '.atris', 'sentinel', 'network'))) assert.strictEqual(fs.statSync(f).mode & 0o077, 0, `${f} is open to others`);
+});
+
+test('one person with two keys is one voice, and no name gets into a line for the terminal', async (t) => {
+  const w = await world(t);
+  const { sam, dad } = w;
+  for (let i = 0; i < 2; i += 1) {
+    await sam.check([HARM]);
+    await dad.sync();
+    await w.believe(dad, sam);
+    if (!i) { await sam.network('leave'); await sam.network('join', w.shared, '--name', 'Sam'); }
+  }
+  assert.deepStrictEqual(net.checkWarned({}, seenOf({ x: { sha: BAD } }), [], dad.deps).findings.map((f) => [f.level, f.title]), [['look', 'Sam warned about this file']]);
+  // Whoever joins may choose the name, also the first signs of another key.
+  for (const name of ['$(id)', sam.files().id.slice(0, 12)]) stranger(w, name);
+  const { out } = await dad.network();
+  assert.match(out, /The files of Sam are gone from the shared folder/);
+  for (const [, word] of out.matchAll(/network trust (.*)/g)) assert.match(word, /^[0-9a-f]{12}(?: --stop)?$/);
+  assert.strictEqual((await w.believe(dad, sam)).code, 0);
 });
 
 test('a warning about a normal site is one line that is worth a look, whoever sends it', async (t) => {
@@ -132,6 +152,10 @@ const junk = (n) => crypto.randomBytes(n).toString('base64');
 const ATTACKS = {
   'a changed statement': [(w, s) => edit(s.record, (x) => x.replace(BAD, print('other'))), /What Sam said was changed after it was signed/],
   'two lines swapped': [(w, s) => edit(s.record, (x) => `${x.trim().split('\n').reverse().join('\n')}\n`), /What Sam said was changed after it was signed/],
+  'sixty million empty lines after the signed ones': [(w, s) => fs.appendFileSync(s.record, Buffer.alloc(60e6, 10)), /^$/],
+  'what Sam saw of the others taken out': [(w, s) => fs.rmSync(s.witness), /What Sam saw of the others is not in the shared folder.*can go unnoticed/],
+  'an old copy of what Sam saw put back': [(w, s) => fs.copyFileSync(path.join(w.old, 'witness', path.basename(s.witness)), s.witness), /What Sam saw of the others is older than what it said itself/],
+  'forty cards that nobody knows': [(w) => { for (let i = 0; i < 40; i += 1) fs.writeFileSync(path.join(w.files, 'members', `${print(String(i))}.json`), '{}'); }, /Not every member card was read: the shared folder has 11 more, and 30 members wait/],
   'the last line dropped': [(w, s) => edit(s.record, (x) => `${x.trim().split('\n').slice(0, -1).join('\n')}\n`), /not complete: 1 signed line of 3 is missing/],
   'everything Sam said removed': [(w, s) => { fs.rmSync(s.record); fs.rmSync(s.note); }, /What Sam said is gone from the shared folder/],
   'an old copy of the whole folder put back': [(w) => { fs.rmSync(w.files, { recursive: true }); fs.cpSync(w.old, w.files, { recursive: true }); }, /What this Sentinel wrote in the shared folder was changed, removed or replaced by an old copy[^]*An old copy of what Sam said is in the shared folder: 1 line, and this Sentinel already saw 3/],
@@ -153,7 +177,8 @@ const ATTACKS = {
   'a private key others can read': [(w) => fs.chmodSync(path.join(w.dad.deps.homeDir, '.atris', 'sentinel', 'network', 'key.json'), 0o644), /The file with the key this Sentinel signs with was open to other people who use this computer/],
 };
 test('an attack on the shared folder ends in a plain sentence and never takes a warning away', async (t) => {
-  for (const [name, [attack, said]] of Object.entries(ATTACKS)) await t.test(name, async (tt) => {
+  // Each takes under a second. The one with sixty million lines took forty.
+  for (const [name, [attack, said]] of Object.entries(ATTACKS)) await t.test(name, { timeout: 20000 }, async (tt) => {
     const w = await world(tt);
     fs.cpSync(w.files, w.old = path.join(w.top, 'old'), { recursive: true });
     await w.sam.check([HARM]);
@@ -175,6 +200,9 @@ test('a member who tells two people two different stories is caught, and one who
   const w = await world(t);
   const { sam, dad, till } = w;
   await w.believe(dad, sam);
+  await w.believe(dad, till);
+  await w.believe(till, sam);
+  await w.believe(sam, till);
   // The same key on a second computer, and a second folder that only the till sees.
   const twin = w.person('twin');
   fs.cpSync(path.join(sam.deps.homeDir, '.atris'), path.join(twin.deps.homeDir, '.atris'), { recursive: true });
@@ -198,8 +226,15 @@ test('a member who tells two people two different stories is caught, and one who
   // They talked and compared the number again: what was seen before that is settled.
   assert.strictEqual((await w.believe(dad, sam)).code, 0);
   assert.strictEqual(net.netState(dad.deps).members.find((m) => m.name === 'Sam').state, 'needs');
-  // Silence is measured by what a member says about its own checks.
-  await w.believe(dad, till);
+  // Silence is measured by what a member says about its own checks, and without
+  // a timer by the week after which a check counts as old.
+  const seen = () => net.netState(dad.deps).members.find((m) => m.name === 'Shop till');
+  await till.check([]);
+  await dad.sync();
+  w.now += 7 * 86400000;
+  assert.strictEqual(seen().state, 'good');
+  w.now += 2 * 86400000;
+  assert.strictEqual(seen().state, 'silent');
   health.writeJson(path.join(health.base(till.deps), 'projects.json'), { ...health.readProjects(till.deps), every: 'day' });
   await till.check([]);
   // A clock that once ran a year ahead neither makes it look alive for a year
@@ -209,15 +244,17 @@ test('a member who tells two people two different stories is caught, and one who
   w.now -= 400 * 86400000;
   await dad.sync();
   w.now += 3 * 86400000;
-  const seen = () => net.netState(dad.deps).members.find((m) => m.name === 'Shop till');
-  assert.match(seen().say, /^Not heard from since (?:Friday|Thursday|Saturday)\.$/);
+  assert.match(seen().say, /^Not heard from since (?:Saturday|Sunday|Monday)\.$/);
   await till.check([]);
   await dad.sync();
   assert.strictEqual(seen().state, 'good');
+  // A round that was cut off is told, not hidden behind the last good one.
+  json(path.join(dad.deps.homeDir, '.atris', 'sentinel', 'network', 'state.json'), (s) => { s.began = new Date(w.now - 120000).toISOString(); });
+  assert.match(net.netState(dad.deps).problems[0], /^This Sentinel began to read the shared folder .* and did not finish/);
   // One who left is remembered until the person says so.
   assert.strictEqual((await till.network('leave')).code, 0);
   assert.strictEqual(net.netState(till.deps), null);
-  assert.match((await dad.sync()).problems.join('\n'), /The files of Shop till are gone from the shared folder.*trust "Shop till" --stop$/m);
+  assert.match((await dad.sync()).problems.join('\n'), /The files of Shop till are gone from the shared folder.*trust [0-9a-f]{12} --stop$/m);
   await dad.network('trust', 'Shop till', '--stop');
   assert.deepStrictEqual(net.netState(dad.deps).members.map((m) => m.name), ['Sam']);
   // With nobody left to listen to, an earlier match does not stay on the list.
@@ -233,7 +270,7 @@ test('a card can be checked by anyone without the folder, and any change to it s
   await sam.network('card', file);
   assert.match((await dad.run(verifyCommand, file)).out, /It carries no signature of anybody else who saw it\./);
   await w.believe(sam, dad);
-  await dad.sync();
+  await w.believe(dad, sam);
   assert.strictEqual((await sam.network('card', file)).code, 0);
   fs.rmSync(w.shared, { recursive: true });
   const nobody = w.person('nobody');
@@ -254,6 +291,12 @@ test('a card can be checked by anyone without the folder, and any change to it s
     const r = await nobody.run(verifyCommand, file);
     assert.deepStrictEqual([what, r.code, /This card is not right/.test(r.out)], [what, 1, true]);
   }
+  // Anyone can sign as a witness and call himself Dad. Only the key tells.
+  const [c, k] = [JSON.parse(card), sign.makeKeys()];
+  const fake = sign.makeCard('Dad', k.keys, k.secret, '2026-12-25');
+  c.witnesses = [{ member: fake, checkpoint: c.checkpoint + sign.noteLines('witness', { ...fake, secret: k.secret }, sign.readNote(c.checkpoint).body, '2026-12-25T07:00:00Z'), proof: c.proof }];
+  fs.writeFileSync(file, JSON.stringify(c));
+  assert.match((await sam.run(verifyCommand, file)).out, /1 other signed that they saw it: "Dad".*You have not confirmed who that is[^]*Careful: the "Dad" in this card is not the "Dad" you know/);
 });
 
 // Fixed values. The roots are the ones Certificate Transparency tests with. Go
