@@ -189,6 +189,22 @@ test('init twice leaves one Project Context section per member card', (t) => {
   assert.equal(fs.readFileSync(path.join(dir, skill), 'utf8'), fs.readFileSync(path.resolve(__dirname, '..', skill), 'utf8'));
 });
 
+test('notes and plain requests from a subfolder reach the project, a nested repo stays its own', (t) => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const [sub, nested] = ['src', 'vendor'].map((name) => path.join(dir, name));
+  for (const folder of [dir, sub, nested]) fs.mkdirSync(folder, { recursive: true });
+  for (const cwd of [dir, nested]) spawnSync('git', ['init', '-q'], { cwd });
+  runInit(['--yes'], { cwd: dir });
+  assert.match(runCli(['log', 'a subfolder note'], { cwd: sub }).stdout, /captured I1/);
+  assert.match(runCli(['make the export faster'], { cwd: sub }).stdout, /saved to your inbox: make the export faster/);
+  runCli(['log', 'a nested note'], { cwd: nested });
+  const digest = runCli(['logs'], { cwd: dir }).stdout;
+  for (const kept of ['a subfolder note', 'make the export faster']) assert.ok(digest.includes(kept), digest);
+  assert.doesNotMatch(digest, /nested note/);
+  assert.equal(fs.existsSync(path.join(sub, 'atris')), false);
+});
+
 test('force init and update preserve extra members in an existing workspace', () => {
   const dir = makeTempDir();
   try {
