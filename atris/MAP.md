@@ -45,7 +45,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 | command start time | `lib/compile-cache.js`, `bin/atris.js`, `ax` | keeps compiled source in a folder private to the user, so a command starts about a third faster; NODE_DISABLE_COMPILE_CACHE=1 turns it off |
 | known commands list | `lib/known-commands.js` | command names and typo suggestions defined via `suggestCommands` |
 | plain english to a command | `lib/intents.js`, `commands/guide.js` | `atris guide`; maps natural phrases to CLI commands |
-| improve plain english to a command | `scripts/guide-loop.js`, `atris/guide-loop/` | scores `atris guide`, tries a candidate matcher on fresh requests, keeps it only when the gain beats chance; never commits or releases |
+| improve one part of atris by score | `scripts/improve-loop.js`, `atris/improve-loop/` | scores `atris guide` or `atris search`, tries a candidate on fresh requests, keeps it only when the gain beats chance; never commits or releases |
 | project guide updates | `lib/project-guide.js`, `commands/update.js`, `commands/sync.js` | refresh shipped guides on upgrade, sync or next packaged boot and preserve local notes |
 | project initialization | `commands/init.js`, `commands/sync.js`, `lib/gitignore.js`, `lib/init-commit.js` | project initialization implemented here; `init` and `update` scaffold user projects and initial setup commit |
 | first minute boot flow | `lib/first-minute.js`, `commands/activate.js`, `lib/context-gatherer.js` | bare `atris` screen, context activation, and first-contact gatherer |
