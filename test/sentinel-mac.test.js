@@ -53,3 +53,17 @@ test('launchd checks a protected folder again by itself, until it is told to sto
   assert.strictEqual(sentinel('protect', '--stop', dir).code, 0);
   assert.ok(!loaded());
 });
+
+test('the window for choosing a folder opens, and answers with a folder or with nothing', { skip }, async () => {
+  const { choose } = require('../lib/sentinel-dashboard');
+  for (const [key, code] of [['Escape', 53], ['Return', 36]]) {
+    let got;
+    choose().then((folder) => { got = folder; }, (e) => { got = e; });
+    let said = '';
+    for (let i = 0; i < 20 && got === undefined; i += 1) {
+      await new Promise((go) => { setTimeout(go, 1500); });
+      if (got === undefined) said = run('osascript', '-e', `tell application "System Events" to key code ${code}`).out;
+    }
+    assert.ok(key === 'Escape' ? got === '' : typeof got === 'string' && fs.statSync(got).isDirectory(), `${key}: ${got} ${said}`);
+  }
+});

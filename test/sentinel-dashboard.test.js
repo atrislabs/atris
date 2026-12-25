@@ -17,14 +17,14 @@ const PROGRAM = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(58), Buffer.from(
 
 // A home with one checked folder, a dashboard for it, and post() as its page
 // would send it.
-async function setup(t, files, { check, timer } = {}) {
+async function setup(t, files, { check, ...more } = {}) {
   const homeDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-dash-')));
   const dir = path.join(homeDir, 'papers');
   for (const [f, body] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), body); }
   const deps = { homeDir };
   const { project } = health.addProject(dir, deps);
   await health.checkProject(project, deps);
-  const live = await page.serve({ deps, timer, show: () => {}, check: check || (() => health.checkProject(project, deps)) });
+  const live = await page.serve({ deps, show: () => {}, ...more, check: check || (() => health.checkProject(project, deps)) });
   t.after(async () => { await live.close(); fs.rmSync(homeDir, { recursive: true, force: true }); });
   const post = async (what, body) => { const r = await fetch(`${live.url}${what}`, { method: 'POST', headers: { Origin: new URL(live.url).origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: project.id, ...body }) }); return { code: r.status, ...(await r.json()) }; };
   const rows = () => page.pageData(page.state(deps)).problems;
@@ -76,6 +76,77 @@ test('a file moved away is off the list at once and comes back as it was, never 
   const row = s.rows().find((r) => r.id === id);
   assert.deepStrictEqual([row.name, row.aside, /delete it/.test(row.fix)], ['invoice.pdf.exe in invoice.pdf', false, true]);
   assert.match((await s.post('aside', { finding: id })).error, /yours to keep/);
+});
+
+test('a click protects a usual place or a folder chosen in the window, and nothing the page names', async (t) => {
+  let pick;
+  const s = await setup(t, { 'a.txt': 'soup\n' }, { pick: (o) => pick(o) });
+  const made = (...at) => { const dir = path.join(s.homeDir, ...at); fs.mkdirSync(dir, { recursive: true }); return dir; };
+  const [shop] = [made('my shop'), made('Downloads'), made('Documents')];
+  const add = async (body) => { const r = await s.post('add', body); return [r.code, r.error || r.chosen && [r.chosen.name, r.chosen.added], r.folders.length, r.places]; };
+  assert.deepStrictEqual(await add({ place: 'Downloads' }), [200, ['Downloads', true], 2, ['Documents']]);
+  for (const place of ['Downloads', 'Desktop', '../my shop', shop]) assert.deepStrictEqual((await add({ place })).slice(0, 3), [400, 'that can not be added here', 2], place);
+  pick = async () => '';
+  assert.deepStrictEqual(await add({ folder: shop }), [200, undefined, 2, ['Documents']], 'the window was closed, and a path from the page counts for nothing');
+  for (const all of [s.homeDir, path.dirname(s.homeDir), '/']) { pick = async () => all; assert.match((await add({}))[1], /^that is everything you have/); }
+  let answer;
+  pick = () => new Promise((done) => { answer = done; });
+  const open = add({});
+  while (!answer) await new Promise(setImmediate);
+  assert.match((await add({}))[1], /open already/);
+  answer(`${shop}/`);
+  assert.deepStrictEqual((await open).slice(0, 3), [200, ['my shop', true], 3]);
+  pick = async () => shop;
+  assert.deepStrictEqual((await add({})).slice(0, 3), [200, ['my shop', false], 3]);
+  s.deps.platform = 'darwin';
+  assert.deepStrictEqual([(await s.post('add', {})).chosen.asks, (await s.post('add', { place: 'Documents' })).chosen.asks], [false, true], 'a Mac asks about Documents and not about any folder');
+  pick = async () => { throw new Error('no window'); };
+  assert.deepStrictEqual((await s.post('add', {})).canChoose, false, 'a button that can not work goes away');
+  // The window belongs to the page and goes with it.
+  let signal;
+  const other = await page.serve({ deps: s.deps, check: async () => {}, pick: (o) => { signal = o.signal; return new Promise(() => {}); } });
+  fetch(`${other.url}add`, { method: 'POST', headers: { Origin: new URL(other.url).origin, 'Content-Type': 'application/json' }, body: '{}' }).catch(() => {});
+  while (!signal) await new Promise(setImmediate);
+  await other.close();
+  assert.ok(signal.aborted);
+});
+
+test('the window answers with a folder, with nothing when it was closed, and never opens where there is none', async (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-bin-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const linux = { DISPLAY: ':0', PATH: `/nowhere::${bin}` };
+  assert.deepStrictEqual([page.chooser('linux', linux), page.chooser('linux', { PATH: bin })], [null, null]);
+  for (const name of ['kdialog', 'zenity']) { fs.writeFileSync(path.join(bin, name), ''); assert.strictEqual(page.chooser('linux', linux).cmd, name); }
+  assert.strictEqual(page.chooser('linux', { PATH: bin }), null, 'no screen, no window');
+  const says = (how, js) => page.choose({ how: { ...how, cmd: process.execPath, args: ['-e', js] } });
+  const [mac, zenity] = [page.chooser('darwin'), page.chooser('linux', linux)];
+  assert.strictEqual(await says(mac, 'console.log("/Users/ana/my shop /")'), '/Users/ana/my shop /');
+  assert.strictEqual(await says(mac, 'console.error("execution error: User canceled. (-128)"); process.exit(1)'), '');
+  assert.strictEqual(await says(zenity, 'process.exit(1)'), '');
+  for (const [how, js] of [[mac, 'process.exit(1)'], [zenity, 'process.exit(5)'], [page.chooser('win32'), 'process.exit(1)']]) await assert.rejects(says(how, js), /could not open its window/);
+});
+
+test('a folder that is stopped ends its check, leaves nothing behind and comes back as it was', async (t) => {
+  const timer = [];
+  let started;
+  const s = await setup(t, { 'invoice.pdf': PROGRAM }, { timer: (to) => { timer.push(to); return ''; }, check: (id, end) => new Promise((done, no) => { started = true; end.addEventListener('abort', () => no(new Error('ended'))); }) });
+  const list = path.join(s.homeDir, '.atris', 'sentinel', 'projects.json');
+  fs.writeFileSync(list, JSON.stringify({ ...JSON.parse(fs.readFileSync(list)), every: 'day' }));
+  const kept = () => ['health', 'seen'].flatMap((d) => { try { return fs.readdirSync(path.join(s.homeDir, '.atris', 'sentinel', d)); } catch { return []; } });
+  const [problems, files] = [s.rows(), kept()];
+  assert.ok(files.length > 1);
+  const check = s.post('check', {});
+  while (!started) await new Promise(setImmediate);
+  const gone = await s.post('stop', {});
+  assert.deepStrictEqual([gone.code, gone.folders, kept()], [200, [], []]);
+  assert.deepStrictEqual([(await check).code, (await check).error], [200, undefined], 'no error about a check nobody waits for');
+  await health.checkProject(s.project, s.deps);
+  assert.deepStrictEqual(kept(), [], 'nor does a check that was on its way');
+  while (!timer.length) await new Promise(setImmediate);
+  assert.match((await s.post('stop', {})).error, /not on the list/);
+  const back = await s.post('again', {});
+  assert.deepStrictEqual([back.code, back.problems, kept(), timer], [200, problems, files, ['', 'day']]);
+  assert.strictEqual((await s.post('again', {})).folders.length, 1, 'and only once');
 });
 
 test('the browser is started with a private page and never with the address', async (t) => {

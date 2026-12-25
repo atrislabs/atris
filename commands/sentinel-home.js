@@ -41,8 +41,8 @@ const HELP = {
   dashboard: `
   atris sentinel dashboard            open the dashboard in your browser
 
-  shows what needs you, what is worth a look, what was checked and what was
-  not. the page runs on this computer only.
+  add a folder there with a click. it shows what needs you, what is worth a
+  look, what was checked and what was not. the page runs on this computer only.
 
     atris sentinel dashboard shop             everything about one folder, here
     atris sentinel dashboard --text           a short list here, no browser
@@ -253,9 +253,8 @@ function addToRecord(project, h, deps) {
 // Where protect starts when no folder was named. Nobody means a whole home
 // folder or a whole disk by that.
 function folderHere(deps) {
-  const real = (p) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
-  const [at, home] = [real(deps.root || process.cwd()), real(health.homeOf(deps))];
-  if (at === path.parse(at).root || `${home}${path.sep}`.startsWith(`${at}${path.sep}`)) throw new Error('which folder should Sentinel look after? here it would be everything you have. for example: atris sentinel protect ~/Documents');
+  const at = path.resolve(deps.root || process.cwd());
+  if (at === path.parse(at).root || health.isEverything(at, deps)) throw new Error('which folder should Sentinel look after? here it would be everything you have. for example: atris sentinel protect ~/Documents\n  or choose one with the mouse: atris sentinel dashboard');
   return at;
 }
 
@@ -361,9 +360,9 @@ async function loopCommand(argv, deps = {}) {
 }
 
 // Run a check in its own process, so the page keeps answering meanwhile.
-function checkApart(id, deps) {
+function checkApart(id, deps, signal) {
   return new Promise((resolve, reject) => {
-    const c = spawn(process.execPath, [BIN, 'sentinel', 'loop', '--only', id], { stdio: 'ignore', env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', ...(deps.homeDir ? { HOME: deps.homeDir } : {}) } });
+    const c = spawn(process.execPath, [BIN, 'sentinel', 'loop', '--only', id], { stdio: 'ignore', signal, env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', ...(deps.homeDir ? { HOME: deps.homeDir } : {}) } });
     c.on('error', reject);
     c.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(code === BUSY ? 'Another check is running. Try again in a minute.' : 'The check did not finish.'))));
   });
@@ -382,7 +381,7 @@ async function dashboardCommand(argv, deps = {}) {
   if (o.json) { console.log(JSON.stringify({ headline: page.headline(st), ...st }, null, 2)); return code; }
   if (o.words[0] || o.text || !(deps.tty ?? process.stdout.isTTY)) { console.log(page.renderText(st, { full: Boolean(o.words[0]) })); return code; }
   const setOrStop = (every) => { if (every) return setTimer(every, deps); const r = stopTimer(deps); return r.ok ? '' : r.error; };
-  const s = await page.serve({ deps, check: deps.check || ((id) => checkApart(id, deps)), timer: setOrStop });
+  const s = await page.serve({ deps, check: deps.check || ((id, end) => checkApart(id, deps, end)), timer: setOrStop });
   console.log(`\n  ${page.headline(st)}\n\n  your dashboard: ${s.url}\n  leave this window open while you use it. press ctrl-c to close it.\n`);
   // Other accounts can read the command that starts the browser, so it gets a
   // private file that leads to the page and not the secret address.

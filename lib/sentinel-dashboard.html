@@ -419,24 +419,54 @@ async function copy(text, say) {
 const button = (k, text, on, kind = '') => el('button', { class: `btn ${kind}`, type: 'button', 'data-k': k, on, text });
 const link = (text, to) => el('button', { class: 'link', type: 'button', 'data-k': `to ${to}`, on: () => go(to), text });
 
-// Reads the folders again, one after the other, and says which one it is at.
+// Reads the folders again, one after the other, and says which one it is at. A
+// folder may be added or stopped meanwhile.
 let checking = '';
-async function check(ids) {
-  let good = true;
-  for (const id of ids) {
-    checking = ids.length > 1 ? `Checking ${ids.indexOf(id) + 1} of ${ids.length}` : 'Checking';
+let queue = Promise.resolve();
+const here = (id) => data.folders.some((p) => p.id === id);
+function check(ids) {
+  queue = queue.then(async () => {
+    let good = true;
+    for (const id of ids) {
+      if (!here(id)) continue;
+      checking = ids.length > 1 ? `Checking ${ids.indexOf(id) + 1} of ${ids.length}` : 'Checking';
+      show();
+      good = await get('check', { id }) && good;
+    }
+    checking = '';
     show();
-    good = await get('check', { id }) && good;
-  }
-  checking = '';
-  show();
-  if (good) tell(`Checked. ${data.title}.`);
+    if (good && ids.some(here)) tell(`Checked. ${data.title}.`);
+  });
+  return queue;
 }
 function checkButton(text, ids = data.folders.map((p) => p.id), kind = '') {
   const b = button('check', checking || text, () => check(ids), kind);
   if (checking) b.setAttribute('aria-busy', 'true');
   return b;
 }
+
+// ---------------------------------------------------------------- folders
+
+// Adds a folder and reads it at once. No place: the computer's own window asks.
+async function add(b, place) {
+  if (b.getAttribute('aria-busy') === 'true') return;
+  b.setAttribute('aria-busy', 'true');
+  const first = !data.folders.length;
+  if (!place) tell('Choose a folder in the window that opens.');
+  const { chosen } = await get('add', { place }) ? data : {};
+  if (!chosen) return b.removeAttribute('aria-busy');
+  if (!chosen.added) { go(`folders/${chosen.id}`); return tell(`Sentinel already looks after ${chosen.name}.`); }
+  go('home');
+  if (chosen.asks) tell('If your Mac asks whether it may open this folder, allow it. Sentinel needs that to read your files.');
+  await check([chosen.id]);
+  if (first && here(chosen.id) && !data.every && await get('timer', { every: 'day' })) tell(`Checked. ${data.title}. Sentinel checks again every day.`);
+}
+const addButtons = (main) => [
+  ...data.places.map((name, i) => { const b = button(`add ${name}`, main && !i ? `Protect ${name}` : name, (e) => add(e.currentTarget, name), main && !i ? 'act' : ''); b.setAttribute('aria-label', `Protect ${name}`); return b; }),
+  data.canChoose ? button('add', data.places.length ? 'Another folder' : 'Choose a folder', (e) => add(e.currentTarget, ''), main && !data.places.length ? 'act' : '')
+    : button('start', data.places.length ? 'Another folder' : 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app, with your own folder at the end.'), main && !data.places.length ? 'act' : ''),
+];
+const stop = (p, b) => act(b, 'stop', { id: p.id }, `Sentinel no longer looks after ${p.name}. ${data.moved.some((x) => x.project === p.id) ? 'What you moved away from it stays in the safe place.' : 'Your files were not touched.'}`, () => (e) => act(e.currentTarget, 'again', {}, `Sentinel looks after ${p.name} again.`));
 
 // ---------------------------------------------------------------- one problem
 
@@ -640,14 +670,18 @@ function todo(fresh, narrow) {
       first.aside && el('p', { class: 'hint', text: 'It is not deleted. You can put it back.' }))
       : data.tone === 'good' ? lead('You have nothing to fix', 'New files are read at the next check.', calm('good'))
         : fresh ? lead('Sentinel could not check everything', 'Open a folder below to see what is missing.', calm(''))
-          : lead('Let Sentinel read your folders', 'It looks at every file and changes nothing.', calm(''), el('div', { class: 'acts' }, checkButton('Check now', undefined, 'act'))),
+          : lead(checking ? 'Sentinel is reading your files' : 'Let Sentinel read your folders', checking ? 'A full folder can take a few minutes.' : 'It looks at every file and changes nothing.', calm(''), el('div', { class: 'acts' }, checkButton('Check now', undefined, 'act'))),
     next.length > 0 && el('div', { class: 'next' }, el('h2', { text: first ? 'Then' : 'Worth a look' }), el('ul', null, next.map((f) => el('li', null, icon(f.kind), el('p', null, called(f), el('small', { text: asked(f) || f.folder })), mainButton(f))))),
     left > 0 ? link(`All ${urgent.length} to fix`, 'problems') : later > 0 && link(`${count(later, 'more thing')} ${later === 1 ? 'is' : 'are'} worth a look`, 'problems'));
 }
 
 const PAGES = {
   home() {
-    if (!data.folders.length) return [head(data.title), el('section', { class: 'card' }, lead('Papers, photos, invoices or a website', 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.', calm(''), button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act')))];
+    if (!data.folders.length) {
+      const [say, know] = data.places[0] === 'Downloads' ? ['Downloads is a good start', 'Files from other people land there. Sentinel reads every file and changes nothing.']
+        : ['Papers, photos, invoices or a website', data.canChoose || data.places.length ? 'Sentinel reads every file in the folder and changes nothing.' : 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.'];
+      return [head(data.title), el('section', { class: 'card' }, lead(say, know, calm(''), el('div', { class: 'acts' }, addButtons(true))))];
+    }
     const sum = (k) => data.folders.reduce((n, p) => n + p[k], 0);
     const oldest = data.folders.map((p) => p.checked_at || '').sort()[0];
     const fresh = data.folders.some((p) => p.state !== 'unchecked');
@@ -663,8 +697,8 @@ const PAGES = {
         card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', { text: r.state === 'Partly on' ? r.say : r.what })), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
     ];
   },
-  problems: () => [head(data.title, checkButton('Check now')), problemTable()],
-  folders: () => [head(count(data.folders.length, 'folder'), button('add', 'Add a folder', () => copy(data.start, 'Copied. Paste it into the Terminal app, with your own folder at the end.'))), card('', '', null, reviewTable(data.folders))],
+  problems: () => (data.folders.length ? [head(data.title, checkButton('Check now')), problemTable()] : PAGES.home()),
+  folders: () => (data.folders.length ? [head(count(data.folders.length, 'folder')), el('div', { class: 'home' }, card('', '', null, reviewTable(data.folders)), card('', 'Add a folder', null, el('div', { class: 'acts' }, addButtons())))] : PAGES.home()),
   folder(id) {
     const p = data.folders.find((x) => x.id === id);
     if (!p) return PAGES.folders();
@@ -675,7 +709,8 @@ const PAGES = {
         p.note && card('', '', null, el('p', { text: p.note })),
         problemTable(id),
         card('w7', 'Security review', null, el('ul', { class: 'lines review' }, p.review.map((r) => el('li', { class: FOUND_IN[r.state][0] }, icon(FOUND_IN[r.state][1]), el('p', null, r.name, el('small', { text: r.note })), el('span', { class: 'v', text: r.value }))))),
-        card('w5', 'Latest changes', null, past.length ? el('ul', { class: 'lines' }, past.slice(0, 6).map((e) => change(e, day(e.at), false))) : nothing())),
+        card('w5', 'Latest changes', null, past.length ? el('ul', { class: 'lines' }, past.slice(0, 6).map((e) => change(e, day(e.at), false))) : nothing()),
+        data.live && el('p', { class: 'acts' }, button('stop', 'Stop looking after this folder', (e) => stop(p, e.currentTarget)))),
     ];
   },
   network() {

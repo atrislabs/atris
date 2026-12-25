@@ -282,7 +282,7 @@ test('watch: a finding about a part that is now left out stays, and a check that
     const p = ownProject({ files: { 'package.json': '{}', 'index.js': '', 'package-lock.json': lock3({ 'acme-any': {}, lodash: { resolved: 'https://registry.npmjs.org/x' } }) } });
     const deps = { ...p, token: 'tok', base: srv.api, recordHome: p.homeDir };
     const check = async () => { const r = await powers.runWatchCheck(p.root, { deps }); return [r.result.affected.length, r.upload.heldOwn, r.record.entries[0].counts.held]; };
-    const folder = async () => { const h = await health.checkProject({ id: 'shop', name: 'shop', path: p.root }, p, { second: false }); return { open: h.findings.filter((f) => f.id[0] === 'p').length, ...h.areas.find((a) => a.id === 'parts') }; };
+    const folder = async () => { const h = await health.checkProject(health.addProject(p.root, p).project, p, { second: false }); return { open: h.findings.filter((f) => f.id[0] === 'p').length, ...h.areas.find((a) => a.id === 'parts') }; };
     assert.deepStrictEqual([await check(), (await folder()).open], [[1, 0, 0], 1], 'nothing said yet that it is your own');
     write(p.homeDir, '.npmrc', 'registry=https://npm.acme.example/\n');
     assert.deepStrictEqual(await check(), [0, 1, 1]);
