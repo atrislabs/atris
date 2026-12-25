@@ -491,17 +491,19 @@ async function runScheduledFreeChecks(root, deps = {}) {
   try {
     out.watch = await runWatchCheck(root, { upload, deps: { ...deps, token } });
     if (out.watch.result.offline) say('  warning: the dependency check could not reach the osv database. nothing was checked this time');
+    else if (!out.watch.result.checked) say('  warning: the dependency check could not compare any package. atris sentinel watch says why');
     else say(`  dependency check: ${out.watch.result.affected.length} affected package${out.watch.result.affected.length === 1 ? '' : 's'}`);
   } catch (e) { say(`  warning: the dependency check did not finish: ${e.message}`); }
   const agentsOpen = out.agents ? out.agents.result.findings.length : 0;
-  const threats = out.watch && !out.watch.result.offline ? out.watch.result.affected.length : 0;
-  const bad = (out.agents && out.agents.result.grade === 'fail') || (out.watch && out.watch.result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'));
-  const watchOffline = Boolean(out.watch && out.watch.result.offline);
-  const title = watchOffline
-    ? events.fillPlain('Sentinel finished its scheduled check. {a} agent setup findings are open. The dependency check could not reach the known attacks database. Nothing was checked.', { a: ['count', String(agentsOpen), 'some'] })
-    : events.fillPlain('Sentinel finished its scheduled check. {a} agent setup findings and {t} dependency threats are open.', { a: ['count', String(agentsOpen), 'some'], t: ['count', String(threats), 'some'] });
+  const w = out.watch && out.watch.result;
+  const bad = (out.agents && out.agents.result.grade === 'fail') || (w && w.affected.some((a) => a.severity === 'critical' || a.severity === 'high'));
+  let failed = ''; // why nothing is known about the packages
+  if (!w) failed = 'did not finish'; else if (w.offline) failed = 'could not reach the known attacks database'; else if (!w.checked) failed = 'could not compare any package';
+  const title = failed
+    ? events.fillPlain(`Sentinel finished its scheduled check. {a} agent setup findings are open. The dependency check ${failed}. Nothing was checked.`, { a: ['count', String(agentsOpen), 'some'] })
+    : events.fillPlain('Sentinel finished its scheduled check. {a} agent setup findings and {t} dependency threats are open.', { a: ['count', String(agentsOpen), 'some'], t: ['count', String(w.affected.length), 'some'] });
   const finished = new Date();
-  const endEv = events.makeEvent({ kind: 'scan_finished', repo, severity: bad ? 'high' : (watchOffline ? 'medium' : 'info'), title, status: 'resolved', fingerprint: events.fingerprint('scan_finished', repo, started.toISOString()), occurredAt: finished });
+  const endEv = events.makeEvent({ kind: 'scan_finished', repo, severity: bad ? 'high' : (failed ? 'medium' : 'info'), title, status: 'resolved', fingerprint: events.fingerprint('scan_finished', repo, started.toISOString()), occurredAt: finished });
   out.sent.push(await send([endEv]));
   if (upload && token) { try { await events.flushQueue({ token, base: deps.base, env: deps.env || process.env }); } catch {} }
   return out;

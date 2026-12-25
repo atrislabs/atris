@@ -30,8 +30,12 @@ test('launchd checks a protected folder again by itself, until it is told to sto
   assert.strictEqual(said.timer, 'day', first.out);
   assert.strictEqual(first.code, 1, 'a program that calls itself a PDF needs the person');
   const label = fs.readdirSync(path.join(os.homedir(), 'Library', 'LaunchAgents')).find((f) => f.startsWith('ai.atris.sentinel-loop.')).replace(/\.plist$/, '');
-  const loaded = () => run('launchctl', 'print', `${DOMAIN}/${label}`).code === 0;
+  const job = () => run('launchctl', 'print', `${DOMAIN}/${label}`);
+  const loaded = () => job().code === 0;
   assert.ok(loaded());
+  // The first turn comes at once. On a Mac that guards Downloads it makes the Mac ask.
+  for (let i = 0; i < 60 && !/runs = 1\n[^]*last exit code = 0/.test(job().out); i += 1) await new Promise((go) => { setTimeout(go, 500); });
+  assert.match(job().out, /state = not running/, job().out);
 
   // As if the last check was two days ago, and something new came in since.
   const project = health.findProject(dir);

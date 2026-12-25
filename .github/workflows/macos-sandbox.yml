@@ -27,64 +27,17 @@ jobs:
           node-version: '24'
           package-manager-cache: false
 
-      - name: Look at what this Mac asks
-        shell: bash
+      - run: npm ci
+
+      - name: Configure git for test repos
         run: |
-          # What a Mac says when a program that launchd starts opens a folder it guards.
-          set +e
-          mkdir -p /tmp/shots
-          NODE=$(node -p process.execPath)
-          USERDB="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-          echo "== this Mac"; sw_vers; csrutil status; echo "node: $NODE"; codesign -dv --verbose=2 "$NODE" 2>&1 | head -12
-          cat > /tmp/look.js <<'JS'
-          const fs = require('fs'), os = require('os'), path = require('path');
-          const say = (t) => fs.appendFileSync('/tmp/look.log', `${process.argv[2]} ${t}\n`);
-          for (const d of ['Downloads', 'Documents', 'Desktop', 'Library/Safari']) {
-            const at = Date.now(); let r;
-            try { r = `${fs.readdirSync(path.join(os.homedir(), d)).length} entries`; } catch (e) { r = `${e.code}: ${e.message}`; }
-            say(`${d}: ${r} after ${Date.now() - at} ms`);
-          }
-          say('done');
-          JS
-          job() {
-            local label="ai.atris.look.$1" file="$HOME/Library/LaunchAgents/ai.atris.look.$1.plist"
-            mkdir -p "$HOME/Library/LaunchAgents"
-            cat > "$file" <<PL
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0"><dict><key>Label</key><string>$label</string>
-          <key>ProgramArguments</key><array><string>/usr/bin/env</string><string>node</string><string>/tmp/look.js</string><string>$1</string></array>
-          <key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string></dict>
-          <key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>/tmp/look.err</string></dict></plist>
-          PL
-            : > /tmp/look.log
-            launchctl bootstrap "gui/$(id -u)" "$file"
-            for i in $(seq 1 12); do sleep 1; grep -q "done" /tmp/look.log && break; done
-            screencapture -x "/tmp/shots/$1.png"
-            echo "== $1"; cat /tmp/look.log /tmp/look.err 2>/dev/null
-            launchctl print "gui/$(id -u)/$label" | grep -E "state|last exit" | head -3
-            launchctl bootout "gui/$(id -u)/$label"; rm -f "$file"
-          }
-          rows() { sudo sqlite3 "$1" "select service, client, client_type, auth_value, auth_reason from access where service like '%SystemPolicy%'" ; }
-          echo "== rows for this account"; rows "$USERDB"; echo "== rows for this Mac"; rows "/Library/Application Support/com.apple.TCC/TCC.db"
-          job plain
-          log show --last 1m --info --debug --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null | grep -E "SystemPolicy" | grep -iE "node|look|env" | cut -c1-420 | head -12
-          deny() { sudo sqlite3 "$USERDB" "INSERT OR REPLACE INTO access VALUES ('kTCCServiceSystemPolicy$1','$NODE',1,0,2,1,NULL,NULL,0,'UNUSED',NULL,0,CAST(strftime('%s','now') AS INTEGER),NULL,NULL,'UNUSED',CAST(strftime('%s','now') AS INTEGER))"; }
-          deny DownloadsFolder; deny DocumentsFolder
-          sudo killall tccd; sleep 2
-          job refused
-          log show --last 1m --info --debug --predicate 'subsystem == "com.apple.TCC"' 2>/dev/null | grep -E "SystemPolicy" | grep -iE "node|look|env" | cut -c1-420 | head -12
-          echo "== after a reset"
-          tccutil reset SystemPolicyDownloadsFolder; tccutil reset SystemPolicyDocumentsFolder; tccutil reset SystemPolicyDesktopFolder
-          sleep 1
-          job reset
-          rows "$USERDB"
-          ls -la /tmp/shots
-          exit 0
+          git config --global user.name "atris-ci"
+          git config --global user.email "ci@atris.invalid"
+          git config --global init.defaultBranch master
 
+      - name: Sandbox tests
+        run: node --test test/one-lap-runtime.test.js test/secret-gateway.test.js test/fleet-subscription-only.test.js test/engine-ask.test.js
 
-      - uses: actions/upload-artifact@v4
+      - name: Sentinel tests
         if: always()
-        with:
-          name: mac-look
-          path: /tmp/shots
+        run: node --test test/sentinel-*.test.js

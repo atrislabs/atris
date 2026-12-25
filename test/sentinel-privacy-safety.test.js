@@ -250,6 +250,10 @@ const OWN = [
   { list: 'pip with a public second place', sent: ['little-known'], own: [], files: { 'requirements.txt': 'little-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
   { list: 'pip from the home folder', sent: [], own: ['acme-tool'], home: { '.config/pip/pip.conf': '[global]\nindex-url = https://pypi.org/simple\nextra-index-url =\n    https://pypi.acme.example/simple\n' }, files: { 'requirements.txt': 'acme-tool==1.0\n' } },
   { list: 'poetry', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'poetry.lock': '[[package]]\nname = "little-known"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "acme-list"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.acme.example/simple"\n\n[[package]]\nname = "acme-git"\nversion = "1.0"\n\n[package.source]\ntype = "git"\nurl = "https://pypi.org/a/b.git"\n' } },
+  { list: 'uv', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'uv.lock': [['acme-app', 'editable = "."'], ['acme-git', 'git = "https://github.com/a/b?rev=1#2"'], ['acme-list', 'registry = "https://pypi.acme.example/simple"'], ['little-known', 'registry = "https://pypi.org/simple"']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0"\nsource = { ${at} }\n\n[package.metadata]\nname = "x"\n\n`).join('') } },
+  { list: 'pipenv', sent: ['little-known'], own: ['acme-list'], files: { 'Pipfile.lock': JSON.stringify({ _meta: { sources: [{ name: 'pypi', url: 'https://pypi.org/simple' }, { name: 'acme', url: 'https://$U:$P@pypi.acme.example/simple' }] }, default: { 'little-known': { version: '==1.0', index: 'pypi' }, 'acme-app': { path: '.', version: '==1.0' } }, develop: { 'acme-list': { version: '==1.0', index: 'acme' } } }) } },
+  { list: 'cargo', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'Cargo.lock': [['acme-app', ''], ['acme-git', 'git+https://github.com/a/b#1'], ['acme-list', 'sparse+https://cargo.acme.example/index/'], ['little-known', 'registry+https://github.com/rust-lang/crates.io-index']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0.0"\n${at && `source = "${at}"\n`}\n`).join('') } },
+  { list: 'bun', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.npmrc': '@acme:registry=https://npm.acme.example/\n', 'bun.lock': `{\n  "packages": {\n    "little-known": ["little-known@1.0.0", "", {}, "x"],\n\n    "a/acme-list": ["acme-list@1.0.0", "${AT}", {}, "x"],\n\n    "@acme/kit": ["@acme/kit@1.0.0", "", {}, "x"],\n\n    "acme-web": ["acme-web@workspace:web"],\n  }\n}\n` } },
   { list: 'go', sent: ['golang.org/x/text'], own: ['git.acme.example/tool', 'github.com/acme/lib'], env: { GOPRIVATE: '*.acme.example' }, files: { 'go.mod': 'module github.com/acme/app\n', 'go.sum': ['golang.org/x/text', 'github.com/acme/lib', 'git.acme.example/tool'].map((m) => `${m} v1.0.0 h1:x=\n`).join('') } },
   { list: 'ruby', sent: ['rack'], own: ['acme-gem', 'acme-git', 'acme-here'], files: { 'Gemfile.lock': 'GIT\n  remote: https://rubygems.org/a/b\n  specs:\n    acme-git (1.0)\n\nPATH\n  remote: .\n  specs:\n    acme-here (1.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.1)\n\nGEM\n  remote: https://gems.acme.example/\n  specs:\n    acme-gem (1.0)\n' } },
 ];
@@ -284,7 +288,7 @@ test('watch: a finding about a part that is now left out stays, and a check that
     assert.deepStrictEqual(await check(), [0, 1, 1]);
     const some = await folder();
     assert.deepStrictEqual([some.open, some.state], [1, 'checked']);
-    assert.match(some.missing, /^1 part from a place of your own was left out, so its name stays on this computer$/);
+    assert.match(some.missing, /^1 outside part from a place of your own was left out, so its name stays on this computer$/);
     write(p.root, 'package-lock.json', lock3({ 'acme-any': {} }));
     assert.strictEqual((await folder()).state, 'unchecked');
     const none = await capture(() => powers.watchCommand([p.root, '--no-upload'], p));
@@ -294,6 +298,32 @@ test('watch: a finding about a part that is now left out stays, and a check that
     write(p.homeDir, '.atris/sentinel/settings.json', '{"mirrors":["https://npm.acme.example/"]}');
     assert.strictEqual((await check())[0], 1, 'a place that only passes on public parts can be named');
   } finally { await srv.close(); }
+});
+
+test('watch: what could not be compared is told, and a list with fingerprints is left to its own tool', async () => {
+  const pinned = `little-known==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
+  for (const [file, text, sent, loose, state] of [
+    ['requirements.lock', pinned, ['little-known'], 0, 'checked'],
+    ['requirements/dev.txt', Buffer.from('\uFEFFlittle-known==1.0\r\nblack\r\n', 'utf16le'), ['little-known'], 1, 'checked'],
+    ['docs/shop-requirements.txt', 'The shop must open\nLogin (by phone)\n', [], 0, undefined],
+    ['requirements.txt', 'flask\nfastapi[all]>=0.1  # web\nacme @ git+https://github.com/a/b\nuvicorn==0.30.*\n-r other.txt\n', [], 4, 'unchecked'],
+    ['package.json', '{"dependencies":{"a":"^1"},"devDependencies":{"b":"*"}}', [], 2, 'unchecked'],
+    ['pyproject.toml', '[project]\ndependencies = [\n  "a[b]>=1", # "c"\n  \'d\',\n]\n', [], 2, 'unchecked'],
+    ['ios/Package.resolved', '{"pins":[]}', [], 0, 'unchecked'],
+    ['package-lock.json', '{"packages":{<<<<<<< HEAD', [], 0, 'unchecked'],
+  ]) {
+    const p = ownProject({ files: { 'index.js': '', [file]: text } });
+    const r = await watch.runWatch(p.root, p);
+    const { state: is, say } = (await health.checkProject({ id: 'shop', name: 'shop', path: p.root }, { ...p, request: fakeOsv({}) }, { second: false })).areas.find((a) => a.id === 'parts') || {};
+    assert.deepStrictEqual([p.sent, watch.looseParts(r), is], [sent, loose, state], file);
+    assert.strictEqual(/^nothing was compared\. .*(?:no exact version|could not be read|Package\.resolved)/.test(say), state === 'unchecked', say);
+  }
+  const p = ownProject({ files: { 'requirements.lock': pinned } });
+  const hole = advisory('GHSA-eeee-0000-0001', 'little-known', ['1.0.0'], '1.0.1');
+  hole.affected[0].package.ecosystem = 'PyPI';
+  const r = await watch.runWatch(p.root, { ...p, request: fakeOsv({ [hole.id]: hole }) });
+  assert.match(watch.applyFix(p.root, r).manual[0].why, /holds a fingerprint of every part/);
+  assert.doesNotMatch(watch.renderReport(r), /run atris sentinel watch --fix/);
 });
 
 // ------------------------------------------------------------ dashboard refusals (audit 11)

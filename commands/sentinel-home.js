@@ -74,7 +74,7 @@ function parse(argv, flags, values = []) {
 function timer(deps) {
   const keep = require('../lib/campaign-keep');
   const home = health.homeOf(deps);
-  return { keep, how: deps.spawn ? { spawn: deps.spawn } : {}, plan: keep.planKeep({ root: home, home: health.base(deps), homeDir: home, atrisBin: deps.bin || BIN, platform: deps.platform, job: { name: 'sentinel-loop', args: ['sentinel', 'loop', '--timer'], every_seconds: 3600, marker: 'ATRIS_SENTINEL_LOOP', log: 'loop.log' } }) };
+  return { keep, how: deps.spawn ? { spawn: deps.spawn } : {}, plan: keep.planKeep({ root: home, home: health.base(deps), homeDir: home, atrisBin: deps.bin || BIN, platform: deps.platform, job: { name: 'sentinel-loop', args: ['sentinel', 'loop', '--timer'], every_seconds: 3600, at_once: true, marker: 'ATRIS_SENTINEL_LOOP', log: 'loop.log' } }) };
 }
 
 function due(project, every, deps) {
@@ -123,6 +123,9 @@ function timerNow(deps) {
   if (is.on === false) saveEvery('', deps);
   return '';
 }
+
+// A Mac asks before a program that runs by itself may open Documents and the like.
+const macAsks = (p, deps) => require('../lib/sentinel-folder').macAsks(p.path, health.homeOf(deps), deps.platform);
 
 // A note on the screen when a timed check finds something new. The words go
 // as arguments, so a file name can never become a command.
@@ -265,6 +268,7 @@ async function protectCommand(argv, deps = {}) {
   console.log(page.renderText({ ...st, projects: mine }));
   for (const p of mine) console.log(p.added ? `  Sentinel now looks after ${p.name}.` : `  Sentinel was already looking after ${p.name}.`);
   if (every) console.log(`  it checks again every ${every}. stop that with: atris sentinel loop --off`);
+  if (every && mine.some((p) => p.added && macAsks(p, deps))) console.log('  your Mac may now ask if node may open your files. node is the program that does these checks, so allow it.');
   if (no) console.log(`  ${no}`);
   // npx keeps its own copy of atris, and the timer would stop with it. A timer
   // set from an installed atris takes the place of this one.
@@ -279,6 +283,9 @@ async function loopCommand(argv, deps = {}) {
   if (o.every && !EVERY[o.every]) { console.error('  --every takes hour, day or week'); return 2; }
   const pick = () => { const { every, projects } = health.readProjects(deps); return projects.filter((p) => (!o.only || p.id === o.only) && (!o.timer || due(p, every, deps))); };
   let projects = pick();
+  // The first turn comes right after the timer was set, with nothing due yet. So
+  // the Mac asks now, while the person is there, and not at the next check.
+  if (o.timer) for (const p of health.readProjects(deps).projects) if (macAsks(p, deps)) try { fs.readdirSync(p.path); } catch {}
   // An AI with files still to read goes on every hour, also when no folder is due.
   const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
   if (o.timer && !projects.length && !reads) return 0;
@@ -288,6 +295,7 @@ async function loopCommand(argv, deps = {}) {
   for (;; projects = pick()) { // someone may have added or stopped a folder in the meantime
     let fresh = 0;
     const onNew = (p, h) => {
+      if (alone && h.stuck) (deps.notify || notify)(`Sentinel: ${p.name}`, 'This folder could not be checked. The dashboard says why.');
       const ids = new Set(h.fresh);
       for (const f of h.findings) if (ids.has(f.id) && f.level === 'danger') { fresh += 1; if (alone && fresh <= 3) (deps.notify || notify)(`Sentinel: ${p.name}`, f.title); }
     };

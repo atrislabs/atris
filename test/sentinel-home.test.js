@@ -87,6 +87,35 @@ test('a timed check speaks up about something new, once, and waits until it is d
   assert.deepStrictEqual([after.code, health.readHealth(s.project().id, s.deps).events.at(-1).say], [0, 'Gone: A password is written in a file']);
 });
 
+test('a Mac that keeps Documents closed is asked at once, and a no is told with the way to change it', async (t) => {
+  const s = setup(t, { 'menu.txt': 'soup\n' });
+  const real = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => Object.defineProperty(process, 'platform', real));
+  Object.defineProperty(process, 'platform', { value: 'darwin' });
+  s.deps.platform = 'darwin';
+  const dir = path.join(s.homeDir, 'Documents');
+  fs.renameSync(s.dir, dir);
+  assert.match((await s.run('protect', dir)).out, /your Mac may now ask if node may open your files/);
+  const agents = path.join(s.homeDir, 'Library', 'LaunchAgents');
+  assert.match(fs.readFileSync(path.join(agents, fs.readdirSync(agents)[0]), 'utf8'), /<key>RunAtLoad<\/key><true\/>/);
+  const list = fs.readdirSync;
+  let [opened, shut] = [0, false];
+  t.mock.method(fs, 'readdirSync', (at, o) => {
+    if (at !== dir) return list(at, o);
+    opened += 1;
+    if (shut) throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+    return list(at, o);
+  });
+  await s.run('loop', '--timer');
+  assert.strictEqual(opened, 1, 'opened, although no check is due yet');
+  shut = true;
+  for (let i = 0; i < 2; i += 1) { s.alter(s.project().id, before(48)); await s.run('loop', '--timer'); }
+  assert.deepStrictEqual(s.said, [['Sentinel: Documents', 'This folder could not be checked. The dashboard says why.']], 'told once');
+  const [p] = page.state(s.deps).projects;
+  assert.deepStrictEqual([p.state, p.say], ['unchecked', 'Not checked: your Mac did not let Sentinel open the folder.']);
+  assert.match(p.not_checked.join('\n'), /^1 folder your Mac did not let Sentinel open\. To allow it, open System Settings, Privacy & Security, Files & Folders, .*node.*$/);
+});
+
 test('two checks never run at once, and a lock left behind does not block', async (t) => {
   const s = setup(t);
   await s.run('protect', s.dir);
