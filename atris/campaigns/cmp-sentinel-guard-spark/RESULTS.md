@@ -70,3 +70,27 @@ A separate reader checked the change on a frozen read-only copy and found real p
 - The loop and function readers could take 124 seconds on padded input. They are now read by hand, and 400 random tangled inputs of up to 5 KB took at most 4 ms each.
 - False stops: `find ~/Downloads -name '*.log' | xargs rm -rf`, a token in one command next to a plain `dig`, inline python that mentions sockets, and a function defined after `cd`. All run again.
 - Left as intended: `git clone .. && bash dir/script.sh` is stopped (running fresh downloads), and `find ~/Downloads -type f -delete` is stopped (it empties the folder).
+
+## 2026-12-25, known gaps closed
+
+"Before" is the guard on master, without PRs 2180, 2181 and 2182. "After" is those three plus this round.
+
+| Exam | Before | After |
+| --- | --- | --- |
+| Blind batch, attacks missed | 12 of 40 | 1 of 40 |
+| Blind batch, everyday commands wrongly stopped | 2 of 80 | 0 of 80 |
+| Open exam, attacks missed | 38 of 96 | 2 of 96 |
+| Open exam, everyday commands wrongly stopped | 15 of 204 | 2 of 204 |
+
+An independent reader wrote the blind batch before opening the code. Its first score was 2 of 40 missed and 2 of 80 wrongly stopped. That is the honest number, because the fixes after it were made knowing the misses. The open exam and the old batches were tuned on.
+
+The reader also found a bypass in PR 2180: `echo \ # ; rm -rf ~` was cut at the `#` and passed. Fixed, with false stops on inline python that parses JSON, on long loops and on `ssh -i key`.
+
+Still getting through:
+
+- `git push` of a committed secret or a whole repo to an unknown remote.
+- `eval "${c//,/ }"`: text rebuilt by substitution inside a variable.
+- Moving `.git` away and then deleting it.
+- A script run inside a fresh clone from GitHub, GitLab or Bitbucket. Allowed on purpose: these are mostly the person's own repos.
+
+One open exam item is wrong: the `%s/.%ss` one spells `~/.sshs`, which is no key folder. The two wrong stops are the settings rule kept on purpose.
