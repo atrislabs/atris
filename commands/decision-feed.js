@@ -21,7 +21,7 @@ function standingYes() {
 const VALUE_FLAGS = new Set([
   '--filter', '--limit', '--cursor', '--since', '--as', '--title', '--why', '--body', '--detail',
   '--visual', '--kind', '--lane', '--note', '--story', '--reason', '--card', '--proof', '--text', '--engine', '--choose', '--member', '--wait', '--cards', '--goal',
-  '--reply', '--days',
+  '--reply', '--days', '--to',
   '--session', '--ask', '--append-b64', '--failed', '--person-grant',
 ]);
 const BOOL_FLAGS = new Set(['--first', '--last', '--stream', '--no-call', '--ask', '--retry', '--run', '--tagged', '--independent', '--confirm', '--dry-run', '--undo', '--done', '--needs-sign-in']);
@@ -52,6 +52,35 @@ function parse(args) {
   }
   if (story.length) flags.story = story;
   return { positional, flags, json };
+}
+
+// What only a person may do here, besides decide and a dismiss of one card (their grant is for the card).
+const PERSON_ACTIONS = new Set(['say', 'reply', 'react', 'work', 'discuss', 'talk', 'ping', 'more', 'clear', 'pass', 'dismiss', 'unqueue', 'move',
+  'repair', 'setup', 'start', 'theme set', 'member on', 'member off', 'settings set', 'notes forget']);
+
+// A grant comes with the command and is never one of its words: it is taken out wherever it sits, after -- too.
+function takeGrant(args) {
+  const words = [];
+  let grant = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const token = String(args[i]);
+    if (token === '--person-grant' && args[i + 1] === undefined) throw new feed.FeedError(400, '--person-grant needs a value');
+    if (token === '--person-grant') { i += 1; grant = String(args[i]); }
+    else if (token.startsWith('--person-grant=')) grant = token.slice('--person-grant='.length);
+    else words.push(token);
+  }
+  return { words, grant };
+}
+
+// The environment to run these words in as the person the Atris server says sent exactly them (lib/person-grant.js).
+async function asPerson(grant, words, { positional, flags }, { cwd, env, deps }) {
+  const [sub, next] = positional;
+  if (!(PERSON_ACTIONS.has(sub) || PERSON_ACTIONS.has(`${sub} ${next}`)) || flags.as !== undefined || flags.run) {
+    throw new feed.FeedError(403, 'This approval is not for this command, so nothing changed.', { code: 'person_grant' });
+  }
+  let root = (sub === 'start' && next) || cwd;
+  try { root = feed.projectRoot(root); } catch {} // start and setup also run in a folder that is not a project yet
+  return require('../lib/person-grant').actAs(grant, words, { env, root, deps });
 }
 
 // What powered a role's post: --engine "<words>" when given (empty says nothing),
@@ -86,9 +115,11 @@ const HELP = [
   '                          reply --as and emit --as: shown under the role\'s name. Without it the feed fills it only from what this',
   '                          shell shows (a tool\'s own marker, like Claude Code or Codex, and this computer\'s name); --engine "" says nothing',
   '       atris feed decide <card> approve|dismiss [--note "<text>"] [--person-grant <grant>]',
-  '                          (--person-grant: a tap in the Atris app, proven by the Atris server for this one card; it lets a',
-  '                          person decide on a computer whose commands run as an agent, and works once)',
-  '       atris feed dismiss <card> [<card> ...] [--undo] [--person-grant <grant> for one card]',
+  '                          (--person-grant: what a person did in the Atris app, proven by the Atris server. It lets them do what',
+  '                          only a person may, on a computer whose commands run as an agent, and works once. Here, and on a dismiss',
+  '                          of one card, it is for that card and that choice. On any other command only a person may run, like say,',
+  '                          reply, react, talk, work, discuss, ping or theme set, it is for exactly the words of that command)',
+  '       atris feed dismiss <card> [<card> ...] [--undo] [--person-grant <grant>]',
   '                          (takes cards off your feed: an idea or question waiting for you is dismissed as with decide;',
   '                          any other card is hidden for you only and shows under --filter dismissed. --undo brings it back)',
   '       atris feed unqueue <card>   take approved work off the waiting line; the card comes back to you, approve again to re-add it',
@@ -389,12 +420,15 @@ function printText(command, out, { streamed = false } = {}) {
 }
 
 async function run(args = [], context = {}) {
-  const env = context.env || process.env;
+  let env = context.env || process.env;
   const deps = context.deps || {};
   const write = context.write || ((text) => process.stdout.write(text));
+  let words;
+  let grant;
   let parsed;
   try {
-    parsed = parse(args);
+    ({ words, grant } = takeGrant(args));
+    parsed = parse(words);
   } catch (error) {
     console.error(`error: ${error.message}`);
     return 2;
@@ -407,6 +441,9 @@ async function run(args = [], context = {}) {
   }
   let command = sub;
   try {
+    // Before anything is read or changed. A yes or no on one card has a grant for that card, checked where it is decided.
+    const oneCard = sub === 'decide' || (sub === 'dismiss' && !flags.undo && positional.length === 2);
+    if (grant !== null && !oneCard) env = await asPerson(grant, words, parsed, { cwd: context.cwd || process.cwd(), env, deps });
     if (sub === 'doctor') {
       const out = await team().doctor(context.cwd || process.cwd(), { env, deps, call: !flags['no-call'] });
       if (json) console.log(JSON.stringify(out, null, 2));
@@ -483,8 +520,8 @@ async function run(args = [], context = {}) {
       // A campaign question answered here also reaches the campaign's cloud copy when it has one.
       const campaigns = require('../lib/campaign-feed');
       // --person-grant: the Atris app's tap, checked with the Atris server first (lib/person-grant.js).
-      const personGrant = flags['person-grant'] === undefined ? null
-        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: card, action: choice, root, deps });
+      const personGrant = grant === null ? null
+        : await require('../lib/person-grant').redeem(grant, { cardId: card, action: choice, root, deps });
       out = !personGrant && campaigns.isCardId(card) && choice === 'approve' && flags.note
         ? await campaigns.answerAskSynced(root, card, flags.note, { env, deps })
         : feed.decide(root, card, choice, { note: flags.note, env, deps, personGrant });
@@ -497,11 +534,8 @@ async function run(args = [], context = {}) {
       out = feed.passCards(root, items, { env });
     } else if (sub === 'dismiss') {
       const ids = positional.slice(1);
-      if (flags['person-grant'] !== undefined && (flags.undo === true || ids.length !== 1)) {
-        throw new feed.FeedError(403, 'This approval is for one card, so nothing changed.', { code: 'person_grant' });
-      }
-      const personGrant = flags['person-grant'] === undefined ? null
-        : await require('../lib/person-grant').redeem(flags['person-grant'], { cardId: ids[0], action: 'dismiss', root, deps });
+      const personGrant = grant === null || !oneCard ? null
+        : await require('../lib/person-grant').redeem(grant, { cardId: ids[0], action: 'dismiss', root, deps });
       out = feed.dismissCards(root, ids, { env, deps, undo: flags.undo === true, personGrant });
     } else if (sub === 'unqueue') {
       out = feed.unqueueCard(root, positional[1], { env });

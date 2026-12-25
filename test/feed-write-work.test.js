@@ -1,9 +1,10 @@
 'use strict';
 
-// Approved work on a model that can only write (the Atris cloud models: one
-// chat turn, no tools on this computer). Writing work comes back as a result
-// with honest proof; work that needs the project's files is refused at once,
-// in plain words. Every turn and run here is a stand-in: nothing real starts.
+// What a teammate is told about approved work, and approved work on a model
+// that can only write (the Atris cloud models: one chat turn, no tools on this
+// computer). Writing work comes back as a result with honest proof; work that
+// needs the project's files is refused at once, in plain words. Every turn and
+// run here is a stand-in: nothing real starts.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -20,18 +21,50 @@ function onCloud(t, ctx) {
   t.after(() => { if (saved === undefined) delete process.env.ATRIS_TOKEN; else process.env.ATRIS_TOKEN = saved; });
 }
 
-function approved(ctx, title) {
-  const card = feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Old leads answer more often', env: ctx.env }).card;
+function approved(ctx, title, fields) {
+  const card = feed.proposeCard(ctx.root, { as: 'scout', title, why: 'Old leads answer more often', env: ctx.env, ...fields }).card;
   feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
   return { card, entry: feed.readRuns(ctx.root).find((e) => e.card_id === card.id) };
 }
 
 const noRun = () => assert.fail('a model that can only write never starts member go');
 
+test('approved work: the run is told the card\'s why and details, each once, and they never become the job\'s own words', (t) => {
+  const ctx = project(t);
+  const room = require('../lib/feed-room');
+  const prompt = ({ claim, objective }) => {
+    process.env.ATRIS_CLAIM = claim; // as member go hands it to the run
+    return require('../commands/mission').buildTickPrompt({ objective, owner: 'scout', cadence: 'manual', status: 'running' }, 1, 1, { lane: 'workspace', verifier: '' }, [], ctx.root)
+      .split('## Current work evidence')[0]; // that part quotes the job again, with or without a card
+  };
+  t.after(() => { delete process.env.ATRIS_CLAIM; });
+  const claimed = () => require('../lib/member-task-pick').claimTaskForMember(tasks, ctx.db, { workspaceRoot: ctx.root, member: 'scout', job: 'build' });
+  const times = (text, part) => text.split(part).length - 1;
+  // In the job's own words this why would hold it for a person (money) and set how long it runs (2 hours).
+  const why = 'It saves money and 2 hours a week';
+  approved(ctx, 'Put the prices on the home page', { why, body: 'Buyers ask for them first.', detail: 'Buyers ask for them first.\n\nChange site/home.html:\n- add a price row' });
+  const job = claimed();
+  assert.ok(!job.objective.includes(why));
+  const text = prompt(job);
+  assert.equal(times(text, `: ${why}\n`), 1);
+  assert.equal(times(text, '\nChange site/home.html:\n- add a price row\n'), 1, 'as written, line by line');
+  assert.equal(times(text, 'Buyers ask for them first.'), 1, 'what the job already says is not said twice');
+  assert.ok(!prompt({ ...job, objective: 'Sweep the shop floor' }).includes(why), 'another run that carries the claim is not told');
+  assert.ok(!prompt({ ...job, claim: '' }).includes(why));
+
+  // A comment turned into work keeps the whole conversation in the job already.
+  const post = room.say(ctx.root, { text: 'I want buyers to come back', env: ctx.env, deps: ctx.deps }).card;
+  const said = room.reply(ctx.root, post.id, 'Send each buyer a note in spring.', { as: 'scout', fromAsk: true, env: ctx.env, deps: ctx.deps }).reply;
+  require('../lib/feed-work').startWork(ctx.root, post.id, { replyId: said.id, env: ctx.env, deps: ctx.deps });
+  const told = prompt(claimed());
+  assert.equal(times(told, 'scout said: Send each buyer a note in spring.'), 1);
+  assert.equal(times(told, 'The owner said: do this.'), 1);
+});
+
 test('write-only model: writing work comes back as a result, with proof that says it is only text', async (t) => {
   const ctx = project(t);
   onCloud(t, ctx);
-  const { card, entry } = approved(ctx, 'Plan the calls to the ten oldest leads');
+  const { card, entry } = approved(ctx, 'Plan the calls to the ten oldest leads', { detail: 'The list is in leads.csv.\n\nPlan the calls to the ten oldest leads' });
   const seen = [];
   const deps = {
     ...ctx.deps,
@@ -45,7 +78,7 @@ test('write-only model: writing work comes back as a result, with proof that say
   assert.equal(seen.length, 1, 'one turn');
   assert.equal(seen[0].engine, 'atris-fast');
   assert.equal(seen[0].kind, 'work');
-  assert.match(seen[0].prompt, /Plan the calls to the ten oldest leads/);
+  for (const once of ['Plan the calls to the ten oldest leads', 'Old leads answer more often', 'The list is in leads.csv.']) assert.equal(seen[0].prompt.split(once).length, 2, once);
   assert.match(seen[0].prompt, /NEEDS_FILES/);
   const row = tasks.getTask(ctx.db, card.source.id);
   assert.equal(row.status, 'review', 'the written answer is the result, waiting for the owner');
