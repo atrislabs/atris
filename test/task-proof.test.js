@@ -585,7 +585,7 @@ test('task ready --verify warns when autoland cannot re-run the verifier', (t) =
   const { ref, run } = proofTask(t, 'Warn on unsafe verifier');
   const ready = run('ready', ref, '--verify', 'true', '--no-falsify-check');
   assert.equal(ready.status, 0, ready.stderr);
-  assert.match(ready.stdout, /note: this verify command is outside the auto-certify allowlist/);
+  assert.match(ready.stdout, /note: atris cannot repeat this check by itself/);
   assert.match(ready.stdout, new RegExp(`atris task review-chat ${ref} --as <reviewer>`));
 });
 
@@ -593,7 +593,7 @@ test('task ready --verify stays quiet for git diff --check', (t) => {
   const { ref, run } = proofTask(t, 'No warning on safe verifier', { git: true });
   const ready = run('ready', ref, '--verify', 'git diff --check');
   assert.equal(ready.status, 0, ready.stderr);
-  assert.doesNotMatch(ready.stdout, /outside the auto-certify allowlist/);
+  assert.doesNotMatch(ready.stdout, /cannot repeat this check by itself/);
 });
 
 test('task CLI blocks weak ready proof, positive reviews without proof, and bare done', (t) => {

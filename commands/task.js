@@ -656,7 +656,7 @@ require('./task/projection/projection.js').bindMain({
   taskPageActions,
 });
 require('./task/board/board.js').bindMain({
-  fs, path, hasFlag, taskExplanation, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
+  fs, path, hasFlag, taskExplanation, explanationLines, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
   decisionMarkerFor, buildFirstMinute, deskNextCommand, firstTalkCommand, folderName, personName,
   speakFirstMinute, loadContext, DEFAULT_OWNER, getTaskDb, warnIfTaskTitleNeedsOperatorWhy, flag,
   taskScopeEverywhere, scopedWorkspaceRoot, wantsJson, agentProofOnlyMode, printJson, failTask,

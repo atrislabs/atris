@@ -88,8 +88,8 @@ test('task desk and task --all still print the long desk', () => {
     assert.equal(all.status, 0, all.stderr || all.stdout);
     assert.match(desk.stdout, /TASK DESK/);
     assert.match(all.stdout, /TASK DESK/);
-    assert.match(desk.stdout, /Why it matters/);
-    assert.match(all.stdout, /Why it matters/);
+    assert.match(desk.stdout, /This is being worked on/);
+    assert.match(all.stdout, /This is being worked on/);
     assert.equal(nextLine(desk.stdout), 'atris "add a test for the claimed task"');
     assert.equal(nextLine(all.stdout), 'atris "add a test for the claimed task"');
   } finally {

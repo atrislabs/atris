@@ -508,7 +508,7 @@ test('a shell pipeline has local evidence and explains how to get an independent
   require('../lib/autoland').writePolicy(p.root, { enabled: true, enabled_by: 'test' });
   const ready = p.ready(['--work-root',p.copy,'--verify','git show HEAD:result.txt | grep -qx after']);
   assert.equal(ready.status,0,ready.stderr);
-  assert.match(ready.stdout, /review the local result/);
+  assert.match(ready.stdout, /look at the result yourself/);
   assert.doesNotMatch(ready.stdout, /will accept|and accepts|ready for approval/);
   const task = p.show();
   const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);

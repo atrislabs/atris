@@ -161,7 +161,7 @@ function readyHandoffForStep(task, proof, lesson, nextTask, agentCertified) {
     next_action: agentCertified ? certifiedReviewNextAction(nextTask) : 'agent_review_again',
     rule: agentCertified
       ? 'Double-check complete; ready to keep moving. XP is awarded only after the human approves the task.'
-      : 'Proof is ready; one more agent check before human approval. XP waits for the human.',
+      : 'Proof is ready for a person to approve. A second agent check first is optional.',
   };
   if (reviewChat) {
     handoff.review_chat_command = reviewChat.command;
