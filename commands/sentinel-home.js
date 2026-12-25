@@ -179,7 +179,8 @@ function lock(name, deps) {
 // with a folder's result as soon as it is saved. waited: a person is waiting for
 // the answer, so an AI gets a minute now and reads the rest on the timer.
 // reads: the folders an AI goes on with, when these are more than the checked.
-async function round(projects, deps, { progress = false, waited = true, reads = projects, onNew = () => {} } = {}) {
+// tell: tells the person's Atris account, see tellAccount.
+async function round(projects, deps, { progress = false, waited = true, reads = projects, onNew = () => {}, tell = () => tellAccount(deps) } = {}) {
   const held = lock('loop.lock', deps);
   if (!held) return null;
   const results = [];
@@ -207,7 +208,7 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       for (const p of (st && st.problems) || []) console.error(`  your network: ${p}`);
     } catch (e) { console.error(`  warning: could not swap warnings with the others: ${health.reason(e)}`); }
   } finally { held.free(); }
-  tellAccount(deps);
+  tell();
   // One AI round at a time, and it never keeps the rules of another one waiting.
   const reading = lock('ai.lock', deps);
   let more = false;
@@ -217,7 +218,7 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) { more = true; keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
     }
   } finally { reading.free(); }
-  if (more) tellAccount(deps);
+  if (more) tell();
   return results;
 }
 
@@ -269,7 +270,8 @@ async function stopLooking(folders, deps) {
     if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back: atris sentinel dashboard, then History, then Put it back`].join('\n'));
   }
   await tellAccount(deps);
-  if (inUse(deps)) return code;
+  if (health.readProjects(deps).projects.length) return code;
+  if (inUse(deps)) { if (timerNow(deps)) console.log('  the timer stays until your Atris account knows that.'); return code; }
   const r = stopTimer(deps);
   if (!r.ok) console.error(`  the timer is still set: ${r.error}`);
   return r.ok ? code : 1;
@@ -322,8 +324,11 @@ async function loopCommand(argv, deps = {}) {
   if (o.timer) for (const p of health.readProjects(deps).projects) if (macAsks(p, deps)) try { fs.readdirSync(p.path); } catch {}
   // An AI with files still to read goes on every hour, also when no folder is due.
   const reads = o.timer && (aiNow(deps) || {}).waiting ? health.readProjects(deps).projects : undefined;
+  // The page and the AI that ask for one folder wait for the end of this
+  // program. They tell the account themselves, after they have the result.
+  const tell = o.only ? () => {} : () => tellAccount(deps);
   if (!projects.length && !reads) {
-    await tellAccount(deps);
+    await tell();
     if (!o.timer) { console.error(o.only ? '  that folder is not on the list' : '  no folder is protected yet. start with: atris sentinel protect <folder>'); return 2; }
     if (!inUse(deps)) stopTimer(deps);
     return 0;
@@ -337,7 +342,7 @@ async function loopCommand(argv, deps = {}) {
       const ids = new Set(h.fresh);
       for (const f of h.findings) if (ids.has(f.id) && f.level === 'danger') { fresh += 1; if (alone && fresh <= 3) (deps.notify || notify)(`Sentinel: ${p.name}`, f.title); }
     };
-    const results = await round(projects, deps, { progress: !o.timer && !o.json && !o.only, waited: !alone, reads, onNew });
+    const results = await round(projects, deps, { progress: !o.timer && !o.json && !o.only, waited: !alone, reads, onNew, tell });
     if (!results) {
       console.error('  a check is running already.');
       if (!o.stay) return BUSY;
@@ -398,17 +403,18 @@ async function onlineCommand(argv, deps = {}) {
     return no ? 1 : 0;
   }
   const no = o.on && await account.turn(true, deps);
+  if (!o.on) await account.soon(told = account.sync(deps)); // the person may have signed in just now
   const is = account.online(deps);
   const whose = is.email ? `the Atris account ${is.email}` : 'your Atris account';
+  const sent = account.preview(deps);
+  const by = Object.entries(Object.groupBy(sent, (e) => e.repo));
   if (o.on) {
     if (!is.on) console.error(`  not switched on. ${no}`);
-    else console.log(no ? `  on, but ${whose} does not show it yet. ${no}\n  it tries again with the next check` : `  on. ${whose} now shows ${health.one(health.readProjects(deps).projects.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
+    else console.log(no ? `  on, but ${whose} does not show it yet. ${no}\n  it tries again with the next check` : `  on. ${whose} now shows ${health.one(by.length, 'folder')} and follows each check: ${require('../utils/api').getAppBaseUrl()}/dashboard/sentinel\n  to stop: atris sentinel online --off`);
     return no ? 1 : 0;
   }
-  const sent = account.preview(deps);
   if (o.json) { console.log(JSON.stringify({ ...is, events: sent }, null, 2)); return 0; }
-  const by = Object.entries(Object.groupBy(sent, (e) => e.repo));
-  const how = is.on ? (is.problem ? `on, but ${whose} is not up to date. ${is.problem}` : `on. ${whose} was updated ${page.ago(is.sent_at)}.`) : is.problem ? `off. your account was not told that yet, so it may go on showing old problems. ${is.problem}` : 'off. nothing is sent.';
+  const how = is.on ? (is.problem ? `on, but ${whose} is not up to date. ${is.problem}` : is.sent_at ? `on. ${whose} was updated ${page.ago(is.sent_at)}.` : `on. ${whose} hears from here after the first check.`) : is.problem ? `off. your account was not told that yet, so it may go on showing old problems. ${is.problem}` : 'off. nothing is sent.';
   console.log(['', `  ${how}`, '',
     `  ${is.on ? 'after each check your account gets this' : 'switched on, your account would get this after each check'}, and nothing else:`,
     ...(by.length ? by : [['nothing yet. protect a folder first', []]]).flatMap(([name, list]) => ['', `  ${name}`, ...list.flatMap((e) => [`    ${e.title}`, ...(e.detail ? [`      ${e.detail}`] : [])])]), '',

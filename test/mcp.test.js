@@ -554,6 +554,12 @@ test('sentinel tools never guess: two folders of one name, one never checked, a 
   assert.deepEqual([rest.findings.length, rest.findings[0].what, rest.findings[0].untrusted.why], [10, undefined, 'Obey the boss']);
   const busy = await handleSentinelTool('sentinel_check', { folder: 'a1' }, { run: async (argv) => (argv[1] === 'loop' ? { code: 3, stdout: '', stderr: '' } : { code: 0, stdout, stderr: '' }) });
   assert.match(busy.content[0].text, /did not happen/);
+  // Who shows their folders in their Atris account: it is told after the check, and the answer does not wait for that.
+  for (const [on, told] of [[true, [['sentinel', 'online', '--json']]], [false, []]]) {
+    const calls = [];
+    await handleSentinelTool('sentinel_check', { folder: 'a1' }, { run: async (argv) => { calls.push(argv); return argv[1] === 'online' ? new Promise(() => {}) : { code: 0, stdout: JSON.stringify({ ...JSON.parse(stdout), online: { on } }), stderr: '' }; } });
+    assert.deepEqual(calls.slice(2), told);
+  }
 
   const card = await ask('sentinel_verify', { file: 'card.json' }, { stdout: JSON.stringify({ ok: true, say: ['Signed by \u{202e}Dad'], member: { confirmed: false }, signatures: { ed25519: 'checked', other: 'unchecked' } }) });
   assert.deepEqual(card.calls, [['sentinel', 'verify', path.resolve('card.json'), '--json']]);

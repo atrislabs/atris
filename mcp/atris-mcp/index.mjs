@@ -487,6 +487,8 @@ export async function handleSentinelTool(name, args = {}, { signal, run = runCli
     if (ran.code === 3) return fail('another check is running already, so this one did not happen. try again in a minute. sentinel_health still tells the last result');
     projects = ran.data ? ran.data.projects.filter((p) => p.id === projects[0].id) : [];
     if (!projects.length) return silent(ran);
+    // The person may show their folders in their Atris account. This tells it, and nobody waits for that.
+    if (ran.data.online?.on) run(['sentinel', 'online', '--json'], HERE);
   }
 
   const folders = projects.map(healthOf);
