@@ -151,6 +151,14 @@ function startWorktree(args) {
     }
   }
 
+  // Said before the copy exists, so an agent can still choose another base.
+  for (const line of require('../lib/start-notices').startNotices(root, {
+    base: readFlag(args, '--base') || readFlag(args, '--target') || defaultMainlineBase(root, { localFirst: true }),
+    files: readFlag(args, '--files'),
+    task,
+  })) console.error(line);
+  timing('notices');
+
   let created;
   try {
     created = createAgentWorktree({
@@ -883,7 +891,8 @@ function help() {
   console.log('Usage: atris worktree <guide|start|ship|status|doctor|guard|prune|cleanup|sweep>');
   console.log('');
   console.log('  atris worktree guide');
-  console.log('  atris worktree start --member <member>|--agent <name> --task "<task>" [--former-task "<older name>"] [--claim] [--force] [--no-deps]');
+  console.log('  atris worktree start --member <member>|--agent <name> --task "<task>" [--former-task "<older name>"] [--files <a,b>] [--claim] [--force] [--no-deps]');
+  console.log('    --files         name the files you will edit; lists the open pull requests that already change them');
   console.log('  atris worktree start --read-only [--json]  locate this checkout without making a branch or copy');
   console.log('    --force         start even when another recent flight shares a task word');
   console.log('    --former-task   the task\'s older name; a branch left unfinished under it is named, never resumed');
@@ -896,6 +905,7 @@ function help() {
   console.log('    --keep-copy     keep this build copy after it ships');
   console.log('    recommended verify: npm run test:fast && node --test <focused files>');
   console.log('  atris worktree status [--agent <name>|--member <name>]  find copies by folder or branch name prefix');
+  console.log('  atris worktree status --files <a,b>  the same check without making a copy, and whether live runs other code');
   console.log('  atris worktree guard [--allow-primary] [--allow-dirty]');
   console.log('  atris worktree doctor [--older-than 24] [--repo <name>] [--json]  every copy: real size, age, merged, in use, what a prune would free');
   console.log('  atris worktree prune [--apply]  drop registrations of copies whose folder is gone');
@@ -916,6 +926,15 @@ function worktreeCommand(args = []) {
   if (sub === 'guide' || sub === 'recipe') return guide();
   if (sub === 'start') return startWorktree(rest);
   if (sub === 'ship') return shipWorktree(rest);
+  if (sub === 'status' && hasFlag(args, '--files')) {
+    const root = repoRoot();
+    const lines = require('../lib/start-notices').startNotices(root, {
+      base: readFlag(args, '--base') || defaultMainlineBase(root, { localFirst: true }),
+      files: readFlag(args, '--files'),
+    });
+    for (const line of lines) console.log(line);
+    return 0;
+  }
   if (sub === 'status') {
     printStatus(rest);
     return 0;

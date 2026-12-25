@@ -9132,7 +9132,7 @@ async function runEngineVerifier(mission, options = {}) {
   const healthRoot = engineHealthRoot(cwd);
   const doneLooksLike = options.doneLooksLike !== undefined ? options.doneLooksLike : missionDoneLooksLike(mission, cwd);
   const lineup = engineVerifierLineup(mission, cwd, options.refereeEngine, { healthRoot });
-  if (!lineup.length) return { passed: false, mode: 'engine-unavailable', engine: '', timed_out: false,
+  if (!lineup.length) return { passed: false, mode: 'engine-unavailable', reason: 'no reviewer', engine: '', timed_out: false,
     output: 'no ready reviewer from a known independent model family' };
   // Send one bounded patch and the real check output to every candidate.
   // The reviewer can open the changed files for anything beyond this excerpt.
@@ -10297,6 +10297,10 @@ async function executeMissionRunTicksPhase(context) {
       if (['mission-diff-unreadable', 'protected-lane-review'].includes(pauseReason)) break;
       if (callerSessionRunner && result.status === 'ran') break;
       if (newStatus === 'complete' || (newStatus === 'ready' && !mission.always_on && !fullBudgetMode)) break;
+      // The build passed its own check and no other AI is here to review it.
+      // Another build round cannot change that, so leave it as built, not reviewed.
+      if (completeOnPass && !mission.always_on && !fullBudgetMode && verifierResult?.status === 0
+        && result.referee_result?.reason === 'no reviewer') break;
       // BCK-1324: two consecutive ticks that each self-report "ran" but leave no
       // structural trace is a manufactured-busywork loop, not progress. Stop
       // honestly (clean stop, not a pause/blocker) rather than burn the rest
