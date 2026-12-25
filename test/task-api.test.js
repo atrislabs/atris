@@ -186,7 +186,7 @@ test('POST task creation accepts explicit plain fields and preserves technical m
   assert.equal(detail.page.explanation.what_changes, `${explanation.what_changes}.`);
   assert.equal(detail.page.review.human_accept.enabled, false);
   assert.equal(detail.page.approval.approve.command, null);
-  assert.match(detail.page.approval.request_change.command, /^atris task backlog /);
+  assert.match(detail.page.approval.request_change.command, /^atris task note /);
 });
 
 test('unknown task API route responds with JSON 404', async () => {

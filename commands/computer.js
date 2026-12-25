@@ -2513,10 +2513,19 @@ async function runRecruitingComputerShortcut(token, args, cloudOptions = {}) {
   }
 }
 
+const COMPUTER_VERBS_WITH_HELP = new Set(['exec', 'chat', 'setup', 'login', 'create', 'pr', 'card', 'local-byo', 'claude', 'codex']);
+
 async function runComputer(argv = process.argv.slice(3), deps = {}) {
   const parsed = parseComputerOptions(argv);
   const args = parsed.positional;
   const cloudOptions = parsed.options;
+  // Help on a verb with no page of its own shows the main page. It must never
+  // wake, sleep, sync or delete the computer it asks about.
+  if (args.length > 1 && ['--help', '-h'].includes(args[args.length - 1])) {
+    if (['codeops', 'recruiting'].includes(args[0])) {
+      if (!['experiment', 'sync', ...RECRUITING_LOCAL_SYNC_COMMANDS].includes(args[1])) args.splice(1, Infinity, '--help');
+    } else if (args.length === 2 && !COMPUTER_VERBS_WITH_HELP.has(args[0])) args.splice(0, Infinity, '--help');
+  }
   const sub = args[0];
 
   if ((sub === 'exec' || sub === 'chat') && argv.slice(argv.indexOf(sub) + 1).some(arg => arg === '--help' || arg === '-h')) {

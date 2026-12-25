@@ -180,11 +180,11 @@ test('no arguments prints usage and exits 2 without calling the API', async () =
   assert.deepStrictEqual(out.calls, []);
 });
 
-test('help tokens print usage and exit 2 without calling the API', async () => {
+test('help tokens print usage and exit 0 without calling the API', async () => {
   for (const token of ['--help', '-h', 'help']) {
     const out = await run([token]);
-    assert.strictEqual(out.exitCode, 2, token);
-    assert.deepStrictEqual(out.errors, ['Usage: atris follow <who>'], token);
+    assert.strictEqual(out.exitCode, 0, token);
+    assert.deepStrictEqual(out.logs, ['Usage: atris follow <who>'], token);
     assert.deepStrictEqual(out.calls, [], token);
   }
 });
@@ -192,7 +192,7 @@ test('help tokens print usage and exit 2 without calling the API', async () => {
 test('help anywhere in the arguments wins over a name', async () => {
   const out = await run(['ada', '--help']);
 
-  assert.strictEqual(out.exitCode, 2);
+  assert.strictEqual(out.exitCode, 0);
   assert.deepStrictEqual(out.calls, []);
 });
 

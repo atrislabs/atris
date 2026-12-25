@@ -1,0 +1,244 @@
+'use strict';
+
+// The measuring half of the CI speed loop (atris/loops/ci-speed.md). It reads
+// finished runs from GitHub and answers four questions:
+//   measure   how long do people wait, and how much machine time does it take?
+//   next      what held up this run, and what would fixing it save?
+//   weights   refresh test/ci-file-durations.json from what the runs recorded
+//   judge     exit 0 only when recent green runs meet the targets
+// Reads only, except weights --write. Needs a signed-in gh.
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+
+const root = path.resolve(__dirname, '..');
+const REPO = 'atrislabs/atris';
+const TARGETS = path.join(root, 'atris/loops/ci-speed.json');
+const WEIGHTS = path.join(root, 'test/ci-file-durations.json');
+
+const at = (value) => Date.parse(value) / 1000;
+const round = (value) => Math.round(value * 10) / 10;
+function quantile(values, q) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null;
+}
+
+function gh(args) {
+  return new Promise((resolve, reject) => {
+    execFile('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) reject(new Error(`gh api ${args[0]}: ${(stderr || err.message).trim().split('\n')[0]}`));
+      else resolve(stdout);
+    });
+  });
+}
+
+async function listRuns(repo, days, now = Date.now()) {
+  const since = new Date(now - days * 86400000).toISOString().slice(0, 10);
+  const runs = [];
+  for (let page = 1; ; page++) {
+    const found = JSON.parse(await gh([`repos/${repo}/actions/runs?per_page=100&page=${page}&created=>=${since}`])).workflow_runs;
+    runs.push(...found);
+    // GitHub serves at most 1,000 runs for one search.
+    if (found.length < 100 || page === 10) return runs;
+  }
+}
+
+async function listJobs(repo, id) {
+  const jobs = [];
+  for (let page = 1; ; page++) {
+    const found = JSON.parse(await gh([`repos/${repo}/actions/runs/${id}/jobs?per_page=100&page=${page}`])).jobs;
+    jobs.push(...found);
+    if (found.length < 100) return jobs;
+  }
+}
+
+// Wall time by workflow and trigger. Only green runs set the speed: a run that
+// failed or was replaced can stop early and would read as fast.
+function summarize(runs) {
+  const lanes = new Map();
+  for (const run of runs) {
+    if (run.status !== 'completed') continue;
+    const key = `${run.name} / ${run.event}`;
+    const lane = lanes.get(key) || { lane: key, runs: 0, green: 0, walls: [] };
+    lane.runs += 1;
+    if (run.conclusion === 'success') {
+      lane.green += 1;
+      lane.walls.push(at(run.updated_at) - at(run.run_started_at));
+    }
+    lanes.set(key, lane);
+  }
+  return [...lanes.values()].map(({ walls, ...lane }) => ({
+    ...lane,
+    median_s: quantile(walls, 0.5),
+    p90_s: quantile(walls, 0.9),
+    waited_hours: round(walls.reduce((sum, wall) => sum + wall, 0) / 3600),
+  })).sort((a, b) => b.waited_hours - a.waited_hours);
+}
+
+// Follow the run backwards from its last job: each step names the job that
+// finished last before the next one could start, and how long it sat waiting.
+function criticalPath(jobs) {
+  const done = jobs.filter((job) => job.conclusion !== 'skipped' && job.started_at && job.completed_at)
+    .map((job) => ({ name: job.name, created: at(job.created_at), started: at(job.started_at), ended: at(job.completed_at) }))
+    .sort((a, b) => b.ended - a.ended);
+  const steps = [];
+  let current = done[0];
+  while (current) {
+    steps.unshift({ job: current.name, queued_s: round(current.started - current.created), ran_s: round(current.ended - current.started) });
+    const before = current.created;
+    // GitHub stamps whole seconds, so a job can be created in the second its last need ended.
+    current = done.find((job) => job.ended <= before + 1 && job.started < before && job.name !== current.name);
+  }
+  return steps;
+}
+
+const stripped = (line) => line.replace(/^\uFEFF?\d{4}-\S+Z /, '');
+function readLog(text) {
+  const tests = [];
+  const files = {};
+  let wall = null;
+  for (const raw of text.split('\n')) {
+    const line = stripped(raw);
+    const timing = /^ci-file-timing (\[.*\])$/.exec(line);
+    if (timing) {
+      const [file, ms, ok] = JSON.parse(timing[1]);
+      if (ok) files[file] = ms;
+      continue;
+    }
+    const test = /^[✔✖] (.*) \((\d+(?:\.\d+)?)ms\)$/.exec(line);
+    if (test) tests.push({ name: test[1], seconds: Number(test[2]) / 1000 });
+    const total = /^ℹ duration_ms (\d+(?:\.\d+)?)/.exec(line);
+    if (total) wall = Number(total[1]) / 1000;
+  }
+  return { tests, files, wall };
+}
+
+// What to fix first. Each finding says how many seconds the run would lose if
+// that one thing were gone, so the list is already in order of worth.
+function findings(jobs, logs) {
+  const out = [];
+  const steps = criticalPath(jobs);
+  const units = jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped');
+  for (const step of steps.slice(0, -1)) {
+    if (!/^unit \(/.test(step.job)) out.push({ saves_s: round(step.queued_s + step.ran_s), what: `every test machine waits for ${step.job}` });
+  }
+  if (units.length) {
+    const spans = units.map((job) => ({ name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
+      .sort((a, b) => b.ended - a.ended);
+    const slowest = spans[0];
+    const typical = quantile(spans.map((span) => span.ran), 0.5);
+    const log = logs[slowest.name];
+    const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
+    const next = spans[1] ? slowest.ended - spans[1].ended : slowest.ran;
+    if (longest && log.wall && longest.seconds > log.wall * 0.8) {
+      out.push({ saves_s: round(Math.max(next, slowest.ran - typical)), what: `one test sets the pace of ${slowest.name}: ${longest.name} (${round(longest.seconds)}s)` });
+    } else if (slowest.ran > typical * 1.2) {
+      out.push({ saves_s: round(slowest.ran - typical), what: `${slowest.name} has more work than the others (${round(slowest.ran)}s, typical ${round(typical)}s); refresh the weights` });
+    }
+  }
+  return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
+}
+
+async function readLogs(repo, jobs) {
+  const logs = {};
+  const queue = jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion === 'success');
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) logs[job.name] = readLog(await gh([`repos/${repo}/actions/jobs/${job.id}/logs`]));
+  }));
+  return logs;
+}
+
+// Median of what the runs recorded. A file no run timed keeps its old weight.
+// A split file's own entry stays the whole file: its parts carry their shares.
+function mergeWeights(current, samples, splitParent) {
+  const seen = new Map();
+  for (const files of samples) {
+    for (const [file, ms] of Object.entries(files)) seen.set(file, [...(seen.get(file) || []), ms]);
+  }
+  const measured = Object.fromEntries([...seen].map(([file, list]) => [file, Math.max(1, Math.round(quantile(list, 0.5)))]));
+  const next = { ...current, ...measured };
+  const whole = new Map();
+  for (const [file, ms] of Object.entries(measured)) {
+    const parent = splitParent(file);
+    if (parent) whole.set(parent, (whole.get(parent) ?? measured[parent] ?? 0) + ms);
+  }
+  for (const [parent, ms] of whole) if (measured[parent]) next[parent] = ms;
+  // Drift too small to move a file between machines is not worth a changed line.
+  for (const [file, ms] of Object.entries(next)) {
+    if (current[file] > 0 && Math.abs(ms - current[file]) < Math.max(500, current[file] * 0.15)) next[file] = current[file];
+  }
+  return Object.fromEntries(Object.entries(next).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+// Enough recent green runs, and their median at or under the target.
+function verdict(runs, targets) {
+  return targets.lanes.map(({ workflow, events, target_s: target, runs: wanted }) => {
+    const walls = runs.filter((run) => run.name === workflow && events.includes(run.event) && run.conclusion === 'success')
+      .sort((a, b) => at(b.run_started_at) - at(a.run_started_at)).slice(0, wanted)
+      .map((run) => at(run.updated_at) - at(run.run_started_at));
+    const median = quantile(walls, 0.5);
+    return { lane: `${workflow} / ${events.join(', ')}`, target_s: target, median_s: median, runs: walls.length, pass: walls.length === wanted && median <= target };
+  });
+}
+
+function options(args) {
+  const read = (name, fallback) => {
+    const index = args.indexOf(`--${name}`);
+    return index === -1 ? fallback : args[index + 1];
+  };
+  return { repo: read('repo', REPO), days: Number(read('days', 30)), run: read('run', ''), json: args.includes('--json'), write: args.includes('--write') };
+}
+
+async function main(args) {
+  const [action] = args;
+  const { repo, days, run, json, write } = options(args);
+  const ids = run.split(',').filter(Boolean);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !(days > 0) || ids.some((id) => !/^\d+$/.test(id))) throw new Error('check --repo owner/name, --days N and --run ID.');
+  if (action === 'measure') {
+    const lanes = summarize(await listRuns(repo, days));
+    if (json) console.log(JSON.stringify(lanes, null, 2));
+    else for (const lane of lanes) console.log(`${lane.lane}: ${lane.green} of ${lane.runs} green, median ${lane.median_s ?? '-'}s, slow end ${lane.p90_s ?? '-'}s, ${lane.waited_hours} hours waited`);
+    return 0;
+  }
+  if (action === 'next' && ids.length === 1) {
+    const jobs = await listJobs(repo, ids[0]);
+    const report = findings(jobs, await readLogs(repo, jobs));
+    if (json) console.log(JSON.stringify(report, null, 2));
+    else {
+      for (const step of report.steps) console.log(`${step.job}: waited ${step.queued_s}s for a machine, ran ${step.ran_s}s`);
+      console.log(report.findings.length ? '\nfix first:' : '\nnothing stands out; raise the target.');
+      for (const finding of report.findings) console.log(`  up to ${finding.saves_s}s: ${finding.what}`);
+    }
+    return 0;
+  }
+  if (action === 'weights' && ids.length) {
+    const { discover, splitParent } = require('./ci-test-shard');
+    const samples = [];
+    for (const id of ids) samples.push(...Object.values(await readLogs(repo, await listJobs(repo, id))).map((log) => log.files));
+    const present = new Set(discover(root));
+    const current = JSON.parse(fs.readFileSync(WEIGHTS, 'utf8'));
+    const next = Object.fromEntries(Object.entries(mergeWeights(current, samples, splitParent)).filter(([file]) => present.has(file)));
+    const moved = Object.keys(next).filter((file) => next[file] !== current[file]).length;
+    if (!samples.some((files) => Object.keys(files).length)) throw new Error('those runs recorded no file timings.');
+    if (write) fs.writeFileSync(WEIGHTS, `${JSON.stringify(next, null, 2)}\n`);
+    console.log(`${moved} of ${Object.keys(next).length} weights ${write ? 'changed' : 'would change; add --write to save'}.`);
+    return 0;
+  }
+  if (action === 'judge') {
+    const targets = JSON.parse(fs.readFileSync(TARGETS, 'utf8'));
+    const lanes = verdict(await listRuns(repo, days), targets);
+    for (const lane of lanes) console.log(`${lane.pass ? 'pass' : 'fail'} ${lane.lane}: median ${lane.median_s ?? '-'}s over ${lane.runs} runs, target ${lane.target_s}s`);
+    console.log(`ℹ pass ${lanes.filter((lane) => lane.pass).length}\nℹ fail ${lanes.filter((lane) => !lane.pass).length}`);
+    return lanes.every((lane) => lane.pass) ? 0 : 1;
+  }
+  console.error('use measure [--days 30], next --run ID, weights --run ID[,ID] [--write] or judge. Add --repo owner/name for another repo.');
+  return 1;
+}
+
+if (require.main === module) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (err) => {
+    console.error(err.message);
+    process.exitCode = 1;
+  });
+}
+module.exports = { summarize, criticalPath, readLog, findings, mergeWeights, verdict };

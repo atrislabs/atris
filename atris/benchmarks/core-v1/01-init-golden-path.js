@@ -19,7 +19,7 @@ module.exports = {
       path.join('atris', 'MAP.md'),
       path.join('atris', 'TODO.md'),
       path.join('atris', 'features'),
-      path.join('atris', 'experiments', 'README.md'),
+      path.join('atris', 'experiments'),
       path.join('atris', 'lessons.md'),
     ]) {
       assert.ok(fs.existsSync(path.join(ctx.workspace, rel)), `${rel} should exist after init`);

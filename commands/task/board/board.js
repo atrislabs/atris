@@ -15,7 +15,7 @@ const {
 // README.md first.
 
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
-let fs, path, hasFlag, taskExplanation, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
+let fs, path, hasFlag, taskExplanation, explanationLines, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
   decisionMarkerFor, buildFirstMinute, deskNextCommand, firstTalkCommand, folderName, personName,
   speakFirstMinute, loadContext, DEFAULT_OWNER, getTaskDb, warnIfTaskTitleNeedsOperatorWhy, flag,
   taskScopeEverywhere, scopedWorkspaceRoot, wantsJson, agentProofOnlyMode, printJson, failTask,
@@ -30,7 +30,7 @@ let fs, path, hasFlag, taskExplanation, approvalLines, normalizeOwnerSlug, resol
   autoRenderTodoFromDb;
 function bindMain(deps) {
   ({
-    fs, path, hasFlag, taskExplanation, approvalLines, normalizeOwnerSlug,
+    fs, path, hasFlag, taskExplanation, explanationLines, approvalLines, normalizeOwnerSlug,
     resolveFunctionalTaskOwner, decisionMarkerFor, buildFirstMinute, deskNextCommand,
     firstTalkCommand, folderName, personName, speakFirstMinute, loadContext, DEFAULT_OWNER,
     getTaskDb, warnIfTaskTitleNeedsOperatorWhy, flag, taskScopeEverywhere, scopedWorkspaceRoot,
@@ -373,6 +373,16 @@ function cmdStatus(args) {
   if (history) console.log(`history feed ${status.swarlo.feed.length} event${status.swarlo.feed.length === 1 ? '' : 's'}`);
 }
 
+// The same first lines on every list: what changes, where it stands, what is known, what to do.
+function printTaskFace(task, explanation, status, indent = '') {
+  const inner = `${indent}        `;
+  const [first, ...rest] = explanationLines(explanation);
+  console.log(`${indent}${first}`);
+  console.log(`${inner}${status}`);
+  for (const line of rest) console.log(`${inner}${line}`);
+  for (const line of approvalLines(task.approval || taskApprovalFor(task), { indent: inner })) console.log(line);
+}
+
 function renderTaskDesk(rows, refRows = rows) {
   const displayRows = (rows && rows.length && rows[0].display_id) ? rows : getTaskDb().withTaskDisplayRefs(rows, refRows);
   const active = displayRows.filter(r => r.status !== 'done' && r.status !== 'archived');
@@ -390,11 +400,7 @@ function renderTaskDesk(rows, refRows = rows) {
     const assigned = !r.claimed_by && taskAssignee(r) ? ` -> ${taskAssignee(r)}` : '';
     const tag = r.tag ? ` #${r.tag}` : '';
     const decision = decisionMarkerFor(r) ? ` ${decisionMarkerFor(r)}` : '';
-    console.log(`What changes: ${explanation.what_changes}`);
-    console.log(`        ${r.status.padEnd(7)} ${taskRef(r)}${owner}${assigned}${tag}${decision}`);
-    console.log(`        Why it matters: ${explanation.why_it_matters}`);
-    console.log(`        Done looks like: ${explanation.done_looks_like}`);
-    for (const line of approvalLines(taskApprovalFor(r), { indent: '        ' })) console.log(line);
+    printTaskFace(r, explanation, `${r.status.padEnd(7)} ${taskRef(r)}${owner}${assigned}${tag}${decision}`);
     console.log(`        Technical details: ${compactTechnicalDetails(r)}`);
   }
   if (active.length === 0) console.log('clear   no active tasks');
@@ -474,7 +480,7 @@ function cmdAdd(args) {
     console.log(`${taskRef(task)}\t${existing.title}\t(already on the list, reused)`);
     return;
   }
-  const operatorTitleWarning = warnIfTaskTitleNeedsOperatorWhy(title);
+  const operatorTitleWarning = metadata.why_it_matters ? null : warnIfTaskTitleNeedsOperatorWhy(title);
   // Generation throttle, the named root cause is generation > human-review rate. An AGENT cannot keep
   // minting tasks while a wall of certified-but-unaccepted work waits; that treadmill is what accept-group
   // only drains. Humans and --force bypass. Closes the tap instead of just enlarging the bucket.
@@ -785,11 +791,7 @@ function cmdDay(args) {
       const tag = task.tag ? ` #${task.tag}` : '';
       const claim = task.claimed_by ? ` @${task.claimed_by}` : '';
       const decision = decisionMarkerFor(task) ? ` ${decisionMarkerFor(task)}` : '';
-      console.log(`  What changes: ${explanation.what_changes}`);
-      console.log(`          ${task.status.padEnd(7)} ${taskRef(task)}${claim}${tag}${decision}`);
-      console.log(`          Why it matters: ${explanation.why_it_matters}`);
-      console.log(`          Done looks like: ${explanation.done_looks_like}`);
-      for (const line of approvalLines(task.approval || taskApprovalFor(task), { indent: '          ' })) console.log(line);
+      printTaskFace(task, explanation, `${task.status.padEnd(7)} ${taskRef(task)}${claim}${tag}${decision}`, '  ');
       console.log(`          Technical details: ${compactTechnicalDetails(task, taskDayTitle)}`);
     }
   }
@@ -876,16 +878,22 @@ function cmdList(args) {
   });
   const rows = filterTasksByScope(rawRows, scope);
   const displayRows = taskDb.withTaskDisplayRefs(rows, workspaceRefRows(taskDb, db, { everywhere }));
+  const todo = rows.length || scoped || everywhere ? null
+    : require('../../../lib/first-minute').unloadedTodo(workspaceRoot);
   if (wantsJson(args)) {
     const tasks = displayRows.map(task => ({
       ...task,
       explanation: taskExplanation(task),
       approval: taskApprovalFor(task),
     }));
-    printJson({ ok: true, action: 'list', scope: normalizeTaskQueueScope(scope), tasks });
+    printJson({ ok: true, action: 'list', scope: normalizeTaskQueueScope(scope), tasks, ...(todo && { unloaded_todo: todo }) });
     return;
   }
   if (rows.length === 0) {
+    if (todo) {
+      console.log(todo.message);
+      return;
+    }
     const scopeText = formatTaskQueueScope(scope);
     console.log(scopeText ? `(no tasks for ${scopeText})` : '(no tasks)');
     return;
@@ -895,12 +903,8 @@ function cmdList(args) {
     const claim = r.claimed_by ? ` [${r.claimed_by}]` : '';
     const tag = r.tag ? ` #${r.tag}` : '';
     const decision = decisionMarkerFor(r) ? ` ${decisionMarkerFor(r)}` : '';
-    console.log(`What changes: ${explanation.what_changes}`);
-    console.log(`         ${r.status.padEnd(8)} ${taskRef(r)}${claim}${tag}${decision}`);
-    console.log(`         Why it matters: ${explanation.why_it_matters}`);
-    console.log(`         Done looks like: ${explanation.done_looks_like}`);
-    for (const line of approvalLines(taskApprovalFor(r), { indent: '         ' })) console.log(line);
-    console.log(`         Technical details: ${compactTechnicalDetails(r)}`);
+    printTaskFace(r, explanation, `${r.status.padEnd(8)} ${taskRef(r)}${claim}${tag}${decision}`);
+    console.log(`        Technical details: ${compactTechnicalDetails(r)}`);
   }
 }
 
@@ -945,9 +949,10 @@ function cmdClaim(args) {
     }
     const ref = taskRef(compactTaskFromProjection(projection, taskId));
     console.log(`claimed ${ref} as ${owner}`);
-    console.log(`Next: make the change, then run: atris task ready ${ref} --verify "git diff --check" --result "<who can do what now and why>" --landing "<what someone can do now>"`);
-    console.log('Use a different verifier only if autoland can rerun it, such as `node --test <file>`.');
-    console.log('Then: atris autoland tick');
+    // The same command `atris task next` prints, so the two never disagree.
+    const ready = deskNextCommand([taskDb.getTask(db, taskId)].map(task => ({ ...task, display_id: ref })));
+    console.log(`Next: do the work, commit it, then run: ${/^atris task ready/.test(ready) ? ready
+      : `atris task ready ${ref} --verify "<a check that fails if the work is missing>" --result "<what someone can do now and why it helps>"`}`);
   } else {
     const recoveryCommand = result.reason === 'already_claimed' && result.claimed_by
       ? `atris task release ${id} --as ${result.claimed_by}`

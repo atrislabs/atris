@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+require('./lib/compile-cache').useCompileCache();
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
@@ -556,15 +557,15 @@ function formatRuntimeHealth(health, options = {}) {
   const rapidReady = health && health.rapid && health.rapid.ready;
   const permissionReady = health && health.permissions && health.permissions.ready;
   const rows = [
-    ['backend', authRequired ? 'auth required' : backendReady ? 'ready' : backendReachable ? 'not ready' : 'offline'],
-    ['fast', fastReady ? 'ready' : 'not ready'],
-    ['rapid', rapidReady ? 'ready' : 'not ready (backend has no WAFER_API_KEY)'],
-    ['approvals', authRequired ? 'auth required' : permissionReady ? 'ready' : 'offline'],
+    ['backend', authRequired ? 'sign in first' : backendReady ? 'ready' : backendReachable ? 'not ready' : 'offline'],
+    ['fast', fastReady ? 'ready' : authRequired ? 'sign in first' : 'not ready'],
+    ['rapid', rapidReady ? 'ready' : authRequired ? 'sign in first' : 'not ready'],
+    ['approvals', authRequired ? 'sign in first' : permissionReady ? 'ready' : 'offline'],
   ];
   if (authRequired) {
     rows.push(['fix', 'run atris login, then rerun ax --doctor']);
   } else if (!backendReachable) {
-    rows.push(['fix', health?.route === 'local' ? 'start local backend, then rerun ax --doctor' : 'Atris cloud unavailable; retry or run ax --doctor']);
+    rows.push(['fix', health?.route === 'local' ? 'start local backend, then rerun ax --doctor' : 'Atris cloud unavailable; check your network and try again']);
   }
   return rows.map(([label, value]) => formatAuxRow(label, value, options)).join('\n');
 }
@@ -3629,6 +3630,11 @@ async function postTurn(message, options = {}) {
     || (downgradedLocalToCloud && !options.forceCloud && options.disableLocalExecutor !== true)
   );
   const token = authToken();
+  if (!token && endpointRoute === 'cloud' && !isLoopbackBackend({ route: endpointRoute })) {
+    const error = new Error('you are not signed in to Atris, and ax needs a sign-in to answer.');
+    error.nextCommand = 'atris login';
+    throw error;
+  }
   const turnId = options.turnId || createTurnId();
   const shouldSendConnectionContext = options.connectionContext
     || route === 'cloud'
@@ -5547,6 +5553,11 @@ async function main() {
     console.log(formatUsage());
     return;
   }
+  // Alone, this is a question about the tool. It used to go to the model as a message.
+  if (args.length === 1 && ['--version', '-v'].includes(args[0])) {
+    console.log(`ax (atris v${require('./package.json').version})`);
+    return;
+  }
 
   // --business <slug>: chat against that business's cloud workspace. The flag
   // takes a value, so splice the pair out before building the prompt.
@@ -5818,7 +5829,10 @@ async function main() {
       console.log('');
       console.log(formatRunProfile(buildRunProfile({ mode, cwd: process.cwd(), route: route === 'auto' ? undefined : route }), process.stdout));
       console.log('');
-      console.log(formatRuntimeHealth(await buildRuntimeHealth({ route: route === 'auto' ? undefined : route }), process.stdout));
+      const health = await buildRuntimeHealth({ route: route === 'auto' ? undefined : route });
+      // No sign-in here is the thing to fix first, whatever the cloud said.
+      if (route !== 'local' && !health.backend.ready && !authToken()) health.backend.auth_required = true;
+      console.log(formatRuntimeHealth(health, process.stdout));
       return;
     }
 
@@ -6029,7 +6043,9 @@ async function main() {
     // Only name a lane when the user picked one. An auto-routed turn that
     // failed locally must not claim "Atris cloud did not respond" (seen live
     // 2026-07-02 after a local workspace-root rejection).
-    if (route === 'auto') {
+    if (error.nextCommand) {
+      console.error(`\nnext: ${error.nextCommand}`);
+    } else if (route === 'auto') {
       console.error('\nRetry, or run ax --doctor to check the runtime.');
     } else {
       printBackendHint({ route });

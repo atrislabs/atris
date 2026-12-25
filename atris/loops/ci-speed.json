@@ -1,0 +1,8 @@
+{
+  "about": "What the CI speed loop must reach. Only tighten these. Baselines are the 30 days before 2026-12-25.",
+  "lanes": [
+    { "workflow": "CI", "events": ["pull_request"], "baseline_s": 94, "target_s": 45, "runs": 5 },
+    { "workflow": "CI", "events": ["merge_group", "schedule", "workflow_dispatch"], "baseline_s": 217, "target_s": 60, "runs": 5 },
+    { "workflow": "Publish atris", "events": ["push"], "baseline_s": 1606, "target_s": 90, "runs": 3 }
+  ]
+}

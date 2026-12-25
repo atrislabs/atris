@@ -84,8 +84,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKEND_ROOT_OVERRIDE="${ATRIS_BACKEND_ROOT:-${SPACESHIP_BACKEND:-}}"
 BACKEND_DEFAULT="$(ATRIS_BACKEND_ROOT="$BACKEND_ROOT_OVERRIDE" node -e 'process.stdout.write(require(process.argv[1]).resolveBackendRoot(process.argv[2]) || "")' "$SCRIPT_DIR/../utils/backend-root.js" "$REPO")"
 if [ "$EMAIL" -eq 1 ] && [ -z "${SPACESHIP_EMAIL_CMD:-}" ] && [ -z "$BACKEND_DEFAULT" ]; then
-  echo 'set ATRIS_BACKEND_ROOT to the backend workspace.' >&2
-  exit 1
+  EMAIL=0
+  echo "no email is set up, so updates go to $REPO/atris/.spaceship/run.log"
 fi
 STATE_DIR="$REPO/atris/.spaceship"
 mkdir -p "$STATE_DIR"

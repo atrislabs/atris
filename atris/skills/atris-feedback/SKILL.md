@@ -44,7 +44,7 @@ atris feedback delete abc123                # delete
 IDs can be short (first 8 chars of the UUID). The CLI resolves the prefix
 against the live list before acting.
 
-If `atris` is not on PATH, it lives at `~/arena/atris-cli/bin/atris.js`.
+If `atris` is not on PATH, install it with `npm install -g atris`.
 
 ## Fallback: direct API / DynamoDB
 

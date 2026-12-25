@@ -9,7 +9,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'spaceship.sh');
 
-test('spaceship names the backend setting when its email helper is unavailable', () => {
+test('spaceship runs without email and says where updates go when none is set up', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'spaceship-backend-'));
   try {
     const result = spawnSync('bash', [SCRIPT, '--repo', repo, '--hours', '0'], {
@@ -22,8 +22,8 @@ test('spaceship names the backend setting when its email helper is unavailable',
         SPACESHIP_EMAIL_CMD: '',
       },
     });
-    assert.equal(result.status, 1);
-    assert.equal(result.stderr.trim(), 'set ATRIS_BACKEND_ROOT to the backend workspace.');
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /no email is set up, so updates go to .*run\.log/);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
   }

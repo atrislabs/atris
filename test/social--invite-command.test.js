@@ -193,11 +193,11 @@ test('inviteCommand creates a personalized invite with target metadata and locke
   assert.match(r.out, /Terminal path for them: atris join GRACE-42/);
 });
 
-test('inviteCommand with --help exits with code 2 and prints usage (edge case)', async () => {
+test('inviteCommand with --help exits 0 and prints usage', async () => {
   process.argv = ['node', 'atris', 'invite', '--help'];
 
   const r = await run(() => inviteCommand());
-  assert.strictEqual(r.exitCode, 2);
+  assert.strictEqual(r.exitCode, 0);
   assert.strictEqual(calls.length, 0);
   assert.match(r.out, /^atris social, people, friends, and messages on Atris/);
   assert.match(r.out, /atris invite\s+Guided personalized invite/);

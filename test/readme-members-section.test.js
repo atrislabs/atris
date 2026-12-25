@@ -1,6 +1,6 @@
 'use strict';
 
-// Regression: the README's "Put members to work" section must match how
+// Regression: the members guide must match how
 // members work today. Every `atris member <verb>` it teaches has to be a real
 // subcommand in the live help, and it may not warn about a release that has
 // already shipped.
@@ -12,12 +12,12 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
-const README = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+const README = fs.readFileSync(path.join(ROOT, 'docs', 'members.md'), 'utf8');
 const VERSION = require(path.join(ROOT, 'package.json')).version;
 
 function membersSection() {
-  const start = README.indexOf('### Put members to work');
-  assert.ok(start >= 0, 'expected a "### Put members to work" heading');
+  const start = README.indexOf('# Members');
+  assert.ok(start >= 0, 'expected a "# Members" heading');
   const rest = README.slice(README.indexOf('\n', start) + 1);
   const end = rest.search(/^#{2,3} /m);
   return end >= 0 ? rest.slice(0, end) : rest;

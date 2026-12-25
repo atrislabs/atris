@@ -115,11 +115,24 @@ test('matchIntent finds everyday requests by token overlap', () => {
     ['run a campaign', 'run_a_campaign'],
     ['this is a long goal', 'run_a_campaign'],
     ['set the goal', 'set_goal'],
+    ['land my change', 'land_change'],
+    ['which tests do i need for this', 'test_change'],
+    ['which PR touches lib/check-plan.js', 'who_else_is_changing_it'],
+    ['start my own work copy', 'start_own_copy'],
+    ['how do I add a team member', 'add_a_member'],
+    ['how do i update atris', 'update_atris'],
+    ['how do I sign in', 'sign_in'],
+    ['how do I create a task', 'create_a_task'],
+    ['show me all my tasks', 'list_tasks'],
+    ['is my computer set up right', 'check_setup'],
+    ['how do I see all commands', 'list_commands'],
+    ['how do I get started', 'set_up_folder'],
   ];
   cases.forEach(([phrase, expected]) => {
     assert.equal(matchIntent(phrase).intent?.id, expected, phrase);
   });
   assert.equal(matchIntent('purple elephant').intent, null);
+  assert.equal(matchIntent('change the font').intent, null, 'one shared word is not a match');
   assert.equal(matchIntent('purple elephant').alternatives.length, 3);
 });
 

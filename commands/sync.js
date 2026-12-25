@@ -15,6 +15,7 @@ const {
   voiceCardForRoot,
 } = require('../lib/voice-card');
 const { isNonInteractive } = require('../lib/noninteractive');
+const { editedCheck, recordShipped } = require('../lib/shipped-files');
 
 const TEMPLATE_ROOT_DIR = path.join(__dirname, '..', 'templates');
 const WORKSPACE_TEMPLATES = {
@@ -126,6 +127,7 @@ function syncPackageSkills(targetAtrisDir, opts = {}) {
   const claudeSkillsBaseDir = path.join(path.dirname(targetAtrisDir), '.claude', 'skills');
   const verbose = opts.verbose !== false;
   const dryRun = opts.dryRun === true;
+  const isEdited = opts.isEdited || editedCheck(path.dirname(targetAtrisDir));
   let updated = 0;
 
   if (!fs.existsSync(packageSkillsDir)) return 0;
@@ -158,6 +160,8 @@ function syncPackageSkills(targetAtrisDir, opts = {}) {
           const destContent = fs.existsSync(destPath) ? fs.readFileSync(destPath, 'utf8') : '';
           if (srcContent !== destContent && isProtectedHook(destPath)) {
             if (verbose) console.log(`- Kept atris/skills/${skillName}/${relPath} (differs from shipped hook, not replaced)`);
+          } else if (srcContent !== destContent && isEdited(destContent)) {
+            if (verbose) console.log(keptLine(`atris/skills/${skillName}/${relPath}`));
           } else if (srcContent !== destContent) {
             if (!dryRun) {
               fs.writeFileSync(destPath, srcContent);
@@ -191,7 +195,13 @@ function syncPackageSkills(targetAtrisDir, opts = {}) {
     }
   }
 
+  if (!dryRun) recordShipped(path.dirname(targetAtrisDir), SHIPPED_FILES);
   return updated;
+}
+
+// The person's own words win over a newer template. Say so, and how to swap.
+function keptLine(file) {
+  return `- Kept ${file} (you changed it). To take the Atris version, delete it and run \`atris update --yes\`.`;
 }
 
 function resolveWorkspaceTemplate(templateName = 'business') {
@@ -546,10 +556,8 @@ function syncAtris(options = {}) {
 
       // Only copy if destination doesn't exist (preserve any customizations)
       if (!fs.existsSync(destPath)) {
-        if (fs.statSync(srcPath).isFile()) {
-          if (!dryRun) fs.copyFileSync(srcPath, destPath);
-          console.log(`  ${dryRun ? 'Would migrate' : '✓ Migrated'} ${file}`);
-        }
+        if (!dryRun) fs.cpSync(srcPath, destPath, { recursive: true });
+        console.log(`  ${dryRun ? 'Would migrate' : '✓ Migrated'} ${file}`);
       }
     }
 
@@ -592,6 +600,7 @@ function syncAtris(options = {}) {
 
   let updated = 0;
   let skipped = 0;
+  const isEdited = editedCheck(process.cwd());
 
   filesToSync.forEach(({ source, target }) => {
     const sourceFile = path.join(__dirname, '..', source);
@@ -627,9 +636,15 @@ function syncAtris(options = {}) {
     // team/_archived/) and never replaces one the project has changed.
     if (target.startsWith('team/')) {
       const { withoutProjectContext } = require('./init');
-      if (fs.existsSync(targetFile) && withoutProjectContext(currentContent) !== newContent) {
+      if (fs.existsSync(targetFile) && withoutProjectContext(currentContent) !== withoutProjectContext(newContent)) {
         console.log(`- Kept ${target} (newer template exists in the package, yours not replaced)`);
       }
+      skipped++;
+      return;
+    }
+
+    if (isEdited(currentContent)) {
+      console.log(keptLine(`atris/${target}`));
       skipped++;
       return;
     }
@@ -652,7 +667,7 @@ function syncAtris(options = {}) {
   }
 
   // Sync all skills from package to user's project via shared helper.
-  updated += syncPackageSkills(targetDir, { verbose: true, dryRun });
+  updated += syncPackageSkills(targetDir, { verbose: true, dryRun, isEdited });
 
   const voiceCard = voiceCardForRoot(process.cwd());
   const cursorVoiceFile = path.join(process.cwd(), '.cursor', 'rules', 'atris-voice.mdc');
@@ -742,7 +757,9 @@ function syncAtris(options = {}) {
     updated++;
   }
 
-  if (dryRun) {
+  if (dryRun && !explicitDryRun && updated === 0) {
+    console.log('✓ Already up to date');
+  } else if (dryRun) {
     console.log(`\nDry run: ${updated} file(s) would update, ${skipped} unchanged; no changes made.`);
     if (!yes) {
       console.log('Plan only. Re-run with --yes to write these files.');
@@ -763,7 +780,7 @@ function syncAtris(options = {}) {
 /**
  * Recursively sync files from src to dest. Returns count of files updated.
  */
-function syncRecursiveCount(src, dest, label, silent) {
+function syncRecursiveCount(src, dest, label, silent, isEdited) {
   let count = 0;
   ensureRealDirectory(dest);
   const entries = fs.readdirSync(src);
@@ -772,12 +789,14 @@ function syncRecursiveCount(src, dest, label, silent) {
     const destPath = path.join(dest, entry);
 
     if (fs.statSync(srcPath).isDirectory()) {
-      count += syncRecursiveCount(srcPath, destPath, `${label}/${entry}`, silent);
+      count += syncRecursiveCount(srcPath, destPath, `${label}/${entry}`, silent, isEdited);
     } else {
       const srcBuf = fs.readFileSync(srcPath);
       const destBuf = fs.existsSync(destPath) ? fs.readFileSync(destPath) : Buffer.alloc(0);
       if (!srcBuf.equals(destBuf) && isProtectedHook(destPath)) {
         if (!silent) console.log(`- Kept ${label}/${entry} (differs from shipped hook, not replaced)`);
+      } else if (!srcBuf.equals(destBuf) && isEdited(destBuf.toString('utf8'))) {
+        if (!silent) console.log(keptLine(`${label}/${entry}`));
       } else if (!srcBuf.equals(destBuf)) {
         fs.writeFileSync(destPath, srcBuf);
         if (entry.endsWith('.sh')) {
@@ -801,7 +820,7 @@ function syncRecursiveCount(src, dest, label, silent) {
  * Global = baseline truth. Project = optional override.
  * Returns number of files updated (0 = already current).
  */
-function syncSkills({ silent = false } = {}) {
+function syncSkills({ silent = false, places = [] } = {}) {
   const packageSkillsDir = path.join(__dirname, '..', 'atris', 'skills');
   if (!fs.existsSync(packageSkillsDir)) {
     return 0;
@@ -823,15 +842,20 @@ function syncSkills({ silent = false } = {}) {
   for (const globalDir of globalSkillDirs) {
     if (!fs.existsSync(globalDir)) continue;
     const dirName = path.basename(path.dirname(globalDir)); // .claude or .codex
+    const isEdited = editedCheck(homeDir);
+    const before = updated;
 
     for (const skill of skillFolders) {
       const srcSkillDir = path.join(packageSkillsDir, skill);
       const destSkillDir = path.join(globalDir, skill);
 
-      if (fs.existsSync(destSkillDir) || fs.existsSync(globalDir)) {
-        updated += syncRecursiveCount(srcSkillDir, destSkillDir, `~/${dirName}/skills/${skill}`, silent);
-      }
+      // Same name, someone else's skill: leave the whole folder alone.
+      const destSkill = path.join(destSkillDir, 'SKILL.md');
+      if (fs.existsSync(destSkill) && isEdited(fs.readFileSync(destSkill, 'utf8'))) continue;
+      updated += syncRecursiveCount(srcSkillDir, destSkillDir, `~/${dirName}/skills/${skill}`, silent, isEdited);
     }
+    if (updated > before) places.push(`~/${dirName}/skills`);
+    recordShipped(homeDir, []);
   }
 
   // --- 2. Project-level (only if inside an atris project AND not a business workspace) ---
@@ -852,13 +876,15 @@ function syncSkills({ silent = false } = {}) {
 
     ensureRealDirectory(userSkillsDir);
     ensureRealDirectory(claudeSkillsBaseDir);
+    const isEdited = editedCheck(process.cwd());
+    const before = updated;
 
     for (const skill of skillFolders) {
       const srcSkillDir = path.join(packageSkillsDir, skill);
       const destSkillDir = path.join(userSkillsDir, skill);
       const symlinkPath = path.join(claudeSkillsBaseDir, skill);
 
-      updated += syncRecursiveCount(srcSkillDir, destSkillDir, `atris/skills/${skill}`, silent);
+      updated += syncRecursiveCount(srcSkillDir, destSkillDir, `atris/skills/${skill}`, silent, isEdited);
 
       // Create symlink if doesn't exist
       if (!fs.existsSync(symlinkPath)) {
@@ -877,6 +903,8 @@ function syncSkills({ silent = false } = {}) {
         }
       }
     }
+    if (updated > before) places.push('atris/skills');
+    recordShipped(process.cwd(), SHIPPED_FILES);
   }
 
   return updated;
@@ -925,11 +953,14 @@ const SYNC_ALL_FILES = [
   { source: 'GETTING_STARTED.md', target: 'GETTING_STARTED.md' },
   { source: 'atris/CLAUDE.md', target: 'CLAUDE.md' },
 ];
+// Every synced file outside atris/skills whose shipped text an update may replace.
+const SHIPPED_FILES = ['PERSONA.md', 'GETTING_STARTED.md', 'atris/CLAUDE.md', 'atris/policies/ANTISLOP.md', 'atris/policies/publishing.md'];
 
 /**
  * Pure function: build the sync plan for every atris project under root.
  * No console output, no writes. Returns { projects, plan } for inspection.
- * Plan entries: { projectRoot, isBusiness, isCustomized, changes }.
+ * Plan entries: { projectRoot, isBusiness, isCustomized, changes, kept }.
+ * kept lists files the person changed, which are never replaced.
  *
  * Exported for tests, the production syncAtrisAll wraps this.
  */
@@ -951,6 +982,8 @@ function buildSyncAllPlan({ root, pkgRoot, filesToSync = SYNC_ALL_FILES } = {}) 
     const guide = isBusiness || isSelf ? null : syncGuide(projectRoot, { pkgRoot, dryRun: true });
     const isCustomized = guide === 'custom' || guide === 'missing';
     const changes = [];
+    const kept = [];
+    const isEdited = editedCheck(projectRoot);
     for (const { source, target } of filesToSync) {
       if (target === 'atris.md' && guide) {
         if (guide === 'updated') changes.push(target);
@@ -961,9 +994,10 @@ function buildSyncAllPlan({ root, pkgRoot, filesToSync = SYNC_ALL_FILES } = {}) 
       if (!fs.existsSync(sourceFile)) continue;
       const newContent = fs.readFileSync(sourceFile, 'utf8');
       const currentContent = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, 'utf8') : '';
-      if (currentContent !== newContent) changes.push(target);
+      if (currentContent === newContent) continue;
+      (isEdited(currentContent) ? kept : changes).push(target);
     }
-    plan.push({ projectRoot, isBusiness, isCustomized, changes });
+    plan.push({ projectRoot, isBusiness, isCustomized, changes, kept });
   }
   return { projects, plan };
 }
@@ -1002,10 +1036,10 @@ function syncAtrisAll({ dryRun = false, force = false, yes = false } = {}) {
       console.log(`  ⏭  ${rel} (customized atris.md, review manually)`);
       skipped++;
     } else if (p.changes.length === 0) {
-      console.log(`  ·  ${rel} (up to date)`);
+      console.log(`  ·  ${rel} (up to date${p.kept.length ? `, kept your ${p.kept.join(', ')}` : ''})`);
       unchanged++;
     } else {
-      console.log(`  →  ${rel}: ${p.changes.length} ${p.changes.length === 1 ? 'file' : 'files'}: ${p.changes.join(', ')}`);
+      console.log(`  →  ${rel}: ${p.changes.length} ${p.changes.length === 1 ? 'file' : 'files'}: ${p.changes.join(', ')}${p.kept.length ? ` (kept your ${p.kept.join(', ')})` : ''}`);
       wouldUpdate++;
     }
   }
@@ -1039,15 +1073,12 @@ function _executeSyncAll(plan, pkgRoot, filesToSync, root) {
         if (p.changes.includes(target)) syncGuide(p.projectRoot, { pkgRoot });
         continue;
       }
-      const sourceFile = path.join(pkgRoot, source);
+      if (!p.changes.includes(target)) continue;
       const targetFile = path.join(atrisDir, target);
-      if (!fs.existsSync(sourceFile)) continue;
-      const newContent = fs.readFileSync(sourceFile, 'utf8');
-      const currentContent = fs.existsSync(targetFile) ? fs.readFileSync(targetFile, 'utf8') : '';
-      if (currentContent === newContent) continue;
       fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-      fs.copyFileSync(sourceFile, targetFile);
+      fs.copyFileSync(path.join(pkgRoot, source), targetFile);
     }
+    recordShipped(p.projectRoot, SHIPPED_FILES, pkgRoot);
     updated++;
   }
   console.log('');
@@ -1059,6 +1090,7 @@ module.exports = {
   syncAtrisAll,
   buildSyncAllPlan,
   SYNC_ALL_FILES,
+  SHIPPED_FILES,
   syncSkills,
   syncBusinessCanonical,
   syncWorkspaceTemplate,

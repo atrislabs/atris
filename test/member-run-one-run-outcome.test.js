@@ -47,7 +47,7 @@ function freshProject() {
   passed(git(['config', 'user.name', 'test']));
   passed(spawnSync(process.execPath, [cliPath, 'init'], { cwd: repo, encoding: 'utf8', env, timeout: 60000 }));
   passed(git(['add', '-A']));
-  passed(git(['commit', '-qm', 'baseline']));
+  passed(git(['commit', '--allow-empty', '-qm', 'baseline']));
   return { base, repo, env };
 }
 

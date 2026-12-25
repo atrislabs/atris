@@ -128,8 +128,8 @@ function syncStates(slug, root = process.cwd()) {
 
 function start(argv, root = process.cwd()) {
   if ((argv || []).some(isHelpToken)) {
-    console.error('  usage: atris write start "<topic>" [--dump "..."] [--beats "a | b | c"]');
-    return 2;
+    console.log('  usage: atris write start "<topic>" [--dump "..."] [--beats "a | b | c"]');
+    return 0;
   }
   const topic = argv.find((a) => !a.startsWith('-'));
   if (!topic) { console.error('  usage: atris write start "<topic>" [--dump "..."] [--beats "a | b | c"]'); return 2; }

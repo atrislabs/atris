@@ -10,6 +10,7 @@ const {
   missionRunIntentFromMessage,
   runRuntimeMissionLoop,
   readAtrisGoalState,
+  formatRuntimeMissionLoopReceipt,
 } = require('../lib/mission-runtime-loop');
 
 function makeTempDir(prefix) {
@@ -131,6 +132,8 @@ test('runRuntimeMissionLoop fails fast without cliPath or objective', async () =
   assert.equal(noCli.ok, false);
   assert.equal(noCli.error, 'missing cliPath');
   assert.match(noCli.text, /Blocked: missing cliPath/);
+  const failed = { run: { payload: { pause_reason: 'repeated-error:claude-error', ticks: [{ claude: { receipt_text: 'Out of credit' } }] } } };
+  assert.match(formatRuntimeMissionLoopReceipt(failed), /Work: Out of credit\n[\s\S]*failed the same way each time\nNext: atris doctor --live/);
 
   const noObjective = await runRuntimeMissionLoop({ objective: '' }, { cliPath: '/nonexistent' });
   assert.equal(noObjective.ok, false);
@@ -171,7 +174,7 @@ test('runRuntimeMissionLoop marks a finished mission achieved', async () => {
   try {
     const cliPath = writeFakeCli(root);
     const result = await runRuntimeMissionLoop(
-      { objective: 'Fix the parser', owner: 'mission-lead', maxTicks: 2, maxWallSeconds: 60 },
+      { objective: 'Fix the parser', owner: 'mission-lead', maxTicks: 2, maxWallSeconds: 60, engine: 'claude' },
       { cliPath, cwd: root },
     );
     assert.equal(result.ok, true);
@@ -182,6 +185,7 @@ test('runRuntimeMissionLoop marks a finished mission achieved', async () => {
     assert.ok(sent.includes('--max-ticks'));
     assert.ok(sent.includes('2'));
     assert.ok(sent.includes('--complete-on-pass'));
+    assert.equal(sent[sent.indexOf('--engine') + 1], 'claude');
 
     const lines = result.text.split('\n');
     assert.ok(lines.includes('Atris mission pursued'));

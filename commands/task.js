@@ -282,7 +282,7 @@ const {
 const {
   cmdImport, cmdWhere, cmdEvents, cmdLineage,
   cmdExport, cmdSetup, extractTodoSectionMarkdown,
-  refreshExistingTodoMarkdown, autoRenderTodoFromDb, completeTodoTaskByTitle, cmdRender, cmdSync,
+  importTodoFile, refreshExistingTodoMarkdown, autoRenderTodoFromDb, completeTodoTaskByTitle, cmdRender, cmdSync,
 } = require('./task/todo-sync/todo-sync.js');
 const {
   serveTaskApiOptions, serveTaskBoardPage, serveTaskList,
@@ -534,7 +534,7 @@ async function runTaskCommand(args) {
         process.exit(2);
       }
       console.error(`atris task: unknown subcommand "${sub}"`);
-      help();
+      console.error('See them all: atris task help');
       process.exit(2);
   }
 }
@@ -549,6 +549,18 @@ const MUTATING_TASK_COMMANDS = new Set([
   'setup', 'review-lane-act', 'review-act', 'act-review', 'review-lane-loop',
   'review-loop', 'loop-review', 'review-lane-run', 'review-run', 'run-review',
 ]);
+
+// The render after a write drops every rendered bullet the database does not
+// know. In a fresh clone it knows none, so the first `task new` used to erase
+// the project's whole task list. Load the list first; import commands do it.
+function loadTodoOfFreshCopy(raw) {
+  if (raw[0] === 'import' || hasFlag(raw, '--import-todo')) return;
+  const todo = require('../lib/first-minute').unloadedTodo();
+  if (!todo || !todo.rendered) return;
+  const taskDb = getTaskDb();
+  const loaded = importTodoFile(taskDb, taskDb.open(), path.join(taskDb.workspaceRoot(), todo.path));
+  console.error(`loaded ${loaded.inserted} tasks from ${todo.path} into this copy; their numbers here can differ.`);
+}
 
 async function run(args) {
   const raw = args || [];
@@ -589,9 +601,10 @@ async function run(args) {
     console.log('Usage: atris task show <id> [--json]');
     return;
   }
-  const result = await runTaskCommand(raw);
   const readOnlyAgentNext = sub === 'next' && require('../lib/agent-next').agentCaller(raw.slice(1));
-  const skipsRender = hasFlag(raw, '--dry-run') || readOnlyAgentNext;
+  const skipsRender = hasFlag(raw, '--dry-run') || argsWantHelp(raw) || readOnlyAgentNext;
+  if ((MUTATING_TASK_COMMANDS.has(sub) || sub === 'render') && !skipsRender) loadTodoOfFreshCopy(raw);
+  const result = await runTaskCommand(raw);
   if (MUTATING_TASK_COMMANDS.has(sub) && !skipsRender) autoRenderTodoFromDb();
   return result;
 }
@@ -656,7 +669,7 @@ require('./task/projection/projection.js').bindMain({
   taskPageActions,
 });
 require('./task/board/board.js').bindMain({
-  fs, path, hasFlag, taskExplanation, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
+  fs, path, hasFlag, taskExplanation, explanationLines, approvalLines, normalizeOwnerSlug, resolveFunctionalTaskOwner,
   decisionMarkerFor, buildFirstMinute, deskNextCommand, firstTalkCommand, folderName, personName,
   speakFirstMinute, loadContext, DEFAULT_OWNER, getTaskDb, warnIfTaskTitleNeedsOperatorWhy, flag,
   taskScopeEverywhere, scopedWorkspaceRoot, wantsJson, agentProofOnlyMode, printJson, failTask,

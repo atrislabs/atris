@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { buildMatrix, comparisonBase, fullGroups, quickGroups } = require('../scripts/ci-test-plan');
+const { buildMatrix, comparisonBase, fullGroups, quickGroups, runGroup } = require('../scripts/ci-test-plan');
 
 test('a small selection uses one runner and heavier selections distribute every test once', () => {
   const files = Array.from({ length: 24 }, (_, i) => `test/feature-${i}.test.js`);
@@ -116,8 +116,15 @@ test('the required GitHub check rejects every non-success outcome for every job 
     assert.match(workflow, new RegExp('^  ' + trigger + ':', 'm'));
   }
   assert.match(workflow, /cron:\s*['"][^'"]+['"]/);
-  assert.match(workflow, /node scripts\/ci-test-plan\.js/);
-  assert.match(workflow, /fromJSON\(needs\.plan\.outputs\.matrix\)/);
+  assert.match(workflow, /node scripts\/ci-test-plan\.js$/m);
+  assert.match(workflow, /pull\) node scripts\/ci-test-plan\.js run "\$GROUP"/);
+  // A group missing from a written-out list would drop its tests from every run.
+  assert.match(workflow, /fromJSON\(needs\.plan\.outputs\.matrix\s*\|\|/);
+  const lists = [...workflow.matchAll(/'(\{"group":\[[^\]]+\]\})'/g)].map(m => JSON.parse(m[1]).group);
+  assert.deepEqual(lists, [quickGroups, fullGroups].map(n => Array.from({ length: n }, (_, i) => `${i + 1}/${n}`)));
+  // Only the merge queue plans apart, and there a skipped plan is a failure.
+  assert.match(workflow, /^  plan:\n    if: github\.event_name == 'merge_group'$/m);
+  assert.match(workflow, /PLAN: \$\{\{ github\.event_name != 'merge_group' && needs\.plan\.result == 'skipped' && 'success' \|\| needs\.plan\.result \}\}/);
 
   const gate = workflow.split(/^  test:\s*$/m)[1].split(/^  [\w-]+:\s*$/m)[0];
   assert.match(gate, /if:\s*always\(\)/);
@@ -125,7 +132,7 @@ test('the required GitHub check rejects every non-success outcome for every job 
   assert.deepEqual(required.sort(), ['decks', 'plan', 'unit']);
   const env = {};
   for (const job of required) {
-    const variable = gate.match(new RegExp('([A-Z_]+):\\s*\\$\\{\\{\\s*needs\\.' + job + '\\.result\\s*\\}\\}'));
+    const variable = gate.match(new RegExp('([A-Z_]+):\\s*\\$\\{\\{[^\\n]*needs\\.' + job + '\\.result\\s*\\}\\}'));
     assert.ok(variable, 'missing result for ' + job);
     env[variable[1]] = 'success';
   }
@@ -137,4 +144,40 @@ test('the required GitHub check rejects every non-success outcome for every job 
       assert.equal(run({ ...env, [variable]: result }), 1, variable + ' = ' + result);
     }
   }
+});
+
+test('pull request machines plan for themselves and together run every picked test once', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-self-plan-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (name, body) => {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
+    fs.writeFileSync(path.join(root, name), body);
+  };
+  const logs = name => `require('node:test')('${name}', () => require('node:fs').appendFileSync('ran.txt', '${name}\\n'));\n`;
+  for (const name of ['repo-hygiene', 'model-name-ratchet', 'other']) write(`test/${name}.test.js`, logs(name));
+  git('init', '-qb', 'main');
+  git('config', 'user.name', 'Plan Test');
+  git('config', 'user.email', 'plan@example.invalid');
+  git('config', 'commit.gpgsign', 'false');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'change');
+  for (const name of ['one', 'two']) write(`test/${name}.test.js`, logs(name));
+  git('add', '.');
+  git('commit', '-qm', 'change');
+  const head = git('rev-parse', 'HEAD');
+  git('switch', '-q', 'main');
+  git('merge', '--no-ff', '-qm', 'merge', head);
+  write('event.json', JSON.stringify({ number: 7, pull_request: { base: { sha: base }, head: { sha: head } } }));
+  const env = { ...process.env, GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: path.join(root, 'event.json') };
+  delete env.NODE_TEST_CONTEXT;
+  // More machines than files: the extra ones finish green with nothing to do.
+  for (let i = 1; i <= 6; i++) {
+    const run = spawnSync(process.execPath, [require.resolve('../scripts/ci-test-plan'), 'run', `${i}/6`], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  }
+  assert.deepEqual(fs.readFileSync(path.join(root, 'ran.txt'), 'utf8').trim().split('\n').sort(), ['model-name-ratchet', 'one', 'repo-hygiene', 'two']);
+  for (const group of ['', '0/6', '7/6', '1/0']) assert.equal(runGroup(group, root, env), 1, group);
 });

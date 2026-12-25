@@ -21,10 +21,11 @@
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
-const { hasYesFlag, argsWantHelp, wantsJson } = require('../lib/noninteractive');
+const { hasYesFlag, argsWantHelp, wantsJson, yesCommand } = require('../lib/noninteractive');
 const { isUnboundScratchFolder, refuseUnboundScratch } = require('../lib/scratch-root');
 const { resolveWorkspaceRoot } = require('../lib/mission-root');
 const { personName } = require('../lib/first-minute');
+const { resolveBackendRoot } = require('../utils/backend-root');
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'spaceship.sh');
 
@@ -62,16 +63,21 @@ function printUsage() {
   console.log(lines.join('\n'));
 }
 
+// Mail goes out through SPACESHIP_EMAIL_CMD or the backend helper. Most
+// projects have neither, so do not promise a letter that cannot be sent.
+function canEmail(args = []) {
+  return !args.includes('--no-email')
+    && Boolean(process.env.SPACESHIP_EMAIL_CMD || resolveBackendRoot(spaceshipTargetRoot(args)));
+}
+
 function planLines(args = []) {
-  const list = Array.isArray(args) ? args : [];
+  const list = Array.isArray(args) ? args.map(String) : [];
   const hours = spokenHours(readFlagValue(list, '--hours') || '4');
-  const next = list.includes('--no-email')
-    ? 'next: atris spaceship --yes'
-    : "I'll write you if something changes. next: atris spaceship --yes";
+  const next = `next: ${yesCommand('spaceship', list)}`;
   return [
     `${greet(personName())}I can keep working here for ${hours}.`,
     '',
-    next,
+    canEmail(list) ? `I'll write you if something changes. ${next}` : next,
   ];
 }
 
@@ -116,6 +122,10 @@ function spaceship(args = []) {
   }
 
   const runArgs = list.filter((a) => a !== '--yes' && a !== '-y' && a !== '--json');
+  if (!canEmail(list) && !list.includes('--no-email')) {
+    runArgs.push('--no-email');
+    console.log('No email is set up. Read how it goes in atris/.spaceship/run.log\nCtrl+C stops it.');
+  }
   return new Promise((resolve, reject) => {
     if (!fs.existsSync(SCRIPT)) {
       reject(new Error(`spaceship.sh not found at ${SCRIPT}`));

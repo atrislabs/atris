@@ -72,6 +72,16 @@ Chat-lane claims need a live probe receipt from the current cycle. Never
   need it this tick.
 - Your diff stays inside your claimed task's scope.
 
+- **Agents on different machines cannot see each other's claims.** The task
+  database is a local file, so a cloud session starts with an empty one. Before
+  editing, run `atris worktree status --files <a,b>`: it lists the open pull
+  requests that change those files. Then open your own pull request as a draft
+  with the first commit. The draft is your claim, and it is the one every
+  machine can read.
+- Check `git diff atris/TODO.md` before you commit it. Adding a task keeps the
+  rows other machines sent through git. Two cases still drop them: running
+  `atris task render`, or two machines giving different tasks the same number.
+
 ### 5. Human waits are Blocked tasks, not buried sentences
 
 Anything waiting on a human becomes a task tagged **`waiting-on-human`**,

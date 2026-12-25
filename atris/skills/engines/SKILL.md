@@ -153,7 +153,7 @@ Run `atris engine doctor`, then `atris engine --help`. The canonical profiles li
 
 ## Atris Fast runtime requirements (verified live 2026-07-03)
 
-- Must run from an **initialized Atris workspace** (an `atris/` folder) under an allowed workspace root (e.g. `~/arena/*`). `atris chat --print` outside one exits 1 with "Run atris init"; `ax --fast --print` outside an allowed root fail-closes with `{ok:false, error:"workspace_path must be under an allowed local workspace root"}`.
+- Must run from an **initialized Atris workspace** (an `atris/` folder) under an allowed workspace root. `atris chat --print` outside one exits 1 with "Run atris init"; `ax --fast --print` outside an allowed root fail-closes with `{ok:false, error:"workspace_path must be under an allowed local workspace root"}`.
 - In an allowed root **without** an `atris/` folder the turn silently routes to the cloud no-tools chat lane. The model will honestly refuse file work ("no Atris Desktop runtime attached"). If the output says that, you dispatched from the wrong directory; it is not an engine failure.
 
 ## Prompt contract (every dispatch)
