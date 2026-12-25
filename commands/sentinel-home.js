@@ -211,7 +211,7 @@ function stopLooking(folders, deps) {
     try { held = page.readAside(deps).filter((x) => x.project === p.id || path.dirname(x.from) === p.path || x.from.startsWith(`${p.path}${path.sep}`)); } catch (e) { console.error(`  the list of files you moved away could not be read: ${health.reason(e)}`); code = 1; }
     health.removeProject(p.id, deps);
     console.log(`  Sentinel no longer looks after ${p.name}.${held.length ? '' : ' your files were not touched.'}`);
-    if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back, protect ${p.path} again, open atris sentinel dashboard and press Put it back.`].join('\n'));
+    if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back: atris sentinel dashboard, then History, then Put it back`].join('\n'));
   }
   if (health.readProjects(deps).projects.length) return code;
   const r = stopTimer(deps);

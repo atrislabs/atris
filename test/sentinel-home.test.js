@@ -51,7 +51,7 @@ test('protect checks a folder, sets a timer once and says how to stop it', async
   const s = setup(t);
   const first = await s.run('protect', s.dir);
   assert.strictEqual(first.code, 1);
-  for (const words of ['1 thing needs you', 'wifi.txt, line 1', 'Change the password now', 'checks again every day', 'sentinel loop --off']) assert.ok(first.out.includes(words), `says: ${words}`);
+  for (const words of ['1 thing needs you', 'wifi.txt, line 1', 'Change the password now', 'checks again every day', 'sentinel loop --off']) assert.ok(first.out.replace(/"/g, '').includes(words), `says: ${words}`);
   assert.ok(!first.out.includes(SECRET));
   assert.match(s.cron.text, /sentinel' 'loop' '--timer'/);
   const again = await s.run('protect', s.dir);
