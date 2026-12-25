@@ -120,7 +120,7 @@ test('the window answers with a folder, with nothing when it was closed, and nev
   assert.strictEqual(page.chooser('linux', { PATH: bin }), null, 'no screen, no window');
   const says = (how, js) => page.choose({ how: { ...how, cmd: process.execPath, args: ['-e', js] } });
   const [mac, zenity] = [page.chooser('darwin'), page.chooser('linux', linux)];
-  assert.strictEqual(await says(mac, 'console.log("/Users/ana/my shop /")'), '/Users/ana/my shop /');
+  assert.strictEqual(await says(zenity, 'console.log("/home/ana/my shop ")'), '/home/ana/my shop ', 'a name may end with a space');
   assert.strictEqual(await says(mac, 'console.error("execution error: User canceled. (-128)"); process.exit(1)'), '');
   assert.strictEqual(await says(zenity, 'process.exit(1)'), '');
   for (const [how, js] of [[mac, 'process.exit(1)'], [zenity, 'process.exit(5)'], [page.chooser('win32'), 'process.exit(1)']]) await assert.rejects(says(how, js), /could not open its window/);
