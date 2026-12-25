@@ -167,10 +167,8 @@ if (!skipUpdateCheck && (!updateCommand || (updateCommand && !['version', 'updat
   updateCheckPromise = checkForUpdates()
     .then((updateInfo) => {
       if (updateInfo) {
-        showUpdateNotification(updateInfo, {
-          packageRoot: path.join(__dirname, '..'),
-        });
-        autoUpdate(updateInfo, { packageRoot: path.join(__dirname, '..') });
+        const packageRoot = path.join(__dirname, '..');
+        if (!autoUpdate(updateInfo, { packageRoot })) showUpdateNotification(updateInfo, { packageRoot });
       }
       return updateInfo;
     })
@@ -2503,7 +2501,7 @@ if (command === 'guide') {
     console.log('would check npm, install any newer version and refresh the project guide.');
     process.exit(0);
   }
-  upgradeAtris().then(() => process.exit(0)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
+  upgradeAtris().then((ok) => process.exit(ok ? 0 : 1)).catch((err) => { console.error(`\n✗ Error: ${err.message || err}`); process.exit(1); });
 } else if (command === 'chat' && (process.argv[3] === '--personal' || process.argv[3] === '-p')) {
   require('../commands/ask').askAtris(process.argv.slice(4))
     .then(() => exitAfterStdoutDrain(0))
@@ -3830,12 +3828,20 @@ async function upgradeAtris() {
   // Force check npm for latest version
   const updateInfo = await checkForUpdates(true);
 
+  if (updateInfo && updateInfo.unreachable) {
+    console.log('');
+    console.log('Could not reach npm, so nothing was checked or changed.');
+    console.log('Check your connection, then run `atris upgrade` again.');
+    console.log('');
+    return false;
+  }
+
   if (!updateInfo || !updateInfo.needsUpdate) {
     console.log('');
     console.log('✓ You are on the latest version!');
     refreshGuide();
     console.log('');
-    return;
+    return true;
   }
 
   console.log('');
@@ -3866,6 +3872,7 @@ async function upgradeAtris() {
     console.log('  sudo npm install -g atris@latest');
     console.log('');
   }
+  return result.status === 0;
 }
 
 // ============================================
