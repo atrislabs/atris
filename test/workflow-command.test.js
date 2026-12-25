@@ -659,7 +659,7 @@ test('renderReviewMinute names a claimed ready next instead of an empty desk', (
     }],
   });
   assert.match(text, /hey keshav, you are working on "ship the landing page"\./);
-  assert.match(text, /^next: atris task ready CLI-9 --verify "node --test test\/landing\.test\.js"$/m);
+  assert.match(text, /^next: atris task ready CLI-9 --verify "node --test test\/landing\.test\.js" --result "<.+>"$/m);
   assert.doesNotMatch(text, /nothing is waiting on you/);
   assert.equal(spokenLineCount(text), 2);
 });

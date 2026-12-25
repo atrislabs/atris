@@ -474,7 +474,7 @@ function cmdAdd(args) {
     console.log(`${taskRef(task)}\t${existing.title}\t(already on the list, reused)`);
     return;
   }
-  const operatorTitleWarning = warnIfTaskTitleNeedsOperatorWhy(title);
+  const operatorTitleWarning = metadata.why_it_matters ? null : warnIfTaskTitleNeedsOperatorWhy(title);
   // Generation throttle, the named root cause is generation > human-review rate. An AGENT cannot keep
   // minting tasks while a wall of certified-but-unaccepted work waits; that treadmill is what accept-group
   // only drains. Humans and --force bypass. Closes the tap instead of just enlarging the bucket.
@@ -945,9 +945,10 @@ function cmdClaim(args) {
     }
     const ref = taskRef(compactTaskFromProjection(projection, taskId));
     console.log(`claimed ${ref} as ${owner}`);
-    console.log(`Next: make the change, then run: atris task ready ${ref} --verify "git diff --check" --result "<who can do what now and why>" --landing "<what someone can do now>"`);
-    console.log('Use a different verifier only if autoland can rerun it, such as `node --test <file>`.');
-    console.log('Then: atris autoland tick');
+    // The same command `atris task next` prints, so the two never disagree.
+    const ready = deskNextCommand([taskDb.getTask(db, taskId)].map(task => ({ ...task, display_id: ref })));
+    console.log(`Next: do the work, commit it, then run: ${/^atris task ready/.test(ready) ? ready
+      : `atris task ready ${ref} --verify "<a check that fails if the work is missing>" --result "<what someone can do now and why it helps>"`}`);
   } else {
     const recoveryCommand = result.reason === 'already_claimed' && result.claimed_by
       ? `atris task release ${id} --as ${result.claimed_by}`

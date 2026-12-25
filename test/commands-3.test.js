@@ -2092,10 +2092,8 @@ test('task command adds, claims, and completes workspace-scoped rows', () => {
     const claim = runCli(['task', 'claim', ref, '--as', 'codex'], { cwd: dir, env });
     assert.equal(claim.status, 0, claim.stderr);
     assert.match(claim.stdout, new RegExp(`claimed ${ref} as codex`));
-    assert.match(claim.stdout, new RegExp(`Next: make the change, then run: atris task ready ${ref} --verify "git diff --check"`));
-    assert.match(claim.stdout, /--landing "<what someone can do now>"/);
-    assert.match(claim.stdout, /Use a different verifier only if autoland can rerun it/);
-    assert.match(claim.stdout, /Then: atris autoland tick/);
+    assert.match(claim.stdout, new RegExp(`Next: do the work, commit it, then run: atris task ready ${ref} --verify "<a check that fails`));
+    assert.doesNotMatch(claim.stdout, /git diff --check|autoland/, 'never suggest a check approval refuses');
 
     const claimed = runCli(['task', 'list', '--status', 'claimed'], { cwd: dir, env });
     assert.equal(claimed.status, 0, claimed.stderr);
@@ -2259,6 +2257,9 @@ test('task add warns when title lacks operator-ready plain why', () => {
     const warnedPayload = JSON.parse(warned.stdout);
     assert.equal(warnedPayload.action, 'created');
     assert.match(warnedPayload.operator_title_warning, /what it buys or costs/);
+
+    const explained = runCli(['task', 'add', 'Fix the rounding bug', '--why-it-matters', 'Totals come out one cent low.'], { cwd: dir, env });
+    assert.equal(explained.stderr, '', 'a stated reason needs no nagging');
 
     const quiet = runCli(['task', 'add', 'Slow setup costs users time: cache the workspace scan', '--json'], { cwd: dir, env });
     assert.equal(quiet.status, 0, quiet.stderr);
