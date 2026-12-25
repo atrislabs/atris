@@ -74,6 +74,20 @@ test('init --yes exits without hanging and skips context gatherer', () => {
   }
 });
 
+test('init stops on a mistyped flag or a folder name before writing anything', () => {
+  const dir = makeTempDir();
+  try {
+    for (const word of ['--minmal', 'my-app']) {
+      const result = runInit([word], { cwd: dir });
+      assert.equal(result.status, 2, result.stdout);
+      assert.match(result.stderr, /Nothing was changed/);
+      assert.deepEqual(fs.readdirSync(dir).filter((name) => name !== '.atris'), []);
+    }
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
+
 test('init -y exits without hanging and skips context gatherer', () => {
   const dir = makeTempDir();
   try {
