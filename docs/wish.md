@@ -60,7 +60,7 @@ have granted them.
 ## Checking on things
 
 ```
-atris wish            # your open wishes
+atris wish list       # your open wishes
 atris mission status  # the live board
 ```
 
