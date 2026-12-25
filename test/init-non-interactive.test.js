@@ -176,16 +176,17 @@ test('init twice leaves one Project Context section per member card', (t) => {
   t.after(() => cleanupTempDir(dir));
   const card = (m) => path.join(dir, 'atris', 'team', m, 'MEMBER.md');
   fs.writeFileSync(path.join(dir, 'package.json'), '{}');
-  for (const m of ['executor', 'navigator']) { // shipped cards lack a Workflow heading, so seed one
-    fs.mkdirSync(path.dirname(card(m)), { recursive: true });
-    fs.writeFileSync(card(m), '---\n\n## Workflow\n');
-  }
   const [first, second] = [1, 2].map(() => runInit(['--yes', '--verbose'], { cwd: dir }));
   assert.match(first.stdout, /Injected project patterns/);
   assert.doesNotMatch(second.stdout, /Injected project patterns/);
   for (const m of ['executor', 'navigator', 'validator']) {
     assert.equal(fs.readFileSync(card(m), 'utf8').match(/^## Project Context$/gm).length, 1, m);
   }
+  const updates = [1, 2].map(() => runCli(['update', '--yes'], { cwd: dir }));
+  assert.doesNotMatch(updates[0].stdout, /Kept team/);
+  assert.match(updates[1].stdout, /Already up to date/);
+  const skill = path.join('atris', 'skills', 'atris', 'SKILL.md');
+  assert.equal(fs.readFileSync(path.join(dir, skill), 'utf8'), fs.readFileSync(path.resolve(__dirname, '..', skill), 'utf8'));
 });
 
 test('force init and update preserve extra members in an existing workspace', () => {
