@@ -38,6 +38,7 @@ const MOST_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const PAGE = 200;
 const SHOW_MOST = 100;
 const APPLE_EPOCH = Date.UTC(2001, 0, 1) / 1000;
+// The same marks lib/task-core.js reads to tell an agent's shell from a person's.
 const AGENT_MARKS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CODEX_SANDBOX', 'CURSOR_AGENT', 'DEVIN_SESSION_ID'];
 
 const leap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -379,4 +380,4 @@ async function run(ctx) {
   }
 }
 
-module.exports = { SUBS, HELP, run, parseBirthday, upcoming, daysUntil, contactFromRow, readContacts, matchContacts };
+module.exports = { SUBS, HELP, run, parseBirthday, upcoming, daysUntil, contactFromRow, readContacts, matchContacts, agentShell, everyone };

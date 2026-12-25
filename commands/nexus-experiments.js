@@ -61,7 +61,7 @@ const KIND_WORDS = { company: 'Company', city: 'City', school: 'School', title_w
 const KIND_ORDER = ['company', 'city', 'school', 'title_word', 'group', 'stage'];
 
 const clean = (value) => String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const { plural } = S;
 const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const quote = (text) => `"${String(text).replace(/(["\\$`])/g, '\\$1')}"`;
 const enc = encodeURIComponent;
@@ -551,4 +551,4 @@ async function run(ctx) {
   }
 }
 
-module.exports = { SUBS, HELP, run, parse, findList, percent, serviceApi, myLists, resolveList, NotLive, clean, quote, whole, plural };
+module.exports = { SUBS, HELP, run, parse, findList, percent, serviceApi, myLists, resolveList, NotLive, clean, quote, whole, plural, askYesNo, given, grid };

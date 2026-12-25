@@ -30,6 +30,7 @@ const os = require('os');
 const path = require('path');
 const S = require('../lib/nexus-store');
 const { LOCKED_LINE } = require('./nexus-store');
+const { clean, given, myLists, plural, quote, whole } = require('./nexus-experiments');
 
 const SUBS = new Set(['start', 'add', 'next', 'research', 'draft', 'ready', 'end', 'status']);
 const HELP = [
@@ -82,10 +83,7 @@ const NOT_LIVE = {
   draft: 'Storing a note per person is not live yet, so nothing was stored.',
 };
 
-const clean = (value) => String(value == null ? '' : value).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
-const quote = (text) => `"${String(text).replace(/(["\\$`])/g, '\\$1')}"`;
 const short = (id) => String(id || '').replace(/-/g, '').slice(0, 8).toLowerCase();
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const pad2 = (n) => String(n).padStart(2, '0');
 const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
@@ -120,14 +118,6 @@ function parse(rawArgs) {
   return { words, flags };
 }
 
-const given = (flags, key) => (typeof flags[key] === 'string' ? flags[key].trim() : '');
-
-function whole(value, least, most) {
-  const text = String(value).trim();
-  if (!/^\d+$/.test(text)) return null;
-  const n = Number(text);
-  return n >= least && n <= most ? n : null;
-}
 
 // ---------------------------------------------------------------------------------------------
 // The clock: the only thing kept on this computer.
@@ -259,11 +249,6 @@ function newOnlyError(result) {
   if (status === 503) return new Error('The people store is paused for a few minutes. Nothing was saved. Try again shortly.');
   if (status === 0 || status >= 500) return new Error(NEW_ONLY_UNSURE);
   return new Error(S.plainError(result));
-}
-
-async function myLists(api) {
-  const data = await api.get('/nexus/lists');
-  return (Array.isArray(data.lists) ? data.lists : []).filter((l) => l && l.id);
 }
 
 const nameKey = (name) => clean(name).toLowerCase();
