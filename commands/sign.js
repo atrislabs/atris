@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { runGit } = require('../lib/git-spawn');
 
 // atris sign: co-author trailer on every commit in an atris workspace.
 // Installs a prepare-commit-msg hook that appends "Co-authored-by: Atris"
@@ -59,11 +60,20 @@ function isForeignHook(hookPath, content) {
   return content.includes('\0') || (content.startsWith('#!') && !/^#!.*\b(?:ba|da|k|z)?sh\b/.test(content));
 }
 
+// Where git really looks for the hook when core.hooksPath (husky and friends) moved it, else null.
+function movedHookPath(root, hookPath) {
+  const asked = runGit(['rev-parse', '--git-path', 'hooks/prepare-commit-msg'], { cwd: root, check: false });
+  const real = asked.status === 0 ? path.resolve(root, asked.stdout.trim()) : hookPath;
+  return real === path.resolve(hookPath) ? null : real;
+}
+
 // Install the marked block into .git/hooks/prepare-commit-msg. Returns { hookPath, already },
 // with `foreign: true` when the person's own hook was left as it is.
 function installSignHook(root = process.cwd()) {
   if (!fs.existsSync(path.join(root, '.git'))) throw new Error('not a git repo (no .git here)');
   const hookPath = hookPathFor(root);
+  const moved = movedHookPath(root, hookPath);
+  if (moved) return { hookPath: moved, already: false, foreign: true };
   fs.mkdirSync(path.dirname(hookPath), { recursive: true });
   let content = '';
   try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}
@@ -102,7 +112,7 @@ function signStatus(root = process.cwd()) {
   const hookPath = hookPathFor(root);
   let content = '';
   try { content = fs.readFileSync(hookPath, 'utf8'); } catch {}
-  return { hookPath, installed: content.includes(MARKER) };
+  return { hookPath, installed: content.includes(MARKER) && !movedHookPath(root, hookPath) };
 }
 
 function signCommand(sub) {
@@ -127,7 +137,7 @@ function signCommand(sub) {
   }
   const { hookPath, already, foreign } = installSignHook();
   if (foreign) {
-    console.log(`\n  left your own hook as it is: ${rel(hookPath)}\n    commits here do not credit Atris.\n`);
+    console.log(`\n  this project runs its own hook, so it was left as it is: ${rel(hookPath)}\n    commits here do not credit Atris.\n`);
     return 1;
   }
   console.log(already
