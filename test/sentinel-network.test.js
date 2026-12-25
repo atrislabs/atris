@@ -186,15 +186,33 @@ test('a member who tells two people two different stories is caught, and one who
   const caught = await dad.sync();
   assert.match(caught.problems.join('\n'), /Sam told two different stories, both signed with the key of Sam: one to Shop till and another one here/);
   assert.strictEqual(caught.members.find((m) => m.name === 'Sam').state, 'broken');
+  assert.match((await till.sync()).problems.join('\n'), /Sam told two different stories.*: what is in the shared folder now is not what it said before/);
   assert.match((await sam.sync()).problems.join('\n'), /Somebody else signs with the key of this Sentinel/);
+  // They talked and compared the number again: what was seen before that is settled.
+  assert.strictEqual((await w.believe(dad, sam)).code, 0);
+  assert.strictEqual(net.netState(dad.deps).members.find((m) => m.name === 'Sam').state, 'needs');
   // Silence is measured by what a member says about its own checks.
   await w.believe(dad, till);
   health.writeJson(path.join(health.base(till.deps), 'projects.json'), { ...health.readProjects(till.deps), every: 'day' });
   await till.check([]);
+  // A clock that once ran a year ahead neither makes it look alive for a year
+  // nor hides the next time it checks in.
+  w.now += 400 * 86400000;
+  await till.sync();
+  w.now -= 400 * 86400000;
   await dad.sync();
-  assert.strictEqual(net.netState(dad.deps).members.find((m) => m.name === 'Shop till').state, 'good');
   w.now += 3 * 86400000;
-  assert.match(net.netState(dad.deps).members.find((m) => m.name === 'Shop till').say, /^Shop till has not checked in since (?:Friday|Thursday|Saturday)\.$/);
+  const seen = () => net.netState(dad.deps).members.find((m) => m.name === 'Shop till');
+  assert.match(seen().say, /^Shop till has not checked in since (?:Friday|Thursday|Saturday)\.$/);
+  await till.sync();
+  await dad.sync();
+  assert.strictEqual(seen().state, 'good');
+  // One who left is remembered until the person says so.
+  assert.strictEqual((await till.network('leave')).code, 0);
+  assert.strictEqual(net.netState(till.deps), null);
+  assert.match((await dad.sync()).problems.join('\n'), /The files of Shop till are gone from the shared folder.*trust "Shop till" --stop$/m);
+  await dad.network('trust', 'Shop till', '--stop');
+  assert.deepStrictEqual(net.netState(dad.deps).members.map((m) => m.name), ['Sam']);
 });
 
 test('a card can be checked by anyone without the folder, and any change to it shows', async (t) => {

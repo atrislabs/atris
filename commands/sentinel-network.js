@@ -15,6 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('../lib/sentinel-net');
 const { one } = require('../lib/sentinel-health');
+const { cleanName } = require('../lib/sentinel-folder-text');
 
 const HELP = `
   atris sentinel network                       how everyone is doing
@@ -69,7 +70,7 @@ function render(st, now = new Date()) {
   if (st.warnings.length) L.push('  warnings from others:');
   for (const w of st.warnings) {
     L.push(`    ${net.when(w.at, now)}, ${w.from}: ${w.say}`);
-    if (w.confirmed && !w.withdrawn) L.push(`      ${w.here === null ? 'this computer looks for it at its next check.' : w.here.length ? `it is on this computer too: ${w.here.map((h) => `${h.file} in ${h.project}`).join(', ')}` : 'it is not in the folders Sentinel looks after here.'}`);
+    if (w.confirmed && !w.withdrawn) L.push(`      ${w.here === null ? 'this computer looks for it at its next check.' : w.here.length ? `it is on this computer too: ${w.here.map((h) => cleanName(`${h.file} in ${h.project}`)).join(', ')}` : 'it is not in the folders Sentinel looks after here.'}`);
   }
   if (st.warnings.length) L.push('');
   if (st.problems.length) L.push('  look at this:', ...st.problems.map((p) => `    ${p}`), '');
@@ -95,7 +96,7 @@ async function trustCommand(o, deps) {
     throw new Error(`${exact.length ? 'more than one member is called that' : 'nobody is called exactly that, and this one only looks like it'}. use the first signs of the key instead:\n${some.map((m) => `    atris sentinel network trust ${m.id.slice(0, 12)}   ${m.name}${m.confirmed ? ', confirmed' : ''}`).join('\n')}`);
   }
   const [who] = exact;
-  if (o.stop) { await net.distrust(who.id, deps); console.log(`  ${who.name} is no longer confirmed. nothing from ${who.name} is used until you compare the number again.`); return 0; }
+  if (o.stop) { await net.distrust(who.id, deps); await net.sync(deps); console.log(`  ${who.name} is no longer confirmed. nothing from ${who.name} is used until you compare the number again.`); return 0; }
   let { number } = o;
   if (number === undefined && !deps.ask && !process.stdin.isTTY) throw new Error(`call ${who.name}, ask for the number on their screen, and add it: --number "12345 ..."`);
   if (number === undefined) {
