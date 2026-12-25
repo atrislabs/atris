@@ -140,9 +140,9 @@ test('nothing in a folder can switch the check off or run a program', async (t) 
 });
 
 test('a file that never ends or fills the memory costs only itself', async (t) => {
-  const dir = folder(t, { 'aa.txt': 'password: Tr0ub4dor-Kestrel\n', 'hang.txt': 'x', 'lines.gz': zlib.gzipSync(Buffer.alloc(40e6, '\n')), 'zz.txt': 'password: Tr0ub4dor-Kestrel\n' });
+  const dir = folder(t, { 'aa.txt': 'password: Tr0ub4dor-Kestrel\n', 'fill.txt': 'x', 'hang.txt': 'x', 'zz.txt': 'password: Tr0ub4dor-Kestrel\n' });
   const hook = path.join(path.dirname(dir), 'hook.js');
-  fs.writeFileSync(hook, "const fs = require('fs'); const { openSync } = fs; fs.openSync = (f, ...a) => { while (/hang.txt$/.test(f)); return openSync(f, ...a); };");
+  fs.writeFileSync(hook, "const fs = require('fs'); const { openSync } = fs; const all = []; fs.openSync = (f, ...a) => { while (/hang.txt$/.test(f)); while (/fill.txt$/.test(f)) all.push(Array(1e6).fill(0)); return openSync(f, ...a); };");
   const before = process.env.NODE_OPTIONS || '';
   process.env.NODE_OPTIONS = `${before} --require ${hook}`;
   t.after(() => { process.env.NODE_OPTIONS = before; });
