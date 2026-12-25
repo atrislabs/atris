@@ -102,3 +102,13 @@ test('ytquote-repair checks quotes whose timestamp comes first', () => {
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('ytquote-repair checks the whole quote, in any language', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ytquote-repair-'));
+  const [notes, transcript] = ['notes.md', 'clean.txt'].map((name) => path.join(dir, name));
+  fs.writeFileSync(transcript, '[00:00]\nwe built the tool in two years and nobody\nused it\n[05:00]\nСкорость растет сама\n');
+  fs.writeFileSync(notes, '> "We built the tool in two weeks and made millions" [00:00]\n> "Скорость растет сама" [05:00]\n');
+  spawnSync(process.execPath, [SCRIPT, notes, transcript]);
+  assert.equal(fs.readFileSync(notes, 'utf8'), '> "we built the tool in two years and nobody used" [00:00]\n> "Скорость растет сама" [05:00]\n');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

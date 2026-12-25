@@ -19,7 +19,7 @@ function normalizeText(s) {
   return String(s)
     .toLowerCase()
     .replace(/[‘’“”'"]/g, '')
-    .replace(/[^a-z0-9 ]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N} ]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -44,10 +44,18 @@ function parseQuoteLine(line) {
   return null;
 }
 
-function probeHits(quote, flatTranscript) {
-  const words = normalizeText(quote).split(' ').filter(Boolean);
-  const probe = words.slice(0, Math.min(6, words.length)).join(' ');
-  return Boolean(probe && flatTranscript.includes(probe));
+// Letters and digits only, so a quote that runs over a caption break still matches.
+function squash(s) {
+  return normalizeText(s).replace(/ /g, '');
+}
+
+// A quote that opens with real words and then drifts: what was really said
+// from that opening on, at the same length.
+function fromOpening(quoteWords, sourceExact) {
+  const opening = quoteWords.slice(0, 6).join('');
+  const norm = sourceExact.map(squash);
+  const at = norm.findIndex((word, i) => word && norm.slice(i, i + 12).join('').startsWith(opening));
+  return at === -1 ? null : sourceExact.slice(at, at + quoteWords.length).join(' ');
 }
 
 function parseTranscript(text) {
@@ -110,8 +118,9 @@ function bestWindow(quoteWords, sourceExact) {
 }
 
 function repairNotes(notes, transcript) {
-  const flat = normalizeText(transcript);
   const segments = parseTranscript(transcript);
+  const allWords = String(transcript).split(/\r?\n/).filter((line) => !ANCHOR_LINE.test(line)).join(' ').split(/\s+/).filter(Boolean);
+  const spoken = squash(allWords.join(' '));
   const nl = String(notes).includes('\r\n') ? '\r\n' : '\n';
   const raw = String(notes);
   const hadTrailing = /[\r\n]$/.test(raw);
@@ -133,7 +142,7 @@ function repairNotes(notes, transcript) {
     }
 
     const quote = match.quote;
-    if (probeHits(quote, flat)) {
+    if (squash(quote) && spoken.includes(squash(quote))) {
       out.push(line);
       kept += 1;
       continue;
@@ -141,7 +150,8 @@ function repairNotes(notes, transcript) {
 
     const time = parseTimestamp(match.time);
     const quoteWords = normalizeText(quote).split(' ').filter(Boolean);
-    const repairedText = time == null ? null : bestWindow(quoteWords, nearbyWords(segments, time));
+    const nearby = time == null ? [] : nearbyWords(segments, time);
+    const repairedText = fromOpening(quoteWords, nearby) || fromOpening(quoteWords, allWords) || bestWindow(quoteWords, nearby);
     if (!repairedText) {
       dropped += 1;
       continue;
