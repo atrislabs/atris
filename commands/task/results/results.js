@@ -47,7 +47,7 @@ function renderPublicResult(result) {
   return [
     `Changed: ${cleanPublicText(result && result.changed, 320) || 'changed the requested work'}`,
     `Checked: ${cleanPublicText(result && result.checked, 320) || 'checked the result'}`,
-    `Try: ${cleanPublicText(result && result.try_next, 240) || 'try the changed work'}`,
+    `Try: ${cleanPublicText(result && result.try_next, 240) || 'use the changed work'}`,
   ].join('\n');
 }
 
@@ -87,8 +87,12 @@ function buildAcceptHumanResult({ task, proof, nextTask, publicSync }) {
     : traceChanged
     || cleanPublicText(task && task.title, 260)
     || 'accepted the completed work';
-  let checked = cleanPublicText(trace.checked, 320)
-    || cleanPublicText(proof, 320)
+  // A proof from --verify starts with the command and whether it passed. The
+  // person needs that line, and the raw test output stays in the receipt.
+  const checkedText = cleanPublicText(trace.checked, 320) || cleanPublicText(proof, 320);
+  const ran = /^\[verified\] (`.+?` passed)/.exec(checkedText || '');
+  let checked = (ran && ran[1])
+    || checkedText
     || 'checked the proof';
   if (publicSync && publicSync.enabled === true && !publicSync.ok) {
     const error = cleanPublicText(publicSync.error || 'publish failed', 140);
@@ -96,7 +100,7 @@ function buildAcceptHumanResult({ task, proof, nextTask, publicSync }) {
   }
   const tryNext = cleanPublicText(nextTask, 240)
     || cleanPublicText(trace.try_next, 240)
-    || 'try the changed work';
+    || 'use the changed work';
   return { changed, checked, try_next: tryNext };
 }
 
@@ -117,7 +121,7 @@ function nextMissionRouteAfterAccept(root = process.cwd()) {
     const { selectCodexGoalMission } = require('../../../commands/mission');
     const selected = selectCodexGoalMission(root);
     const mission = selected && selected.mission;
-    if (!mission) return { ok: true, objective: null, route: 'next mission: none' };
+    if (!mission) return { ok: true, objective: null, route: null };
     return {
       ok: true,
       mission_id: mission.id,
@@ -272,7 +276,7 @@ function buildAutomaticResultTrace(taskDb, db, taskId, { actor, proof, changed, 
     failed: cleanPublicText(failed, 240),
     cost: cleanPublicText(cost, 80),
     saved: cleanPublicText(saved, RESULT_SAVED_TEXT_LIMIT) || 'task trace was updated',
-    tryNext: cleanPublicText(tryNext, 240) || 'review the proof and try the changed work',
+    tryNext: cleanPublicText(tryNext, 240) || 'use the changed work',
     status: cleanPublicText(status, 160) || 'ready for review',
     files,
     commands,

@@ -7,6 +7,10 @@ const { spawn, spawnSync } = require('child_process');
 const PACKAGE_NAME = 'atris';
 const NPM_SELF_UPDATE_COMMAND = `npm install -g ${PACKAGE_NAME}@latest`;
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // 1 hour
+// The check rides along with someone's command, so a dead network may hold that
+// command this long at most. `atris upgrade` asked for the answer and waits longer.
+const BACKGROUND_WAIT_MS = 1000;
+const ASKED_WAIT_MS = 5000;
 const ATRIS_DIR = path.join(stateHome(), '.atris');
 const CACHE_FILE = path.join(ATRIS_DIR, '.update-check');
 
@@ -87,21 +91,25 @@ function markAutoUpdateStarted(latestVersion) {
   }
 }
 
-function autoUpdateRecentlyStarted(latestVersion, now = new Date()) {
-  const cache = getCacheData();
-  return Boolean(
-    latestVersion &&
-    cache.lastAutoUpdate &&
-    cache.lastAutoUpdateVersion === latestVersion &&
-    now - cache.lastAutoUpdate < CHECK_INTERVAL_MS
-  );
+// One background try per version. When it did not take (no write access to the
+// npm folder, say), trying again every hour would fail the same way in silence.
+function autoUpdateAlreadyTried(latestVersion) {
+  return Boolean(latestVersion) && getCacheData().lastAutoUpdateVersion === latestVersion;
+}
+
+// Only the copy npm installed globally may replace itself. An npx run, a project
+// dependency or a pnpm, yarn or bun copy would gain a second atris nobody asked
+// for. Those all sit beside a package.json; npm's global folder has none.
+function isNpmGlobalInstall(packageRoot) {
+  const modules = path.dirname(path.resolve(packageRoot));
+  return path.basename(modules) === 'node_modules' && !fs.existsSync(path.join(path.dirname(modules), 'package.json'));
 }
 
 /**
  * Fetch the latest version of atris from npm registry.
  * @returns {Promise<string>} Latest version string
  */
-function checkNpmVersion() {
+function checkNpmVersion(waitMs) {
   return new Promise((resolve, reject) => {
     const options = {
       hostname: 'registry.npmjs.org',
@@ -110,7 +118,6 @@ function checkNpmVersion() {
       headers: {
         'User-Agent': 'atris-cli',
       },
-      timeout: 3000, // 3 second timeout
     };
 
     const req = https.request(options, (res) => {
@@ -134,13 +141,10 @@ function checkNpmVersion() {
       });
     });
 
+    const timer = setTimeout(() => req.destroy(new Error('Request timeout')), waitMs);
+    req.on('close', () => clearTimeout(timer));
     req.on('error', (error) => {
       reject(error);
-    });
-
-    req.on('timeout', () => {
-      req.destroy();
-      reject(new Error('Request timeout'));
     });
 
     req.end();
@@ -176,9 +180,9 @@ async function checkForUpdates(force = false) {
     !cache.lastCheck ||
     now - cache.lastCheck > CHECK_INTERVAL_MS;
 
-  if (!needsCheck && cache.latestVersion) {
+  if (!needsCheck) {
     // Use cached version
-    if (compareVersions(installedVersion, cache.latestVersion) < 0) {
+    if (cache.latestVersion && compareVersions(installedVersion, cache.latestVersion) < 0) {
       return {
         installed: installedVersion,
         latest: cache.latestVersion,
@@ -190,7 +194,7 @@ async function checkForUpdates(force = false) {
 
   // Fetch from npm (non-blocking)
   try {
-    const latestVersion = await checkNpmVersion();
+    const latestVersion = await checkNpmVersion(force ? ASKED_WAIT_MS : BACKGROUND_WAIT_MS);
     saveCacheData(latestVersion);
 
     if (compareVersions(installedVersion, latestVersion) < 0) {
@@ -212,7 +216,10 @@ async function checkForUpdates(force = false) {
         };
       }
     }
-    // Silently fail - don't annoy users with network errors
+    // Someone who asked hears that the check failed. A background check stays
+    // quiet and waits for the next interval, so offline work is not held up again.
+    if (force) return { installed: installedVersion, latest: null, needsUpdate: false, unreachable: true };
+    saveCacheData(cache.latestVersion);
   }
 
   return null;
@@ -242,7 +249,7 @@ function showUpdateNotification(updateInfo, options = {}) {
   const installHint = isGitCheckout(packageRoot)
     ? 'run: atris upgrade'
     : `run: ${NPM_SELF_UPDATE_COMMAND}`;
-  console.log(`${yellow}update available: ${updateInfo.installed} -> ${updateInfo.latest}. ${installHint}${reset}`);
+  console.error(`${yellow}update available: ${updateInfo.installed} -> ${updateInfo.latest}. ${installHint}${reset}`);
 }
 
 function inspectInstallGitState(packageRoot = path.join(__dirname, '..')) {
@@ -333,12 +340,13 @@ function autoUpdate(updateInfo, options = {}) {
   const installState = options.installState || inspectInstallGitState(packageRoot);
   if (!shouldAutoUpdate(updateInfo, installState, env)) return false;
 
-  const recentlyStarted = options.recentlyStarted || autoUpdateRecentlyStarted;
-  if (recentlyStarted(updateInfo.latest)) return false;
+  const alreadyTried = options.alreadyTried || autoUpdateAlreadyTried;
+  if (alreadyTried(updateInfo.latest)) return false;
+  if (normalizeAutoUpdateMode(env) !== 'force' && !isNpmGlobalInstall(packageRoot)) return false;
 
   const spawnImpl = options.spawn || spawn;
   const markStarted = options.markStarted || markAutoUpdateStarted;
-  const log = options.log || console.log;
+  const log = options.log || console.error;
 
   try {
     const child = spawnImpl('npm', ['install', '-g', `${PACKAGE_NAME}@latest`], {
@@ -349,7 +357,7 @@ function autoUpdate(updateInfo, options = {}) {
     if (child && typeof child.on === 'function') child.on('error', () => {});
     if (child && typeof child.unref === 'function') child.unref();
     markStarted(updateInfo.latest);
-    log(`Auto-update started: atris ${updateInfo.installed} -> ${updateInfo.latest} (background)`);
+    log(`atris ${updateInfo.latest} is installing in the background (you have ${updateInfo.installed}). To stop this, set ATRIS_AUTO_UPDATE=off.`);
     return true;
   } catch (error) {
     return false;

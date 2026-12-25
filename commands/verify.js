@@ -256,7 +256,7 @@ function verifyMap(cwd, atrisDir) {
   }
 
   // Count refs
-  const fileRefs = (content.match(/`[^`]+\.(js|ts|py|go|rs|rb|java|md|json)`/g) || []).length;
+  const fileRefs = (content.match(/`[^`]+\.(js|ts|py|go|rs|rb|java|md|json)(:\d+(-\d+)?)?`/g) || []).length;
   const lineRefs = (content.match(/:\d+`?/g) || []).length;
 
   if (fileRefs < 3) {
@@ -315,7 +315,9 @@ function runTests(cwd) {
   });
 
   result.pass = proc.status === 0;
-  result.summary = result.pass ? 'All tests passed' : `Exit code ${proc.status}`;
+  result.summary = result.pass ? 'All tests passed'
+    : proc.error?.code === 'ENOENT' ? `${cmd} is not installed here`
+    : `Exit code ${proc.status}`;
 
   return result;
 }
@@ -731,6 +733,10 @@ function verifyArtifact(target, opts = {}) {
       pass('not_placeholder', `${placeholderLines.length}/${substantive.length} placeholder lines`);
     } else {
       fail('not_placeholder', `${placeholderLines.length}/${substantive.length} lines are TODO/TBD/placeholder`);
+    }
+
+    if (content.includes(require('../lib/workspace-scaffold').STARTER_MAP_NOTE)) {
+      fail('finished', 'this is still the starter map; check its lines, say what each folder is for, then delete the starter note');
     }
 
     if (opts.objective) {

@@ -108,9 +108,8 @@ test('msgCommand with no text reads an empty conversation without marking it rea
 test('msgCommand rejects missing recipients and help anywhere before contacting the API', async () => {
   for (const args of [[], ['--help'], [userId, 'hello', '-h']]) {
     await invoke(args, [], ({ output, errors, exitCode }) => {
-      assert.deepStrictEqual(output, []);
-      assert.deepStrictEqual(errors, ['Usage: atris msg <who> [message]']);
-      assert.strictEqual(exitCode, 2);
+      assert.deepStrictEqual(args.length ? output : errors, ['Usage: atris msg <who> [message]']);
+      assert.strictEqual(exitCode, args.length ? 0 : 2);
     });
   }
 });

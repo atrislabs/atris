@@ -336,7 +336,7 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
     const talk = runInstalled(doArgs, { timeout: 30000 });
     assertGoldenPathStep(talk, 'printed do from files already here');
     assert.match(talk.stdout, /is started\. nothing is built yet\./);
-    assert.match(talk.stdout, /^next: atris task ready \S+ --verify "npm test"$/m);
+    assert.match(talk.stdout, /^next: atris task ready \S+ --verify "npm test" --result "<.+>"$/m);
     assert.doesNotMatch(talk.stdout, /I saved a first step|first useful step/i);
     assert.doesNotMatch(talk.stdout, /atris initialized|What do you want to build|minimal scaffold/i);
     assert.doesNotMatch(talk.stdout, /atris task (claim|show) /);
@@ -344,14 +344,14 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
     const doit = runInstalled(doArgs);
     assertGoldenPathStep(doit, 'second do after first-talk');
     assert.match(doit.stdout, /you are working on/);
-    assert.match(doit.stdout, /^next: atris task ready \S+ --verify "npm test"$/m);
+    assert.match(doit.stdout, /^next: atris task ready \S+ --verify "npm test" --result "<.+>"$/m);
     assert.doesNotMatch(doit.stdout, /^next: atris do\b/m);
     assert.doesNotMatch(doit.stdout, /atris task show |PROMPT ONLY|You are the Executor|executor\.md/);
 
     const afterDo = runInstalled([]);
     assertGoldenPathStep(afterDo, 'first minute after do');
     assert.doesNotMatch(afterDo.stdout, /No open tasks/);
-    assert.match(afterDo.stdout, /^next: atris task ready \S+ --verify "npm test"$/m);
+    assert.match(afterDo.stdout, /^next: atris task ready \S+ --verify "npm test" --result "<.+>"$/m);
 
     const listed = parseJson(runInstalled(['task', 'list', '--json']), 'task list');
     const starter = (listed.tasks || []).find((row) => row && row.status === 'claimed');
@@ -363,9 +363,11 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
       taskRef,
       '--verify',
       'npm test',
+      '--result',
+      '<what someone can do now and why it helps>',
     ]);
 
-    const checkArgs = parseShellWords(printedAtrisArgs(afterDo.stdout, 'next').at(-1));
+    const checkArgs = parseShellWords(printedAtrisArgs(afterDo.stdout, 'next').at(-3));
     const failingCheck = runCommand(checkArgs[0], checkArgs.slice(1), { cwd: workspace, env: { ...env, NODE_TEST_CONTEXT: undefined } });
     assert.equal(failingCheck.status, 1, failingCheck.stdout || failingCheck.stderr);
     assert.match(failingCheck.stdout, /first useful step is complete/);

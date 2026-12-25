@@ -121,7 +121,7 @@ test('an unknown subcommand prints help and exits 1', async () => {
   assert.strictEqual(calls.length, 0);
 });
 
-test('commands that need an argument print a usage line and exit 2 before touching the API', async () => {
+test('commands that need an argument print a usage line, exit 2 when words are missing and 0 when help was asked', async () => {
   const cases = [
     [['people'], 'Usage: atris people <name or email>'],
     [['find', '--help'], 'Usage: atris people <name or email>'],
@@ -135,15 +135,15 @@ test('commands that need an argument print a usage line and exit 2 before touchi
   ];
   for (const [args, usage] of cases) {
     const r = await run(() => socialCommand(args));
-    assert.strictEqual(r.exitCode, 2, args.join(' '));
-    assert.strictEqual(r.err, usage, args.join(' '));
+    assert.strictEqual(r.exitCode, args.length > 1 ? 0 : 2, args.join(' '));
+    assert.strictEqual(args.length > 1 ? r.out : r.err, usage, args.join(' '));
   }
   assert.strictEqual(calls.length, 0);
 });
 
-test('invite --help prints the full help text and exits 2', async () => {
+test('invite --help prints the full help text and exits 0', async () => {
   const r = await run(() => socialCommand(['invite', '--help']));
-  assert.strictEqual(r.exitCode, 2);
+  assert.strictEqual(r.exitCode, 0);
   assert.match(r.out, /atris invite --pack <slug>\s+Plain link that also installs a pack on claim/);
   assert.strictEqual(calls.length, 0);
 });
@@ -155,13 +155,13 @@ test('join with no code exits 1 with usage, and top-level aliases read argv for 
 
   process.argv = ['node', 'atris', 'people', '--help'];
   const people = await run(() => peopleCommand());
-  assert.strictEqual(people.exitCode, 2);
-  assert.strictEqual(people.err, 'Usage: atris people <name or email>');
+  assert.strictEqual(people.exitCode, 0);
+  assert.strictEqual(people.out, 'Usage: atris people <name or email>');
 
   process.argv = ['node', 'atris', 'join', 'ABC', '--help'];
   const join = await run(() => joinCommand());
-  assert.strictEqual(join.exitCode, 2);
-  assert.match(join.err, /^Usage: atris join/);
+  assert.strictEqual(join.exitCode, 0);
+  assert.match(join.out, /^Usage: atris join/);
   assert.strictEqual(calls.length, 0);
 });
 

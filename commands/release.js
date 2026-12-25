@@ -24,7 +24,7 @@ async function releaseAtris({ dryRun = false, preflight = releasePreflight } = {
   // 1. Get last tag
   let lastTag;
   try {
-    lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0'], { cwd, encoding: 'utf8' }).trim();
+    lastTag = execFileSync('git', ['describe', '--tags', '--abbrev=0'], { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
   } catch {
     lastTag = null;
   }
@@ -81,7 +81,7 @@ async function releaseAtris({ dryRun = false, preflight = releasePreflight } = {
     console.log(`tag: v${nextVersion}`);
     console.log(`title: v${nextVersion}`);
     console.log('');
-    printLaunchPost(nextVersion, commitLines);
+    printLaunchPost(cwd, nextVersion, commitLines);
     return;
   }
 
@@ -149,7 +149,7 @@ async function releaseAtris({ dryRun = false, preflight = releasePreflight } = {
 
   // 12. Draft launch post
   console.log('');
-  printLaunchPost(nextVersion, commitLines);
+  printLaunchPost(cwd, nextVersion, commitLines);
 }
 
 /**
@@ -191,7 +191,9 @@ function bumpVersion(version, type) {
 /**
  * Print a 3-emoji-bullet launch post (Twitter + LinkedIn format)
  */
-function printLaunchPost(version, commitLines) {
+function printLaunchPost(cwd, version, commitLines) {
+  const pkg = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
+  const name = pkg.name || path.basename(cwd);
   // Pick top 3 changes (dedupe, trim hashes)
   const topChanges = commitLines
     .slice(0, 3)
@@ -201,13 +203,13 @@ function printLaunchPost(version, commitLines) {
 
   console.log('--- launch post draft ---');
   console.log('');
-  console.log(`Atris v${version} is out.`);
+  console.log(`${name} v${version} is out.`);
   console.log('');
   topChanges.forEach((change, i) => {
     console.log(`${emojis[i] || '•'} ${change}`);
   });
   console.log('');
-  console.log('npm i -g atris');
+  if (pkg.name && !pkg.private) console.log(`npm i ${pkg.bin ? '-g ' : ''}${name}`);
   console.log('--- end launch post ---');
 }
 

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { detectDefaultVerify, getVerifyCommand } = require('../commands/autopilot');
 
 const packageJson = require('../package.json');
@@ -56,6 +57,17 @@ test('npm package includes launchpad and deck assets', () => {
   assert.ok(files.includes('decks/'), 'package.json files must include decks/ for deck artifacts');
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'commands', 'launchpad.js')));
   assert.ok(fs.existsSync(path.join(__dirname, '..', 'decks', 'atris-one-loop-pitch.json')));
+});
+
+test('packed files hold what installed commands open and no internal notes', () => {
+  const packed = spawnSync('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(packed.status, 0, packed.stderr);
+  const paths = JSON.parse(packed.stdout)[0].files.map((file) => file.path);
+  // atris spaceship and atris experiments open these from the installed copy.
+  for (const file of ['scripts/spaceship.sh', 'atris/experiments/validate.py', 'atris/experiments/benchmark_validate.py', 'atris/experiments/_template/pack/loop.py']) {
+    assert.ok(paths.includes(file), `${file} must ship`);
+  }
+  assert.deepEqual(paths.filter((file) => /^atris\/team\/(opus-overnight\/|mission-lead\/MISSION)|company-brain-sync\//.test(file)), []);
 });
 
 test('npm package must not ship local workspace wiki', () => {

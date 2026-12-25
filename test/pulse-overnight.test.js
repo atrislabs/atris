@@ -43,6 +43,13 @@ test('an overnight install holds the Mac awake for exactly its window, and unins
   assert.equal(released.length, 1);
 });
 
+test('install says it needs macOS when launchd is missing', (t) => {
+  const { root, home } = workspace(t);
+  let said = '';
+  installCommand([], root, { homeDir: home, spawnSync: () => ({ status: null, error: { code: 'ENOENT' } }), writeOutput: (text) => { said += text; } });
+  assert.match(said, /needs macOS/);
+});
+
 test('--no-keep-awake installs without holding the Mac awake', (t) => {
   const { root, home } = workspace(t);
   const f = fakes();

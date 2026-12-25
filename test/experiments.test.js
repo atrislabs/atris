@@ -77,12 +77,14 @@ function prepareEndstateWorkspace(dir) {
   }
 }
 
-test('init creates experiments framework assets', () => {
+test('init leaves an empty experiments folder and the first experiments command fills it', () => {
   const dir = makeTempDir();
   try {
     initWorkspace(dir);
 
     const experimentsDir = path.join(dir, 'atris', 'experiments');
+    assert.deepEqual(fs.readdirSync(experimentsDir), []);
+    runCli(['experiments', 'validate'], { cwd: dir });
     assert.ok(fs.existsSync(path.join(experimentsDir, 'README.md')));
     assert.ok(fs.existsSync(path.join(experimentsDir, 'validate.py')));
     assert.ok(fs.existsSync(path.join(experimentsDir, '_template', 'pack', 'program.md')));
@@ -418,8 +420,8 @@ test('experiments keep help is usage only', () => {
   try {
     fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
     const result = runCli(['experiments', 'keep', '--help'], { cwd: dir });
-    assert.equal(result.status, 2, result.stderr || result.stdout);
-    assert.match(`${result.stdout}\n${result.stderr}`, /usage: atris experiments keep <slug>/);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.match(`${result.stdout}\n${result.stderr}`, /keep <slug>/);
     assertNoKeepRevertNext(result);
     assertNoKeepWatchTickNext(result);
   } finally {

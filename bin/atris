@@ -16,6 +16,6 @@ DIR=$(CDPATH= cd -- "$(dirname "$here")" && pwd)
 if command -v node >/dev/null 2>&1; then
   exec node "$DIR/atris.js" "$@"
 fi
-echo "atris: node not found on PATH. install Node 22+ then retry." >&2
-echo "hint: atris doctor --json" >&2
+echo "atris needs Node 22.13 or newer and found no node on this machine." >&2
+echo "install it from https://nodejs.org, then run atris again." >&2
 exit 127

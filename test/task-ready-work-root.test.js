@@ -481,12 +481,15 @@ test('changing into main or naming a test there cannot certify the worker checko
   assert.equal(receipt('test -s linked.cjs').commit,null);
   assert.equal(receipt('node --check local.cjs').commit,p.git(['rev-parse','HEAD'],p.copy));
   const scripts = { test:'test -s result.txt', cross:'cd ../repo && test -s result.txt',
-    sibling:'test -f linked.cjs', nested:'npm run cross', unsupported:'grep -q before ../repo/result.txt' };
+    sibling:'test -f linked.cjs', nested:'npm run cross', unsupported:'grep -q before ../repo/result.txt',
+    pattern:'node --test a*.test.cjs', away:'node --test ../repo/a*.test.cjs' };
   fs.writeFileSync(path.join(p.copy,'package.json'), JSON.stringify({scripts}));
   p.git(['add','package.json'],p.copy);
   p.git(['commit','-qm','check the exact package script'],p.copy);
   assert.equal(receipt('npm test').commit,p.git(['rev-parse','HEAD'],p.copy));
-  for (const name of ['cross','sibling','nested','unsupported']) assert.equal(receipt('npm run ' + name).commit,null,name);
+  assert.equal(receipt('npm run pattern').commit,p.git(['rev-parse','HEAD'],p.copy), 'the runner saw only files saved here');
+  assert.equal(receipt('npm run unsupported').checkout.scope,'unsupported');
+  for (const name of ['cross','sibling','nested','unsupported','away']) assert.equal(receipt('npm run ' + name).commit,null,name);
   const ignored = 'atris/ignored.test.cjs';
   fs.mkdirSync(path.join(p.copy,'atris'),{recursive:true});
   fs.copyFileSync(path.join(p.copy,'after.test.cjs'),path.join(p.copy,ignored));
@@ -505,7 +508,7 @@ test('a shell pipeline has local evidence and explains how to get an independent
   require('../lib/autoland').writePolicy(p.root, { enabled: true, enabled_by: 'test' });
   const ready = p.ready(['--work-root',p.copy,'--verify','git show HEAD:result.txt | grep -qx after']);
   assert.equal(ready.status,0,ready.stderr);
-  assert.match(ready.stdout, /review the local result/);
+  assert.match(ready.stdout, /look at the result yourself/);
   assert.doesNotMatch(ready.stdout, /will accept|and accepts|ready for approval/);
   const task = p.show();
   const held = require('../lib/auto-accept-certified').openPullRequestRefusal(task, task.display_id);

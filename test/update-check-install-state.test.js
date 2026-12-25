@@ -78,34 +78,37 @@ test('install git state warns on detached install checkout', () => {
   }
 });
 
-test('auto update starts a detached npm latest install for packaged installs', () => {
+test('auto update leaves npx runs and project dependencies alone', () => {
   const dir = makeTempDir();
-  const calls = [];
+  let installs = 0;
   try {
-    const started = autoUpdate(
-      { installed: '1.0.0', latest: '2.0.0', needsUpdate: true },
-      {
-        packageRoot: dir,
-        recentlyStarted: () => false,
-        markStarted: (version) => calls.push({ markStarted: version }),
-        log: (message) => calls.push({ message }),
-        spawn: (command, args, options) => {
-          calls.push({ command, args, options });
-          return {
-            on: () => {},
-            unref: () => calls.push({ unref: true }),
-          };
-        },
-      }
-    );
+    fs.writeFileSync(path.join(dir, 'package.json'), '{}');
+    const started = autoUpdate({ installed: '1.0.0', latest: '2.0.0', needsUpdate: true }, {
+      env: {},
+      packageRoot: path.join(dir, 'node_modules', 'atris'),
+      alreadyTried: () => false,
+      markStarted: () => {},
+      log: () => {},
+      spawn: () => { installs += 1; },
+    });
+    assert.equal(started, false);
+    assert.equal(installs, 0);
+  } finally {
+    cleanupTempDir(dir);
+  }
+});
 
-    assert.equal(started, true);
-    assert.equal(calls[0].command, 'npm');
-    assert.deepEqual(calls[0].args, ['install', '-g', 'atris@latest']);
-    assert.equal(calls[0].options.detached, true);
-    assert.equal(calls[0].options.stdio, 'ignore');
-    assert.deepEqual(calls[1], { unref: true });
-    assert.deepEqual(calls[2], { markStarted: '2.0.0' });
+test('atris upgrade says when npm cannot be reached instead of claiming the latest version', () => {
+  const dir = makeTempDir();
+  try {
+    const offline = path.join(dir, 'offline.js');
+    fs.writeFileSync(offline, "require('https').request = () => { const r = new (require('events'))(); r.end = () => r.emit('error', new Error('offline')); r.destroy = () => {}; return r; };");
+    const result = spawnSync(process.execPath, ['--require', offline, path.join(__dirname, '..', 'bin', 'atris.js'), 'upgrade'], {
+      cwd: dir, encoding: 'utf8', timeout: 30000, env: { PATH: process.env.PATH, HOME: dir },
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /Could not reach npm/);
+    assert.doesNotMatch(result.stdout, /latest version/);
   } finally {
     cleanupTempDir(dir);
   }

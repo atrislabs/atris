@@ -35,7 +35,7 @@ function guideCommand(args = []) {
   }
 
   if (!result.intent) {
-    console.log('not sure yet. ask one question, then try again');
+    console.log('not sure which one fits. say it another way, or see every command: atris help --all');
     printAlternatives(result.alternatives, 3);
     return 1;
   }

@@ -77,16 +77,16 @@ async function adoptSignupClient(client, handle, deps = {}) {
   }
 }
 
-function printSignupUsage() {
-  console.error('Usage: atris signup <handle> [--full]');
-  console.error('  handle: 3–30 characters, lowercase letters and digits only.');
-  console.error('  --full: grant REST + MCP scopes on your first key (for Claude Code and Codex).');
+function printSignupUsage(print = console.error) {
+  print('Usage: atris signup <handle> [--full]');
+  print('  handle: 3–30 characters, lowercase letters and digits only.');
+  print('  --full: grant REST + MCP scopes on your first key (for Claude Code and Codex).');
 }
 
 async function signupCommand(args = []) {
   if (argsWantHelp(args)) {
-    printSignupUsage();
-    return 2;
+    printSignupUsage(console.log);
+    return 0;
   }
   const handle = parseHandle(args);
   const fullAccess = Array.isArray(args) && args.includes('--full');

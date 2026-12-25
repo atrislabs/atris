@@ -18,6 +18,7 @@ const RUN_VALUE_FLAGS = new Set([
   '--max-ticks',
   '--max-wall',
   '--runner',
+  '--engine',
   '--runner-bin',
   '--runner-template',
   '--runner-model',
@@ -54,7 +55,7 @@ function runObjective(args = []) {
 }
 
 // Runners a spawned `mission run` can drive unattended.
-const HEADLESS_DRIVABLE_RUNNERS = new Set(['claude', 'atris2']);
+const HEADLESS_DRIVABLE_RUNNERS = new Set(['claude', 'atris2', 'auto']);
 const CALLER_SESSION_RUNNERS = new Set(['codex_goal', 'caller_session', 'current_agent']);
 
 function liveCodexSession(env = process.env) {
@@ -120,11 +121,20 @@ async function runMissionFront(args = []) {
   const maxWallSeconds = positiveNumber(readValueFlag(args, '--max-wall')) || budgetSeconds || 1200;
 
   if (objective) {
+    const named = readValueFlag(args, '--runner') || readValueFlag(args, '--engine');
+    const worker = named ? { runner: named } : require('../lib/default-runner').unattendedRunner(process.cwd());
+    if (!worker.runner) {
+      console.error(worker.error);
+      console.error(`\nnext: ${worker.fix}`);
+      return 1;
+    }
     const { runRuntimeMissionLoop } = require('../lib/mission-runtime-loop');
     const result = await runRuntimeMissionLoop({
       objective,
+      runner: worker.runner,
       owner: readValueFlag(args, '--owner') || 'mission-lead',
       cadence: readValueFlag(args, '--cadence') || '',
+      engine: readValueFlag(args, '--engine') || '',
       maxTicks,
       maxWallSeconds,
       noComplete: args.includes('--no-complete'),

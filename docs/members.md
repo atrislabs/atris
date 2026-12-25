@@ -1,0 +1,90 @@
+# Members
+
+Members are helpers that work in their own copy of the repo. They need a coding tool that is installed and signed in, such as Claude Code or Codex. Three words cover it.
+
+Run hands over one job. Atris picks the right member and starts it.
+
+```bash
+atris member run "fix one failing test"
+```
+
+Wake keeps members working, each one pulling the next task that fits. Give a number, or name the members you want.
+
+```bash
+atris member wake 5
+atris member wake navigator executor
+```
+
+Wake only picks jobs that have a test to pass, so members know when they are done. Add one like this:
+
+```bash
+atris task new "fix the flaky login test" --verify "node --test test/login.test.js"
+```
+
+Each job gets the time limit set for building in your roster, plus a few minutes for review. To see or change it:
+
+```bash
+atris engine roster
+```
+
+Naming just one member runs one step of work. Add `--keep` to keep that one member working.
+
+```bash
+atris member wake executor --keep
+```
+
+Sleep stops the members that are awake.
+
+```bash
+atris member sleep --all
+```
+
+To watch them, open the board, or follow one member's steps as they happen.
+
+```bash
+atris member board --watch
+tail -f ~/.atris/progress/executor.log
+```
+
+When a member finishes, ask for its result: what it changed, its receipt, and one number. Each member's copy of the repo stays until its work lands, then tidy puts it away.
+
+```bash
+atris member result executor
+atris member tidy --dry-run
+```
+
+The older words still work as aliases: `dispatch` and `go` do what run does, and `up` does what wake does.
+
+## How member work gets checked and lands
+
+Every member job ends with its own check, a command that must pass. Then a second engine reviews the change, and it is never the engine that did the work.
+
+Work lands on its own only after you switch self-landing on, once. From then on Atris pushes the branch, opens a pull request, and turns on GitHub auto-merge, so GitHub merges it when the branch is up to date and CI passes.
+
+```bash
+atris autoland on
+```
+
+Anything else keeps the work on its branch, with one plain line saying why. That covers a failed check or review, unsaved changes, a clash with the main branch, and work that touches a protected area like payments, deploys, or credentials.
+
+A job that fails three times in a row stops and waits for a person.
+
+## The Host
+
+The Host is a team member that gets to know everyone in a room (a company, a club, your own network) through one fun question at a time, keeps a card for each person, and introduces two people only when both say yes. Then it offers to find a time and checks that it happened. It never reads anyone's messages and keeps no scores.
+
+```bash
+atris member install host
+atris host setup --room personal     # your own network: it asks you, and drafts messages for you to send
+atris host import people.jsonl       # bulk add people and who already knows whom
+atris host room                      # the host's weekly read
+```
+
+## Designer-1
+
+Designer-1 is a team member that builds web screens from a fixed set of 19 parts (button, field, select, dialog, tabs, row list and the rest). It reuses a part before writing one, keeps one spacing scale, writes very few words, and checks its work by keyboard, by control name, and at phone and desktop widths before it reports. A project's own taste files in `atris/taste/` win over its defaults.
+
+```bash
+atris member install designer-1
+atris member install designer-1 --update   # pick up the latest skill; your edits to its other files stay
+```
