@@ -553,6 +553,11 @@ test('buildLaunchAgentPlist maps pulse cadences and configures launchd logging',
 test('launchd cadence mapping uses hourly and fallback intervals', () => {
   assert.deepEqual(pulse.launchIntervalFromCadence({ cron: '11 * * * *' }), { seconds: 3600, fallback: false });
   assert.deepEqual(pulse.launchIntervalFromCadence({ cron: '11,40 * * * *' }), { seconds: 3600, fallback: true });
+  const daily = pulse.launchIntervalFromCadence({ cron: 'daily' });
+  assert.deepEqual(daily, { seconds: 86400, fallback: false, at: [{ hour: 2, minute: 23 }] });
+  assert.deepEqual(pulse.launchIntervalFromCadence({ cron: '6h' }).at.map((t) => t.hour), [0, 6, 12, 18]);
+  const lastNight = [{ phase: 'finished', ts: new Date(Date.now() - 20 * 3600e3).toISOString(), every_s: daily.seconds }];
+  assert.equal(pulse.detectStaleTick(lastNight).stale, false, 'a daily heartbeat is not late after 20 hours');
 });
 
 // --- non-git workspace blindness (the reward-0-forever bug) ---

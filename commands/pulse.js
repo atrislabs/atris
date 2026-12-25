@@ -720,6 +720,7 @@ function installCommand(args, root = process.cwd(), options = {}) {
     pathDirs,
     launchLabel: label,
     launchPlistPath: plistPath,
+    everySeconds: pulse.launchIntervalFromCadence({ cron }).seconds,
     // Baked into every tick: a night of campaigns only, no invented goals.
     tickFlags: ['--no-autopilot', '--no-campaigns'].filter((flag) => hasFlag(args, flag)),
   });
