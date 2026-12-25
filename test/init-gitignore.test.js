@@ -12,7 +12,7 @@ const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
 // Matches init-non-interactive.test.js: scaffolding under suite load can run
 // long, so keep the real-hang guard loose.
 const TIMEOUT_MS = 60000;
-const LOCAL_LINES = '.atris/state/usage.jsonl\n.devin/config.local.json\n';
+const LOCAL_LINES = '.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n.devin/config.local.json\n';
 
 // A project dir inside its own temp root, with a throwaway HOME so the
 // skills sync that follows init/update --yes stays inside the sandbox.
@@ -71,6 +71,11 @@ test('fresh init in a git repo creates .gitignore with the run output lines', ()
     fs.mkdirSync(nested, { recursive: true });
     assert.equal(runCli(['init', '--yes'], { cwd: nested, home: fixture.home }).status, 0);
     assert.equal(readGitignore(nested), readGitignore(fixture.project));
+    assert.match(res.stdout, /credit Atris as co-author.*atris sign off/);
+    // With atris/ deleted, the hook left in Claude's settings must not fail every reply.
+    const stop = JSON.parse(fs.readFileSync(path.join(fixture.project, '.claude', 'settings.json'), 'utf8')).hooks.Stop[0].hooks[0].command;
+    fs.rmSync(path.join(fixture.project, 'atris'), { recursive: true });
+    assert.equal(spawnSync('sh', ['-c', stop], { cwd: fixture.project, input: '{}' }).status, 0);
   } finally {
     cleanup(fixture);
   }

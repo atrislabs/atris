@@ -121,10 +121,10 @@ test('autoUpdate with injected spawn starts detached npm install -g atris@latest
     const started = autoUpdate(
       { installed: '1.0.0', latest: '2.0.0', needsUpdate: true },
       {
-        packageRoot: dir,
+        packageRoot: path.join(dir, 'node_modules', 'atris'),
         env: {},
         installState: { isGitRepo: false, root: dir },
-        recentlyStarted: () => false,
+        alreadyTried: () => false,
         markStarted: (version) => calls.push({ markStarted: version }),
         log: (message) => messages.push(message),
         spawn: (command, args, options) => {
@@ -155,10 +155,10 @@ test('autoUpdate returns false without spawning when ATRIS_AUTO_UPDATE=off', () 
     const started = autoUpdate(
       { installed: '1.0.0', latest: '2.0.0', needsUpdate: true },
       {
-        packageRoot: dir,
+        packageRoot: path.join(dir, 'node_modules', 'atris'),
         env: { ATRIS_AUTO_UPDATE: 'off' },
         installState: { isGitRepo: false, root: dir },
-        recentlyStarted: () => false,
+        alreadyTried: () => false,
         markStarted: () => calls.push({ markStarted: true }),
         log: (message) => calls.push({ message }),
         spawn: (command, args, options) => {
@@ -175,17 +175,17 @@ test('autoUpdate returns false without spawning when ATRIS_AUTO_UPDATE=off', () 
   }
 });
 
-test('autoUpdate returns false when recentlyStarted returns true', () => {
+test('autoUpdate returns false when alreadyTried returns true', () => {
   const dir = makeTempDir();
   const calls = [];
   try {
     const started = autoUpdate(
       { installed: '1.0.0', latest: '2.0.0', needsUpdate: true },
       {
-        packageRoot: dir,
+        packageRoot: path.join(dir, 'node_modules', 'atris'),
         env: {},
         installState: { isGitRepo: false, root: dir },
-        recentlyStarted: () => true,
+        alreadyTried: () => true,
         markStarted: () => calls.push({ markStarted: true }),
         log: (message) => calls.push({ message }),
         spawn: (command, args, options) => {

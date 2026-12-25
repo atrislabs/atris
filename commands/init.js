@@ -4,7 +4,6 @@ const { syncAllHarnessHooks } = require('../lib/harness-hooks');
 const os = require('os');
 const path = require('path');
 const { ensureMemberBundle } = require('../lib/member-scaffold');
-const { ensureExperimentsFramework } = require('./experiments');
 const { ensureWorkspaceBrain } = require('../lib/workspace-scaffold');
 const { upsertAtrisClaudeBootBlock } = require('../lib/claude-boot-block');
 const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines } = require('../lib/opening-lines');
@@ -347,12 +346,10 @@ function initAtris() {
     }
     if (withAdapters || ready.adapters.size > 0) {
       console.log(`set up for your coding tools (${ready.adapters.size})`);
+      if (ready.adapters.has('co-author hook')) console.log('commits here will credit Atris as co-author. to stop that: atris sign off');
     }
     if (withSkills || ready.skills.size > 0) {
       console.log(`skills installed (${ready.skills.size})`);
-    }
-    if (ready.adapters.has('co-author hook')) {
-      console.log('commits here now credit Atris as co-author. turn that off: atris sign off');
     }
     if (minimal) {
       console.log('basic files ready (use --with-adapters or --with-skills to add more)');
@@ -577,15 +574,11 @@ function initAtris() {
     markReady('workspace', `features/_templates/${name}`, `✓ Created features/_templates/${name} (fallback)`);
   });
 
-  // Create experiments directory and packaged validation harness
-  const experimentSetup = ensureExperimentsFramework(process.cwd(), { silent: true });
-  experimentSetup.created.forEach((item) => ready.workspace.add(item));
-  if (experimentSetup.created.length > 0) {
-    detail(`✓ Prepared atris/experiments/ (${experimentSetup.created.length} item${experimentSetup.created.length === 1 ? '' : 's'})`);
-  } else {
-    detail('✓ atris/experiments/ already ready');
+  // Only the folder: `atris experiments` adds its own files on first use.
+  if (!fs.existsSync(path.join(targetDir, 'experiments'))) {
+    fs.mkdirSync(path.join(targetDir, 'experiments'), { recursive: true });
+    markReady('workspace', 'atris/experiments/', '✓ Created atris/experiments/');
   }
-
 
   // Copy team members (MEMBER.md format: directory per member with skills/tools/context)
   if (withTeam) {
@@ -1081,7 +1074,8 @@ Read atris/MAP.md. Begin iteration 1.`;
             hooks: [
               {
                 type: "command",
-                command: "atris/skills/autopilot/hooks/stop-hook.sh"
+                // Quiet once atris/ is deleted, or when Claude starts in a subfolder.
+                command: "test ! -x atris/skills/autopilot/hooks/stop-hook.sh || atris/skills/autopilot/hooks/stop-hook.sh"
               }
             ]
           }
@@ -1130,6 +1124,8 @@ Read atris/MAP.md. Begin iteration 1.`;
   }
 
   if (fs.existsSync(sourceFile)) {
+    const { SHIPPED_FILES } = require('./sync');
+    require('../lib/shipped-files').recordShipped(cwd, SHIPPED_FILES);
     printReadyCounts();
     if (gitSnapshot) {
       const saved = args.includes('--no-commit') ? { reason: 'not_asked' } : commitInitFiles(gitSnapshot);

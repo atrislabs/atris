@@ -10171,7 +10171,7 @@ test('a failed write returns false instead of throwing', () => {
 {
 const { ensureRunIgnore } = require('../lib/gitignore');
 
-const LOCAL = ['.atris/state/usage.jsonl', '.devin/config.local.json'];
+const LOCAL = ['.atris/state/usage.jsonl', '.atris/boot-receipts.jsonl', '.devin/config.local.json'];
 
 function tempRoot(git = true) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-gitignore-'));

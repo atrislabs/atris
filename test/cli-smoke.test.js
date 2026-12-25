@@ -355,6 +355,8 @@ test('ax is a self-contained Atris2 local/cloud agent script', () => {
 });
 
 test('ax help stays local and does not start an agent turn', () => {
+  const version = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--version'], { encoding: 'utf8' });
+  assert.equal(version.stdout.trim(), `ax (atris v${require('../package.json').version})`, 'answered here, never sent to a model');
   const res = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--help'], {
     cwd: repoRoot,
     encoding: 'utf8',
