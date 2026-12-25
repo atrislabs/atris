@@ -78,10 +78,9 @@ Chat-lane claims need a live probe receipt from the current cycle. Never
   requests that change those files. Then open your own pull request as a draft
   with the first commit. The draft is your claim, and it is the one every
   machine can read.
-- Do not commit `atris/TODO.md` from a machine with a fresh task database. The
-  next `atris task` command redraws it from that database and drops everyone
-  else's rows (seen 2026-12-25: adding one task removed another agent's claimed
-  one from the page).
+- Check `git diff atris/TODO.md` before you commit it. Adding a task keeps the
+  rows other machines sent through git. Two cases still drop them: running
+  `atris task render`, or two machines giving different tasks the same number.
 
 ### 5. Human waits are Blocked tasks, not buried sentences
 
