@@ -4634,7 +4634,7 @@ async function chat(options = {}) {
       };
       controller.signal.addEventListener('abort', () => settle('n'), { once: true });
       try {
-        rl.question(paint(`allow ${op} ${target}? [y]es / [s]ession / [a]lways / [n]o: `, [ANSI.warn], baseOutput), { signal: controller.signal }, settle);
+        rl.question(paint(`allow ${op} ${axLocalTools.visibleText(target)}? [y]es / [s]ession / [a]lways / [n]o: `, [ANSI.warn], baseOutput), { signal: controller.signal }, settle);
       } catch {
         settle('n');
       }
