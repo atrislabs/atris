@@ -324,7 +324,8 @@ async function dashboardCommand(argv, deps = {}) {
   const code = codeOf(st.projects.map((p) => p.state));
   if (o.json) { console.log(JSON.stringify({ headline: page.headline(st), ...st }, null, 2)); return code; }
   if (o.words[0] || o.text || !(deps.tty ?? process.stdout.isTTY)) { console.log(page.renderText(st, { full: Boolean(o.words[0]) })); return code; }
-  const s = await page.serve({ deps, check: deps.check || ((id) => checkApart(id, deps)) });
+  const setOrStop = (every) => { if (every) return setTimer(every, deps); const r = stopTimer(deps); return r.ok ? '' : r.error; };
+  const s = await page.serve({ deps, check: deps.check || ((id) => checkApart(id, deps)), timer: setOrStop });
   console.log(`\n  ${page.headline(st)}\n\n  your dashboard: ${s.url}\n  leave this window open while you use it. press ctrl-c to close it.\n`);
   // Other accounts can read the command that starts the browser, so it gets a
   // private file that leads to the page and not the secret address.

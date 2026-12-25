@@ -210,8 +210,8 @@ test('a member who tells two people two different stories is caught, and one who
   await dad.sync();
   w.now += 3 * 86400000;
   const seen = () => net.netState(dad.deps).members.find((m) => m.name === 'Shop till');
-  assert.match(seen().say, /^Shop till has not checked in since (?:Friday|Thursday|Saturday)\.$/);
-  await till.sync();
+  assert.match(seen().say, /^Not heard from since (?:Friday|Thursday|Saturday)\.$/);
+  await till.check([]);
   await dad.sync();
   assert.strictEqual(seen().state, 'good');
   // One who left is remembered until the person says so.

@@ -199,8 +199,8 @@ test('an AI gets the same state as a person, with a message it can act on', asyn
   await s.run('protect', s.dir);
   const st = JSON.parse((await s.run('dashboard', '--json')).out);
   assert.deepStrictEqual([st.headline, st.projects[0].fix_now[0].file, st.projects[0].checked[0].say], ['1 thing needs you.', 'wifi.txt', 'read 2 of 2 files']);
-  const msg = page.askAi(st.projects[0], st.projects[0].fix_now[0]);
-  assert.ok(msg.includes('wifi.txt') && msg.includes('Do not ask me to type or paste any password'));
+  const msg = page.askFor(st.projects[0], st.projects[0].fix_now[0]);
+  assert.ok(msg.includes('wifi.txt') && msg.includes('do not ask me for a password'));
   assert.strictEqual((await s.run('dashboard', 'nothing-here')).code, 2);
   assert.strictEqual((await s.run('loop', '--every', 'minute')).code, 2);
 });

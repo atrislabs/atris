@@ -1039,7 +1039,7 @@ function finishSystem(system, tell) {
 async function auditCommand(argv, deps = {}) {
   // These subcommands answer their own --help (atris sentinel fix --help).
   // The others get the list of every command, never a run.
-  const OWN_HELP = ['protect', 'dashboard', 'loop', 'guard', 'bench', 'improve', 'fix', 'record', 'quantum'];
+  const OWN_HELP = ['protect', 'dashboard', 'loop', 'network', 'verify', 'ai', 'guard', 'bench', 'improve', 'fix', 'record', 'quantum'];
   const SUBCOMMANDS = [...OWN_HELP, 'status', 'last', 'agents', 'watch', 'flush', 'upload', 'recheck', 'schedule'];
   const helpFlag = argv.includes('-h') || argv.includes('--help');
   if (helpFlag && SUBCOMMANDS.includes(argv[0]) && !OWN_HELP.includes(argv[0])) return printAuditHelpAll();
@@ -1047,6 +1047,9 @@ async function auditCommand(argv, deps = {}) {
   if (wantsHelp && (argv[1] === 'all' || argv.includes('--all'))) return printAuditHelpAll();
   if (wantsHelp) return printAuditHelp();
   if (['protect', 'dashboard', 'loop'].includes(argv[0])) return require('./sentinel-home').homeCommand(argv[0], argv.slice(1), deps);
+  if (argv[0] === 'network') return require('./sentinel-network').networkCommand(argv.slice(1), deps);
+  if (argv[0] === 'verify') return require('./sentinel-network').verifyCommand(argv.slice(1), deps);
+  if (argv[0] === 'ai') return require('./sentinel-ai').aiCommand(argv.slice(1), deps);
   const audit = require('../lib/security-audit');
   const root = deps.root || process.cwd();
   require('../lib/sentinel-cloud').keepProjectClean(root);
@@ -1213,6 +1216,8 @@ function printAuditHelp() {
 
     atris sentinel protect      check any folder now and every day, no AI needed
     atris sentinel dashboard    see how every protected folder is doing
+    atris sentinel network      warn each other, with people you trust
+    atris sentinel ai           let an AI you have take a second look
     atris sentinel              review the app in this folder with your AI
     atris sentinel --quick      a smaller, faster review
     atris sentinel status       show the last review again
@@ -1245,6 +1250,11 @@ function printAuditHelpAll() {
     atris sentinel dashboard --json             the same for a program or an AI
     atris sentinel loop                         check them all now
     atris sentinel loop --every hour            check by itself: hour, day or week
+    atris sentinel network                      Sentinels of people who trust each
+                                                other warn each other
+    atris sentinel verify <file>                check the signed card of a Sentinel
+    atris sentinel ai add                       an AI you have reads what others sent
+                                                you, after it passed an exam
 
   a review of an app, by an AI that reads the code:
 

@@ -412,7 +412,7 @@ const oursToSay = ({ rule = '' }) => Object.hasOwn(folderRules.RULES, rule) || r
 
 function findingOf(f, level) {
   const words = { what: f.title, why: f.why, do: f.fix };
-  const theirs = { file: f.file, detail: f.detail, site: f.site, ...(oursToSay(f) ? {} : words) };
+  const theirs = { file: f.file, detail: f.detail, site: f.site, also: (f.also || []).join(' '), ...(oursToSay(f) ? {} : words) };
   return {
     level,
     ...(oursToSay(f) ? words : {}),
