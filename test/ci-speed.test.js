@@ -1,0 +1,67 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { summarize, criticalPath, readLog, findings, mergeWeights, verdict } = require('../scripts/ci-speed');
+const { splitParent } = require('../scripts/ci-test-shard');
+
+const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
+const run = (seconds, conclusion = 'success', event = 'pull_request', start = 0) => ({
+  name: 'CI', event, status: 'completed', conclusion, run_started_at: time(start), updated_at: time(start + seconds),
+});
+const job = (name, created, started, completed, conclusion = 'success') => ({
+  name, conclusion, created_at: time(created), started_at: time(started), completed_at: time(completed),
+});
+
+test('only green runs set the speed: a failed or replaced run stops early and would read as fast', () => {
+  const [lane] = summarize([run(90), run(100), run(110), run(5, 'failure'), run(3, 'cancelled')]);
+  assert.deepEqual(lane, { lane: 'CI / pull_request', runs: 5, green: 3, median_s: 100, p90_s: 110, waited_hours: 0.1 });
+});
+
+test('the critical path names each job the next one waited for, and a skipped job is not on it', () => {
+  const jobs = [job('plan', 0, 6, 16), job('decks', 0, 5, 12), job('unit (1/2)', 16, 22, 74), job('unit (2/2)', 16, 22, 50), job('test', 75, 81, 83)];
+  assert.deepEqual(criticalPath(jobs), [
+    { job: 'plan', queued_s: 6, ran_s: 10 },
+    { job: 'unit (1/2)', queued_s: 6, ran_s: 52 },
+    { job: 'test', queued_s: 6, ran_s: 2 },
+  ]);
+  jobs[0] = job('plan', 0, 0, 0, 'skipped');
+  assert.deepEqual(criticalPath([jobs[0], job('unit (1/1)', 0, 5, 40), job('test', 40, 46, 48)]).map(s => s.job), ['unit (1/1)', 'test']);
+});
+
+test('findings tell one slow test from an uneven split, with the seconds each would save', () => {
+  const jobs = [job('plan', 0, 6, 16), job('unit (1/3)', 16, 20, 100), job('unit (2/3)', 16, 20, 60), job('unit (3/3)', 16, 20, 58), job('test', 101, 105, 107)];
+  const one = { tests: [{ name: 'a long one', seconds: 74 }], files: {}, wall: 75 };
+  assert.deepEqual(findings(jobs, { 'unit (1/3)': one }).findings, [
+    { saves_s: 40, what: 'one test sets the pace of unit (1/3): a long one (74s)' },
+    { saves_s: 16, what: 'every test machine waits for plan' },
+  ]);
+  const many = { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 75 };
+  assert.match(findings(jobs, { 'unit (1/3)': many }).findings[0].what, /has more work than the others.*refresh the weights/);
+});
+
+test('a hosted log gives file times, top-level tests and the machine total', () => {
+  const stamp = '2026-12-25T02:18:05.1418546Z ';
+  const log = readLog(['ci-file-timing ["test/a.test.js",1200.4,true]', 'ci-file-timing ["test/broken.test.js",9,false]', '✔ outer (1500.5ms)', '  ✔ inner (3ms)', 'ℹ duration_ms 2000.5']
+    .map(line => stamp + line).join('\n'));
+  assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, wall: 2.0005 });
+});
+
+test('new weights keep a split file whole, ignore small drift and never drop an unmeasured file', () => {
+  const current = { 'test/big.test.js': 9000, 'test/big.part-2.test.js': 2000, 'test/steady.test.js': 1000, 'test/unseen.test.js': 700, 'test/slower.test.js': 1000 };
+  const samples = [
+    { 'test/big.test.js': 8000, 'test/big.part-2.test.js': 6000, 'test/steady.test.js': 1200 },
+    { 'test/slower.test.js': 4000, 'test/new.test.js': 50 },
+  ];
+  assert.deepEqual(mergeWeights(current, samples, splitParent), {
+    'test/big.part-2.test.js': 6000, 'test/big.test.js': 14000, 'test/new.test.js': 50, 'test/slower.test.js': 4000, 'test/steady.test.js': 1000, 'test/unseen.test.js': 700,
+  });
+});
+
+test('the judge wants enough recent green runs, and only the newest count', () => {
+  const targets = { lanes: [{ workflow: 'CI', events: ['pull_request'], target_s: 45, runs: 3 }] };
+  const fast = [run(40, 'success', 'pull_request', 3000), run(44, 'success', 'pull_request', 2000), run(60, 'success', 'pull_request', 1000)];
+  assert.equal(verdict([run(200, 'success', 'pull_request', 0), ...fast], targets)[0].pass, true);
+  assert.equal(verdict(fast.slice(0, 2), targets)[0].pass, false, 'two runs prove nothing');
+  assert.equal(verdict([run(50, 'success', 'pull_request', 4000), run(50, 'success', 'pull_request', 5000), ...fast], targets)[0].pass, false);
+});

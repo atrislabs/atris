@@ -1,7 +1,7 @@
 # Loop - Feedback
 
-**Owner:** `team/signal-scout`
-**Wiki:** [systems/loops.md](../wiki/systems/loops.md)
+**Owner:** `team/customer-lead`
+**Wiki:** [the loops](LOOPS.md)
 **Runner:** `rg -c '^(open|claimed)\s+' tasks.md`
 
 **Protects:** every user pain, bug report, or operator note has a visible intake path
@@ -20,3 +20,4 @@ states, and the intake-count command exits 0.
 ## Log
 
 - 2026-07-07: Setup tick replaced the scaffold owner/check with signal-scout intake ownership; receipt `node bin/atris.js loops audit` exit 0 after the quality loop was configured.
+- 2026-12-25: Owner moved to customer-lead, because signal-scout was never created, and the notes link now points at a page every checkout has; receipt `rg -c '^(open|claimed)' tasks.md` exit 0.

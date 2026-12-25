@@ -26,6 +26,7 @@ Each loop file follows the same contract, enforced by `atris loops audit`:
 |---|------|----------|--------|
 | 1 | [feedback](feedback.md) | user pain becomes tracked work | `rg -c '^(open|claimed)\s+' tasks.md >/dev/null` |
 | 2 | [quality](quality.md) | changes do not regress trust | `node --test test/loops.test.js` |
+| 3 | [ci-speed](ci-speed.md) | a true answer on a pull request in under a minute | `node scripts/ci-speed.js judge` |
 
 ## The Graph
 
