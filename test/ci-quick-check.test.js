@@ -154,6 +154,12 @@ function coverRepo(t, change) {
 
 const edit = (file) => (root) => write(root, file, fs.readFileSync(path.join(root, file), 'utf8') + '// changed\n');
 
+test('a group with a phone page suite does not crowd Chrome with eight files at once', () => {
+  const { slots } = require('../scripts/ci-quick-check');
+  assert.deepEqual(slots(['test/a.test.js', 'test/b.test.js']), ['--test-concurrency=8']);
+  assert.deepEqual(slots(['test/a.test.js', 'test/gm-phone-motion.part-2.test.js']), []);
+});
+
 test('a changed split part runs its parent whole in the quick check', (t) => {
   const { root, base } = coverRepo(t, edit('test/big.part-2.test.js'));
   assert.deepEqual(pick(root, base).changed, ['test/big.test.js']);

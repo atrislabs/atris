@@ -189,6 +189,13 @@ function describeCover(picked, { cap = COVER_CAP, milliseconds = COVER_MILLISECO
   return lines;
 }
 
+// Most quick tests wait on children or timers, so eight run at once on four
+// CPUs. The phone page suites measure real frames in Chrome and fail when it is
+// starved, so a group holding one keeps node's own count, as the full run does.
+function slots(files) {
+  return files.some((file) => /(?:^|\/)gm-phone/.test(file)) ? [] : ['--test-concurrency=8'];
+}
+
 function main(args, root = path.resolve(__dirname, '..')) {
   const group = /^(\d+)\/(\d+)$/.exec(args[1] || '1/1');
   const index = Number(group?.[1]);
@@ -229,8 +236,7 @@ function main(args, root = path.resolve(__dirname, '..')) {
   delete env.NODE_TEST_CONTEXT;
   if (split) env.ATRIS_TEST_SPLIT = '1';
   else delete env.ATRIS_TEST_SPLIT;
-  // Most quick tests wait on children or timers; use eight slots on four CPUs.
-  const run = spawnSync(process.execPath, ['--test', '--test-concurrency=8', ...files], {
+  const run = spawnSync(process.execPath, ['--test', ...slots(files), ...files], {
     cwd: root,
     stdio: 'inherit',
     env,
@@ -240,4 +246,4 @@ function main(args, root = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { changedFiles, pick, main, cover, requirers, describeCover, COVER_CAP, COVER_MILLISECONDS };
+module.exports = { changedFiles, pick, main, cover, requirers, describeCover, slots, COVER_CAP, COVER_MILLISECONDS };
