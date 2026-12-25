@@ -11614,7 +11614,8 @@ atris mission - durable goal + loop + owner + proof state
 
   atris mission                 Same next as bare atris, or the one live mission
   atris mission list | --all    Full mission archive
-  atris mission start "<objective>" --owner <member> [--destination "<text>"] [--verify "..."] [--always-on] [--budget quick|long|deep] [--xp-task] [--worktree] [--take-goal-slot]
+  atris mission start "<objective>" --owner <member> [--destination "<text>"] [--verify "..."] [--always-on] [--budget quick|long|deep] [--xp-task] [--worktree] [--take-goal-slot] [--campaign <id> [--reserve <dollars>]]
+                       (--campaign makes the mission part of that campaign; it cannot join one after it has started)
                       [--runner manual|claude|atris2|codex_goal] [--model <id>]
                       (runner claude spawns local claude -p per tick, --model passes through;
                        runner atris2 runs each tick as one /atris2/turn on the AtrisOS backend,

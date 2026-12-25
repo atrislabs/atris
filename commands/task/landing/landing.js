@@ -238,7 +238,7 @@ function warnStaleMemberExport(actor, useStderr) {
     const { checkMemberExportStaleness } = require('../../../lib/member-export');
     const stale = checkMemberExportStaleness(process.cwd(), actor);
     if (stale.length) {
-      const msg = `${actor}'s exported copy is behind its page, run: atris member export`;
+      const msg = `${actor}'s exported copy is behind its page. your hand-in is not affected. claude code, cursor and codex have no current copy until someone runs: atris member export`;
       if (useStderr) process.stderr.write(msg + '\n');
       else console.log(msg);
     }
