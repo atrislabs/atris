@@ -19,7 +19,6 @@
     "scripts/member-operate.mjs",
     "scripts/spaceship.sh",
     "scripts/agent_worktree.py",
-    "scripts/spaceship.sh",
     "scripts/det/",
     "utils/",
     "lib/",

@@ -256,7 +256,7 @@ test('shipped files pass atris slop detect', (t) => {
 });
 
 test('users can find designer-1 where shipped members are listed', () => {
-  assert.match(fs.readFileSync(path.join(repo, 'README.md'), 'utf8'), /atris member install designer-1/);
+  assert.match(fs.readFileSync(path.join(repo, 'docs', 'members.md'), 'utf8'), /atris member install designer-1/);
   assert.match(fs.readFileSync(path.join(repo, 'atris', 'MAP.md'), 'utf8'), /templates\/members\/designer-1\//);
   const help = fs.readFileSync(cli, 'utf8');
   assert.match(help, /member install <n>.*designer-1/);

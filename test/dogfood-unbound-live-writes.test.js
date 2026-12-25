@@ -92,7 +92,7 @@ test('31: unbound live writes refuse without --account and do not network', () =
     );
 
     const fleetHelp = runCli(['fleet-report', '--help'], { cwd: dir, env });
-    assert.equal(fleetHelp.status, 2, fleetHelp.stdout + fleetHelp.stderr);
+    assert.equal(fleetHelp.status, 0, fleetHelp.stdout + fleetHelp.stderr);
     assert.match(fleetHelp.stdout + fleetHelp.stderr, /Usage: atris fleet-report/);
     assert.doesNotMatch(fleetHelp.stdout + fleetHelp.stderr, /Not logged in|ECONNREFUSED|Fleet daily report/);
 
