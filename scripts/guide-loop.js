@@ -3,7 +3,7 @@
 
 // One round of self-improvement for `atris guide`: score the current matcher,
 // score a candidate on requests nobody tuned on, keep the candidate only when
-// the gain is larger than chance. Rules: atris/benchmarks/guide-v1/README.md.
+// the gain is larger than chance. Rules: atris/guide-loop/README.md.
 // It never commits, pushes or publishes.
 
 const crypto = require('crypto');
@@ -13,7 +13,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const TARGET = 'lib/intents.js';
-const PACK = 'atris/benchmarks/guide-v1';
+const PACK = 'atris/guide-loop';
 const LOCKED = ['scripts/guide-loop.js', PACK, 'test/guide.test.js', 'test/guide-command.test.js'];
 const CHANCE = 0.05;
 

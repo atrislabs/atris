@@ -1,4 +1,4 @@
-# guide-v1
+# guide loop
 
 a loop that makes `atris guide "<plain words>"` better and keeps a change only when the score on requests nobody tuned on went up by more than chance.
 
