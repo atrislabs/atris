@@ -63,7 +63,7 @@ test('fresh init in a git repo creates .gitignore with the run output lines', ()
     assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
     assert.equal(
       readGitignore(fixture.project),
-      '# atris run output\natris/runs/\natris/status/\n'
+      '# settings for this computer only\n.devin/config.local.json\n\n# atris run output\natris/runs/\natris/status/\n'
     );
   } finally {
     cleanup(fixture);
@@ -81,7 +81,7 @@ test('init keeps existing .gitignore content and appends only missing lines', ()
     const content = readGitignore(fixture.project);
     assert.equal(
       content,
-      'node_modules/\natris/runs/\n.env\n\n# atris run output\natris/status/\n'
+      'node_modules/\natris/runs/\n.env\n\n# settings for this computer only\n.devin/config.local.json\n\n# atris run output\natris/status/\n'
     );
     assert.equal(content.match(/atris\/runs\//g).length, 1);
   } finally {

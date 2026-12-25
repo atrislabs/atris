@@ -894,6 +894,8 @@ member -> mission start --verify -> status --status active -> one bounded step -
       },
     };
     fs.writeFileSync(devinConfigFile, `${JSON.stringify(devinConfig, null, 2)}\n`);
+    // This file stays on one computer. Left untracked it reads as unsaved work forever.
+    ensureRunIgnore(cwd, { entries: ['.devin/config.local.json'], comment: '# settings for this computer only' });
     markReady('adapters', '.devin/config.local.json', '✓ Created .devin/config.local.json (for Devin)');
   }
 

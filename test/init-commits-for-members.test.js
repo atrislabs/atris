@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { submittedCheckout } = require('../lib/task-receipt');
 const { spawnSync } = require('node:child_process');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 
@@ -61,6 +62,9 @@ test('init in a brand new repo commits its setup and a member copy has it', (t) 
     assert.ok(files.includes(want), `${want} should be committed by init`);
   }
   assert.ok(!files.some((f) => /\.local(\.|$)/.test(path.basename(f))), 'machine-local config stays out of history');
+  assert.equal(atris(['task', 'new', 'Round prices to the nearest cent']).status, 0);
+  assert.match(git(['status', '--porcelain']).stdout, /tasks\.projection\.json/, 'atris changed its own committed records');
+  assert.equal(submittedCheckout(fs.realpathSync(root)).dirty, false, 'its own records are not unsaved work');
 
   const copy = path.join(base, 'member-copy');
   const start = atris(['worktree', 'start', '--member', 'executor', '--task', 'first run', '--path', copy]);
