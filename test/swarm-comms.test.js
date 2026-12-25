@@ -771,3 +771,64 @@ test('gold upgrades: quoted duration, dry-run zero writes, full MAP+wiki+descrip
   assert.equal(deadRes.loop.stop_reason, 'queue_drained');
   assert.equal(deadRes.loop.executed_count, 1);
 });
+
+test('a request with no time in it starts workers now, runs each task once, and never claims a start that did not happen', async (t) => {
+  const plan = (extra = {}) => async () => ({
+    ok: true,
+    engine: 'haiku',
+    text: JSON.stringify({
+      objective: 'Make a website', lead: 'coordinator', workers: ['builder', 'validator'], solo: false, tier: 1, needs_human_yes: false,
+      tasks: [{ task_key: 'home', content: 'Write the home page' }, { task_key: 'about', content: 'Write the about page' }],
+      ...extra,
+    }),
+  });
+  const run = async (deps, args = []) => {
+    const { home, root } = makeSandbox(t, true);
+    const lines = [];
+    const code = await swarmCommand(['make a website', '--server', 'http://127.0.0.1:1', ...args], { root, home, deps, log: (l) => lines.push(l) });
+    return { code, text: lines.join('\n') };
+  };
+
+  // Both workers are running before either one finishes.
+  let running = 0;
+  let most = 0;
+  const done = await run({
+    askModel: plan(),
+    runMission: async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running -= 1;
+      return { ok: true, checked: false, summary: 'wrote it', work_path: '/tmp/copy' };
+    },
+  });
+  assert.equal(done.code, 0);
+  assert.equal(most, 2);
+  assert.match(done.text, /builder started: Write the home page/);
+  assert.match(done.text, /validator finished: Write the about page\. Not checked yet\. Work is in \/tmp\/copy\./);
+  assert.match(done.text, /2 of 2 tasks finished, 2 not checked yet\./);
+
+  // A plan with no tasks runs the request once, not every cycle until the clock ends.
+  let runs = 0;
+  await run({ askModel: plan({ tasks: [], duration_minutes: 5 }), runMission: async () => { runs += 1; return { ok: true }; } });
+  assert.equal(runs, 1);
+
+  const noPlan = await run({ askModel: async () => ({ ok: false, error: 'claude is not signed in' }), runMission: async () => assert.fail('no worker may start') });
+  assert.equal(noPlan.code, 1);
+  assert.match(noPlan.text, /^Swarm did not start\. claude is not signed in/);
+
+  const broke = await run({ askModel: plan(), runMission: async () => ({ ok: false, error: 'out of credit' }) });
+  assert.equal(broke.code, 1);
+  assert.match(broke.text, /builder failed: Write the home page\. Why: out of credit/);
+
+  const dry = await run({ askModel: plan() }, ['--dry-run']);
+  assert.match(dry.text, /^Planned only\. No agent is working on: Make a website/);
+});
+
+test('a swarm worker on a paid model is stopped without a yes even where the guard hook is not installed', () => {
+  const { slimLaunchSpendStop } = require('../lib/runner-command');
+  const env = { HOME: '/nonexistent', ANTHROPIC_BASE_URL: 'https://metered.example', ATRIS_SPEND_GUARD: '1' };
+  assert.match(slimLaunchSpendStop({ model: 'claude-opus-5-6', env }), /ATRIS_CLAUDE_SPEND_OK=claude-opus-5-6/);
+  assert.equal(slimLaunchSpendStop({ model: 'claude-haiku-5-5', env }), '');
+  assert.equal(slimLaunchSpendStop({ model: 'claude-opus-5-6', env: { ...env, ATRIS_CLAUDE_SPEND_OK: 'claude-opus-5-6' } }), '');
+});
