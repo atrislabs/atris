@@ -74,7 +74,7 @@ test('spaceship without --yes talks keep-working English in an empty folder', ()
     const res = runCli(['spaceship'], { cwd: dir, env });
     assert.equal(res.status, 2, combined(res));
     assert.match(res.stdout, /hey keshav, I can keep working here for 4 hours\./);
-    assert.match(res.stdout, /I'll write you if something changes\. next: atris spaceship --yes/);
+    assert.match(res.stdout, /^next: atris spaceship --yes$/m);
     assert.equal(spokenLineCount(res.stdout), 2);
     assert.doesNotMatch(combined(res), MACHINERY);
     assert.doesNotMatch(combined(res), /spaceship start:|EMAIL FAILED|EMAIL sent/i);
@@ -92,14 +92,14 @@ test('spaceship honors --hours and --no-email in a room', () => {
     const hours = runCli(['spaceship', '--hours', '1'], { cwd: dir, env });
     assert.equal(hours.status, 2, combined(hours));
     assert.match(hours.stdout, /I can keep working here for 1 hour\./);
-    assert.match(hours.stdout, /I'll write you if something changes\. next: atris spaceship --yes/);
+    assert.match(hours.stdout, /^next: atris spaceship --hours 1 --yes$/m);
     assert.equal(spokenLineCount(hours.stdout), 2);
 
     const quiet = runCli(['spaceship', '--no-email', '--hours', '8'], { cwd: dir, env });
     assert.equal(quiet.status, 2, combined(quiet));
     assert.match(quiet.stdout, /I can keep working here for 8 hours\./);
     assert.doesNotMatch(quiet.stdout, /I'll write you/);
-    assert.match(quiet.stdout, /^next: atris spaceship --yes$/m);
+    assert.match(quiet.stdout, /^next: atris spaceship --no-email --hours 8 --yes$/m);
     assert.equal(spokenLineCount(quiet.stdout), 2);
     assert.doesNotMatch(combined(hours) + combined(quiet), /spaceship start:|EMAIL FAILED|EMAIL sent/i);
   } finally {

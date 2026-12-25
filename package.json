@@ -17,6 +17,7 @@
     "decks/",
     "scripts/outbound-artifact-gate.js",
     "scripts/member-operate.mjs",
+    "scripts/spaceship.sh",
     "scripts/agent_worktree.py",
     "scripts/det/",
     "utils/",

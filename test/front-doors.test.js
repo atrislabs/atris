@@ -152,6 +152,9 @@ test('spaceship planLines talks keep-working English', () => {
   const prev = process.env.ATRIS_OPERATOR;
   process.env.ATRIS_OPERATOR = 'keshav';
   try {
+    // No way to send mail here, so no promise to write.
+    assert.doesNotMatch(planLines([]).join('\n'), /I'll write you/);
+    process.env.SPACESHIP_EMAIL_CMD = 'true';
     const text = planLines([]).join('\n');
     assert.match(text, /hey keshav, I can keep working here for 4 hours\./);
     assert.match(text, /I'll write you if something changes\. next: atris spaceship --yes/);
@@ -161,8 +164,10 @@ test('spaceship planLines talks keep-working English', () => {
     const quiet = planLines(['--no-email', '--hours', '8']).join('\n');
     assert.match(quiet, /keep working here for 8 hours/);
     assert.doesNotMatch(quiet, /I'll write you/);
-    assert.match(quiet, /^next: atris spaceship --yes$/m);
+    assert.match(quiet, /^next: atris spaceship --no-email --hours 8 --yes$/m);
+    assert.ok(require('../package.json').files.includes('scripts/spaceship.sh'));
   } finally {
+    delete process.env.SPACESHIP_EMAIL_CMD;
     if (prev === undefined) delete process.env.ATRIS_OPERATOR;
     else process.env.ATRIS_OPERATOR = prev;
   }
