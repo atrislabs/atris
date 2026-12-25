@@ -93,6 +93,7 @@ test('a hit in a file inside another one names it, counts the others and keeps i
   for (const [name, body, inside, others] of [
     ['alone.zip', zip([[BAD, EXE]]), BAD, 0],
     ['the same one twice.zip', zip([[BAD, EXE], ['copy.pdf.exe', EXE]]), BAD, 0],
+    ['made on a Mac.zip', zip([[`__MACOSX/._${BAD}`, Buffer.from('00051607000200004d6163204f532058', 'hex')], [BAD, EXE]]), BAD, 0],
     ['backup.zip', zip(some), `old/${BAD}`, 2],
     ['backup.tar.gz', zlib.gzipSync(tar(some)), `old/${BAD}`, 2],
     ['mail.eml', email('Your order', { [BAD]: EXE }), BAD, 0],
