@@ -144,6 +144,7 @@ td.num, .num { color: var(--ink-2); white-space: nowrap; font-variant-numeric: t
 .state.bad .i, .lines .bad .i { color: var(--act); }
 .state.good .i, .lines .good .i { color: var(--good); }
 .mark { width: 92px; }
+tbody th { min-width: 8em; } /* a folder's name never breaks letter by letter */
 .chev { display: block; width: 18px; height: 18px; color: var(--ink-2); transition: transform .16s ease-out; }
 
 /* problems, grouped by kind */
@@ -216,6 +217,8 @@ thead + tbody .kind th { padding-top: 12px; }
   .page { padding: 24px 20px 120px; }
   .home > .w7, .home > .w5 { grid-column: span 6; }
   .draw { width: 112px; height: 112px; }
+  th, td { padding-right: 14px; }
+  .mark { width: auto; }
   #said { bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 760px) {
@@ -561,9 +564,11 @@ const PAGES = {
     const sum = (k) => data.folders.reduce((n, p) => n + p[k], 0);
     const oldest = data.folders.map((p) => p.checked_at || '').sort()[0];
     // What to do now, on top of the pile: a title, a sentence or two, a drawing and one main button.
-    const lead = (title, say, more, drawing, ...acts) => el('section', { class: `pile ${data.folders.length ? 'w7' : ''}` }, el('div', { class: 'card' }, drawing, el('div', null, title && el('h2', { text: title }), el('p', { class: 'first' }, say), el('p', { text: more }), acts.length > 0 && el('div', { class: 'acts' }, acts))), urgent.slice(1, 3).map(() => el('div', { class: 'under' })));
-    if (!data.folders.length) return [head(data.title), lead('', 'Papers, photos, invoices or a website', 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.', calm(''), button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act'))];
     const fresh = data.folders.some((p) => p.state !== 'unchecked');
+    const kinds = fresh || data.problems.length > 0; // no row of zeros for what nobody looked at
+    const lead = (title, say, more, drawing, ...acts) => el('section', { class: `pile ${kinds ? 'w7' : ''}` }, el('div', { class: 'card' }, drawing, el('div', null, title && el('h2', { text: title }), el('p', { class: 'first' }, say), el('p', { text: more }), acts.length > 0 && el('div', { class: 'acts' }, acts))), urgent.slice(1, 3).map(() => el('div', { class: 'under' })));
+    if (!data.folders.length) return [head(data.title), lead('', 'Papers, photos, invoices or a website', 'Copy this line, put your own folder at the end, paste it into the Terminal app and press enter.', calm(''), button('start', 'Copy the line', () => copy(data.start, 'Copied. Paste it into the Terminal app.'), 'act'))];
+    const net = data.network && data.network.members.length > 0;
     return [
       head(data.title, fresh && checkButton('Check now'), [sum('files') && ['Files read', `${sum('read').toLocaleString('en')} of ${sum('files').toLocaleString('en')}`], ['Last check', ago(oldest)], ['Automatic check', data.every ? `every ${data.every}` : 'off']].filter(Boolean)),
       el('div', { class: 'home' },
@@ -571,12 +576,12 @@ const PAGES = {
           : data.tone === 'good' ? lead('', 'You have nothing to do now', 'New files are read at the next check.', calm('good'))
             : fresh ? lead('', 'Sentinel could not check everything', 'Open a folder below to see what is missing.', calm(''))
               : lead('', 'Let Sentinel read your folders', 'It looks at every file and changes nothing.', calm(''), checkButton('Check now', undefined, 'act')),
-        kindChart(),
+        kinds && kindChart(),
         card('', 'Security review', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), reviewTable(data.folders.slice(0, 6))),
         data.days && dayChart(),
         card(data.days ? 'w5' : '', 'Protection', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, r.state === 'Partly on' && el('small', { text: r.say })), r.act ? turn(r) : r.on ? el('span', { class: 'dim', text: 'On' }) : link('Set up', 'settings'))))),
-        card(data.network && data.network.members.length ? 'w7' : '', 'Latest changes', link('History', 'history'), data.changes.length ? el('ul', { class: 'lines' }, data.changes.slice(0, 5).map((e) => change(e, day(e.at)))) : nothing()),
-        data.network && data.network.members.length > 0 && card('w5', 'Your network', link('Open', 'network'), web())),
+        data.changes.length > 0 && card(net ? 'w7' : '', 'Latest changes', link('History', 'history'), el('ul', { class: 'lines' }, data.changes.slice(0, 5).map((e) => change(e, day(e.at))))),
+        net && card(data.changes.length ? 'w5' : '', 'Your network', link('Open', 'network'), web())),
     ];
   },
   problems: () => [head(data.title, checkButton('Check now')), problemTable()],
