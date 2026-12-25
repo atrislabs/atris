@@ -25,19 +25,19 @@ test('a small gain is chance and a steady one is not', () => {
   assert.equal(chanceOfGain([1, 1, 1, 1, 1, 1]), 1 / 64);
 });
 
-test('the same matcher gains nothing', () => {
-  const { gain } = compare(root, guide, source, source, tasks);
+test('the same matcher gains nothing', async () => {
+  const { gain } = await compare(root, guide, source, source, tasks);
   assert.equal(gain.points, 0);
   assert.equal(gain.chance, 1);
 });
 
-test('a candidate cannot read other files', () => {
+test('a candidate cannot read other files', async () => {
   const nosy = `${source}\nrequire('fs').readFileSync(${JSON.stringify(__filename)});`;
-  assert.throws(() => compare(root, guide, source, nosy, tasks), /restricted/);
+  await assert.rejects(compare(root, guide, source, nosy, tasks), /restricted/);
 });
 
-test('a candidate cannot stop an action from asking first', () => {
-  assert.throws(() => compare(root, guide, source, source.replace('confirm: true', 'confirm: false'), tasks), /asks first/);
+test('a candidate cannot stop an action from asking first', async () => {
+  await assert.rejects(compare(root, guide, source, source.replace('confirm: true', 'confirm: false'), tasks), /asks first/);
 });
 
 test('more wrong answers need a gain that makes up for them', () => {

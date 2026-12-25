@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const PACK = 'atris/improve-loop';
 const LOCKED = ['scripts/improve-loop.js', PACK, 'test'];
@@ -57,6 +57,21 @@ function part(name) {
   return { name, ...PARTS[name] };
 }
 
+// Scoring runs side by side, so each one is a promise.
+function run(command, args, options, input) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, options);
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (data) => { stdout += data; });
+    child.stderr.on('data', (data) => { stderr += data; });
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
 function git(root, args) {
   const r = spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 });
   if (r.status !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim()}`);
@@ -72,7 +87,7 @@ function parseTasks(text, name) {
   return tasks;
 }
 
-function ask(root, target, source, tasks) {
+async function ask(root, target, source, tasks) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'improve-loop-')));
   try {
     const tar = spawnSync('git', ['archive', 'HEAD', '--', ...target.copy], { cwd: root, maxBuffer: 1 << 30 });
@@ -81,10 +96,9 @@ function ask(root, target, source, tasks) {
     fs.writeFileSync(path.join(dir, target.file), source);
     const code = `const says = JSON.parse(require('fs').readFileSync(0, 'utf8'));${target.ask}
 process.stdout.write(JSON.stringify({ shown, fixed }));`;
-    const r = spawnSync(process.execPath, ['--permission', `--allow-fs-read=${dir}`, '-e', code], {
-      cwd: dir, env: {}, encoding: 'utf8', input: JSON.stringify(tasks.map((t) => t.say)), maxBuffer: 1 << 26,
-    });
-    if (r.status !== 0) throw new Error(`${target.file} did not run: ${(r.stderr || String(r.error)).trim().slice(0, 600)}`);
+    const r = await run(process.execPath, ['--permission', `--allow-fs-read=${dir}`, '-e', code], { cwd: dir, env: {} },
+      JSON.stringify(tasks.map((t) => t.say)));
+    if (r.status !== 0) throw new Error(`${target.file} did not run: ${r.stderr.trim().slice(0, 600)}`);
     const out = JSON.parse(r.stdout);
     if (out.shown.length !== tasks.length) throw new Error(`${target.file} skipped requests`);
     return { answers: out.shown.map((text) => target.read(String(text))), fixed: out.fixed };
@@ -108,8 +122,8 @@ function summarize(points) {
   return { requests: points.length, right, unsure: count(0), wrong, score: Number((100 * (right - wrong) / points.length).toFixed(1)) };
 }
 
-function score(root, target, source, tasks) {
-  const { answers, fixed } = ask(root, target, source, tasks);
+async function score(root, target, source, tasks) {
+  const { answers, fixed } = await ask(root, target, source, tasks);
   const points = tasks.map((t, i) => grade(t, answers[i]));
   return { ...summarize(points), points, answers, fixed };
 }
@@ -143,9 +157,8 @@ function range(values) {
   return [means[100], means[3899]].map((n) => Number(n.toFixed(1)));
 }
 
-function compare(root, target, beforeSource, afterSource, tasks) {
-  const before = score(root, target, beforeSource, tasks);
-  const after = score(root, target, afterSource, tasks);
+async function compare(root, target, beforeSource, afterSource, tasks) {
+  const [before, after] = await Promise.all([beforeSource, afterSource].map((source) => score(root, target, source, tasks)));
   if (JSON.stringify(before.fixed) !== JSON.stringify(after.fixed)) {
     throw new Error('the candidate changed an action or its "asks first" flag. Only the matching may change');
   }
@@ -164,9 +177,9 @@ function practice(root, target) {
     .flatMap((f) => parseTasks(fs.readFileSync(path.join(dir, f), 'utf8'), f));
 }
 
-function weakest(root, target) {
+async function weakest(root, target) {
   const tasks = practice(root, target);
-  const result = score(root, target, fs.readFileSync(path.join(root, target.file), 'utf8'), tasks);
+  const result = await score(root, target, fs.readFileSync(path.join(root, target.file), 'utf8'), tasks);
   const misses = new Map();
   tasks.forEach((t, i) => {
     if (result.points[i] === 1) return;
@@ -185,7 +198,7 @@ function verdict({ before, after, gain }) {
   return { kept: true, reason: 'the gain on unseen requests is larger than chance' };
 }
 
-function tryCandidate(root, target, ref, unseenFile) {
+async function tryCandidate(root, target, ref, unseenFile) {
   const text = fs.readFileSync(unseenFile, 'utf8');
   const tasks = parseTasks(text, unseenFile);
   if (git(root, ['status', '--porcelain', '--', target.file, ...LOCKED]).trim()) {
@@ -204,14 +217,13 @@ function tryCandidate(root, target, ref, unseenFile) {
 
   const beforeSource = git(root, ['show', `${base}:${target.file}`]);
   const afterSource = git(root, ['show', `${ref}:${target.file}`]);
-  const unseen = compare(root, target, beforeSource, afterSource, tasks);
-  const onPractice = compare(root, target, beforeSource, afterSource, known);
+  const [unseen, onPractice] = await Promise.all([tasks, known].map((set) => compare(root, target, beforeSource, afterSource, set)));
   let { kept, reason } = verdict(unseen);
 
   if (kept) {
     fs.writeFileSync(path.join(root, target.file), afterSource);
-    const run = spawnSync(process.execPath, ['--test', ...target.tests], { cwd: root, encoding: 'utf8' });
-    if (run.status !== 0) {
+    const checked = spawnSync(process.execPath, ['--test', ...target.tests], { cwd: root, encoding: 'utf8' });
+    if (checked.status !== 0) {
       kept = false;
       reason = `its tests fail: ${target.tests.join(' ')}`;
       fs.writeFileSync(path.join(root, target.file), beforeSource);
@@ -228,12 +240,12 @@ function tryCandidate(root, target, ref, unseenFile) {
   return row;
 }
 
-function main(args) {
+async function main(args) {
   const root = path.resolve(__dirname, '..');
   const [command, name, ref] = args;
   const at = args.indexOf('--unseen');
   if (command === 'weakest') {
-    const { misses, ...totals } = weakest(root, part(name));
+    const { misses, ...totals } = await weakest(root, part(name));
     console.log(JSON.stringify(totals));
     for (const [id, list] of misses) {
       console.log(`\n${id}: ${list.length} missed`);
@@ -242,7 +254,7 @@ function main(args) {
     return 0;
   }
   if (command === 'try' && ref && at > 0 && args[at + 1]) {
-    const row = tryCandidate(root, part(name), ref, args[at + 1]);
+    const row = await tryCandidate(root, part(name), ref, args[at + 1]);
     console.log(JSON.stringify(row, null, 2));
     console.log(row.kept ? 'kept' : `dropped: ${row.reason}`);
     return row.kept ? 0 : 1;
@@ -252,12 +264,10 @@ function main(args) {
 }
 
 if (require.main === module) {
-  try {
-    process.exitCode = main(process.argv.slice(2));
-  } catch (error) {
+  main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (error) => {
     console.error(error.message);
     process.exitCode = 2;
-  }
+  });
 }
 
 module.exports = { chanceOfGain, compare, grade, part, verdict };
