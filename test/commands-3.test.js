@@ -2092,7 +2092,7 @@ test('task command adds, claims, and completes workspace-scoped rows', () => {
     const claim = runCli(['task', 'claim', ref, '--as', 'codex'], { cwd: dir, env });
     assert.equal(claim.status, 0, claim.stderr);
     assert.match(claim.stdout, new RegExp(`claimed ${ref} as codex`));
-    assert.match(claim.stdout, new RegExp(`Next: do the work, commit it, then run: atris task ready ${ref} --verify "<a check that fails`));
+    assert.match(claim.stdout, new RegExp(`Next: do the work, commit it unless this job says not to, then run: atris task ready ${ref} --verify "<a check that fails`));
     assert.doesNotMatch(claim.stdout, /git diff --check|autoland/, 'never suggest a check approval refuses');
 
     const claimed = runCli(['task', 'list', '--status', 'claimed'], { cwd: dir, env });
