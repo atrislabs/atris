@@ -147,7 +147,7 @@ test('nothing leaves this computer without a yes, and then no papers of your own
   const add = ['add', 'https://ai.example/v1', '--model', 'big', '--key-env', 'MY_KEY'];
   const no = await s.run(...add);
   assert.strictEqual(no.code, 2);
-  for (const w of ['emails and saved web pages', 'ai.example', 'nothing was sent', '--yes-send']) assert.ok(no.out.includes(w), w);
+  for (const w of ['every email in the folders you protect', 'ai.example', 'nothing was sent', '--yes-send']) assert.ok(no.out.includes(w), w);
   assert.ok((await s.run('add', 'https://ai.example/v1', '--model', 'big', '--key-env', 'made_up_key')).out.includes('never the key itself'));
   assert.deepStrictEqual([sent.length, ai.aiState(s.deps)], [0, null]);
   assert.strictEqual((await s.run(...add, '--yes-send')).code, 0);

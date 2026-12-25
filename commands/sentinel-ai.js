@@ -143,7 +143,7 @@ async function add(o, deps) {
   const r = await exam(helper, deps, set.salt);
   if (r.off) return refuse(r.off);
   if (!r.left && !r.passed) return refuse(ai.show(helper).say);
-  ai.saveHelper(helper.id, helper, deps, set.salt);
+  ai.saveHelper(helper, deps, { salt: set.salt, add: true });
   if (o.json) { console.log(JSON.stringify({ added: true, helper: ai.show(helper), ...(r.left ? { exam_questions_waiting: r.left } : {}) }, null, 2)); return 0; }
   if (r.left) console.log(`  ${r.left} exam questions wait in ${helper.folder}\n  point any agent at that folder. READ ME FIRST.txt tells it what to do.\n  Sentinel looks for the answers at every check, or now: atris sentinel ai test`);
   else console.log(`  ${helper.name} passed. ${ai.show(helper).say}.\n  from the next check on it reads what people sent you.${helper.key_env ? `\n  the hourly timer does not see variables you set in a window. set ${helper.key_env} for the whole computer, or it can only help when you check by hand.` : ''}`);
@@ -162,7 +162,7 @@ async function test(o, deps) {
     // A drop box may be in the middle of its exam. That one goes on.
     if (h.kind !== 'box' || h.exam) delete h.sitting;
     const r = await exam(h, deps, set.salt);
-    ai.saveHelper(h.id, h, deps);
+    ai.saveHelper(h, deps);
     bad = bad || Boolean(r.off || r.left || !r.passed);
     out.push({ ...ai.show(h), ...(r.off ? { passed: false, say: r.off } : r.left ? { say: `${r.of - r.left} of ${r.of} exam questions are answered` } : {}) });
   }
@@ -175,7 +175,7 @@ function remove(o, deps) {
   const gone = named(ai.load(deps), o.words[0]);
   if (!gone.length) throw new Error(`no AI here is called ${cleanName(o.words[0], 60)}`);
   for (const h of gone) {
-    ai.saveHelper(h.id, null, deps);
+    ai.dropHelper(h.id, deps);
     for (const p of health.readProjects(deps).projects) {
       const memory = ai.readMemory(p.id, deps);
       if (!memory.helpers[h.id]) continue;
