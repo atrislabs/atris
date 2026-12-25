@@ -389,6 +389,15 @@ test('ax chat starts interactive chat session without errors', () => {
   assert.match(res.stdout, /Atris 2 Pro chat/);
 });
 
+test('ax signed out says so and names the sign-in, without calling the cloud', () => {
+  const home = makeTempDir();
+  const env = { HOME: home, PATH: process.env.PATH, AX_AUTO_LOG: '0', ATRIS_SKIP_UPDATE_CHECK: '1' };
+  const res = spawnSync(process.execPath, [path.join(repoRoot, 'ax'), '--fast', 'hello'], { cwd: home, encoding: 'utf8', env });
+  cleanupTempDir(home);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /not signed in to Atris[\s\S]*next: atris login/);
+});
+
 test('ax fast chat intercepts atris mission run before backend or model work', () => {
   const dir = makeTempDir();
   const home = makeTempDir();
