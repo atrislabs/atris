@@ -599,6 +599,9 @@ atris rating <member>      # one member's rating here, next to its engine's
 Atris ships one public head-to-head benchmark harness for comparing a pinned
 single-model baseline against a coordinated stack run on the same task brief.
 
+The two dry runs and the replay need `ATRIS_BACKEND_ROOT` set to a copy of the
+Atris backend; without it they stop and say so. `validate` and `compare` need nothing.
+
 Quickstart:
 
 ```bash
