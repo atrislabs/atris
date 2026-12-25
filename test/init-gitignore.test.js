@@ -65,6 +65,11 @@ test('fresh init in a git repo creates .gitignore with the run output lines', ()
       readGitignore(fixture.project),
       '# atris run output\natris/runs/\natris/status/\n.atris/state/usage.jsonl\n.atris/boot-receipts.jsonl\n'
     );
+    assert.match(res.stdout, /credit Atris as co-author.*atris sign off/);
+    // With atris/ deleted, the hook left in Claude's settings must not fail every reply.
+    const stop = JSON.parse(fs.readFileSync(path.join(fixture.project, '.claude', 'settings.json'), 'utf8')).hooks.Stop[0].hooks[0].command;
+    fs.rmSync(path.join(fixture.project, 'atris'), { recursive: true });
+    assert.equal(spawnSync('sh', ['-c', stop], { cwd: fixture.project, input: '{}' }).status, 0);
   } finally {
     cleanup(fixture);
   }

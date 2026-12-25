@@ -365,6 +365,7 @@ function initAtris() {
     }
     if (withAdapters || ready.adapters.size > 0) {
       console.log(`set up for your coding tools (${ready.adapters.size})`);
+      if (ready.adapters.has('co-author hook')) console.log('commits here will credit Atris as co-author. to stop that: atris sign off');
     }
     if (withSkills || ready.skills.size > 0) {
       console.log(`skills installed (${ready.skills.size})`);
@@ -1077,7 +1078,8 @@ Read atris/MAP.md. Begin iteration 1.`;
             hooks: [
               {
                 type: "command",
-                command: "atris/skills/autopilot/hooks/stop-hook.sh"
+                // Quiet once atris/ is deleted, or when Claude starts in a subfolder.
+                command: "test ! -x atris/skills/autopilot/hooks/stop-hook.sh || atris/skills/autopilot/hooks/stop-hook.sh"
               }
             ]
           }
