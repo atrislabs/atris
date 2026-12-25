@@ -29,9 +29,8 @@ const PARTS = {
     copy: ['lib/intents.js'],
     tests: ['test/guide.test.js', 'test/guide-command.test.js'],
     ask: `
-const { INTENTS, matchIntent } = require('./lib/intents.js');
-const shown = says.map((say) => { const r = matchIntent(say); return r && r.intent ? r.intent.id : ''; });
-const fixed = INTENTS.map(({ id, do: run, plain, confirm, offer, file }) => ({ id, run, plain, confirm: !!confirm, offer, file: !!file }));`,
+const shown = says.map((say) => { const r = part.matchIntent(say); return r && r.intent ? r.intent.id : ''; });
+const fixed = part.INTENTS.map(({ id, do: run, plain, confirm, offer, file }) => ({ id, run, plain, confirm: !!confirm, offer, file: !!file }));`,
     read: (text) => (text ? [text] : []),
   },
   search: {
@@ -39,12 +38,11 @@ const fixed = INTENTS.map(({ id, do: run, plain, confirm, offer, file }) => ({ i
     copy: ['.', ':!test', `:!${PACK}`],
     tests: ['test/dogfood-pass2-t1-t5.test.js', 'test/map-notes-readers.test.js', 'test/search-no-workspace.test.js'],
     ask: `
-const { searchCommand } = require('./commands/search.js');
 const fixed = null;
 const shown = says.map((say) => {
   const lines = [];
   console.log = (...parts) => lines.push(parts.join(' '));
-  searchCommand([say], { root: process.cwd() });
+  part.searchCommand([say], { root: process.cwd() });
   return lines.join('\\n');
 });`,
     // Only the first few files count, so printing everything does not help.
@@ -94,7 +92,8 @@ async function ask(root, target, source, tasks) {
     const unpacked = spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout });
     if (tar.status !== 0 || unpacked.status !== 0) throw new Error('could not copy the project for scoring');
     fs.writeFileSync(path.join(dir, target.file), source);
-    const code = `const says = JSON.parse(require('fs').readFileSync(0, 'utf8'));${target.ask}
+    const code = `const part = require(${JSON.stringify(path.join(dir, target.file))});
+const says = JSON.parse(require('fs').readFileSync(0, 'utf8'));${target.ask}
 process.stdout.write(JSON.stringify({ shown, fixed }));`;
     const r = await run(process.execPath, ['--permission', `--allow-fs-read=${dir}`, '-e', code], { cwd: dir, env: {} },
       JSON.stringify(tasks.map((t) => t.say)));
