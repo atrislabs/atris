@@ -24,6 +24,13 @@ function splitParent(file) {
   return part ? `${part[1]}${part[3]}` : null;
 }
 
+// The files plus the part files of every split file among them. A run with
+// ATRIS_TEST_SPLIT set needs all the parts: each holds tests no other one runs.
+function withParts(files, discovered) {
+  const named = new Set(files);
+  return [...new Set([...files, ...discovered.filter((file) => named.has(splitParent(file)))])];
+}
+
 function assign(files, count, weights = durations, { split = false } = {}) {
   const shards = Array.from({ length: count }, () => ({ files: [], milliseconds: 0 }));
   // A part file with its own recorded cost uses it; the parent then carries what
@@ -98,4 +105,4 @@ function main(args, root = path.resolve(__dirname, '..')) {
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
-module.exports = { discover, assign, main, splitParent };
+module.exports = { discover, assign, main, splitParent, withParts };

@@ -37,7 +37,7 @@ The calm-line checks in `test/gm-phone.test.js` overlap motion and reduced motio
 
 The detached mission check in `test/mission-status.test.js` uses a one-second cadence. The real child still runs past its first cycle and exits when its saved budget runs out.
 
-Big suites (`test/mission-status.test.js`, `test/autoland.test.js`, the `test/gm-phone*.test.js` browser suites and others) use `test/helpers/test-part.js`, with sibling part files sharing their cases over the full-suite workers. A part file with its own entry in `test/ci-file-durations.json` is balanced by it. Local and focused pull-request checks still run each parent file whole. `test/gm-phone-session.test.js` lands 45 cards on a merge check and 100 on the daily run and locally.
+Big suites (`test/mission-status.test.js`, `test/autoland.test.js`, the `test/gm-phone*.test.js` browser suites and others) use `test/helpers/test-part.js`, with sibling part files sharing their cases over the full-suite workers. A part file with its own entry in `test/ci-file-durations.json` is balanced by it. A focused pull request check hands the part files out the same way (`withParts`). Local runs and one-machine checks run each parent file whole. `test/gm-phone-session.test.js` lands 45 cards on a merge check and 100 on the daily run and locally.
 
 The phone checks for words kept after a failed send, replies that keep the card's action, and returning to the orb in `test/gm-phone.test.js` run up to two card cases together. Each still has its own Chrome session and desk.
 

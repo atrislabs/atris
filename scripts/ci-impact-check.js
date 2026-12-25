@@ -102,7 +102,7 @@ function literalCommand(command) {
   return new RegExp(`(?:\\b(?:[\\w$]*(?:cli|atris|invoke|command)[\\w$]*|run)\\s*\\(\\s*\\[\\s*|\\b[\\w$]*(?:bin|cli|atris|entry)[\\w$]*\\s*,\\s*)['"]${name}['"]|\\batris[ \\t]+${name}(?![\\w-])`, 'i');
 }
 
-function runFiles(files, root) {
+function runFiles(files, root, { split = false } = {}) {
   if (!Array.isArray(files) || !files.length || files.some(file => typeof file !== 'string' ||
       !file || file.startsWith('-') || path.isAbsolute(file) || file.split(/[\\/]/).includes('..') ||
       !fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile())) {
@@ -111,7 +111,10 @@ function runFiles(files, root) {
   }
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  delete env.ATRIS_TEST_SPLIT;
+  // split: the caller handed out the part files too (withParts), so a split
+  // file runs only its own share here. Otherwise it runs whole.
+  if (split) env.ATRIS_TEST_SPLIT = '1';
+  else delete env.ATRIS_TEST_SPLIT;
   const run = spawnSync(process.execPath, ['--test', '--', ...files], { cwd: root, stdio: 'inherit', env });
   if (run.error) console.error(run.error.message);
   return run.status ?? 1;

@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { discover, assign, splitParent } = require('./ci-test-shard');
+const { discover, assign, splitParent, withParts } = require('./ci-test-shard');
 const durations = require('../test/ci-file-durations.json');
 
 // How much the covering step may add. The require graph here is dense: about
@@ -25,7 +25,7 @@ const COVER_CAP = 40;
 // Recorded run time, in milliseconds, summed over every test the covering step
 // adds to one pull request, shared by all its changed files. A few browser
 // tests take minutes each, so a count alone cannot keep the check short. The
-// quick job spreads the work over three machines, so this adds about a third
+// quick job spreads the work over six machines, so this adds about a sixth
 // of it to the time of the slowest one.
 const COVER_MILLISECONDS = 120000;
 
@@ -224,15 +224,18 @@ function main(args, root = path.resolve(__dirname, '..')) {
   console.log(`quick list: ${picked.quick.length} files. changed by this pull request: ${picked.changed.length}.`);
   for (const file of picked.changed) console.log(`  ${file}`);
   for (const line of describeCover(picked)) console.log(line);
-  const files = assign(picked.files, count)[index - 1].files;
-  console.log(`group ${index}/${count} runs ${files.length} of ${picked.files.length} files.`);
+  // On several machines a big file is shared out as its part files. One
+  // machine runs it whole.
+  const split = count > 1;
+  const all = split ? withParts(picked.files, discover(root)) : picked.files;
+  const files = assign(all, count, durations, { split })[index - 1].files;
+  console.log(`group ${index}/${count} runs ${files.length} of ${all.length} files.`);
   // Fewer files than groups leaves a group empty; the others ran them all.
   if (!files.length) return 0;
-  // Same environment as npm run test:fast: no shard split, so a big file
-  // runs whole instead of only its first part.
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  delete env.ATRIS_TEST_SPLIT;
+  if (split) env.ATRIS_TEST_SPLIT = '1';
+  else delete env.ATRIS_TEST_SPLIT;
   const run = spawnSync(process.execPath, ['--test', ...slots(files), ...files], {
     cwd: root,
     stdio: 'inherit',

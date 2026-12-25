@@ -166,6 +166,13 @@ test('a changed split part runs its parent whole in the quick check', (t) => {
   assert.deepEqual(runCheck(root, base).sort(), ['big-0', 'big-1', 'quick']);
 });
 
+test('on several machines a split file is shared out and every case still runs once', (t) => {
+  const { root, base } = coverRepo(t, edit('test/big.part-2.test.js'));
+  const groups = [1, 2, 3].map((i) => runCheck(root, base, `${i}/3`));
+  assert.deepEqual(groups.flat().sort(), ['big-0', 'big-1', 'quick']);
+  assert.ok(groups.every((ran) => ran.length === 1), JSON.stringify(groups));
+});
+
 test('a changed lib selects the tests that require it, directly or through another file', (t) => {
   const { root, base } = coverRepo(t, edit('lib/feed-room.js'));
   const picked = pick(root, base);

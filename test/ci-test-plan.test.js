@@ -6,12 +6,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { buildMatrix, comparisonBase, fullGroups } = require('../scripts/ci-test-plan');
+const { buildMatrix, comparisonBase, fullGroups, quickGroups } = require('../scripts/ci-test-plan');
 
 test('a small selection uses one runner and heavier selections distribute every test once', () => {
-  const files = Array.from({ length: 16 }, (_, i) => `test/feature-${i}.test.js`);
+  const files = Array.from({ length: 24 }, (_, i) => `test/feature-${i}.test.js`);
   const weights = Object.fromEntries(files.map(file => [file, 30000]));
-  for (const [size, count] of [[1, 1], [3, 3], [16, 8]]) {
+  for (const [size, count] of [[1, 1], [3, 3], [16, 16], [24, 20]]) {
     const selected = files.slice(0, size);
     const result = buildMatrix({ full: false, files: [...selected, selected[0]] }, 'merge_group', weights);
     assert.equal(result.mode, 'selected');
@@ -27,7 +27,7 @@ test('pull requests use quick fallback while the queue and scheduled or manual r
   const fallback = { full: true, files: [], reason: 'unmapped change' };
   for (const event of ['pull_request', 'merge_group', 'schedule', 'workflow_dispatch']) {
     const { mode, matrix } = buildMatrix(fallback, event, {});
-    const count = event === 'pull_request' ? 3 : fullGroups;
+    const count = event === 'pull_request' ? quickGroups : fullGroups;
     assert.equal(mode, event === 'pull_request' ? 'quick' : 'full');
     assert.deepEqual(matrix.include.map(row => row.group), Array.from({ length: count }, (_, i) => `${i + 1}/${count}`));
   }
