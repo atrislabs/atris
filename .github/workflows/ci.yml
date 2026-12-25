@@ -15,7 +15,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Only the merge queue plans on a machine of its own: its target can move
+  # while the jobs start, so one machine reads it once for all of them. A pull
+  # request checks out one fixed merge commit, so every machine works out the
+  # same plan for itself. That skips a wait of about 13 seconds on every run.
   plan:
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -64,16 +69,22 @@ jobs:
 
   unit:
     needs: plan
+    if: ${{ !cancelled() && (needs.plan.result == 'success' || (needs.plan.result == 'skipped' && github.event_name != 'merge_group')) }}
     name: unit (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      # The group counts match quickGroups and fullGroups in scripts/ci-test-plan.js.
+      matrix: >-
+        ${{ fromJSON(needs.plan.outputs.matrix
+        || (github.event_name == 'pull_request' && '{"group":["1/12","2/12","3/12","4/12","5/12","6/12","7/12","8/12","9/12","10/12","11/12","12/12"]}')
+        || '{"group":["1/30","2/30","3/30","4/30","5/30","6/30","7/30","8/30","9/30","10/30","11/30","12/30","13/30","14/30","15/30","16/30","17/30","18/30","19/30","20/30","21/30","22/30","23/30","24/30","25/30","26/30","27/30","28/30","29/30","30/30"]}') }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          # A pull request needs enough history to prove its base is an ancestor.
+          fetch-depth: ${{ github.event_name == 'pull_request' && 32 || 2 }}
 
       - name: Check preinstalled Node
         id: node
@@ -93,7 +104,7 @@ jobs:
 
       - name: Run selected tests
         env:
-          MODE: ${{ needs.plan.outputs.mode }}
+          MODE: ${{ needs.plan.outputs.mode || (github.event_name == 'pull_request' && 'pull') || 'full' }}
           BASE: ${{ needs.plan.outputs.base }}
           GROUP: ${{ matrix.group }}
           FILES: ${{ toJSON(matrix.files) }}
@@ -104,6 +115,7 @@ jobs:
             export NODE_COMPILE_CACHE="$RUNNER_TEMP/atris-node-compile-cache"
           fi
           case "$MODE" in
+            pull) node scripts/ci-test-plan.js run "$GROUP" ;;
             selected) node -e 'process.exitCode = require("./scripts/ci-impact-check").runFiles(JSON.parse(process.env.FILES), process.cwd(), { split: true })' ;;
             quick) node scripts/ci-quick-check.js "$BASE" "$GROUP" ;;
             full) ATRIS_TEST_SPLIT=1 node scripts/ci-test-shard.js "$GROUP" ;;
@@ -143,7 +155,8 @@ jobs:
     steps:
       - name: All checks passed
         env:
-          PLAN: ${{ needs.plan.result }}
+          # Skipped is right for the plan everywhere but in the merge queue.
+          PLAN: ${{ github.event_name != 'merge_group' && needs.plan.result == 'skipped' && 'success' || needs.plan.result }}
           UNIT: ${{ needs.unit.result }}
           DECKS: ${{ needs.decks.result }}
         run: |
