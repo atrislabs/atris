@@ -19,9 +19,10 @@
   --act: light-dark(#c8410e, #f0743e);
   --act-ink: light-dark(#b0380a, #ff9c70);
   --act-wash: light-dark(#fdebe2, #3a2419);
-  --act-soft: light-dark(#f0b79d, #7d4327);
+  --act-soft: light-dark(#e8a88b, #8a4a2b);
   --on-act: light-dark(#ffffff, #1c0d06);
   --good: light-dark(#2f8a5b, #2aa58a);
+  --off: light-dark(#8f8f8f, #757575);
 }
 * { box-sizing: border-box; margin: 0; }
 html { -webkit-text-size-adjust: 100%; }
@@ -112,7 +113,7 @@ svg { flex: none; }
 .bar i { min-width: 6px; background: var(--rest); }
 .bar i:last-child { border-radius: 0 4px 4px 0; }
 .bar .now { background: var(--act); }
-.key { display: flex; gap: 18px; margin-top: 8px; color: var(--ink-2); font-size: 14px; }
+.key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; color: var(--ink-2); font-size: 14px; }
 .key span { display: inline-flex; align-items: center; gap: 7px; }
 .key i { width: 10px; height: 10px; border-radius: 3px; background: var(--rest); }
 .key .now { background: var(--act); }
@@ -139,11 +140,10 @@ td.num, .num { color: var(--ink-2); white-space: nowrap; font-variant-numeric: t
 .state { display: inline-flex; align-items: center; gap: 8px; vertical-align: middle; white-space: nowrap; }
 .state .i { width: 18px; height: 18px; color: var(--ink-2); }
 .bad.state { font-weight: 600; }
+.key .state { font-weight: 400; }
 .state.bad .i, .lines .bad .i { color: var(--act); }
 .state.good .i, .lines .good .i { color: var(--good); }
-.meter { display: inline-grid; grid-template-columns: 96px auto; gap: 12px; align-items: center; vertical-align: middle; }
-.meter i { height: 6px; border-radius: 3px; background: var(--wash); overflow: hidden; }
-.meter i b { display: block; height: 100%; border-radius: 3px; background: var(--ink-2); }
+.mark { width: 92px; }
 .chev { display: block; width: 18px; height: 18px; color: var(--ink-2); transition: transform .16s ease-out; }
 
 /* problems, grouped by kind */
@@ -176,7 +176,7 @@ thead + tbody .kind th { padding-top: 12px; }
 .set.big li { padding: 16px 0; min-height: 0; }
 .set.big div { max-width: 64ch; }
 .switch { flex: none; position: relative; width: 48px; height: 44px; }
-.switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--rest); transition: background .16s ease-out; }
+.switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--off); transition: background .16s ease-out; }
 .switch::after { content: ""; position: absolute; left: 5px; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff; transition: transform .16s ease-out; }
 .switch[aria-checked="true"]::before { background: var(--good); }
 .switch[aria-checked="true"]::after { transform: translateX(18px); }
@@ -242,6 +242,9 @@ thead + tbody .kind th { padding-top: 12px; }
   .cards .name { padding-right: 28px; }
   .cards td { margin-top: 6px; }
   .cards [data-l]::before { content: attr(data-l); display: inline-block; width: 88px; color: var(--ink-2); }
+  .cards .mark { display: inline-flex; flex-direction: row-reverse; align-items: center; gap: 6px; width: auto; margin: 6px 16px 0 0; }
+  .cards .mark::before { width: auto; color: inherit; }
+  .cards .mark:empty { display: none; }
   .cards .end { position: absolute; right: 0; top: 9px; width: auto; }
   .cards tr:last-child { padding-bottom: 0; }
   .cards .kind { padding: 26px 0 12px; border: 0; }
@@ -258,7 +261,7 @@ thead + tbody .kind th { padding-top: 12px; }
   .set.big li.sw { display: flex; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-@media (forced-colors: active) { .bar i, .days i, .meter i b, .key i, .switch::before { forced-color-adjust: none; } }
+@media (forced-colors: active) { .bar i, .days i, .key i, .switch::before { forced-color-adjust: none; } }
 </style>
 </head>
 <body>
@@ -461,14 +464,25 @@ function problemTable(id) {
 
 const STATE = { needs: ['bad', 'alert'], good: ['good', 'yes'], part: ['', 'look'], unchecked: ['', 'gap'] };
 const stateOf = (p) => el('span', { class: `state ${STATE[p.state][0]}` }, icon(STATE[p.state][1]), p.word);
+const FOUND_IN = { bad: ['bad', 'alert', 'To fix'], look: ['', 'look', 'Not urgent'], ok: ['good', 'yes', 'Nothing found'], gap: ['', 'gap', 'Not checked'] };
+const markOf = (state) => el('span', { class: `state ${FOUND_IN[state][0]}` }, icon(FOUND_IN[state][1]), el('span', { class: 'gone', text: FOUND_IN[state][2] }));
+
+// The security review of all folders: a row for each, and what came of each part of the check.
+function reviewTable(list) {
+  const parts = [...new Map([...list].sort((a, b) => b.review.length - a.review.length).flatMap((p) => p.review.map((a) => [a.id, a.short])))];
+  const seen = new Set(list.flatMap((p) => p.review.map((a) => a.state)));
+  return [
+    table(['Folder', 'Result', ...parts.map(([, short]) => short), 'Last check', ''], el('tbody', { role: 'rowgroup' }, list.map((p) => row({ class: 'go', on: pressRow(() => go(`folders/${p.id}`)) }, [
+      cell('th', 'rowheader', { scope: 'row' }, el('button', { class: 'name', type: 'button', 'data-k': `folder ${p.id}`, on: () => go(`folders/${p.id}`), text: p.name })),
+      cell('td', 'cell', null, stateOf(p)),
+      parts.map(([id, short]) => { const a = p.review.find((x) => x.id === id); return cell('td', 'cell', { class: 'mark', 'data-l': short }, a && markOf(a.state)); }),
+      cell('td', 'cell', { class: 'num', 'data-l': 'Last check' }, ago(p.checked_at)),
+      cell('td', 'cell', { class: 'end' }, icon('right', 'chev')),
+    ].flat())))),
+    el('p', { class: 'key', 'aria-hidden': 'true' }, Object.keys(FOUND_IN).filter((k) => seen.has(k)).map((k) => el('span', { class: `state ${FOUND_IN[k][0]}` }, icon(FOUND_IN[k][1]), FOUND_IN[k][2]))),
+  ];
+}
 const readOf = (p) => `${p.read.toLocaleString('en')} of ${p.files.toLocaleString('en')}`;
-const folderTable = (list) => table(['Folder', 'Problems', 'Files read', 'Last check', ''], el('tbody', { role: 'rowgroup' }, list.map((p) => row({ class: 'go', on: pressRow(() => go(`folders/${p.id}`)) }, [
-  cell('th', 'rowheader', { scope: 'row' }, el('button', { class: 'name', type: 'button', 'data-k': `folder ${p.id}`, on: () => go(`folders/${p.id}`), text: p.name })),
-  cell('td', 'cell', null, stateOf(p)),
-  cell('td', 'cell', { 'data-l': 'Files read' }, p.files > 0 && el('span', { class: 'meter' }, el('i', null, el('b', { size: ['width', `${(p.read / p.files) * 100}%`] })), el('span', { class: 'num', text: readOf(p) }))),
-  cell('td', 'cell', { class: 'num', 'data-l': 'Last check' }, ago(p.checked_at)),
-  cell('td', 'cell', { class: 'end' }, icon('right', 'chev')),
-]))));
 
 // ---------------------------------------------------------------- pictures
 
@@ -558,7 +572,7 @@ const PAGES = {
             : fresh ? lead('', 'Sentinel could not check everything', 'Open a folder below to see what is missing.', calm(''))
               : lead('', 'Let Sentinel read your folders', 'It looks at every file and changes nothing.', calm(''), checkButton('Check now', undefined, 'act')),
         kindChart(),
-        card('', 'Folders', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), folderTable(data.folders.slice(0, 6))),
+        card('', 'Security review', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), reviewTable(data.folders.slice(0, 6))),
         data.days && dayChart(),
         card(data.days ? 'w5' : '', 'Protection', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, r.state === 'Partly on' && el('small', { text: r.say })), r.act ? turn(r) : r.on ? el('span', { class: 'dim', text: 'On' }) : link('Set up', 'settings'))))),
         card(data.network && data.network.members.length ? 'w7' : '', 'Latest changes', link('History', 'history'), data.changes.length ? el('ul', { class: 'lines' }, data.changes.slice(0, 5).map((e) => change(e, day(e.at)))) : nothing()),
@@ -566,18 +580,17 @@ const PAGES = {
     ];
   },
   problems: () => [head(data.title, checkButton('Check now')), problemTable()],
-  folders: () => [head(count(data.folders.length, 'folder'), button('add', 'Add a folder', () => copy(data.start, 'Copied. Paste it into the Terminal app, with your own folder at the end.'))), card('', '', null, folderTable(data.folders))],
+  folders: () => [head(count(data.folders.length, 'folder'), button('add', 'Add a folder', () => copy(data.start, 'Copied. Paste it into the Terminal app, with your own folder at the end.'))), card('', '', null, reviewTable(data.folders))],
   folder(id) {
     const p = data.folders.find((x) => x.id === id);
     if (!p) return PAGES.folders();
     const past = data.changes.filter((e) => e.project === id);
-    const pic = { bad: 'alert', ok: 'yes', gap: 'gap', look: 'look' };
     return [
       head(p.name, checkButton('Check this folder', [id]), [['Problems', stateOf(p)], ['Files read', readOf(p)], ['Last check', ago(p.checked_at)], ['Place', p.path]], el('button', { class: 'crumb', type: 'button', on: () => go('folders') }, icon('left'), 'Folders')),
       el('div', { class: 'home' },
         p.note && card('', '', null, el('p', { text: p.note })),
         problemTable(id),
-        card('w7', 'Security review', null, el('ul', { class: 'lines review' }, p.review.map((r) => el('li', { class: { bad: 'bad', ok: 'good' }[r.state] }, icon(pic[r.state]), el('p', null, r.name, el('small', { text: r.note })), el('span', { class: 'v', text: r.value }))))),
+        card('w7', 'Security review', null, el('ul', { class: 'lines review' }, p.review.map((r) => el('li', { class: FOUND_IN[r.state][0] }, icon(FOUND_IN[r.state][1]), el('p', null, r.name, el('small', { text: r.note })), el('span', { class: 'v', text: r.value }))))),
         card('w5', 'Latest changes', null, past.length ? el('ul', { class: 'lines' }, past.slice(0, 6).map((e) => change(e, day(e.at), false))) : nothing())),
     ];
   },
