@@ -876,16 +876,22 @@ function cmdList(args) {
   });
   const rows = filterTasksByScope(rawRows, scope);
   const displayRows = taskDb.withTaskDisplayRefs(rows, workspaceRefRows(taskDb, db, { everywhere }));
+  const todo = rows.length || scoped || everywhere ? null
+    : require('../../../lib/first-minute').unloadedTodo(workspaceRoot);
   if (wantsJson(args)) {
     const tasks = displayRows.map(task => ({
       ...task,
       explanation: taskExplanation(task),
       approval: taskApprovalFor(task),
     }));
-    printJson({ ok: true, action: 'list', scope: normalizeTaskQueueScope(scope), tasks });
+    printJson({ ok: true, action: 'list', scope: normalizeTaskQueueScope(scope), tasks, ...(todo && { unloaded_todo: todo }) });
     return;
   }
   if (rows.length === 0) {
+    if (todo) {
+      console.log(todo.message);
+      return;
+    }
     const scopeText = formatTaskQueueScope(scope);
     console.log(scopeText ? `(no tasks for ${scopeText})` : '(no tasks)');
     return;
