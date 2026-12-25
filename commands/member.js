@@ -409,7 +409,7 @@ function projectHasTestScript(cwd) {
   }
 }
 
-function buildMemberRunStartArgs(owner, missionText, args = [], cwd = process.cwd()) {
+function buildMemberRunStartArgs(owner, missionText, args = [], cwd = process.cwd(), { canMakeCopies = require('../lib/worktree-core').canMakeCopies } = {}) {
   const resolvedVerifier = inferMemberRunVerifier(missionText, args, cwd);
   const startArgs = [
     'mission',
@@ -459,7 +459,9 @@ function buildMemberRunStartArgs(owner, missionText, args = [], cwd = process.cw
   if (hasFlag(args, '--shared-checkout') || hasFlag(args, '--no-worktree')) {
     startArgs.push('--shared-checkout');
   }
-  if (!forbidsCommit && !hasFlag(args, '--shared-checkout') && !hasFlag(args, '--no-worktree') && insideGitRepo(cwd)) {
+  // The same where no copy can be made beside the project (a business's cloud computer), unless one was asked for.
+  const canCopy = () => hasFlag(args, '--worktree') || canMakeCopies(cwd);
+  if (!forbidsCommit && !hasFlag(args, '--shared-checkout') && !hasFlag(args, '--no-worktree') && insideGitRepo(cwd) && canCopy()) {
     startArgs.push('--worktree');
   }
   startArgs.push('--json');
@@ -10371,6 +10373,26 @@ function memberGoSettleTask(owner, task, result, thrown) {
   const workRoot = (result && result.worktree && result.worktree.path) || (mission.worktree && mission.worktree.path) || undefined;
   const passed = !thrown && result && result.started && ['complete', 'ready'].includes(mission.status) && checked;
   const changedNothing = passed && selfWrittenJob(task) && !runChangedSomething(taskDb, db, task, result, workRoot);
+  // Nothing turned the work down: there was only nobody to review it, as on a cloud computer with one coding tool.
+  // Work approved on a card goes back to that card as finished, says that nobody checked it, and waits for the owner.
+  const unreviewed = !passed && !thrown && result && !result.needs_review && approvedOnCard(task)
+    && memberRunSaveDecision({ started: result.started, ok: result.ok, verdict: mission.verifier_result }) === 'unchecked'
+    && (!required || String(mission.verifier_result.command || '').trim() === required);
+  if (unreviewed) {
+    const review = mission.verifier_result.referee || mission.verifier_result;
+    const proof = [`Nobody else checked this. ${owner} finished the work, and ${review.reason === 'no reviewer'
+      ? 'there is no second coding tool here to review it' : 'the second review could not run'}.`,
+    receipt ? `Receipt: ${receipt}` : ''].filter(Boolean).join('\n');
+    // A member that handed the work in itself keeps its own words and proof.
+    let handedIn = taskDb.getTask(db, task.id)?.status === 'review';
+    if (!handedIn) {
+      handedIn = taskDb.readyTask(db, { id: task.id, actor: owner, proof, workRoot,
+        result: require('../lib/feed-core')._internal.firstPlainSentence(result.work_step?.summary) }).ready !== false;
+      // Held from every automatic accept, whoever did the work.
+      if (handedIn) taskDb.updateTaskMetadata(db, task.id, (metadata) => ({ ...metadata, work_check_unbound: 'unsupported' }));
+    }
+    if (handedIn) return { id: task.id, title: task.title, outcome: 'review', receipt: receipt || null };
+  }
   if (passed && !changedNothing) {
     const proof = [`[verified] ${owner} ran mission ${result.mission_id} and its check passed.`,
       receipt ? `Receipt: ${receipt}` : ''].filter(Boolean).join('\n');
@@ -10410,6 +10432,10 @@ function memberGoSettleTask(owner, task, result, thrown) {
   const released = taskDb.releaseTask(db, { id: task.id, actor: owner });
   const outcome = released.released ? (held ? 'needs_human' : 'released') : 'left_claimed';
   return { id: task.id, title: task.title, outcome, reason, ...(held && forReview ? { held_for: 'review' } : {}) };
+}
+
+function approvedOnCard(task) {
+  return Object.values(task?.metadata?.feed?.decisions || {}).some((decision) => decision?.choice === 'approve');
 }
 
 // A job the member wrote for itself from its mission ("next step toward:").

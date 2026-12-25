@@ -141,6 +141,7 @@ test('events: a protected folder becomes one event that says what was not checke
     if (ev) assertContractEvent(ev);
     // What leaves is what was built: no sentence was swapped on the way out.
     if (ev) assert.deepStrictEqual(events.makeEvent({ ...ev, occurredAt: ev.occurred_at }), ev);
+    assert.strictEqual(ev ? ev.status : 'none', !ev ? 'none' : o.state === 'unchecked' ? 'open' : 'resolved', 'what nobody could check is not over');
     return ev && [ev.repo, ev.severity, ev.title, ev.detail];
   };
   const bad = { title: 'A password is written in a file', file: 'taxes/wifi.txt' };
@@ -149,11 +150,12 @@ test('events: a protected folder becomes one event that says what was not checke
   // A reason this version has no words for is still counted.
   assert.deepStrictEqual(event({ state: 'needs', fix_now: [bad, bad], worth_a_look: [bad], checked: [files({ locked: 2, newer: 4 }), code], not_checked: ['', '', ''] }),
     ['cafe', 'high', 'Needs you: 2 to fix now and 1 worth a look.', `Not checked: the code itself, 2 ${UNREAD.locked[1]} and 1 more that the dashboard on the computer names.`]);
-  assert.deepStrictEqual(event({ state: 'part', checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['project', 'medium', 'Partly checked: nothing to fix now.', `Not checked: 1 ${UNREAD.locked[0]}.`]);
+  assert.deepStrictEqual(event({ state: 'part', checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['folder-dc07', 'medium', 'Partly checked: nothing to fix now.', `Not checked: 1 ${UNREAD.locked[0]}.`]);
   assert.deepStrictEqual(event({ state: 'unchecked', checked: [files({}, 'unchecked')], not_checked: [''] }), ['cafe', 'medium', 'This folder could not be checked.', 'Not checked: the files in it.']);
   assert.deepStrictEqual(event({ state: 'unchecked' }).slice(2), ['The last check of this folder is too long ago to rely on.', 'Not checked: anything that changed since then.']);
   assert.deepStrictEqual(event({ state: 'part' }).slice(2), ['Partly checked: nothing to fix now.', 'Not checked: 1 thing that the dashboard on the computer names.']);
   assert.strictEqual(event({ checked_at: null, state: 'unchecked', checked: [] }), null);
+  assert.deepStrictEqual(['My Documents', 'An\u0303o 2026 (new)', '書類', '📷 !', '/home/anna/x', '𠀀'.repeat(99)].map((name) => event({ name })[0]), ['My-Documents', 'A\u00f1o-2026-new', '書類', 'folder-dc07', 'folder-dc07', '𠀀'.repeat(90)]);
 });
 
 test('events: chunks stay within 200 events per call', () => {
