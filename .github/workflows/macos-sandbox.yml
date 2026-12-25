@@ -1,7 +1,9 @@
 name: Mac sandbox tests
 
 # The sandbox boundary tests need macOS sandbox-exec, so the Linux CI job
-# skips them. This runs them on a Mac once a day and on demand.
+# skips them. This runs them on a Mac once a day and on demand. Sentinel's
+# tests run here too: people use it on Macs, where files, permissions and the
+# daily timer work in another way.
 on:
   schedule:
     - cron: '17 9 * * *'
@@ -35,3 +37,7 @@ jobs:
 
       - name: Sandbox tests
         run: node --test test/one-lap-runtime.test.js test/secret-gateway.test.js test/fleet-subscription-only.test.js test/engine-ask.test.js
+
+      - name: Sentinel tests
+        if: always()
+        run: node --test test/sentinel-*.test.js
