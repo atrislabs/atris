@@ -113,7 +113,7 @@ function runTickBudget(args, budgetSeconds) {
 
 async function runMissionFront(args = []) {
   const objective = runObjective(args);
-  const budgetSeconds = runBudgetSeconds(args);
+  const budgetSeconds = runBudgetSeconds(args) || require('./mission').inferRunObjectiveBudgetContract(objective)?.requested_seconds || null;
   const maxTicks = runTickBudget(args, budgetSeconds);
   const maxWallSeconds = positiveNumber(readValueFlag(args, '--max-wall')) || budgetSeconds || 1200;
 
