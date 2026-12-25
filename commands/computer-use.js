@@ -67,6 +67,11 @@ const facts = (c) => dots(whose(c), STATUS[c.status] || line(c.status), alsoIn(c
 
 const describe = (c) => `${line(c.name)}  (${line(c.id)})  ${facts(c)}`;
 
+const gone = (no) => {
+  if (no.status === 403 || no.status === 404) return [];
+  throw no;
+};
+
 // The computers whose short name in one of the caller's networks is this word.
 async function byNetworkName(api, word, all) {
   const slugs = [...new Set(all.flatMap((c) => [c.network, ...list(c.networks)]).filter(Boolean).map((n) => n.slug).filter(isPiece))];
@@ -74,10 +79,6 @@ async function byNetworkName(api, word, all) {
   const ids = new Set(cards.flat().filter((c) => c.slug === word.toLowerCase()).map((c) => c.id));
   return all.filter((c) => ids.has(c.id) || list(c.networks).some((n) => ids.has(n.id)));
 }
-const gone = (no) => {
-  if (no.status === 403 || no.status === 404) return [];
-  throw no;
-};
 
 // The computer a word means. An id is used as is. Anyone who shares a computer
 // chooses its name, and could choose the short name of your team or of someone

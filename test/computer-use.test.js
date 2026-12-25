@@ -181,6 +181,8 @@ test('a refusal says what the server said and the one next step', async (t) => {
   assert.equal((await use(s, ['use', 'acme', 'take', 't1'])).err, 'Someone else has this task.\nnext: atris computer use acme tasks\n');
   s.refuse(/files$/, 403, { detail: 'Not for you\u001b[31m.' });
   assert.equal((await use(s, ['use', 'acme', 'ls'])).err, 'Not for you[31m.\nnext: atris computer use acme\n');
+  s.refuse(/files$/, 400, { detail: `cannot use ${TOKEN}` });
+  assert.equal((await use(s, ['use', 'acme', 'ls'])).err, 'cannot use [hidden]\n');
   s.refuse(/file$/, 502, '<html>bad gateway</html>');
   s.refuse(/file$/, 502, '<html>bad gateway</html>');
   assert.equal((await use(s, ['use', 'acme', 'cat', 'a.md'])).err, 'atris could not answer just now (502)\n');

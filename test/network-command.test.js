@@ -122,6 +122,7 @@ test('join takes a name, and hands an invite link to what atris join does', asyn
   assert.deepEqual(last(s), ['POST /networks/photography/join', { note: 'hi' }]);
   // A network named after another's short name is not joined in its place.
   s.refuse(/^GET \/networks\/photo-walks$/, 200, { slug: 'photo-walks', name: 'The real one' });
+  s.refuse(/^GET \/networks$/, 200, { networks: [{ slug: 'photo-walks-2', name: 'photo-walks' }] });
   s.refuse(/^POST \/networks\/photo-walks\/join$/, 200, { slug: 'photo-walks', name: 'The real one', you: { member: true } });
   assert.match((await network(s, 'join', 'photo-walks')).out, /^you are in The real one\./);
   s.refuse(/join$/, 403, { detail: { error: 'invite_only', message: 'You need an invite.' } });
