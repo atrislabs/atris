@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+require('./lib/compile-cache').useCompileCache();
 const fs = require('fs');
 const http = require('http');
 const https = require('https');
