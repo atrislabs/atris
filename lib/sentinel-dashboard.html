@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sentinel</title>
+<style nonce="__NONCE__">
+:root {
+  color-scheme: light dark;
+  --ground: #faf4e6; --card: #fff9ec; --inset: #f1e5cf; --line: #d8c6a9; --line-2: #b7a184;
+  --ink: #2a2218; --ink-2: #5c5042; --accent: #9a3f0f; --accent-fill: #c2410c; --on-fill: #fffaf0;
+  --danger: #a13a31; --danger-soft: #f6ddd2; --look: #8a5a0b; --look-tick: #c9841a; --good: #1a6b43; --tick: #c4ad8c;
+  --sans: "TWK Lausanne", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #141110; --card: #1e1915; --inset: #29221d; --line: #3d332d; --line-2: #6b5a4e;
+    --ink: #eae3d9; --ink-2: #b3a99e; --accent: #f8b94d; --accent-fill: #f59e0b; --on-fill: #17130f;
+    --danger: #ec8a7d; --danger-soft: #3a211d; --look: #f0c56b; --look-tick: #d99a2b; --good: #6cc48d; --tick: #55473d;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 400 17px/1.55 var(--sans); padding: clamp(20px, 4vw, 56px); }
+header, .layout, #said { max-width: 1080px; margin-inline: auto; }
+h1, h2, h3, p { margin: 0; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent-fill); outline-offset: 3px; border-radius: 6px; }
+main:focus { outline: none; }
+
+.mark { color: var(--ink-2); font-size: 15px; }
+h1 { font-size: clamp(38px, 6.4vw, 68px); font-weight: 500; line-height: 1.04; letter-spacing: -0.025em; margin: 10px 0 14px; text-wrap: balance; }
+#when { color: var(--ink-2); max-width: 62ch; }
+
+.layout { margin-top: clamp(28px, 5vw, 56px); display: grid; gap: clamp(24px, 4vw, 56px); }
+.layout.many { grid-template-columns: minmax(190px, 240px) minmax(0, 1fr); }
+nav:empty { display: none; }
+nav button { display: grid; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 14px 0; cursor: pointer; }
+nav button:last-child { border-bottom: 1px solid var(--line); }
+nav button b { font-weight: 500; overflow-wrap: anywhere; }
+nav button[aria-current="true"] b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.state { font-size: 15px; }
+.needs { color: var(--danger); } .good { color: var(--good); } .unchecked { color: var(--ink-2); }
+
+.folder-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+.folder-head > div { min-width: 0; }
+h2 { font-size: 26px; font-weight: 500; letter-spacing: -0.012em; line-height: 1.25; overflow-wrap: anywhere; }
+.path { font: 14px/1.5 var(--mono); color: var(--ink-2); overflow-wrap: anywhere; }
+.btn { border: 1px solid var(--line-2); background: none; border-radius: 8px; padding: 9px 15px; cursor: pointer; min-height: 44px; }
+.btn:hover { background: var(--inset); }
+.btn.main { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-fill); font-weight: 500; }
+.btn.main:hover { filter: brightness(1.07); }
+.btn[disabled] { opacity: .55; cursor: progress; }
+
+figure { margin: 26px 0 0; }
+.strip { display: flex; align-items: flex-end; gap: 1px; height: 44px; }
+.strip i { flex: 1 1 0; min-width: 1px; max-width: 9px; height: 14px; background: var(--tick); border-radius: 1px; }
+.strip i.u { height: 14px; background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.strip i.l { height: 28px; background: var(--look-tick); }
+.strip i.d { height: 44px; background: var(--danger); }
+figcaption { color: var(--ink-2); font-size: 15px; margin-top: 10px; }
+
+h3.part { font-size: 19px; font-weight: 500; margin: 44px 0 6px; }
+.finding { background: var(--card); border: 1px solid var(--danger); border-radius: 12px; padding: 20px 22px; margin-top: 12px; }
+.finding h4 { margin: 0; font-size: 21px; font-weight: 500; line-height: 1.35; }
+.finding .path { margin-top: 4px; }
+.more { border-top: 1px solid var(--line); padding: 14px 0; }
+.more:last-of-type { border-bottom: 1px solid var(--line); }
+.more summary { cursor: pointer; }
+.more summary .path { display: block; }
+dl { margin: 14px 0 0; display: grid; gap: 10px; max-width: 66ch; }
+dt { font-size: 15px; color: var(--ink-2); }
+dd { margin: 0; }
+.do { font-weight: 500; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+.two { display: grid; gap: 0 48px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); }
+ul.plain { list-style: none; margin: 6px 0 0; padding: 0; }
+ul.plain li { padding: 10px 0; border-top: 1px solid var(--line); }
+ul.plain small { display: block; color: var(--ink-2); font-size: 15px; }
+.say { max-width: 60ch; margin-top: 8px; }
+.empty code, .hint code { font: 15px var(--mono); background: var(--inset); padding: 2px 7px; border-radius: 5px; }
+.hint { color: var(--ink-2); font-size: 15px; margin-top: 56px; max-width: 66ch; }
+#said { position: fixed; inset: auto 0 22px; width: fit-content; background: var(--ink); color: var(--ground); border-radius: 8px; padding: 10px 18px; opacity: 0; pointer-events: none; transition: opacity .2s; }
+#said.on { opacity: 1; }
+
+@media (max-width: 760px) { .layout.many { grid-template-columns: minmax(0, 1fr); } .btn { flex: 1 1 auto; } }
+@media (prefers-reduced-motion: no-preference) {
+  .strip i { transform-origin: bottom; animation: rise .32s cubic-bezier(.2, .8, .3, 1) both; animation-delay: calc(var(--n) * 2.4ms); }
+  @keyframes rise { from { transform: scaleY(.1); opacity: 0; } }
+}
+@media print { .actions, nav, .btn { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <p class="mark">Atris Sentinel</p>
+  <h1 id="headline"></h1>
+  <p id="when"></p>
+</header>
+<div class="layout">
+  <nav id="folders" aria-label="Protected folders"></nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<p id="said" role="status" aria-live="polite"></p>
+<script type="application/json" id="data" nonce="__NONCE__">__DATA__</script>
+<script nonce="__NONCE__">
+'use strict';
+let data = JSON.parse(document.getElementById('data').textContent);
+let chosen = null;
+const words = { needs: 'Needs you', good: 'Looks good', unchecked: 'Not checked yet' };
+const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+// Every word goes in as text. File names come from strangers.
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'on') n.addEventListener('click', v); else if (k === 'text') n.textContent = v; else if (k === 'n') n.style.setProperty('--n', v); else n.setAttribute(k, v === true ? '' : v);
+  }
+  n.append(...kids.filter((x) => x !== null && x !== undefined && x !== false));
+  return n;
+}
+function ago(iso) {
+  const m = Math.round((Date.now() - new Date(iso)) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${count(m, 'minute')} ago`;
+  if (m < 2160) return `${count(Math.round(m / 60), 'hour')} ago`;
+  return `${count(Math.round(m / 1440), 'day')} ago`;
+}
+let quiet;
+function tell(text) {
+  const s = document.getElementById('said');
+  s.textContent = text;
+  s.classList.add('on');
+  clearTimeout(quiet);
+  quiet = setTimeout(() => s.classList.remove('on'), 6000);
+}
+
+async function ask(what, body, busy, done) {
+  const b = busy && busy.currentTarget;
+  if (b) b.disabled = true;
+  try {
+    const r = await fetch(`${data.live}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error);
+    data = await (await fetch(`${data.live}/state`)).json();
+    draw();
+    if (b && !b.isConnected) document.getElementById('main').focus({ preventScroll: true });
+    if (done) tell(done);
+  } catch (e) { tell(e instanceof TypeError ? 'The dashboard was closed. Start it again to use the buttons.' : e.message); } finally { if (b) b.disabled = false; }
+}
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    const t = el('textarea', { text });
+    t.value = text;
+    document.body.append(t);
+    t.select();
+    document.execCommand('copy');
+    t.remove();
+  }
+  tell('Copied. Paste it to any AI you use.');
+}
+
+function buttons(p, f) {
+  const live = data.live;
+  return el('div', { class: 'actions' },
+    el('button', { class: 'btn', type: 'button', on: () => copy(f.ask), text: 'Copy a message for your AI' }),
+    live && f.file && el('button', { class: 'btn', type: 'button', on: (e) => ask('show', { id: p.id, finding: f.id }, e), text: 'Show me the file' }),
+    live && f.aside && el('button', { class: 'btn', type: 'button', on: (e) => ask('aside', { id: p.id, finding: f.id }, e, 'Moved away safely. You can put it back below.'), text: 'Move it away safely' }),
+    live && el('button', { class: 'btn', type: 'button', on: (e) => ask('fine', { id: p.id, finding: f.id, fine: true }, e, 'Marked as fine. You can undo this below.'), text: 'This is fine' }));
+}
+
+const place = (f) => `${f.file}${f.line ? `, line ${f.line}` : ''}`;
+function body(p, f) {
+  return [el('dl', null,
+    f.why && el('div', null, el('dt', { text: 'Why it matters' }), el('dd', { text: f.why })),
+    f.fix && el('div', null, el('dt', { text: 'What to do' }), el('dd', { class: 'do', text: f.fix }))), buttons(p, f)];
+}
+const titled = (f) => `${f.title}${f.detail ? `: ${f.detail}` : ''}`;
+const card = (p, f) => el('article', { class: 'finding' }, el('h4', { text: titled(f) }), el('p', { class: 'path', text: place(f) }), ...body(p, f));
+const row = (p, f) => el('details', { class: 'more' }, el('summary', null, titled(f), el('span', { class: 'path', text: place(f) })), ...body(p, f));
+
+function folder(p) {
+  const files = p.checked.find((a) => a.id === 'files');
+  const hit = p.strip.filter((x) => x > 1).length;
+  const out = [el('div', { class: 'folder-head' },
+    el('div', null, el('h2', { text: p.name }), el('p', { class: 'path', text: p.path })),
+    data.live && el('button', { class: 'btn main', type: 'button', on: (e) => { tell(`Checking ${p.name}.`); ask('check', { id: p.id }, e, 'Checked.'); }, text: 'Check now' }))];
+  out.push(el('p', { class: 'say', text: p.say }));
+  if (p.strip.length) {
+    const cap = `${files.say}${hit ? `. The tall marks are where something was found` : ''}.`;
+    out.push(el('figure', null, el('div', { class: 'strip', role: 'img', 'aria-label': `One mark for each part of this folder. ${cap}` }, ...p.strip.map((x, i) => el('i', { class: ['', 'u', 'l', 'd'][x], n: i }))), el('figcaption', { text: cap[0].toUpperCase() + cap.slice(1) })));
+  }
+  // One thing at a time: the first problem is open, the rest wait as a list.
+  const group = (title, items, show) => { if (items.length) out.push(el('h3', { class: 'part', text: title }), ...items.map((f) => show(p, f))); };
+  group(p.fix_now.length > 1 ? 'Start with this one' : 'Fix this now', p.fix_now.slice(0, 1), card);
+  group('Then fix', p.fix_now.slice(1), row);
+  group('Worth a look', p.worth_a_look, row);
+  const lists = [];
+  const list = (title, items) => { if (items.length) lists.push(el('section', null, el('h3', { class: 'part', text: title }), el('ul', { class: 'plain' }, ...items))); };
+  list('Checked', p.checked.filter((a) => a.state === 'checked').map((a) => el('li', null, a.name, el('small', { text: a.say }))));
+  list('Not checked', p.not_checked.map((t) => el('li', { text: t })));
+  if (p.guard) list('Guard for AI helpers', [el('li', null, p.guard.say, data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('guard', { on: !p.guard.on }, e, p.guard.on ? 'The guard is off.' : 'The guard is on. It works from the next time you open Claude Code.'), text: p.guard.on ? 'Turn it off' : 'Turn it on' }))]);
+  list('Latest', p.latest.slice(0, 8).map((e) => el('li', null, e.say, el('small', { text: ago(e.at) }))));
+  list('Marked as fine by you', p.marked_fine.map((f) => el('li', null, titled(f), el('small', { text: place(f) }), data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('fine', { id: p.id, finding: f.id, fine: false }, e), text: 'Undo' }))));
+  list('Moved away safely', data.set_aside.filter((x) => x.project === p.id).map((x) => el('li', null, x.name, el('small', { text: x.title }), data.live && el('button', { class: 'btn', type: 'button', on: (e) => ask('back', { slot: x.id }, e, 'Put back where it was.'), text: 'Put it back' }))));
+  out.push(el('div', { class: 'two' }, ...lists));
+  return out;
+}
+
+function draw() {
+  const ps = data.projects;
+  document.getElementById('headline').textContent = data.headline;
+  document.title = `${data.headline} Sentinel`;
+  const last = ps.map((p) => p.checked_at).filter(Boolean).sort().pop();
+  document.getElementById('when').textContent = ps.length ? `Sentinel watches ${count(ps.length, 'folder')} on this computer.${last ? ` Last check ${ago(last)}.` : ''}${data.every ? ` It checks again every ${data.every}.` : ''}` : '';
+  const p = ps.find((x) => x.id === chosen) || ps.find((x) => x.state === 'needs') || ps[0];
+  chosen = p ? p.id : null;
+  document.querySelector('.layout').classList.toggle('many', ps.length > 1);
+  document.getElementById('folders').replaceChildren(...(ps.length > 1 ? ps.map((x) => el('button', { type: 'button', 'aria-current': String(x.id === chosen), on: () => { chosen = x.id; draw(); document.getElementById('main').focus({ preventScroll: true }); } }, el('b', { text: x.name }), el('span', { class: `state ${x.state}`, text: x.state === 'needs' ? `${count(x.fix_now.length, 'thing')} to fix` : words[x.state] }))) : []));
+  const main = document.getElementById('main');
+  main.replaceChildren(...(p ? folder(p) : [el('p', { class: 'empty' }, 'Protect your first folder with ', el('code', { text: 'atris sentinel protect' }), ' and the name of the folder.')]),
+    el('p', { class: 'hint' }, 'This page shows what fixed rules can see. It cannot prove that nothing else is wrong. Your files stayed on this computer.', data.live ? '' : ' This is a saved copy. For buttons that work, run ', data.live ? '' : el('code', { text: 'atris sentinel dashboard' }), data.live ? '' : '.'));
+}
+draw();
+</script>
+</body>
+</html>
