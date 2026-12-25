@@ -268,6 +268,8 @@ test('a receipt cannot be reused once the code changes', async (t) => {
   assert.equal((await check(root, ['--verify', '--receipt', file])).code, 0);
   commit(root, 'same code, now committed');
   assert.equal((await check(root, ['--verify', '--receipt', file])).code, 0, 'committing the same code keeps the receipt valid');
+  write(root, '.atris/state/usage.jsonl', '{"cmd":"check"}\n');
+  assert.equal((await check(root, ['--verify', '--receipt', file])).code, 0, 'the usage log is not part of the code');
   write(root, 'src/feature.js', 'module.exports = function feature() {\n  return 3;\n};\n');
   const after = await check(root, ['--verify', '--receipt', file]);
   assert.equal(after.code, 1);
