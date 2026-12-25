@@ -20,10 +20,11 @@ const show = p => JSON.stringify(p, null, 1);
 // a turn in place keeps the footer on screen while the card's height glides
 const IN_PLACE = new Set(['deck flip']);
 
-// Every path starts from a fresh page, so the two halves can run on two machines.
+// Every path starts from a fresh page, so each sweep's halves can run on two machines.
 const PATH_NAMES = paths.PATHS.map(p => p.name);
 const HALF = Math.ceil(PATH_NAMES.length / 2);
-for (const [half, names] of [['first half', PATH_NAMES.slice(0, HALF)], ['second half', PATH_NAMES.slice(HALF)]]) test(`browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands (${half})`, { skip, timeout: 240000 }, async () => {
+const PATH_HALVES = [['first half', PATH_NAMES.slice(0, HALF)], ['second half', PATH_NAMES.slice(HALF)]];
+for (const [half, names] of PATH_HALVES) test(`browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands (${half})`, { skip, timeout: 240000 }, async () => {
   const out = await paths.pathsTrace({ chromePath: CHROME, only: names });
   assert.deepEqual(out.paths.map(p => p.name), names);
   for (const p of out.paths) {
@@ -175,7 +176,8 @@ test('trace: a frame the machine holds as a still beat ends does not stretch the
 // next frame drew it about 110px bigger, a jump on screen that the reader
 // rightly saw (lava_size_step 62 to 172 against a limit of 45). The page
 // holds the lava where it was through a held frame instead.
-const HOLD_BLOOM = (ms, nth) => `(function () { var armed = true, n = 0; (function tick() { var lava = document.getElementById('lava'); if (lava) { var growing = lava.classList.contains('alive') && !lava.classList.contains('still') && getComputedStyle(lava).visibility !== 'hidden'; if (growing && armed) { n += 1; if (n === ${nth}) { armed = false; var t = performance.now(); while (performance.now() - t < ${ms}) {} } } else if (!growing) { armed = true; n = 0; } } requestAnimationFrame(tick); })(); })();`;
+// Count from the tap, so frames before the act cannot spend the hold.
+const HOLD_BLOOM = (ms, nth) => `(function () { var started = false, armed = true, n = 0; document.addEventListener('click', function () { started = true; }, true); (function tick() { var lava = document.getElementById('lava'); if (lava) { var growing = lava.classList.contains('alive') && !lava.classList.contains('still') && getComputedStyle(lava).visibility !== 'hidden'; if (growing && started && armed) { n += 1; if (n === ${nth}) { armed = false; var t = performance.now(); while (performance.now() - t < ${ms}) {} } } else if (!growing) { armed = true; n = 0; } } requestAnimationFrame(tick); })(); })();`;
 test('browser: a frame the machine holds early in the quick bloom draws no jump', { skip, timeout: 240000 }, async () => {
   for (const [ms, nth] of [[100, 1], [100, 2], [167, 1]]) {
     const p = byName(await paths.pathsTrace({ chromePath: CHROME, only: ['tapped answer'], before: HOLD_BLOOM(ms, nth) }))['tapped answer'];
@@ -284,8 +286,9 @@ test('browser: on a phone with a notch in full screen the small orb rests below 
   assert.equal(notch.card_top - notch.orb_bottom, plain.card_top - plain.orb_bottom, said);
 });
 
-test('browser: under reduced motion every path is plain fades: nothing travels, and the sphere and the footer are never gone or moved in a frame', { skip, timeout: 240000 }, async () => {
-  const out = await paths.pathsTrace({ chromePath: CHROME, reduced: true });
+for (const [half, names] of PATH_HALVES) test(`browser: under reduced motion every path is plain fades: nothing travels, and the sphere and the footer are never gone or moved in a frame (${half})`, { skip, timeout: 240000 }, async () => {
+  const out = await paths.pathsTrace({ chromePath: CHROME, reduced: true, only: names });
+  assert.deepEqual(out.paths.map(p => p.name), names);
   for (const p of out.paths) {
     assert.equal(p.error, undefined, show(p));
     // no travel: not the lava, not the sphere, not the dots
@@ -300,8 +303,10 @@ test('browser: under reduced motion every path is plain fades: nothing travels, 
     if (p.lands) assert.deepEqual([p.after.orb_frames, p.after.running], [0, []], show(p));
   }
   // a flip is a fade out and in, never words swapped in one frame (before: no fade, the footer jumped 121px)
-  const flip = byName(out)['deck flip'];
-  assert.ok(flip.card_fade > 0 && flip.card_fade <= 0.15, show(flip));
+  if (names.includes('deck flip')) {
+    const flip = byName(out)['deck flip'];
+    assert.ok(flip.card_fade > 0 && flip.card_fade <= 0.15, show(flip));
+  }
 });
 
 test('browser: in the background the page sends no looks and draws nothing, and back on screen it looks at once', { skip, timeout: 90000 }, async () => {

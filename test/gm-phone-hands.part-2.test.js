@@ -1,2 +1,2 @@
 'use strict';
-require('./helpers/test-part').runPart('../gm-phone-hands.test.js', '2/6');
+require('./helpers/test-part').runPart('../gm-phone-hands.test.js', '2/8');

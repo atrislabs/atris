@@ -20,7 +20,7 @@ test('brief cleans private identifiers and shows held items', () => {
     const text = renderShippedBrief(brief);
     assert.doesNotMatch(text, /CLI-456|WEB-123|abcdef123|—|secretvalue/);
     assert.match(text, /redacted/); assert.equal(brief.held.length, 1);
-    assert.match(renderHtml(), /Just Shipped/); assert.match(renderHtml(), /\/api\/undo/);
+    assert.match(renderHtml(), /Recently shipped/); assert.match(renderHtml(), /\/api\/undo/);
     assert.ok(stateSnapshot(root).shipped); assert.equal(suggestionCommand({ kind: 'shipped' }, 1), 'atris element shipped');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
