@@ -117,3 +117,42 @@ test('task ready refuses a verifier that cannot fail, and takes the same work wi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('claim never hands back a saved check that ready refuses', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-claim-check-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'));
+    fs.mkdirSync(path.join(dir, 'results'));
+    fs.writeFileSync(path.join(dir, 'results', 'a.md'), 'finding: groups win\n');
+    const env = { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_AGENT_ID: 'tester' };
+    const run = (args) => spawnSync(process.execPath, [cliPath, ...args], { cwd: dir, encoding: 'utf8', env });
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    const suggested = (check, title) => {
+      const added = JSON.parse(run(['task', 'add', title, '--verify', check, '--json']).stdout);
+      const claim = run(['task', 'claim', added.task.display_id, '--as', 'tester']);
+      assert.equal(claim.status, 0, claim.stderr);
+      return { ref: added.task.display_id, warning: added.check_warning, out: claim.stdout, check: claim.stdout.match(/--verify "([^"]+)"/)[1] };
+    };
+    const ready = (ref, check) => run(['task', 'ready', ref, '--verify', check, '--as', 'tester',
+      '--result', 'Someone can compare setup A with the others, so the team can pick one.']);
+
+    const weak = suggested('test -s results/a.md', 'write what setup A found so the team can compare');
+    assert.match(weak.warning, /refused at hand-in/);
+    assert.match(weak.out, /refused at hand-in/);
+    assert.equal(weak.check, "grep -q '<words the finished work must contain>' results/a.md");
+    // Copied without filling it in, it proves nothing and does not pass.
+    assert.equal(ready(weak.ref, weak.check).status, 1);
+    const filled = ready(weak.ref, weak.check.replace(/<.*>/, 'groups win'));
+    assert.equal(filled.status, 0, filled.stderr);
+
+    const two = suggested('test -f results/a.md && test -f results/b.md', 'write what setups A and B found so the team can compare');
+    assert.doesNotMatch(two.check, /test -f/);
+
+    const good = suggested("grep -q 'groups win' results/a.md", 'write what setup C found so the team can compare');
+    assert.equal(good.warning, null);
+    assert.equal(good.check, "grep -q 'groups win' results/a.md");
+    assert.doesNotMatch(good.out, /refused/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
