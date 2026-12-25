@@ -19,7 +19,7 @@ function legacyVisualizeInbox() {
     process.exit(1);
   }
 
-  const logContent = fs.readFileSync(logFile, 'utf8');
+  const logContent = fs.readFileSync(logFile, 'utf8').replace(/\r\n/g, '\n');
   const inboxMatch = logContent.match(/## Inbox\n([\s\S]*?)(?=\n##|$)/);
   if (!inboxMatch || !inboxMatch[1].trim()) {
     console.log('✗ No items in Inbox. Add ideas to your journal first.');

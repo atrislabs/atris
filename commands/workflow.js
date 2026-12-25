@@ -564,7 +564,7 @@ async function planAtris(userInput = null) {
   let inboxContext = '';
 
   if (fs.existsSync(logFile)) {
-    const logContent = fs.readFileSync(logFile, 'utf8');
+    const logContent = fs.readFileSync(logFile, 'utf8').replace(/\r\n/g, '\n');
     const inboxMatch = logContent.match(/## Inbox\n([\s\S]*?)(?=\n##|$)/);
     if (inboxMatch && inboxMatch[1].trim()) {
       inboxContext = inboxMatch[1].trim();

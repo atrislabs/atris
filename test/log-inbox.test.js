@@ -112,6 +112,11 @@ test('atris log text --json emits real JSON and writes inbox', () => {
 
     const journal = fs.readFileSync(localJournal(dir), 'utf8');
     assert.match(journal, /- \*\*I1:\*\* capture/);
+
+    // Git on Windows gives the same journal back with CRLF line endings.
+    fs.writeFileSync(localJournal(dir), journal.replace(/\n/g, '\r\n'));
+    const status = JSON.parse(runCli(['status', '--json'], { cwd: dir, env: { HOME: home } }).stdout);
+    assert.deepEqual(status.inbox.map((item) => item.title || item), ['capture']);
   } finally {
     cleanupTempDir(dir);
     cleanupTempDir(home);
