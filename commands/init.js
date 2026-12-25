@@ -10,6 +10,7 @@ const { openingLinesForRoot, renderAgentsOpeningBlock, upsertAgentsOpeningLines 
 const { ensureRunIgnore } = require('../lib/gitignore');
 const { snapshotBeforeInit, commitInitFiles } = require('../lib/init-commit');
 const { INTENTS } = require('../lib/intents');
+const { npmTestScript } = require('../lib/default-verifier');
 const {
   upsertAgentVoiceCard,
   upsertClaudeVoiceHook,
@@ -158,6 +159,8 @@ function detectProjectContext(projectRoot = process.cwd()) {
   if (detected.type !== 'unknown' && testCommands[detected.type]) {
     detected.testCommand = testCommands[detected.type];
   }
+  // Never name a command that is not there: `npm test` needs a real test script.
+  if (detected.type === 'nodejs' && !npmTestScript(projectRoot)) detected.testCommand = 'none';
 
   // Check if it's a knowledge base (only markdown files, no code)
   if (detected.type === 'unknown' && detected.fileStructure.length === 0) {
@@ -174,18 +177,6 @@ function detectProjectContext(projectRoot = process.cwd()) {
       detected.testCommand = 'none';
       detected.framework = 'none';
     }
-  }
-
-  // Check for test directories to confirm test command
-  const testDirs = ['test', 'tests', '__tests__', 'spec'];
-  const hasTestDir = testDirs.some(dir => 
-    fs.existsSync(path.join(projectRoot, dir)) && 
-    fs.statSync(path.join(projectRoot, dir)).isDirectory()
-  );
-  
-  // If no test dir and we're a codebase, testCommand might be custom
-  if (!hasTestDir && detected.hasCode && detected.testCommand !== 'none') {
-    // Keep detected test command but note it might be custom
   }
 
   return detected;
@@ -218,6 +209,9 @@ function withoutProjectContext(content) {
  */
 function injectProjectPatterns(agentTeamDir, profile) {
   let changed = 0;
+  const framework = ['none', profile.type].includes(profile.framework) ? '' : profile.framework;
+  const hasTests = profile.testCommand !== 'none';
+  const noTests = 'No test command found yet. Check changes by running the code, and add a test when you can.';
   const executorFile = path.join(agentTeamDir, 'executor', 'MEMBER.md');
   const navigatorFile = path.join(agentTeamDir, 'navigator', 'MEMBER.md');
   const validatorFile = path.join(agentTeamDir, 'validator', 'MEMBER.md');
@@ -231,11 +225,11 @@ function injectProjectPatterns(agentTeamDir, profile) {
     // Add project-specific test command section
     const testSection = `## Project Context
 
-This is a **${profile.type}** project${profile.framework !== 'none' ? ` using **${profile.framework}**` : ''}.
+This is a **${profile.type}** project${framework ? ` using **${framework}**` : ''}.
 
-**Test Command:** ${profile.hasCode ? `\`${profile.testCommand}\`` : 'None (knowledge base)'}
+**Test Command:** ${!profile.hasCode ? 'None (knowledge base)' : hasTests ? `\`${profile.testCommand}\`` : 'None found'}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marking tasks complete.` : '**Validation:** Ensure markdown structure and formatting is correct. No code execution needed.'}
 
 **File Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard project structure'}
 
@@ -256,7 +250,7 @@ ${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` before marki
     
     const projectNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
 **Structure:** ${profile.fileStructure.length > 0 ? profile.fileStructure.join(', ') : 'Standard structure'}
 
@@ -278,9 +272,9 @@ When planning tasks, consider the project structure and conventions above.
     
     const validationNote = `## Project Context
 
-**Project Type:** ${profile.type}${profile.framework !== 'none' ? ` (${profile.framework})` : ''}
+**Project Type:** ${profile.type}${framework ? ` (${framework})` : ''}
 
-${profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
+${profile.hasCode && !hasTests ? `**Validation:** ${noTests}` : profile.hasCode ? `**Validation:** Run \`${profile.testCommand}\` to verify changes work correctly.` : '**Validation:** Verify markdown formatting, structure, and completeness. No code execution needed.'}
 
 ---
 

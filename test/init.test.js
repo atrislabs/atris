@@ -26,7 +26,7 @@ describe('detectProjectContext', () => {
     tempDir = createTempDir();
     fs.writeFileSync(path.join(tempDir, 'package.json'), JSON.stringify({
       name: 'test-project',
-      dependencies: {}
+      scripts: { test: 'node --test' }
     }));
 
     const result = detectProjectContext(tempDir);
@@ -34,6 +34,9 @@ describe('detectProjectContext', () => {
     assert.strictEqual(result.type, 'nodejs');
     assert.strictEqual(result.hasCode, true);
     assert.strictEqual(result.testCommand, 'npm test');
+    // What `npm init` writes always fails, so it is not a test command.
+    fs.writeFileSync(path.join(tempDir, 'package.json'), '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}');
+    assert.strictEqual(detectProjectContext(tempDir).testCommand, 'none');
 
     cleanup(tempDir);
   });
