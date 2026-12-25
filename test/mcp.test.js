@@ -552,9 +552,10 @@ test('sentinel tools never guess: two folders of one name, one never checked, a 
   const busy = await handleSentinelTool('sentinel_check', { folder: 'a1' }, { run: async (argv) => (argv[1] === 'loop' ? { code: 3, stdout: '', stderr: '' } : { code: 0, stdout, stderr: '' }) });
   assert.match(busy.content[0].text, /did not happen/);
 
-  const card = await ask('sentinel_verify', { file: 'card.json' }, { stdout: JSON.stringify({ ok: true, say: ['Signed by \u{202e}Dad'] }) });
+  const card = await ask('sentinel_verify', { file: 'card.json' }, { stdout: JSON.stringify({ ok: true, say: ['Signed by \u{202e}Dad'], member: { confirmed: false }, signatures: { ed25519: 'checked', other: 'unchecked' } }) });
   assert.deepEqual(card.calls, [['sentinel', 'verify', path.resolve('card.json'), '--json']]);
   assert.deepEqual([JSON.parse(card.text).proven, JSON.parse(card.text).untrusted.say], [true, ['Signed by Dad']]);
+  assert.match(JSON.parse(card.text).say, /could not be checked on this computer.*the name on it can be false/);
   assert.match(JSON.parse((await ask('sentinel_verify', { file: 'x' }, { stdout: '{"ok":false}' })).text).say, /not proven/);
   assert.match((await ask('sentinel_verify', { file: 'x' }, { code: 2, stderr: 'called verify here, and it is not a sentinel command.' })).text, /cannot check a card yet, so nothing was checked/);
   assert.match((await ask('sentinel_health', {}, { code: 2, stderr: 'broken' })).text, /do not guess/);

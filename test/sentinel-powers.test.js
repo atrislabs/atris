@@ -149,9 +149,10 @@ test('events: a protected folder becomes one event that says what was not checke
   // A reason this version has no words for is still counted.
   assert.deepStrictEqual(event({ state: 'needs', fix_now: [bad, bad], worth_a_look: [bad], checked: [files({ locked: 2, newer: 4 }), code], not_checked: ['', '', ''] }),
     ['cafe', 'high', 'Needs you: 2 to fix now and 1 worth a look.', `Not checked: the code itself, 2 ${UNREAD.locked[1]} and 1 more that the dashboard on the computer names.`]);
-  assert.deepStrictEqual(event({ checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['project', 'medium', 'Partly checked: nothing to fix now.', `Not checked: 1 ${UNREAD.locked[0]}.`]);
+  assert.deepStrictEqual(event({ state: 'part', checked: [files({ locked: 1 })], not_checked: [''], name: FAKE_GH }), ['project', 'medium', 'Partly checked: nothing to fix now.', `Not checked: 1 ${UNREAD.locked[0]}.`]);
   assert.deepStrictEqual(event({ state: 'unchecked', checked: [files({}, 'unchecked')], not_checked: [''] }), ['cafe', 'medium', 'This folder could not be checked.', 'Not checked: the files in it.']);
-  assert.deepStrictEqual(event({ state: 'unchecked' }).slice(2), ['The last check of this folder is too old to rely on.', 'Not checked: anything that changed since then.']);
+  assert.deepStrictEqual(event({ state: 'unchecked' }).slice(2), ['The last check of this folder is too long ago to rely on.', 'Not checked: anything that changed since then.']);
+  assert.deepStrictEqual(event({ state: 'part' }).slice(2), ['Partly checked: nothing to fix now.', 'Not checked: 1 thing that the dashboard on the computer names.']);
   assert.strictEqual(event({ checked_at: null, state: 'unchecked', checked: [] }), null);
 });
 

@@ -388,7 +388,8 @@ const fromHome = (file) => file.replace(/^~(?=[\\/]|$)/, () => homedir());
 const LIMITS = 'Sentinel can only find what it knows to look for. it does not prove that nothing else is wrong.';
 
 function healthOf(p) {
-  const missed = p.state === 'unchecked' && !p.not_checked.length ? [p.say] : p.not_checked;
+  // Never checked, or too long ago: the list is empty then, and the state says it.
+  const missed = p.not_checked.length || ['good', 'needs'].includes(p.state) ? p.not_checked : [p.say];
   return {
     id: p.id,
     state: missed.length && p.state === 'good' ? 'Partly checked' : STATE_WORDS[p.state] || 'Partly checked',
@@ -450,11 +451,16 @@ export async function handleSentinelTool(name, args = {}, { signal, run = runCli
     const ran = await ask('verify', path.resolve(fromHome(text(args.file))));
     if (!ran.data && /not a sentinel command/.test(ran.stderr)) return fail(`this version of Atris cannot check a card yet, so nothing was checked. ask the person to update it: ${ATRIS === 'atris' ? 'npm install -g atris@latest' : 'npx -y atris@latest'}`);
     if (!ran.data) return silent(ran);
-    const proven = ran.data.ok === true;
+    const { ok: proven, signatures, member } = ran.data;
     return answer({
-      say: proven ? 'the signatures on this card fit. tell the person what was proven and what was not, both are in untrusted. it does not prove that the other computer is safe.' : 'this card was not proven. tell the person not to rely on it.',
+      say: proven === true ? [
+        'this card was not changed since a Sentinel signed it.',
+        Object.values(signatures || {}).includes('unchecked') && 'one of its signatures could not be checked on this computer.',
+        member?.confirmed !== true && 'nobody confirmed here whose Sentinel that is, so the name on it can be false.',
+        'untrusted.say tells what is proven and what is not. tell the person both. it never proves that the other computer is safe.',
+      ].filter(Boolean).join(' ') : 'this card is not proven. untrusted.say tells why. tell the person not to rely on it.',
       careful: UNTRUSTED,
-      proven,
+      proven: proven === true,
       untrusted: JSON.parse(JSON.stringify(ran.data), (key, value) => (typeof value === 'string' ? shown(value) : value)),
     });
   }
