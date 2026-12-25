@@ -348,60 +348,6 @@ function streamProChat(url, token, body, showTools = false) {
   });
 }
 
-function spawnClaudeCodeSession(url, token, body) {
-  return new Promise((resolve, reject) => {
-    const parsed = new URL(url);
-    const isHttps = parsed.protocol === 'https:';
-    const transport = isHttps ? https : http;
-
-    const requestOptions = {
-      method: 'POST',
-      hostname: parsed.hostname,
-      port: parsed.port || (isHttps ? 443 : 80),
-      path: parsed.pathname,
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(body),
-      },
-    };
-
-    const req = transport.request(requestOptions, (res) => {
-      if (res.statusCode !== 200) {
-        const chunks = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
-          const text = Buffer.concat(chunks).toString();
-          reject(new Error(`HTTP ${res.statusCode}: ${text}`));
-        });
-        return;
-      }
-
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => {
-        try {
-          const response = JSON.parse(Buffer.concat(chunks).toString());
-          resolve(response);
-        } catch (e) {
-          resolve({ status: 'session_initiated' });
-        }
-      });
-
-      res.on('error', (err) => {
-        reject(err);
-      });
-    });
-
-    req.on('error', (err) => {
-      reject(err);
-    });
-
-    req.write(body);
-    req.end();
-  });
-}
-
 module.exports = {
   getApiBaseUrl,
   getAppBaseUrl,
@@ -409,7 +355,6 @@ module.exports = {
   httpRequest,
   apiRequestJson,
   streamProChat,
-  spawnClaudeCodeSession,
   DEFAULT_CLIENT_ID,
   DEFAULT_USER_AGENT,
 };

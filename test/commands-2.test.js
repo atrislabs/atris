@@ -19,7 +19,6 @@ const {
   basenameOfManifestPath,
   buildCloudHashMap,
   buildPushChangePlan,
-  isBusinessWorkspaceRoot,
   resolvePushSourceDir,
   shouldRetrySyncIndividually,
   buildBusinessSyncPlan,
@@ -2475,20 +2474,6 @@ test('push safety allows exact scoped repair pushes', () => {
   });
 
   assert.equal(report.ok, true);
-});
-
-test('business workspace root detection requires .atris binding and atris folder', () => {
-  const dir = makeTempDir();
-  try {
-    assert.equal(isBusinessWorkspaceRoot(dir), false);
-    fs.mkdirSync(path.join(dir, '.atris'), { recursive: true });
-    fs.writeFileSync(path.join(dir, '.atris', 'business.json'), '{}', 'utf8');
-    assert.equal(isBusinessWorkspaceRoot(dir), false);
-    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
-    assert.equal(isBusinessWorkspaceRoot(dir), true);
-  } finally {
-    cleanupTempDir(dir);
-  }
 });
 
 test('manifest records workspace root metadata', () => {

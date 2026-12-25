@@ -48,7 +48,6 @@ const {
   basenameOfManifestPath,
   buildCloudHashMap,
   buildPushChangePlan,
-  isBusinessWorkspaceRoot,
   resolvePushSourceDir,
   shouldRetrySyncIndividually,
 } = require('../../commands/push');
@@ -452,7 +451,6 @@ module.exports = {
   basenameOfManifestPath,
   buildCloudHashMap,
   buildPushChangePlan,
-  isBusinessWorkspaceRoot,
   resolvePushSourceDir,
   shouldRetrySyncIndividually,
   collectState,

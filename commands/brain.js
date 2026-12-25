@@ -509,7 +509,6 @@ function collectState(root) {
   const mapText = readText(path.join(atrisDir, 'MAP.md'));
   const nowText = readText(path.join(atrisDir, 'now.md'));
   const wikiStatus = readText(path.join(atrisDir, 'wiki', 'STATUS.md'));
-  const status = readText(path.join(atrisDir, 'STATUS.md'));
 
   const stateFiles = stateDirs.flatMap(stateDir => collectStateFileStats(stateDir));
 

@@ -8,7 +8,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const nextMoves = require('../lib/next-moves');
-const { parseIndexes } = require('../commands/moves');
 const { scrubAgentEnv } = require('./helpers/agent-env');
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -431,13 +430,6 @@ test('`atris moves --kill <id>` kills exactly that move regardless of position',
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
-
-test('parseIndexes parses lists and drops non-positive / garbage', () => {
-  assert.deepEqual(parseIndexes('abc'), []);
-  assert.deepEqual(parseIndexes('0'), []);
-  assert.deepEqual(parseIndexes('1, 3'), [1, 3]);
-  assert.deepEqual(parseIndexes(''), []);
 });
 
 test('`atris moves --approve 99` (out of range) seeds nothing and says so', () => {
