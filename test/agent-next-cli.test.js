@@ -327,3 +327,31 @@ test('the first write in a fresh copy keeps the task list it was cloned with', s
     assert.match(fs.readFileSync(todo, 'utf8'), /\[OTH-9\]\*\* Fix the timer · devin/);
   } finally { c.close(); }
 });
+
+test('agent next only shares work, reviews and outcomes from the current business and workspace', sqlite, t => {
+  const c = room();
+  t.after(() => c.close());
+  const binding = { business_id: 'bakery', workspace_id: 'shop' };
+  const file = path.join(c.root, '.atris', 'business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(binding));
+  const other = { ...binding, business_id: 'cafe' };
+  const wrong = c.add({ title: 'Foreign orders', metadata: { ...other, assigned_to: 'builder' } });
+  const review = c.add({ title: 'Foreign review', status: 'review', claimedBy: 'builder',
+    metadata: { ...binding, workspace_id: 'remote', agent_certified: true, agent_review_pass_count: 2 } });
+  const done = c.add({ title: 'Foreign outcome', status: 'done', metadata: other });
+  const local = c.add({ title: 'Count loaves', metadata: binding });
+  const before = c.snapshot();
+  for (const args of [['task', 'next'], ['now'], ['next']]) {
+    const result = c.cli([...args, '--agent', 'builder', '--json']);
+    assert.equal(result.task_id, local.id);
+    for (const row of [wrong, review, done]) assert.ok(!JSON.stringify(result).includes(row.id));
+    assert.doesNotMatch(JSON.stringify(result), /Foreign/);
+  }
+  const bound = c.cli(['next', '--agent', 'builder', '--task', wrong.id, '--json']);
+  assert.equal(bound.action, 'blocked');
+  assert.equal(bound.task_id, null);
+  fs.writeFileSync(file, JSON.stringify(other));
+  assert.equal(c.cli(['next', '--agent', 'builder', '--json']).task_id, wrong.id);
+  assert.deepEqual(c.snapshot(), before);
+});

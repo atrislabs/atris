@@ -2,6 +2,8 @@
 
 `atris close sweep --dry-run --json` previews resolved reminders, overflow parking and daily escalation. `commands/close.js` applies that order in `reconcileFlags` and `sweepState`. `test/close-zombie.test.js` compares the proposed changes with a real sweep and verifies the ledger stays untouched during previews.
 
+Agent recommendations in `lib/agent-next.js` filter task rows by business and workspace before selection, review reminders and recent outcomes. Test all three commands with `node --test test/agent-next-cli.test.js`.
+
 Agent next steps: `lib/agent-next.js:17` recognizes the caller, `lib/agent-next.js:57` reuses member ownership/hold rules, and `lib/agent-next.js:117` assembles the read-only handoff. `commands/next.js`, `commands/now.js` and `commands/task.js` expose the same recommendation, while `lib/member-context.js:42` includes it in worker prompts without replacing a bound task. Regressions: `test/agent-next.test.js`, `test/agent-next-cli.test.js` and `test/agent-next-prompt.test.js`. Contract: `atris/features/next-work-context/build.md`.
 
 Current next-work evidence: `lib/next-work-context.js:117` assembles bounded goals, existing paths, candidate hints, prior outcomes and knowledge gaps; `lib/next-work-context.js:40` reconciles known database status with offline rows. `lib/first-minute.js:180` reads current tasks and recent outcomes without creating a database. `lib/member-context.js:42` preloads the same facts into autonomous prompts through `commands/mission.js:8135`; `commands/task/next/next.js:773` exposes them in `task next --json`. Contract and proof: `atris/features/next-work-context/build.md`; regression: `test/next-work-context.test.js`.
