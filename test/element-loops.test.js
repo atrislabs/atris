@@ -870,3 +870,40 @@ test('a passing mission receipt waits for all linked approvals and keeps the ear
   assert.ok(tasks.reopenTask(db, { id: second, actor: 'owner', reason: 'more orders' }).reopened);
   assert.equal(card().landed, 'Monday counted');
 });
+
+test('one worker keeps separate last changes for each business and workspace', t => {
+  const { root, env, add, db, write } = fixture(t);
+  const bread = { business_id: 'bread', workspace_id: 'west' };
+  const cafe = { business_id: 'cafe', workspace_id: 'west' };
+  const east = { business_id: 'bread', workspace_id: 'east' };
+  for (const [title, scope] of [['Loaves', bread], ['Cups', cafe], ['Bagels', east], ['Local', {}]]) {
+    const id = add(title, 'agent:scout', scope);
+    tasks.doneTask(db, { id, status: 'done', actor: 'scout' });
+  }
+  const order = add('Bread order', 'scout', bread);
+  add('Coffee order', 'scout', cafe);
+  add('East order', 'scout', east);
+  add('Local order', 'scout');
+  write('feed/runs.json', { entries: [
+    { id: 'linked', member: 'scout', status: 'queued', task_id: order },
+    { id: 'solo', member: 'scout', status: 'queued', ...cafe },
+    { id: 'conflict', member: 'scout', status: 'queued', task_id: order, ...east },
+  ] });
+  const rows = loopSnapshot(root, env).members;
+  assert.deepEqual(rows.map(r => [r.run_id || r.title, r.landed]).sort(), [
+    ['linked', 'Loaves'], ['conflict', null], ['Coffee order', 'Cups'],
+    ['East order', 'Bagels'], ['Local order', 'Local'], ['solo', 'Cups'],
+  ].sort());
+});
+
+test('saved history compares ISO and millisecond dates and skips ambiguous scope', t => {
+  const { root, env, write } = fixture(t);
+  const done = { status: 'done', claimed_by: 'scout', business_id: 'bread' };
+  write('tasks.projection.json', { tasks: [
+    { ...done, id: 'a', title: 'Earlier', done_at: 1700000000000 },
+    { ...done, id: 'b', title: 'Latest', done_at: '2025-01-02T00:00:00Z' },
+    { ...done, id: 'c', title: 'Conflict', metadata: { business_id: 'cafe' }, done_at: 1800000000000 },
+    { id: 'd', title: 'Next', status: 'claimed', claimed_by: 'scout', metadata: { business_id: 'bread' } },
+  ] });
+  assert.equal(loopSnapshot(root, env).members[0].landed_task_id, 'b');
+});
