@@ -602,3 +602,93 @@ test('public command help is wired through the CLI', () => {
     if (args[0] === 'proof') assert.match(result.stdout, /Usage: atris proof \[--json\]/);
   }
 });
+
+function cloudReply(data) {
+  return { ...outputCapture(), setProcessExitCode: false, loadCredentials: credentials,
+    apiRequestJson: async () => ({ ok: true, status: 200, data }) };
+}
+
+test('cloud checks read labeled rows from the public mission proof card', async () => {
+  const checks = [{ label: 'Prices unchanged', passed: true }];
+  const data = { mission_id: 'market', status: 'completed', state: 'done',
+    proof: { schema: 'atris.mission.proof_card.v1', status: 'done', checks } };
+  const json = cloudReply(data);
+  assert.equal(await checkCommand(['market', '--json'], json), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join('')), { mission_id: 'market', passed: true, checks });
+  const text = cloudReply(data);
+  assert.equal(await checkCommand(['market'], text), 0);
+  assert.match(text.stdout.join('\n'), /Prices unchanged: passed/);
+});
+
+test('cloud checks need positive rows and never use a summary to overrule failures', async () => {
+  const good = { label: 'Total matches', passed: true };
+  for (const entry of [
+    { ok: true }, { passed: true, checks: [] }, { ok: true, checks: [null] },
+    { passed: true, checks: [good, { passed: false }] },
+    { checks: [{ passed: false, status: 'done' }] },
+    { checks: [{ passed: true, ok: false }] },
+    { checks: [{ status: ['done'] }] },
+    { checks: [{ passed: true, status: 'failed' }] },
+    { checks: [good], result: { checks: [{ passed: false }] } },
+    { status: 'failed', proof: { checks: [good] } },
+    { state: 'working', checks: [good] },
+    { passed: false, proof: { checks: [good] } },
+  ]) {
+    const json = cloudReply({ mission_id: 'market', ...entry });
+    assert.equal(await checkCommand(['market', '--json'], json), 1, JSON.stringify(entry));
+    assert.equal(JSON.parse(json.stdout.join('')).passed, false);
+  }
+});
+
+test('cloud checks refuse unbound or conflicting mission evidence', async () => {
+  for (const ids of [{}, { mission_id: 'other' }, { mission_id: 'market', task_id: 'other' },
+    { mission_id: 'market', proof: { mission_id: 'other' } }]) {
+    const options = cloudReply({ ...ids, checks: [{ label: 'Foreign result', passed: true }] });
+    assert.notEqual(await checkCommand(['market', '--json'], options), 0);
+    assert.doesNotMatch(JSON.stringify(options.stdout), /Foreign result/);
+  }
+});
+
+test('an inconsistent current mission never advances to the approval request', async () => {
+  const options = cloudReply({ mission_id: 'one', card: { mission_id: 'two', state: 'your_turn' } });
+  options.businessId = 'business-1';
+  const calls = [];
+  const request = options.apiRequestJson;
+  options.apiRequestJson = async url => { calls.push(url); return request(); };
+  assert.notEqual(await approveCommand(['--json'], options), 0);
+  assert.deepEqual(calls, ['/atris2/missions/current']);
+});
+
+test('cloud proof does not show another mission’s result or revive a failed execution', async () => {
+  const proof = { goal: 'Private other goal', checks: [{ passed: true }] };
+  for (const response of [{ mission_id: 'other', proof }, { mission_id: 'market', status: 'failed', proof }]) {
+    const options = cloudReply(response);
+    const reply = options.apiRequestJson;
+    options.apiRequestJson = async url => url.endsWith('/current')
+      ? { ok: true, data: { mission_id: 'market', state: 'done' } } : reply();
+    assert.notEqual(await proofCommand(['--json'], options), 0);
+    assert.doesNotMatch(JSON.stringify(options.stdout), /Private other goal/);
+  }
+});
+
+test('a label alone or a disputed result is never presented as a passed proof check', () => {
+  const proof = missionProofPayload({ proof: { checks: [
+    'No result', { label: 'Conflict', passed: true, status: 'failed' }, { label: 'Verified', passed: true },
+  ] } });
+  const lines = renderProofCard(proof);
+  assert.deepEqual(lines.slice(lines.indexOf('Checks passed:') + 1, lines.indexOf('Checks not passed:')), ['- Verified']);
+});
+
+test('a failed current mission never falls back to older proof', async () => {
+  const options = cloudReply({ mission_id: 'shop', status: 'failed' });
+  const calls = [];
+  const current = options.apiRequestJson;
+  options.apiRequestJson = async url => {
+    calls.push(url);
+    return url.endsWith('/current') ? current() : { ok: true, data: { mission_id: 'shop',
+      state: 'done', proof: { goal: 'Outdated result', checks: [{ passed: true }] } } };
+  };
+  assert.notEqual(await proofCommand(['--json'], options), 0);
+  assert.deepEqual(calls, ['/atris2/missions/current']);
+  assert.doesNotMatch(JSON.stringify(options.stdout), /Outdated result/);
+});

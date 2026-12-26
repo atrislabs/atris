@@ -229,6 +229,10 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 Run `atris gm phone` from your project and open **Model** on the phone page. Save a local choice or select **Automatic** to clear it. The Orb keeps your preference if the provider signs out. Reopen **Model** after switching accounts to refresh the list. Saving a choice checks the list again. If the model is gone, the previous preference stays in place. Once the picker detects a sign-out, that provider also sits out automatic fallback for this project until the picker confirms sign-in or you restart the Orb. Missing providers and timed-out checks preserve a known sign-out. Otherwise the picker labels unverified providers.
 
+## Check a cloud mission
+
+Run `atris check <mission-id> --json` to read the checks for that mission. A pass requires matching mission IDs, at least one reported check and positive results for every check. A failed or unfinished mission cannot pass on cached proof. Use `atris proof` to see the latest mission’s reported changes.
+
 ## Follow a roadmap in Element
 
 Run `atris loop report` to see queued, in-flight and completed items from the **Open loop items** section of `ROADMAP.md`. Use `atris loop add "your goal"` to queue work. With `--json`, check `added` to see whether a new row was written. Repeating an open goal succeeds with `alreadyPresent` set to true. Invalid requests exit with code 1. When the task list is clear, `atris loop create-next` can claim the next available roadmap item. A claim counts as unfinished work.

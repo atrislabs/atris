@@ -7,6 +7,7 @@ const { knownCommands } = require('../lib/known-commands');
 const {
   enqueueCloudMission,
   fetchCloudMissionStatus,
+  requireMissionIdentity,
   fetchCurrentCloudMission,
   updateCloudMission,
   fetchCloudMissionChecks,
@@ -386,7 +387,7 @@ function missionProofPayload(payload) {
   ];
   let proof = candidates.find((candidate) => candidate && typeof candidate === 'object');
   if (!proof && outer.goal && (outer.changed || outer.kept_same || outer.checks)) proof = outer;
-  if (!proof) return null;
+  if (!proof || ![outer, mission, card, proof, outer.result, mission.result, card.result].every(canShowProof)) return null;
 
   const fallbackCard = missionCard(payload);
   return {
@@ -419,10 +420,17 @@ function humanLabel(value) {
 }
 
 function proofCheckPassed(check) {
-  if (typeof check === 'string') return true;
-  if (!check || typeof check !== 'object') return false;
-  if (typeof check.passed === 'boolean') return check.passed;
-  return ['passed', 'pass', 'ok', 'done'].includes(String(check.status || check.state || '').toLowerCase());
+  if (!check || typeof check !== 'object' || check.ok === false) return false;
+  const states = [check.status, check.state].filter(value => value != null);
+  if (check.passed !== undefined && check.passed !== true) return false;
+  return (check.passed === true || states.length > 0) && states.every(value =>
+    typeof value === 'string' && ['passed', 'pass', 'ok', 'done'].includes(value.toLowerCase()));
+}
+
+// A cached result does not turn a failed or unfinished execution into proof.
+function canShowProof(row) {
+  return [row?.status, row?.state].every(value =>
+    value == null || (typeof value === 'string' && ['done', 'completed', 'complete', 'passed', 'success'].includes(value.toLowerCase())));
 }
 
 function renderProofCard(proof) {
@@ -475,6 +483,9 @@ function latestCloudReceipt(root) {
 }
 
 function errorCopy(caught, action) {
+  if (caught?.code === 'MISSION_IDENTITY') {
+    return { message: caught.message, next: 'Check the mission ID before trying again.', exitCode: 1 };
+  }
   if (caught instanceof HumanCommandError) {
     return { message: caught.message, next: caught.next, exitCode: caught.exitCode };
   }
@@ -619,7 +630,7 @@ async function askCommand(args, options = {}) {
 
 async function loadCurrentMission(options = {}) {
   try {
-    return await fetchCurrentCloudMission(options);
+    return requireMissionIdentity(await fetchCurrentCloudMission(options));
   } catch (caught) {
     if (Number(caught && caught.status) !== 404) throw caught;
     const receipt = latestCloudReceipt(options.root || process.cwd());
@@ -656,10 +667,11 @@ async function proofCommand(args = [], options = {}) {
     credentialsOrThrow(options);
     const mission = await loadCurrentMission(options);
     let proof = missionProofPayload(mission);
-    if (!proof) {
+    if (!proof && [mission, mission.card, mission.mission, mission.result].every(canShowProof)) {
       const card = missionCard(mission);
       if (card.mission_id) {
-        proof = missionProofPayload(await fetchCloudMissionChecks(card.mission_id, options));
+        const details = await fetchCloudMissionChecks(card.mission_id, options);
+        proof = missionProofPayload(requireMissionIdentity(details, card.mission_id));
       }
     }
     if (!proof) {
@@ -783,33 +795,25 @@ async function answerCommand(args, options = {}) {
 }
 
 function checkPayload(payload, runId) {
-  const source = payload && typeof payload === 'object' ? payload : {};
-  const checks = source.checks || source.check_results || source.result && source.result.checks || [];
-  const rows = Array.isArray(checks) ? checks : [];
-  const passed = typeof source.passed === 'boolean'
-    ? source.passed
-    : typeof source.ok === 'boolean'
-      ? source.ok
-      : rows.length > 0 && rows.every((check) => check && (
-        check.passed === true
-        || ['passed', 'pass', 'ok', 'done'].includes(String(check.status || check.state || '').toLowerCase())
-      ));
-  return {
-    mission_id: String(source.mission_id || source.task_id || source.run_id || runId),
-    passed,
-    checks: rows,
-  };
+  const source = requireMissionIdentity(payload, runId);
+  const records = [source, source.card, source.mission].filter(Boolean);
+  const evidence = records.flatMap(row => [row, row.result, row.proof, row.result?.proof]).filter(Boolean);
+  const groups = evidence.flatMap(row => [row.checks, row.check_results])
+    .filter(rows => rows != null);
+  const checks = groups.find(rows => Array.isArray(rows) && rows.some(row => !proofCheckPassed(row)))
+    || groups.find(rows => Array.isArray(rows) && rows.length) || [];
+  // Transport success is not a check. Any negative evidence wins, including
+  // conflicting legacy rows returned alongside the public proof card.
+  const passed = evidence.every(row => canShowProof(row) && row.passed !== false && row.ok !== false) &&
+    groups.length > 0 && groups.every(rows =>
+      Array.isArray(rows) && rows.length > 0 && rows.every(proofCheckPassed));
+  return { mission_id: runId, passed, checks };
 }
 
 function checkLine(check, index) {
   if (typeof check === 'string') return `- ${check}`;
-  const name = String(check && (check.name || check.title || check.check) || `Check ${index + 1}`);
-  if (check && typeof check.passed === 'boolean') {
-    return `- ${name}: ${check.passed ? 'passed' : 'failed'}`;
-  }
-  const state = String(check && (check.status || check.state) || 'unknown').toLowerCase();
-  const word = ['passed', 'pass', 'ok', 'done'].includes(state) ? 'passed' : state;
-  return `- ${name}: ${word}`;
+  const name = String(check && (check.label || check.name || check.title || check.check) || `Check ${index + 1}`);
+  return `- ${name}: ${proofCheckPassed(check) ? 'passed' : 'not passed'}`;
 }
 
 async function checkCommand(args, options = {}) {

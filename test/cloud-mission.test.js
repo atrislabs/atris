@@ -293,3 +293,14 @@ test('mission run cloud dispatch rejects a bad lane before local mission setup',
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('watch rejects a completion for another cloud task before printing the result', async () => {
+  const output = capture();
+  const result = await statusCloudMissionCommand(['--cloud', 'expected', '--watch'], {
+    ...output, loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async () => ({ ok: true, data: { task_id: 'different', status: 'completed', summary: 'Foreign result' } }),
+  });
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(output.stdout, []);
+  assert.doesNotMatch(output.stderr.join(' '), /Foreign result/);
+});

@@ -42,3 +42,7 @@ rg "codexGoalCommand|completed_task_closed|thread_goals" commands/codex-goal.js 
 ### Project boundaries for mission proof
 
 `lib/mission-task-gate.js` checks full task IDs against the same workspace view as the task list. A missing or unreadable link blocks completion. An accepted receipt from another project cannot satisfy completion. Missions without links remain unaffected. The explicit operator override remains recorded. The main checkout includes linked Git worktrees. When a passing tick would otherwise complete the mission, `commands/mission.js` records the link issue so Element can explain the blocker without displaying the other project’s details. Verify with `node --test test/mission-task-gate.test.js`.
+
+### Cloud mission results
+
+`lib/cloud-mission.js` compares the task ID on status responses with the requested ID. `commands/human-missions.js` checks that current mission and card IDs agree before using an inferred target. `atris check <mission-id>` reads the public `proof.checks` array and legacy check results. Empty lists, conflicting signals and a failed or unfinished parent prevent a pass. The API returning successfully says only that the request worked. Verify with `node --test test/cloud-mission.test.js test/human-missions.test.js` using injected responses.
