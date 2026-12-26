@@ -195,7 +195,7 @@ test('golden path e2e runs init delegate ready autoland status without human inp
     assert.equal(claimed.task?.status, 'claimed');
     assert.equal(claimed.task?.claimed_by, 'demo');
 
-    const { builtTask, reviewVerdict } = require('../commands/run');
+    const { builtTask, reviewVerdict, liveReviewTask } = require('../commands/run');
     const tasks = () => require('../lib/next-moves').readTasksProjection(workspace);
     const built = builtTask('[DO_COMPLETE] ' + taskRef, tasks());
     assert.ok(built, 'loop sees the actual claimed task');
@@ -216,6 +216,20 @@ test('golden path e2e runs init delegate ready autoland status without human inp
     ], { cwd: workspace, env }), 'task ready');
 
     assert.equal(reviewVerdict('[REVIEW_COMPLETE] ' + taskRef, built, tasks(), startedAt, workspace), 'pass');
+    const live = () => liveReviewTask(workspace, built.id, env);
+    const binding = live().metadata.hand_in_receipt;
+    const file = path.join(workspace, binding.path);
+    const saved = fs.readFileSync(file, 'utf8');
+    const verdict = () => reviewVerdict('[REVIEW_COMPLETE] ' + taskRef, built, [live()], startedAt, workspace);
+    try {
+      const receipt = JSON.parse(saved);
+      receipt.result.output = 'Edited after submission';
+      fs.writeFileSync(file, JSON.stringify(receipt));
+      assert.equal(verdict(), 'fail', 'the loop must reject an edited receipt even if its exit code still passes');
+    } finally {
+      fs.writeFileSync(file, saved);
+    }
+    assert.equal(verdict(), 'pass');
     assert.equal(ready.action, 'ready');
     assert.equal(ready.task?.status, 'review');
     assert.equal(ready.approval_status, 'pending');

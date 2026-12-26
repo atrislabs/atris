@@ -327,7 +327,7 @@ test('a review needs the built task, explicit approval marker, and newer hand-in
   }
   const ok = '[REVIEW_COMPLETE] abc';
   assert.equal(verdict(ok), 'fail');
-  for (const patch of [{absent_work:null}, {absent_work:{probed:false}}, {at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
+  for (const patch of [{completion_gate:{forced:true}}, {mission:{completion_gate:{forced:true}}}, {absent_work:null}, {absent_work:{probed:false}}, {at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
     save(patch);
     assert.equal(verdict(ok), 'fail');
   }
@@ -335,6 +335,11 @@ test('a review needs the built task, explicit approval marker, and newer hand-in
   assert.equal(verdict(ok, {...ready, current_version:1}), 'fail');
   assert.equal(verdict(ok, {...ready, metadata:{}}), 'fail');
   assert.equal(verdict(ok, {...ready, id:'other'}), 'fail');
+  const receipt = JSON.parse(fs.readFileSync(path.join(root, 'atris/runs/check.json')));
+  const digest = require('../lib/task-receipt').receiptDigest(receipt);
+  const bound = file => ({...ready, metadata:{...ready.metadata, hand_in_receipt:{path:file, digest}}});
+  assert.equal(verdict(ok, bound('atris/runs/different.json')), 'fail');
+  assert.equal(verdict(ok, bound('atris/runs/check.json')), 'pass');
   assert.equal(verdict(ok), 'pass');
 });
 

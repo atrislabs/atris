@@ -329,6 +329,9 @@ function reviewVerdict(output, before, tasks, startedAt, root = process.cwd()) {
     const source = fs.realpathSync(path.resolve(base, file));
     if (source !== path.resolve(base, file) || !fs.statSync(source).isFile()) return 'fail';
     const receipt = JSON.parse(fs.readFileSync(source, 'utf8'));
+    const binding = after.metadata.hand_in_receipt;
+    if (binding && (binding.path !== file || binding.digest !== require('../lib/task-receipt').receiptDigest(receipt))) return 'fail';
+    if (receipt.completion_gate?.forced || receipt.mission?.completion_gate?.forced) return 'fail';
     const at = Date.parse(receipt.at);
     if (receipt.schema !== 'atris.task_receipt.v1' || !(at >= startedAt && at <= Date.now())) return 'fail';
     if (!receipt.task_id || ![before.id, before.display_id].includes(receipt.task_id)) return 'fail';
