@@ -459,3 +459,75 @@ test('a proposal with a departed owner offers no shortcut to approve', async t =
   assert.equal(repeat.stamp, null);
   assert.equal(x.spawned.length, 0);
 });
+
+async function claimedBusiness(t) {
+  const x = setup(t);
+  await x.run(['connect', '--as', 'codex'], x.agentEnv);
+  const { proposal } = await x.run(['business', '--propose', 'codex']);
+  await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  const claim = await x.run(['claim', proposal.id, '--as', 'codex'], x.agentEnv);
+  assert.equal(claim.claimed, true);
+  const read = () => feed._internal.cardAndTask(x.root, x.db, proposal.id).row;
+  const act = (verb, ...args) => x.run([verb, proposal.id, '--as', 'codex', ...args], x.agentEnv);
+  return { x, read, act };
+}
+
+for (const [verb, ...args] of [
+  ['progress', 'Counting orders'],
+  ['ask', 'Should I include cancelled orders?'],
+  ['redirect', '--to', 'writer'],
+  ['complete', '--proof', 'Compared the list', '--verify', 'check orders'],
+]) {
+  test(`a relinked business stops a claimed helper before ${verb}`, async t => {
+    const { x, read, act } = await claimedBusiness(t);
+    let checks = 0;
+    x.deps.verify = () => { checks++; return { exit: 0 }; };
+    const before = read();
+    relink(x, 'other');
+    const refused = await act(verb, ...args);
+    assert.equal(checks, 0);
+    assert.notEqual(refused.code, 0);
+    assert.match(JSON.stringify(refused), /linked business changed/i);
+    assert.deepEqual(read(), before);
+    relink(x, 'biz1');
+    assert.equal((await act(verb, ...args)).code, 0);
+    assert.equal(checks, verb === 'complete' ? 1 : 0);
+  });
+}
+
+test('a business switch during verification cannot publish a result or repeat the check', async t => {
+  const { x, read, act } = await claimedBusiness(t);
+  let checks = 0;
+  x.deps.verify = () => {
+    checks++;
+    relink(x, 'other');
+    return { exit: 0 };
+  };
+  const finish = () => act('complete', '--proof', 'Counted orders', '--verify', 'check orders', '--lesson', 'Count twice');
+  assert.notEqual((await finish()).code, 0);
+  const row = read();
+  assert.equal(row.status, 'claimed');
+  assert.equal(row.metadata.feed.completion.uncertain, true);
+  assert.equal(row.metadata.feed.result, undefined);
+  assert.equal(row.metadata.latest_agent_lesson, undefined);
+  relink(x, 'biz1');
+  assert.notEqual((await finish()).code, 0);
+  assert.equal(checks, 1);
+});
+
+test('a claim cannot follow an edited or missing business day into another assignment', async t => {
+  const { x, read, act } = await claimedBusiness(t);
+  const before = read();
+  const slot = before.metadata.feed.business_day;
+  assert.equal(before.metadata.feed.claim.business_day, slot);
+  for (const changed of [null, 'biz1/2026-12-26', 'other/2026-12-25']) {
+    require('../lib/task-db').updateTaskMetadata(x.db, before.id, meta => {
+      meta.feed.business_day = changed;
+    });
+    relink(x, changed?.startsWith('other/') ? 'other' : 'biz1');
+    const reply = await act('complete', '--proof', 'Reviewed orders');
+    assert.notEqual(reply.code, 0);
+    assert.equal(read().status, 'claimed');
+    assert.equal(read().metadata.feed.completion, undefined);
+  }
+});
