@@ -18,3 +18,5 @@ rg "caretakerCommand|classifyPullRequest|listOpenPullRequestRefs|fetchPullReques
 - **Goal view:** `commands/goal.js:138` builds the view, `commands/goal.js:160` renders the text contract, `commands/goal.js:178` handles writes and json, `bin/atris.js:1750` routes goal and wtf, `lib/known-commands.js:3` registers both names, and `test/goal.test.js:45` starts the command contract coverage.
 rg "codexGoalCommand|completed_task_closed|thread_goals" commands/codex-goal.js commands/mission.js test/codex-goal.test.js test/mission-status.test.js  # Native Codex goal boundary: read-only status, completed-task reset refusal, and scheduled-loop stop
 ```
+
+- Roadmap work starts in `lib/next-moves.js` and `commands/loop-front.js`. Review in `commands/run.js` checks the receipt for the claimed task. Element reads missions, runs and task history through `lib/element-loops.js`. It pairs current blockers with the last passing, unforced receipt for each mission. Run `node --test test/run-roadmap.test.js test/loop-front--create-next-loop-task.test.js test/golden-path-e2e.test.js test/element-inspect.test.js`.

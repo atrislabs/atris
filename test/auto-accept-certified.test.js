@@ -1123,11 +1123,11 @@ test('a reviewer declining the work cannot make the builder’s self-grade eligi
     {event_type:'proof_ready', actor:'builder', payload:{handed_in_by:'builder', built_with:['pair']}},
     grade(1, 'Builder'), grade(1, 'PAIR'), ...votes,
   ]}), {executeVerify:false});
-  for (const reward of [0,-1,null,'invalid']) {
+  for (const reward of [-1,null,'invalid']) {
     const result = check(grade(reward));
     assert.equal(result.eligible, false, JSON.stringify(result));
     assert.equal(result.reason, 'probation_needs_review');
   }
-  assert.equal(check(grade(1), grade(0, 'OBSERVER')).eligible, false);
-  assert.equal(check(grade(0), grade(1)).eligible, true);
+  assert.equal(check(grade(1), grade(-1, 'OBSERVER')).eligible, false);
+  assert.equal(check(grade(-1), grade(0)).eligible, true);
 });

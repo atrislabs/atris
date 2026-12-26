@@ -309,3 +309,5 @@ Global skill destinations: `commands/sync.js:812` resolves the existing `stateHo
 - **Regression:** `test/town.test.js` mocks `httpRequest` and `apiRequestJson` and covers each subcommand, the key order, the sign-in token never being sent, the not-built path, unknown answer shapes, and a spawn of the real binary.
 
 **Search:** `rg "town_look|town_go|town_my_streets|town_request_street|world/streets|town-here" commands/town.js lib/town-door.js lib/town-view.js test/town.test.js`
+
+- Element business brief and hourly checks: `lib/element-business.js`. The business owns the computer. Its networks contain groups. The local inspector reads the linked plan and checks it again before proposing work in `lib/element-inspect.js`. Run `node --test test/element-business.test.js test/element-inspect.test.js`.
