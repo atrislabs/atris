@@ -162,7 +162,7 @@ Use a separate `{{key}}` for each answer in the mission. You can repeat a key. B
 
 Use `--json` to inspect the questions, proposed work, schedule and evidence. The preview leaves the schedule off and requires human review. It never sends, publishes or runs a task.
 
-The example reads the last saved result of `atris element check ci atrislabs/atris`. Use `Check: ci owner/repo` for another repository. For a linked business, use `Check: networks` and `Metric: networks` with `atris element check networks`. The preview checks freshness after you finish answering. If the linked business changes, start again in the intended folder. Missing evidence stays unknown. To refresh the metric once from the pack, supply every answer and confirm the exact target.
+The example reads the last saved result of `atris element check ci atrislabs/atris`. Use `Check: ci owner/repo` for another repository. For a linked business, use `Check: networks` and `Metric: networks` with `atris element check networks`. The preview checks freshness after you finish answering. If the business or sign-in changes during a network check, Atris discards the result. Confirm the folder and account before retrying. Missing evidence stays unknown. To refresh the metric once from the pack, supply every answer and confirm the exact target.
 
 ```bash
 atris pack observe release.md --target atrislabs/atris --answer audience=operators --answer "focus=scheduled posts" --json

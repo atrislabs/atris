@@ -153,3 +153,37 @@ test('a business folder never reuses another sign-in’s group count', async t =
   fs.writeFileSync(file, JSON.stringify(old));
   assert.deepEqual(read(second), ['unknown', null]);
 });
+
+test('switching accounts or signing out during membership checks discards private rows', async t => {
+  const { root } = project(t);
+  const saved = path.join(root, '.atris/state/element-check-networks.json');
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
+  let active;
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => active);
+  const groups = '/networks/founders/groups';
+  for (const switchAt of ['/computers', groups, null]) {
+    active = { token: 'fixture', source: 'env' };
+    const calls = [];
+    let output;
+    const status = await check(['networks', '--json'], { root, deps: {
+      log: text => { output = JSON.parse(text); },
+      apiRequestJson: async route => {
+        calls.push(route);
+        if (route === switchAt) {
+          active = route === groups ? null : { token: 'second', source: 'env' };
+          fs.writeFileSync(saved, 'new result');
+        }
+        const computers = [{ kind: 'team', id: 'pine', networks: [{ slug: 'founders', state: 'in' }] }];
+        return { ok: true, data: route === '/computers' ? { computers } : { groups: [{ you: { member: true } }] } };
+      }
+    } });
+    assert.equal(status, switchAt ? 2 : 0);
+    assert.deepEqual(calls, switchAt === '/computers' ? ['/computers'] : ['/computers', groups]);
+    assert.equal(output.verdict, switchAt ? 'unknown' : 'passed');
+    if (switchAt) {
+      assert.equal(output.observation, null);
+      assert.equal(fs.readFileSync(saved, 'utf8'), 'new result');
+    }
+  }
+});
