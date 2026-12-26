@@ -382,3 +382,51 @@ test('missing links and unreadable task records cannot silently waive review', (
   }
   assert.equal(missionLinkedTaskGate({}, '/project', { taskDb: { open: unavailable } }).ok, true);
 });
+
+test('malformed task links cannot turn a linked mission into an unlinked one', t => {
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const fake = { open() { throw Error('unexpected lookup'); } };
+  for (const fields of [{ task_ids: 'private' }, { task_ids: [['private']] }, { current_task_id: ['private'] },
+    { task_id: {} }, { task_ids: [false] }, { xp_task: { task_id: ['private'] } }]) {
+    const result = missionLinkedTaskGate(fields, '/shop', { taskDb: fake });
+    assert.equal(result.ok, false);
+    assert.equal(result.task_link_issue, 'invalid');
+    assert.equal(result.accept_command, null);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+  assert.equal(missionLinkedTaskGate({ task_ids: [], current_task_id: null }, '/shop', { taskDb: fake }).ok, true);
+});
+
+test('a malformed task list holds both automatic and explicit completion until repaired', { skip: !hasNodeSqlite() }, t => {
+  const dir = makeWorkspace();
+  t.after(() => cleanup(dir));
+  const mission = startMission(dir, 'Check weekly orders', ['--verify', PASSING_VERIFIER, '--runner', 'manual']);
+  const file = path.join(dir, '.atris', 'state', 'missions.jsonl');
+  const save = row => fs.appendFileSync(file, JSON.stringify(row) + '\n');
+  save({ ...mission, task_ids: 'private-reference', current_task_id: null, task_id: null, xp_task: null });
+  const tick = runCli(dir, ['mission', 'tick', mission.id, '--verify', '--complete-on-pass', '--json', '--full']);
+  assert.equal(tick.status, 0, errorText(tick));
+  const after = JSON.parse(tick.stdout).mission;
+  assert.equal(after.status, 'ready');
+  assert.equal(after.task_link_issue, 'invalid');
+  assert.match(after.next_action, /repair/i);
+  const complete = () => runCli(dir, ['mission', 'complete', mission.id, '--proof', 'checked totals', '--json']);
+  const refused = complete();
+  assert.equal(refused.status, 2, errorText(refused));
+  assert.doesNotMatch(errorText(refused), /private-reference|task accept/);
+  const card = JSON.parse(runCli(dir, ['element', 'loops', '--json']).stdout).missions.find(m => m.id === mission.id);
+  assert.match(card.blocker, /repair/i);
+  const add = runCli(dir, ['task', 'add', 'Check weekly totals', '--to', 'game-manager', '--json']);
+  assert.equal(add.status, 0, errorText(add));
+  const row = JSON.parse(add.stdout);
+  const id = row.task_id || row.id || row.task?.id;
+  assert.ok(id);
+  save({ ...after, task_ids: [id], task_link_issue: null });
+  const pending = complete();
+  assert.equal(pending.status, 2, errorText(pending));
+  assert.match(errorText(pending), /task accept/);
+  const accepted = runCli(dir, ['task', 'accept', id, '--proof', 'Ran node --test, exit 0, receipt atris/runs/receipt.md', '--as', 'owner', '--json']);
+  assert.equal(accepted.status, 0, errorText(accepted));
+  const repaired = complete();
+  assert.equal(repaired.status, 0, errorText(repaired));
+});
