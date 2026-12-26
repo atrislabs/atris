@@ -85,3 +85,20 @@ test('statistic, label and footer remain distinct on desktop and phone screens',
     '.big': '10', '.statlabel': 'Loaves sold', '.sub': 'Fresh bread at 9 AM', '.mark': 'Maple Bakery',
   });
 });
+
+test('the weekly check reports small-window problems separately and keeps desktop failures fatal', async t => {
+  const chrome = require('../scripts/gm-phone-trace').findChrome();
+  if (!chrome && !process.env.GITHUB_ACTIONS && !process.env.ATRIS_LONG_SESSION) return t.skip('Chrome required');
+  const { checkFirstCard } = require('./helpers/first-card');
+  const { html } = buildCard({ headline: 'Saturday market', brand: 'Maple Bakery', sub: 'Fresh bread at 9 AM' });
+  const narrow = html.replace('</head>', '<style>@media(max-width:500px){.sub{display:none}}</style></head>');
+  const reports = [];
+  await checkFirstCard(chrome, narrow, undefined, report => reports.push(report));
+  assert.deepEqual(reports, [
+    { width: 390, height: 844, visible: false, separate: false },
+    { width: 844, height: 390, visible: true, separate: true },
+  ]);
+  await assert.rejects(checkFirstCard(chrome, narrow), /must all be visible at 390/);
+  const hidden = html.replace('</head>', '<style>.sub{display:none}</style></head>');
+  await assert.rejects(checkFirstCard(chrome, hidden, undefined, () => {}), /must all be visible at 1200/);
+});

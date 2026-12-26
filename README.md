@@ -278,7 +278,7 @@ atris element check test test/price.test.js
 
 The CI check uses the signed-in GitHub CLI to count up to 20 consecutive first-attempt successes in `ci.yml`. The network check reads the linked team's active networks and counts those with a group you have joined. Incomplete access leaves the result unknown. Both readings expire after 15 minutes. Group counts are specific to your sign-in. After signing out, switching accounts or refreshing credentials, run `atris element check networks` again to update Element and pack previews.
 
-Run `atris element check first-use` from an up-to-date CLI checkout to verify the latest scheduled install and announcement check. Manual runs cannot satisfy it. It expires a week after the run began. The separate unaided recording still needs a reviewer.
+Run `atris element check first-use` from an up-to-date CLI checkout to verify the latest scheduled install and announcement check. The weekly check opens the saved file offline at 1200 × 630. The workflow log also reports any clipping or overlap in portrait and landscape phone windows. Manual runs cannot satisfy it. It expires a week after the run began. The separate unaided recording still needs a reviewer.
 
 When automatic merging is enabled, Atris checks the queued pull request number, source and target branches, repository boundary, commit and merge time before closing its linked jobs. If GitHub has incomplete details, Atris keeps the entry for a later check. If the target changed, the job stays open for review.
 

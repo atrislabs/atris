@@ -28,5 +28,10 @@ const html = fs.readFileSync('market.html', 'utf8');
 console.log('market.html sha256', require('node:crypto').createHash('sha256').update(html).digest('hex'));
 const chrome = findChrome();
 assert.ok(chrome, 'Chrome required for the published first task');
-checkFirstCard(chrome, html, undefined, [[1200, 630]]).then(lines => console.log(lines));
+const file = require('node:url').pathToFileURL('market.html');
+checkFirstCard(chrome, file, undefined, ({ width, height, visible, separate }) => {
+  const size = width + ' × ' + height;
+  if (!visible || !separate) console.log('::warning::Check the announcement at ' + size + (visible ? ' for overlapping text' : ' for missing or clipped text'));
+  else console.log(size, 'all details visible and separate');
+}).then(lines => console.log('1200 × 630', lines));
 JS
