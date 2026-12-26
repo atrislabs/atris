@@ -46,7 +46,7 @@ test('element inspect serves local HTML UI, live JSON state, actions, workflows 
   const postedRes = await fetch(`${srv.url}/api/post`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: srv.url },
-    body: JSON.stringify({ text: 'Live check from local inspector' }),
+    body: JSON.stringify({ room_key: state.room_key, text: 'Live check from local inspector' }),
   });
   assert.equal(postedRes.status, 200);
   const posted = await postedRes.json();
@@ -444,6 +444,39 @@ test('agent review in the inspector keeps cards visible without offering decisio
   assert.ok(view.cards.some(c => c.title === 'Review inventory'));
   assert.equal(view.read_only_decisions, true);
   assert.equal(inspect.stateSnapshot(root, { env }).read_only_decisions, false);
+});
+
+test('a team message or reply cannot follow a changed or damaged business link', async t => {
+  const { root, env, deps } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const bind = (business_id, workspace_id) => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  bind('bakery', 'west');
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const state = async () => (await fetch(srv.url + '/api/state')).json();
+  const send = (route, room_key) => fetch(srv.url + '/api/' + route, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: srv.url },
+    body: JSON.stringify({ room_key, text: 'Six left', card_id: 'note:old' }),
+  });
+  const sent = [];
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => { sent.push('post'); return {}; });
+  t.mock.method(require('../lib/feed-room'), 'replySynced', () => { sent.push('reply'); return {}; });
+  const original = await state();
+  for (const [team, workspace] of [['coffee', 'west'], ['bakery', 'east'], [null, null]]) {
+    bind(team, workspace);
+    for (const route of ['post', 'reply']) {
+      assert.equal((await send(route, original.room_key)).status, 409);
+      assert.equal((await send(route)).status, 409);
+    }
+  }
+  fs.writeFileSync(file, '{');
+  assert.equal((await send('post', null)).status, 409);
+  assert.deepEqual(sent, []);
+  bind('bakery', 'west');
+  assert.equal((await send('post', original.room_key)).status, 200);
+  assert.equal((await send('reply', original.room_key)).status, 200);
+  assert.deepEqual(sent, ['post', 'reply']);
 });
 
 test('a schedule button from another business cannot run the newly linked team’s reminders', async t => {

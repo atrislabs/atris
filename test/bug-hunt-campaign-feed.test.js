@@ -751,10 +751,11 @@ test('audit fix 10b: element-inspect POST /api/reply syncs campaign ask answers 
   });
   t.after(() => srv.close());
 
+  const { room_key } = await (await fetch(srv.url + '/api/state')).json();
   const res = await fetch(`${srv.url}/api/reply`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: srv.url },
-    body: JSON.stringify({ card_id: 'campaign:cmp-web-reply:ask:a-web', text: 'Yes, publish them.' }),
+    body: JSON.stringify({ room_key, card_id: 'campaign:cmp-web-reply:ask:a-web', text: 'Yes, publish them.' }),
   });
   assert.equal(res.status, 200);
   const body = await res.json();
