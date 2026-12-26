@@ -271,7 +271,7 @@ The test must pass here and fail with an assertion on the broken copy. Both file
 
 ## Measure outcomes in Element
 
-Run a check from the project folder. Each command stores its latest reading in the local Element inspector. Use `--json` for the exact question, source, observation time, unit, expiry and result.
+Run a check from the project folder. Each type of check stores its latest reading in the local Element inspector. When two checks of the same type overlap, only the one started last can publish a result. The earlier one returns unknown. Use `--json` for the exact question, source, observation time, unit, expiry and result.
 
 ```sh
 atris element check ci atrislabs/atris

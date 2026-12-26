@@ -187,3 +187,51 @@ test('switching accounts or signing out during membership checks discards privat
     }
   }
 });
+
+test('a slower membership check cannot restore an older result for the same business and viewer', async t => {
+  const { root } = project(t);
+  fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'fixture', source: 'env' }));
+  let release, entered;
+  const waiting = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const team = { kind: 'team', id: 'pine', networks: [{ slug: 'founders', state: 'in' }] };
+  const run = async slow => {
+    let result;
+    const exit = await check(['networks', '--json'], { root, deps: {
+      log: line => { result = JSON.parse(line); },
+      apiRequestJson: async route => {
+        if (route === '/computers') return { ok: true, data: { computers: [team] } };
+        if (slow) { entered(); await gate; }
+        return { ok: true, data: { groups: [{ you: { member: slow } }] } };
+      },
+    } });
+    return { exit, result };
+  };
+  const older = run(true);
+  await waiting;
+  try {
+    assert.equal((await run(false)).exit, 1);
+    assert.equal(latest(root)[0].value, 0);
+  } finally { release(); }
+  const old = await older;
+  assert.equal(latest(root)[0].value, 0);
+  assert.equal(old.exit, 2);
+  assert.equal(old.result.observation, null);
+});
+
+test('a later unavailable CI check takes priority over an overlapping pass', async t => {
+  const { root } = project(t);
+  let later;
+  const run = fn => check(['ci','org/app','--json'], { root, deps: { log() {}, runCheck: fn } });
+  const older = run(() => {
+    later = run(() => ({ status: 1 }));
+    const runs = Array.from({length:20}, (_,i) => ({ id: 30-i, run_attempt:1, conclusion:'success',
+      status:'completed', repository:{full_name:'org/app'} }));
+    return { status: 0, stdout: JSON.stringify({workflow_runs:runs,total_count:20}) };
+  });
+  assert.equal(await later, 2);
+  assert.equal(await older, 2);
+  assert.equal(latest(root)[0].verdict, 'unknown');
+});
