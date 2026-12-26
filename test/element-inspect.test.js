@@ -178,7 +178,7 @@ test('loop card reconciles current missions, accepted changes, blockers and unfi
   fs.mkdirSync(state, { recursive: true });
   fs.writeFileSync(path.join(ctx.root, 'ROADMAP.md'), '## Open loop items\n- [~] Check onboarding\n- [x] Released\n');
   const write = (name, text) => fs.writeFileSync(path.join(state, name), text);
-  write('receipt.json', JSON.stringify({ mission_id: 'm', result: {landing: {changed: 'Fixed setup'}} }));
+  write('receipt.json', JSON.stringify({ mission_id: 'm', result: {passed: true, landing: {changed: 'Fixed setup'}} }));
   write('missions.jsonl', [
     {id:'m',status:'active',objective:'Old'},
     {id:'ended',status:'complete',objective:'Finished'},
@@ -196,6 +196,33 @@ test('loop card reconciles current missions, accepted changes, blockers and unfi
   assert.deepEqual(loops.missions, [{id:'m',owner:'scout',title:'Help newcomers',status:'blocked',blocker:'Sign in',landed:'Fixed setup'}]);
   assert.deepEqual(loops.members.map(m => m.id), ['t3','t4']);
   assert.equal(loops.members[0].landed, 'Added help');
-  write('receipt.json', JSON.stringify({mission_id:'other',result:{landing:{changed:'Unrelated'}}}));
+  const landing = { changed: 'Unverified' };
+  const good = { mission_id: 'm', result: { passed: true, landing } };
+  const forced = { completion_gate: { forced: true } };
+  for (const receipt of [
+    { ...good, mission_id: 'other' },
+    { result: good.result },
+    { ...good, result: { landing } },
+    { ...good, result: { passed: false, verifier_result: { passed: true }, landing } },
+    { ...good, ...forced },
+    { ...good, mission: forced },
+  ]) {
+    write('receipt.json', JSON.stringify(receipt));
+    assert.equal(read().missions[0].landed, null);
+  }
+  // A failed retry changes the blocker but does not erase the last success.
+  write('receipt.json', JSON.stringify({ mission_id: 'm', result: {
+    verifier_result: { passed: true }, landing: { changed: 'Fixed setup' },
+  } }));
+  write('retry.json', JSON.stringify({ mission_id: 'm', result: { passed: false, landing } }));
+  const retry = { mission_id: 'm', status: 'failed', stop_reason: 'Offline', receipt_path: '.atris/state/retry.json' };
+  fs.appendFileSync(path.join(state, 'missions.jsonl'), '\n' + JSON.stringify(retry));
+  const [mission] = read().missions;
+  assert.equal(mission.blocker, 'Offline');
+  assert.equal(mission.landed, 'Fixed setup');
+  const append = row => fs.appendFileSync(path.join(state, 'missions.jsonl'), '\n' + JSON.stringify(row));
+  append({ ...retry, stop_reason: null, verifier_result: { passed: false, status: 2, stderr: 'private output' } });
+  assert.equal(read().missions[0].blocker, 'Verifier failed (exit 2)');
+  append({ ...retry, receipt_path: '.atris/state/receipt.json', ...forced });
   assert.equal(read().missions[0].landed, null);
 });
