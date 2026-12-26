@@ -715,6 +715,42 @@ test('audit fix 10a: room.replySynced succeeds cleanly if social.json races with
   assert.equal(clrRes.answered, true);
   assert.equal(clrRes.via, 'cloud');
   assert.deepEqual(getCampaign(ctx.store, 'cmp-race').asks, []);
+
+  // The answer has landed by the time the team changes. No new room can
+  // inherit a copy of it, publish it on a board or act on a mention.
+  const binding = path.join(ctx.root, '.atris/business.json');
+  for (const [suffix, next] of [
+    ['business', '{"business_id":"coffee","workspace_id":"west"}'],
+    ['workspace', '{"business_id":"bread","workspace_id":"east"}'],
+    ['broken', '{'],
+  ]) {
+    const ask_id = 'switch-' + suffix;
+    fs.writeFileSync(binding, JSON.stringify({ business_id: 'bread', workspace_id: 'west' }));
+    ctx.store.append({
+      campaign_id: 'cmp-race', type: 'ask_opened', actor: 'mission-lead',
+      data: { ask_id, question: 'Check the bread order?' },
+    });
+    assert.equal((await syncCampaign(ctx.store, 'cmp-race', cloudDeps)).ok, true);
+    const before = seq;
+    const published = [];
+    const started = ctx.spawned.length;
+    onAnswerHook = () => fs.writeFileSync(binding, next);
+    const switched = await room.replySynced(ctx.root, 'campaign:cmp-race:ask:' + ask_id, '@scout count six loaves.', {
+      env: ctx.env, deps: { ...ctx.deps, board: event => published.push(event), cloud: cloudDeps },
+    });
+    assert.equal(switched.answered, true);
+    assert.equal(switched.via, 'cloud');
+    assert.equal(seq, before + 1);
+    assert.deepEqual(getCampaign(ctx.store, 'cmp-race').asks, []);
+    assert.deepEqual(published, []);
+    assert.equal(ctx.spawned.length, started);
+    assert.deepEqual(room.readSocial(ctx.root), {});
+    assert.deepEqual(require('../lib/feed-team').readEvents(ctx.root), []);
+    assert.equal(switched.room_changed, true);
+    assert.equal(switched.reply, null);
+    assert.equal(switched.card, null);
+    assert.doesNotMatch(JSON.stringify(switched), /loaves|bread|cmp-race/);
+  }
 });
 
 test('audit fix 10b: element-inspect POST /api/reply syncs campaign ask answers to the cloud', async (t) => {

@@ -238,6 +238,10 @@ function textCard(card) {
 }
 
 function printText(command, out, { streamed = false } = {}) {
+  if (command === 'reply' && out.room_changed) {
+    console.log(out.notice);
+    return;
+  }
   if (command === 'setup') {
     if (!streamed) for (const entry of out.steps) console.log(entry.text);
     const waiting = out.asks.waiting;
