@@ -33,7 +33,7 @@ function importTodoFile(taskDb, db, target) {
     ...(parsed.review || []).map(t => ({ ...t, importStatus: 'review', sourceFile: filePath })),
   ];
   const knownTitles = new Set(
-    taskDb.listTasks(db, { workspaceRoot: ws, limit: 500 }).map((row) => taskDb.normalizeTitle(row.title))
+    taskDb.listTasks(db, { workspaceRoot: ws }).map((row) => taskDb.normalizeTitle(row.title))
   );
   let inserted = 0;
   let skipped = 0;
@@ -74,7 +74,7 @@ function importJournalFile(taskDb, db, journalPath, knownTitles = null) {
   const content = fs.readFileSync(filePath, 'utf8');
   const ws = taskDb.workspaceRoot();
   const titles = knownTitles || new Set(
-    taskDb.listTasks(db, { workspaceRoot: ws, limit: 500 }).map((row) => taskDb.normalizeTitle(row.title))
+    taskDb.listTasks(db, { workspaceRoot: ws }).map((row) => taskDb.normalizeTitle(row.title))
   );
   const all = [
     ...parseSection(content, 'Backlog').map((t) => ({ ...t, importStatus: 'open' })),
@@ -327,7 +327,7 @@ function cmdExport(args) {
   const outPath = path.resolve(String(out));
   const projection = enrichTaskProjection(taskDb.taskProjection(db, {
     workspaceRoot: scopedWorkspaceRoot(taskDb, args, { everywhere }),
-    limit: all ? null : 500,
+    limit: all || (!everywhere && outPath === path.resolve('.atris', 'state', 'tasks.projection.json')) ? null : 500,
   }));
   writeFileAtomic(outPath, JSON.stringify(projection, null, 2) + '\n');
   if (wantsJson(args)) {
@@ -562,8 +562,8 @@ function refreshExistingTodoMarkdown(taskDb, db, workspaceRoot) {
   const ws = workspaceRoot || taskDb.workspaceRoot();
   const outPath = path.join(ws, 'atris', 'TODO.md');
   if (!fs.existsSync(outPath)) return null;
-  const rows = taskDb.listTasks(db, { workspaceRoot: ws, limit: 500 });
-  const refRows = taskDb.listTasks(db, { workspaceRoot: ws });
+  const rows = taskDb.listTasks(db, { workspaceRoot: ws });
+  const refRows = rows;
   const existingTodo = fs.readFileSync(outPath, 'utf8');
   const preservedSections = [];
   const endgameSection = extractTodoSectionMarkdown(existingTodo, 'Endgame');
@@ -587,9 +587,8 @@ function autoRenderTodoFromDb(cwd = process.cwd()) {
     const db = taskDb.open();
     const outPath = path.join(atrisDir, 'TODO.md');
     if (fs.existsSync(outPath)) return refreshExistingTodoMarkdown(taskDb, db, cwd);
-    const rows = taskDb.listTasks(db, { workspaceRoot: cwd, limit: 500 });
-    const refRows = taskDb.listTasks(db, { workspaceRoot: cwd });
-    writeFileAtomic(outPath, taskDb.renderTodoMarkdown(rows, { refRows }));
+    const rows = taskDb.listTasks(db, { workspaceRoot: cwd });
+    writeFileAtomic(outPath, taskDb.renderTodoMarkdown(rows));
     return outPath;
   } catch {
     return null;
@@ -642,14 +641,10 @@ function cmdRender(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const workspaceRoot = scopedWorkspaceRoot(taskDb, args, { everywhere });
-  const rows = taskDb.listTasks(db, {
-    workspaceRoot,
-    limit: all ? null : 500,
-  });
-  const refRows = taskDb.listTasks(db, {
-    workspaceRoot,
-  });
+  const refRows = taskDb.listTasks(db, { workspaceRoot });
   const outPath = path.resolve(String(out));
+  const localTodo = workspaceRoot && outPath === path.resolve('atris', 'TODO.md');
+  const rows = all || localTodo ? refRows : refRows.slice(0, 500);
   const existingTodo = fs.existsSync(outPath) ? fs.readFileSync(outPath, 'utf8') : '';
   const preservedSections = [];
   const endgameSection = extractTodoSectionMarkdown(existingTodo, 'Endgame');

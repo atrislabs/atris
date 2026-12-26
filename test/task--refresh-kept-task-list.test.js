@@ -180,3 +180,44 @@ test('refreshKeptTaskList does not create TODO.md when the folder has no atris d
   assert.deepStrictEqual(readProjection(root).tasks.map(task => task.title), ['Lonely task']);
   assert.strictEqual(fs.existsSync(path.join(root, 'atris')), false);
 });
+
+test('a full backlog cannot hide workers, reviews or blockers from the saved list', { skip }, () => {
+  const { root, db } = makeWorkspace();
+  const add = (title, status, claimedBy) => taskStore.addTask(db, { workspaceRoot: root, title, status, claimedBy }).id;
+  const claimed = add('Count the rolls', 'claimed', 'scout');
+  const review = add('Check the ovens', 'review', 'writer');
+  const failed = add('Find flour', 'failed');
+  for (let i = 0; i < 500; i++) add('Order number ' + i, 'open');
+  for (let i = 0; i < 10; i++) add('Finished order ' + i, 'done');
+  taskStore.addTask(db, { workspaceRoot: path.join(sandbox, 'other'), title: 'Other shop', status: 'claimed', claimedBy: 'scout' });
+  const { loopSnapshot } = require('../lib/element-loops');
+  const live = loopSnapshot(root).members;
+  assert.deepStrictEqual(live.map(m => m.id).sort(), [claimed, review, failed].sort());
+  for (let pass = 0; pass < 2; pass++) {
+    refreshKeptTaskList(root);
+    const saved = readProjection(root);
+    assert.strictEqual(saved.surface.full_task_count, 513);
+    assert.strictEqual(saved.surface.hidden_done_count, 2);
+    assert.strictEqual(saved.tasks.length, 511);
+    assert.ok(saved.tasks.every(t => t.workspace_root === root));
+    const offline = loopSnapshot(root, { ...process.env, ATRIS_TASKS_DB: path.join(sandbox, 'offline.db') });
+    assert.strictEqual(offline.task_source, 'saved');
+    assert.deepStrictEqual(offline.members, live);
+    assert.match(section(readTodo(root), 'In Progress'), /Count the rolls/);
+    assert.match(section(readTodo(root), 'Review'), /Check the ovens/);
+    assert.match(section(readTodo(root), 'Blocked'), /Find flour/);
+  }
+  const cli = (...args) => JSON.parse(require('node:child_process').execFileSync(process.execPath,
+    [path.resolve(__dirname, '../bin/atris.js'), 'task', ...args, '--json'], {
+      cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024,
+      env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', NODE_NO_WARNINGS: '1' },
+    }));
+  assert.strictEqual(cli('export').count, 511);
+  assert.strictEqual(cli('export', '--out', 'compact.json').count, 500);
+  assert.strictEqual(cli('export', '--out', 'all.json', '--all').count, 511);
+  cli('render');
+  assert.match(section(readTodo(root), 'Review'), /Check the ovens/);
+  const imported = cli('import');
+  assert.strictEqual(imported.inserted, 0);
+  assert.strictEqual(readProjection(root).surface.full_task_count, 513);
+});

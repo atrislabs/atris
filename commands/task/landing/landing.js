@@ -1146,7 +1146,7 @@ function cmdCertifyVerified(args, options = {}) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const projection = preview
-    ? enrichTaskProjection(taskDb.taskProjection(db, { workspaceRoot: options.workspaceRoot || taskDb.workspaceRoot(), limit: 500 }))
+    ? enrichTaskProjection(taskDb.taskProjection(db, { workspaceRoot: options.workspaceRoot || taskDb.workspaceRoot(), limit: null }))
     : writeDefaultProjection(taskDb, db).projection;
   // Least recently checked first, oldest first among never-checked jobs. The
   // limit counts checks that actually run, so skipped rows never use a turn.

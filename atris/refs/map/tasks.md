@@ -1,5 +1,7 @@
 # Tasks
 
+Workspace snapshots keep every active task before limiting completed and archived history. See `writeDefaultProjection` in `commands/task/projection/projection.js`, import and render in `commands/task/todo-sync/todo-sync.js`, and the workspace, mission and self-drive writers in `lib/`. Check with `node --test test/task--refresh-kept-task-list.test.js`. A custom export keeps the 500-row input limit unless you pass `--all`.
+
 `atris close sweep --dry-run --json` previews resolved reminders, overflow parking and daily escalation. `commands/close.js` applies that order in `reconcileFlags` and `sweepState`. `test/close-zombie.test.js` compares the proposed changes with a real sweep and verifies the ledger stays untouched during previews.
 
 `sameReviewedTask` in `lib/task-db.js` compares the task, event version and metadata with the reviewed copy inside the acceptance transaction. Only the verifier cache is excluded. Check races with `node --test test/task-state-integrity.test.js test/task-api.test.js`.

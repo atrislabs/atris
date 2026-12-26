@@ -36,7 +36,9 @@ function writeDefaultProjection(taskDb, db, options = {}) {
     : scopedWorkspaceRoot(taskDb, [], options);
   const projection = enrichTaskProjection(taskDb.taskProjection(db, {
     workspaceRoot,
-    limit: options.all ? null : 500,
+    // Open tasks sort before claims. Let the compact history limits bound
+    // the saved workspace without cutting off workers behind the backlog.
+    limit: workspaceRoot || options.all ? null : 500,
   }));
   const outPath = path.resolve(root || process.cwd(), '.atris', 'state', 'tasks.projection.json');
   const output = JSON.stringify(projection, null, 2) + '\n';
