@@ -2949,3 +2949,43 @@ test('the prompt is offered only when something on the screen can be accepted', 
   assert.equal(shouldPromptBrief({ flags: {}, ...tty, data: mergeOnly }), false);
   assert.equal(shouldPromptBrief({ flags: { noInput: true }, ...tty, data: withItem }), false);
 });
+
+test('the owner brief keeps reviews, deliveries and ratings with their business and workspace', { skip: !HAS_SQLITE }, async t => {
+  const scn = makeWorkspace('brief-business-');
+  t.after(() => fs.rmSync(scn.root, { recursive: true, force: true }));
+  const store = openStore(scn.dbPath, scn.ws);
+  const projection = [];
+  const teams = [
+    ['bread', { business_id: 'bakery', workspace_id: 'shop' }],
+    ['coffee', { business_id: 'cafe', workspace_id: 'shop' }],
+    ['wholesale', { business_id: 'bakery', workspace_id: 'office' }],
+    ['shared', {}],
+  ];
+  for (const [name, meta] of teams) {
+    const at = ago(0, 2);
+    const id = name + '-delivery';
+    store.task({ id, title: name + ' delivered', status: 'done', claimedBy: name, createdAt: at - HOUR, doneAt: at, metadata: meta });
+    store.event(id, 'claimed', name, { claimed_by: name }, at - HOUR);
+    store.event(id, 'completed', 'owner', { status: 'done', action: 'accepted' }, at);
+    store.task({ id: name + '-merge', title: name + ' merge', status: 'review', claimedBy: name, createdAt: at,
+      metadata: { ...meta, pull_request: { state: 'open', number: 42 } } });
+    projection.push({ id, title: name + ' delivered', status: 'done', done_at: at, metadata: {} });
+    projection.push({ id: name + '-approval', title: name + ' approval', status: 'review', updated_at: at, metadata: meta });
+  }
+  store.close();
+  writeProjection(scn.ws, projection);
+  await withEnv({ HOME: scn.home, ATRIS_TASKS_DB: scn.dbPath }, () => {
+    for (const [name, meta] of teams) {
+      fs.writeFileSync(path.join(scn.ws, '.atris', 'business.json'), JSON.stringify(meta));
+      const data = buildBriefData(scn.ws, { now: NOW, owner: true });
+      const allowed = [...new Set([name, 'shared'])].sort();
+      assert.ok(data.week.includes(allowed.length + ' done but not proven landed'));
+      assert.deepEqual(data.done_this_week.map(row => row.built_by).sort(), allowed);
+      assert.deepEqual(data.team.map(row => row.member).sort(), allowed);
+      assert.deepEqual(data.needs_you.map(row => row.title).sort(), allowed.flatMap(v => [v + ' approval', v + ' merge']));
+      for (const [other] of teams) {
+        if (!allowed.includes(other)) assert.ok(!JSON.stringify(data).includes(other));
+      }
+    }
+  });
+});

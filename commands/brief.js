@@ -14,8 +14,8 @@ const {
   stampBriefOutcome,
 } = require('../lib/brief-ledger');
 const { renderHtml } = require('../lib/html-render');
-const { nextMoves, readTasksProjection, acquireLoopSelection, approveInboxMove } = require('../lib/next-moves');
-const { SHOWN, buildOwnerBrief, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
+const { nextMoves, recommendationScope, acquireLoopSelection, approveInboxMove } = require('../lib/next-moves');
+const { SHOWN, ownerBriefSnapshot, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
 const { buildWeekReportData, renderWeekReport } = require('./report');
 
 const { briefReviewKey } = require('../lib/brief-review');
@@ -359,10 +359,10 @@ function decisionItems(entries) {
 
 // A move names a job in flight and whoever holds it, so its words are cleaned like any
 // other title or name (see redacted in lib/owner-brief.js).
-function buildMoves(root) {
+function buildMoves(root, tasks) {
   // Keep these suggestions on the same saved snapshot as the legacy lists.
   // The owner section separately reports an unavailable live task store.
-  return nextMoves(root, 3, { tasks: readTasksProjection(root) }).map((move) => ({
+  return nextMoves(root, 3, { tasks }).map((move) => ({
     id: move.id,
     title: inlineText(redacted(move.title), 'next move'),
     why: inlineText(redacted(move.why || move.source), 'workspace signal'),
@@ -371,8 +371,8 @@ function buildMoves(root) {
   }));
 }
 
-function buildWeekLine(root, nowMs) {
-  const data = buildWeekReportData(root, { days: 7, now: nowMs });
+function buildWeekLine(root, nowMs, tasks) {
+  const data = buildWeekReportData(root, { days: 7, now: nowMs, tasks });
   return renderWeekReport(data).split(/\r?\n/)[0] || 'week in review: 0 landed, 0 completions, 0 xp';
 }
 
@@ -383,18 +383,21 @@ function buildBriefData(root = process.cwd(), { days = 1, now = Date.now(), owne
   const windowDays = Number.isFinite(Number(days)) && Number(days) > 0 ? Math.floor(Number(days)) : 1;
   const nowMs = normalizeNow(now);
   const cutoffMs = nowMs - windowDays * DAY_MS;
-  const tasks = readProjection(root);
-  const entries = waitingEntries(tasks, nowMs);
+  const saved = readProjection(root).filter(recommendationScope(root).matches);
+  const waiting = waitingEntries(saved, nowMs);
+  const snapshot = owner && ownerBriefSnapshot(root, { now: nowMs, decisions: decisionItems(waiting) });
+  const tasks = owner ? saved.filter(task => !snapshot.excluded.has(task.id)) : saved;
+  const entries = owner ? waiting.filter(entry => !snapshot.excluded.has(entry.task.id)) : waiting;
   const data = {
     schema: 'atris.brief.v1',
     days: windowDays,
     landed: buildLanded(tasks, cutoffMs, nowMs),
     waiting: entries.map((entry) => entry.item),
-    moves: buildMoves(root),
-    week: buildWeekLine(root, nowMs),
+    moves: buildMoves(root, tasks),
+    week: buildWeekLine(root, nowMs, tasks),
   };
   if (!owner) return data;
-  const { error, ...screen } = buildOwnerBrief(root, { now: nowMs, decisions: decisionItems(entries) });
+  const { error, ...screen } = snapshot.screen;
   const byId = new Map();
   for (const { task } of entries) {
     byId.set(task.id, byId.has(task.id) ? null : task);

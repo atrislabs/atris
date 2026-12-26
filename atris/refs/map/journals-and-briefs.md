@@ -2,6 +2,8 @@
 
 Daily logs, status, launchpad, analytics, briefs, recaps and visualize. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+`ownerBriefSnapshot` in `lib/owner-brief.js` checks live business and workspace tags before counting deliveries, ratings and reviews. `commands/report.js` uses the same saved tasks for the weekly task count in the brief. Check switching with `node --test test/brief-owner.test.js`.
+
 The owner prompt in `commands/brief.js` keeps the review key from `lib/brief-review.js` in memory. The installed CLI checks that key against the task and business before and after the verifier. Check changed instructions, workspace switches and interrupted move selection with `node --test test/brief.test.js`.
 
 ## Search shortcuts: Modular commands

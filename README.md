@@ -266,6 +266,8 @@ Suggestions in `atris moves` respect business and workspace IDs. The same filter
 
 When someone else hands in a claimed task, the approved result follows the recorded builder. If Element cannot match a task link, it flags the mission and keeps any review failure visible. If queued or claimed entries share a title, Element shows their line numbers in `ROADMAP.md`. Compare their scope before starting another copy.
 
+The owner brief filters reviews, deliveries and team ratings by business and workspace. Untagged tasks are shared across the project. Journal completion and XP totals still cover the whole project.
+
 In `atris brief`, type `a 1` to accept the first eligible task when it appears as item 1. If the business, task or proof has changed, review the latest work before accepting. Use `atris task show <id>` to inspect it.
 
 If a task changes during verification, Atris stops acceptance. Read the new work with `atris task show <id>` and check the proof again before accepting.

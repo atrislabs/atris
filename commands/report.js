@@ -90,8 +90,7 @@ function withWorkspaceCwd(root, fn) {
 
 // A done task is only a landing when its stored git proof says so. Done
 // without that proof is reported separately, never counted as landed.
-function buildDoneTasks(root, cutoff) {
-  const tasks = readProjection(root) || [];
+function buildDoneTasks(root, cutoff, tasks = readProjection(root) || []) {
   return tasks
     .filter(task => task && task.status === 'done' && Number(timestampMs(task.done_at)) >= cutoff)
     .sort((a, b) => Number(timestampMs(b.done_at) || 0) - Number(timestampMs(a.done_at) || 0))
@@ -206,11 +205,11 @@ function buildXp(root, cutoff) {
   return { total, receipts };
 }
 
-function buildWeekReportData(root = process.cwd(), { days = DEFAULT_DAYS, now = Date.now() } = {}) {
+function buildWeekReportData(root = process.cwd(), { days = DEFAULT_DAYS, now = Date.now(), tasks } = {}) {
   const windowDays = asWindowDays(days);
   const nowMs = timestampMs(now) || Date.now();
   const cutoff = nowMs - windowDays * DAY_MS;
-  const done = buildDoneTasks(root, cutoff);
+  const done = buildDoneTasks(root, cutoff, tasks);
   const landings = done.filter(task => task.landed);
   const unproven = done.filter(task => !task.landed);
   const completions = buildJournalCompletions(root, windowDays, nowMs);
