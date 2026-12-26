@@ -267,6 +267,8 @@ The CI check uses the signed-in GitHub CLI to count up to 20 consecutive first-a
 
 From an Atris CLI checkout, `atris element check roadmap-ci` verifies the first attempt of each consecutive run against the CI files at `71f14fa92`. It requires 30 unit jobs for scheduled and manually started master runs or 12 for pull requests, plus decks and the final test. The merge queue uses a different plan and stops the count. Missing local commits, an incomplete GitHub response or a changing run list leave the check unknown. Use `--json` to inspect job evidence. While a new first attempt runs, Element shows the last verified count and the number pending. Even at 20, pending returns exit code 2 and cannot pass the goal. A retry breaks the streak.
 
+If a CI run fails, open the failed job’s annotations. When Node identifies a failed assertion in a split test, the annotation links to the original line and names the part. File timings still use the part filename.
+
 The test check runs a single trusted Node test file. It needs a passing test and no failures. Its reading expires after five minutes or when the test file changes. These observations never approve work or replace checkout-bound task evidence. Exit codes are 0 for a pass, 1 for a missed target and 2 for missing evidence or invalid input.
 
 ## Run a business through Element

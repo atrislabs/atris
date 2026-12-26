@@ -20,6 +20,15 @@ function write(root, file, content) {
   fs.writeFileSync(path.join(root, file), content);
 }
 
+function enableActions(t) {
+  const actions = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  t.after(() => {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  });
+}
+
 function runGroup(root, ...args) {
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
@@ -143,12 +152,7 @@ test('the real runner queues the expensive file before the alphabetically first 
   write(root, 'test/a.test.js', "require('node:test')('light fixture', () => {});");
   write(root, 'test/gm-phone-health.test.js', "require('node:test')('heavy fixture', () => {});");
   write(root, 'test/helpers/plain.js', "console.log('plain helper ran');");
-  const actions = process.env.GITHUB_ACTIONS;
-  process.env.GITHUB_ACTIONS = 'true';
-  t.after(() => {
-    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
-    else process.env.GITHUB_ACTIONS = actions;
-  });
+  enableActions(t);
   const run = runGroup(root, '1/1');
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.deepEqual(run.stdout.match(/(?:heavy|light) fixture/g), ['heavy fixture', 'light fixture']);
@@ -174,15 +178,40 @@ test('Actions identifies the failed file even without access to runner logs', t 
   const root = fixture(t);
   write(root, 'test/bad,%2C.test.js', "require('node:test')('private title', () => { throw Error('private value'); });");
   write(root, 'test/good.test.js', "require('node:test')('passes', () => {});");
-  const actions = process.env.GITHUB_ACTIONS;
-  process.env.GITHUB_ACTIONS = 'true';
-  t.after(() => {
-    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
-    else process.env.GITHUB_ACTIONS = actions;
-  });
+  enableActions(t);
   const result = runGroup(root, '1/1');
   assert.equal(result.status, 1);
   assert.deepEqual(result.stdout.split('\n').filter(line => line.startsWith('::error ')), [
     '::error file=test/bad%2C%252C.test.js::Test file failed',
   ]);
+});
+
+test('Actions locates the failed assertion in a split parent without publishing its details', t => {
+  const root = fixture(t);
+  write(root, 'test/motion,%2C.part-6.test.js', "require('./motion,%2C.test.js');");
+  write(root, 'test/motion,%2C.test.js', [
+    "if (require.main !== module) require('node:test')('private title', () => {",
+    "  const assert = require('node:assert/strict');",
+    "  assert.equal(1, 2, 'private value');",
+    "});",
+  ].join('\n'));
+  enableActions(t);
+  const result = runGroup(root, '1/1');
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  const lines = result.stdout.split('\n').filter(line => line.startsWith('::error '));
+  assert.deepEqual(lines, ['::error file=test/motion%2C%252C.test.js,line=3::Assertion failed (part 6)']);
+  const timings = [...result.stdout.matchAll(/^ci-file-timing (.+)$/gm)].map(match => JSON.parse(match[1]));
+  assert.deepEqual(timings.filter(row => !row[2]).map(row => row[0]), ['test/motion,%2C.part-6.test.js']);
+});
+
+test('an assertion in another module keeps the annotation on its scheduled file', t => {
+  const root = fixture(t);
+  write(root, 'private.js', "require('node:assert/strict').fail('private value');");
+  write(root, 'test/from-helper.test.js', "require('node:test')('private title', () => require('../private'));");
+  enableActions(t);
+  const result = runGroup(root, '1/1');
+  assert.equal(result.status, 1);
+  const lines = result.stdout.split('\n').filter(line => line.startsWith('::error '));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^::error file=test\/from-helper\.test\.js(?:,line=1::Assertion failed|::Test file failed)$/);
 });
