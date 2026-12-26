@@ -106,3 +106,56 @@ test('generic scratch roots are /tmp, /private/tmp, /var/tmp, and os.tmpdir', ()
   assert.equal(isGenericScratchRoot(os.tmpdir()), true);
   assert.equal(isGenericScratchRoot(path.join(os.tmpdir(), 'atris-next-room')), false);
 });
+
+for (const checkout of ['clone', 'worktree']) {
+  test('an adjacent ' + checkout + ' named atris cannot claim sibling projects', () => {
+    const { base, repo } = makeTree();
+    try {
+      const other = path.join(base, 'atris');
+      fs.mkdirSync(other);
+      if (checkout === 'clone') fs.mkdirSync(path.join(other, '.git'));
+      else fs.writeFileSync(path.join(other, '.git'), 'gitdir: ../admin/worktrees/atris\n');
+      fs.writeFileSync(path.join(other, 'atris.md'), '# portable instructions\n');
+      const sub = path.join(repo, 'app');
+      fs.mkdirSync(sub);
+      assert.equal(workspaceRoot(sub), repo);
+      assert.equal(resolveWorkspaceRoot(repo), repo);
+      assert.equal(workspaceRoot(other), other);
+      const blank = path.join(base, 'blank');
+      fs.mkdirSync(blank);
+      assert.equal(workspaceRoot(blank), blank);
+      fs.mkdirSync(path.join(blank, 'atris'));
+      assert.equal(workspaceRoot(blank), blank);
+      // The parent's own explicit business link still defines a workspace.
+      fs.mkdirSync(path.join(base, '.atris'));
+      fs.writeFileSync(path.join(base, '.atris', 'business.json'), '{"business_id":"bakery"}');
+      assert.equal(workspaceRoot(blank), base);
+    } finally {
+      fs.rmSync(base, { recursive: true, force: true });
+    }
+  });
+}
+
+test('Element never reads the parent queue through an adjacent Atris checkout', () => {
+  const { base, repo } = makeTree();
+  try {
+    fs.mkdirSync(path.join(base, 'atris', '.git'), { recursive: true });
+    fs.writeFileSync(path.join(base, 'atris', 'atris.md'), '# portable instructions');
+    fs.writeFileSync(path.join(base, 'ROADMAP.md'), '## Open loop items\n- [ ] Unrelated project\n');
+    fs.writeFileSync(path.join(repo, 'ROADMAP.md'), '## Open loop items\n- [ ] Count orders\n');
+    const loops = () => spawnSync(process.execPath, [path.resolve(__dirname, '../bin/atris.js'), 'element', 'loops', '--json'], {
+      cwd: repo, encoding: 'utf8', timeout: 15000,
+      env: { ...process.env, HOME: path.join(base, 'home'), ATRIS_TASKS_DB: path.join(base, 'local.db'), ATRIS_SKIP_UPDATE_CHECK: '1' },
+    });
+    const uninitialized = loops();
+    assert.equal(uninitialized.status, 1);
+    assert.equal(JSON.parse(uninitialized.stdout).error.status, 404);
+    assert.doesNotMatch(uninitialized.stdout, /Unrelated project/);
+    fs.mkdirSync(path.join(repo, 'atris'));
+    const ready = loops();
+    assert.equal(ready.status, 0, ready.stderr);
+    assert.deepEqual(JSON.parse(ready.stdout).roadmap.open, ['Count orders']);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
