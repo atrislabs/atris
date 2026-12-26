@@ -278,10 +278,10 @@ async function watchCommand(argv, deps = {}) {
 
 function guardHelp() {
   console.log(`
-  atris sentinel guard, an action guard for coding agents
+  atris sentinel guard, an action guard for ai agents
 
     atris sentinel guard install            guard claude code in this project
-    atris sentinel guard install --global   guard every claude code session on this computer
+    atris sentinel guard install --global   guard every agent program on this computer
     atris sentinel guard status [--global]  is it on and what it stopped today
     atris sentinel guard test               run sample commands through the rules
     atris sentinel guard release            let stopped agents go on, after you looked
@@ -294,6 +294,11 @@ function guardHelp() {
   environment variable into its conversation. normal curl, git push and rm in project folders
   still run. it uses fixed rules and no model.
   trusted sites for secrets can be added in ~/.atris/sentinel/guard.json.
+
+  with --global it works in claude code, codex, gemini cli, copilot cli,
+  opencode, cursor and qwen code, in each one that is on this computer. codex
+  asks you once whether it may run. where a program can not ask you about an
+  action, the guard stops it.
 
   many agents at once: all agents on this computer share one memory. what
   one agent is stopped for then protects the others. a copy of a secrets
@@ -309,11 +314,19 @@ function guardHelp() {
   is a read-only program like cat, grep or git log. what it cannot promise: a program that hides its
   intent can still get past fixed rules. it does not follow the logic inside
   an interpreter like python -c. it does not read the scripts of your own
-  project or watch agents outside claude code. an agent may still read the
-  .env of the project it works in. it is a seatbelt, not a sandbox.
+  project. it does not see what an agent types into a program that is already
+  running in codex or cursor. an agent may still read the .env of the project
+  it works in. it is a seatbelt, not a sandbox.
 `);
   return 0;
 }
+
+// One line for each agent program: is the guard on there, and what is missing.
+const inProgram = ({ id, name, on, step, why }) => {
+  const where = id === 'claude' ? 'for every claude code session on this computer' : `in ${name.toLowerCase()}`;
+  if (on) return `the sentinel guard is on ${where}`;
+  return step ? `the sentinel guard needs one more step ${where}: ${step}` : `the sentinel guard is off ${where}${why && `: ${why}`}`;
+};
 
 async function guardCommand(argv, deps = {}) {
   const sub = argv[0] || 'status';
@@ -331,18 +344,25 @@ async function guardCommand(argv, deps = {}) {
   const where = opts.global ? 'every claude code session on this computer' : `claude code in ${tildePath(path.resolve(root), env.HOME || undefined)}`;
   if (sub === 'install') {
     let st;
-    try { st = inst.install({ global: Boolean(opts.global), root, env, atrisBin: deps.atrisBin }); } catch (e) { console.error(`  could not install the guard: ${e.message}. your settings were not changed`); return 1; }
-    console.log(`\n  the sentinel guard is on for ${where}`);
-    console.log(`  settings: ${tildePath(st.settings, env.HOME || undefined)}`);
+    try { st = inst.install({ global: Boolean(opts.global), root, env, atrisBin: deps.atrisBin }); } catch (e) {
+      console.error(`  could not install the guard: ${e.message}. your settings were not changed`);
+      for (const p of (e.programs || []).filter((x) => x.id !== 'claude')) console.log(`  ${inProgram(p)}`);
+      return 1;
+    }
+    console.log('');
+    for (const p of st.programs || []) console.log(`  ${inProgram(p)}${p.on && p.id === 'opencode' ? '. its next start can take a minute, once' : ''}`);
+    if (!st.programs) console.log(`  the sentinel guard is on for ${where}\n  settings: ${tildePath(st.settings, env.HOME || undefined)}`);
     console.log('  it checks each shell command, file read and file edit before it runs. try it with atris sentinel guard test');
-    if (st.hooks_off) console.log('  warning: these settings turn all hooks off. the guard will not run until that is removed');
-    console.log('  it starts with the next claude code session\n');
-    return 0;
+    if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard will not run until that is removed');
+    console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session\n`);
+    return (st.programs || []).some((p) => p.why) ? 1 : 0;
   }
   if (sub === 'uninstall') {
-    try { inst.uninstall({ global: Boolean(opts.global), root, env }); } catch (e) { console.error(`  could not remove the guard: ${e.message}. your settings were not changed`); return 1; }
-    console.log(`  the sentinel guard is off for ${where}`);
-    return 0;
+    let left;
+    try { left = (inst.uninstall({ global: Boolean(opts.global), root, env }).programs || []).filter((p) => p.wired); } catch (e) { console.error(`  could not remove the guard: ${e.message}. your settings were not changed`); return 1; }
+    console.log(`  the sentinel guard is off for ${opts.global ? 'every agent program on this computer' : where}${left.length ? ' but these' : ''}`);
+    for (const p of left) console.log(`  its lines are still in ${tildePath(p.settings, env.HOME || undefined)}${p.why && `: ${p.why}`}`);
+    return left.length ? 1 : 0;
   }
   if (sub === 'release') {
     // The guard stops an agent that tries this. An agent it does not watch
@@ -362,11 +382,15 @@ async function guardCommand(argv, deps = {}) {
     recordWarn(addToRecord(root, (rec, o) => rec.entryFromGuard(root, o), { ...deps, env }), opts.json);
     if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, waiting_to_send: waiting, ...now }, null, 2)); return 0; }
     console.log('');
-    if (st.installed) console.log(`  the sentinel guard is on for ${where}`);
+    if (st.programs && st.programs.length) {
+      for (const p of st.programs) console.log(`  ${inProgram(p)}`);
+      if (st.programs.some((p) => !p.on && !p.step)) console.log('  turn it on everywhere with atris sentinel guard install --global');
+      if (st.programs.some((p) => p.wired && !p.current)) console.log('  an installed copy is older than this atris. run install again to update it');
+    } else if (st.installed) console.log(`  the sentinel guard is on for ${where}`);
     else if (!st.readable) console.log(`  could not read ${tildePath(st.settings, env.HOME || undefined)}. the guard state is unknown`);
     else console.log(`  the sentinel guard is off for ${where}. turn it on with atris sentinel guard install${opts.global ? ' --global' : ''}`);
-    if (st.installed && !st.current) console.log('  the installed copy is older than this atris. run install again to update it');
-    if (st.hooks_off) console.log('  warning: these settings turn all hooks off. the guard does not run');
+    if (st.installed && !st.current && !st.programs) console.log('  the installed copy is older than this atris. run install again to update it');
+    if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard does not run');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
     for (const g of now.held) {
       console.log('\n  a group of agents tried more than once and may only read now');
