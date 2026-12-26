@@ -812,3 +812,32 @@ test('keep legacy mission IDs and cloud jobs alongside broken journal rows', t =
   assert.equal(view.cloud_journal_incomplete, true);
   assert.match(view.notices.join(' '), /mission records/);
 });
+
+test('a mission with several linked results shows the next review without guessing the current task', t => {
+  const { root, env, db, add, write, cli } = fixture(t);
+  const review = () => add('Count open orders', 'scout', {}, 'review');
+  const a = review(), b = review(), unrelated = review();
+  const current = add('Count open orders', 'writer');
+  const save = fields => write('missions.jsonl', { id: 'shop', status: 'active', objective: 'Prepare weekly figures',
+    task_ids: [a, b, a, current], ...fields });
+  save({});
+  const mission = () => stateSnapshot(root, { env }).loops.missions[0];
+  assert.deepEqual(mission().review_task_ids, [a, b]);
+  assert.equal(mission().current_task_id, undefined);
+  assert.match(cli(), /Next · Review 2 linked results/);
+  save({ current_task_id: current });
+  assert.deepEqual(mission().review_task_ids, [a, b]);
+  assert.equal(mission().task_status, 'claimed');
+  assert.equal(mission().review_task_ids.includes(unrelated), false);
+  tasks.reviseTask(db, { id: a, actor: 'owner', note: 'Recount returns' });
+  assert.deepEqual(mission().review_task_ids, [b]);
+  assert.match(cli(), /Next · Review 1 linked result\b/);
+  tasks.reviseTask(db, { id: b, actor: 'owner', note: 'Recount orders' });
+  assert.equal(mission().review_task_ids, undefined);
+  assert.doesNotMatch(cli(), /Next · Review/);
+  for (const fields of [{ current_task_id: 'missing' }, { task_link_issue: 'outside_workspace' },
+    { task_ids: [[unrelated], current] }, { task_ids: [current], task_id: [unrelated] }]) {
+    save({ task_ids: [unrelated, current], ...fields });
+    assert.equal(mission().review_task_ids, undefined);
+  }
+});
