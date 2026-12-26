@@ -1388,3 +1388,30 @@ test('conflicting worker links cannot hide claims or pending merges on live and 
     assert.match(loopLines(snapshot).join('\n'), /business or workspace/);
   }
 });
+
+test('mission worker status follows the matching local process without rewriting the journal', t => {
+  const { root, write, cli, state } = fixture(t);
+  const id = 'mission-bakery-a1b2c3d4';
+  const main = { id, status: 'running', objective: 'Count rolls', owner: 'scout' };
+  const journal = [main, { ...main, id: 'other-a1b2c3d4' }, { ...main, id: 'session' }]
+    .map(row => JSON.stringify(row)).join('\n') + '\n';
+  write('missions.jsonl', journal);
+  const file = 'mission-driver-a1b2c3d4.json';
+  write(file, { mission_id: id, pid: process.pid, exited_at: new Date().toISOString(), log_path: 'private.log' });
+  const read = () => JSON.parse(cli('--json')).missions.find(m => m.id === id);
+  const rows = JSON.parse(cli('--json')).missions;
+  assert.equal(rows.find(m => m.id === id).worker_status, 'stopped');
+  assert.equal(rows.find(m => m.id === id).status, 'running');
+  assert.ok(rows.filter(m => m.id !== id).every(row => !row.worker_status));
+  assert.match(cli(), /mission open · worker stopped/);
+  assert.doesNotMatch(JSON.stringify(rows), /private\.log/);
+  write('mission-' + id + '.lock', { mission_id: id, pid: 2147483647, driver_pid: process.pid, phase: 'tick' });
+  assert.equal(read().worker_status, 'finishing');
+  write('mission-' + id + '.lock', { mission_id: id, pid: process.pid, phase: 'tick' });
+  assert.equal(read().worker_status, 'active');
+  fs.unlinkSync(path.join(state, 'mission-' + id + '.lock'));
+  fs.renameSync(path.join(state, file), path.join(root, 'outside.json'));
+  fs.symlinkSync(path.join(root, 'outside.json'), path.join(state, file));
+  assert.equal(read().worker_status, undefined);
+  assert.equal(fs.readFileSync(path.join(state, 'missions.jsonl'), 'utf8'), journal);
+});

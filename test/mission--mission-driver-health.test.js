@@ -146,3 +146,33 @@ test('missionDriverHealth treats a corrupt driver state file as missing', (t) =>
   assert.equal(health.state_path, STATE_REL);
   assert.equal(health.log_path, LOG_REL);
 });
+
+test('a live parent retains the mission lock after its worker exits', t => {
+  const { acquireMissionLock, releaseMissionLock } = require('../commands/mission');
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const tick = { mission_id: MISSION_ID, phase: 'tick', pid: findDeadPid(), driver_pid: process.pid };
+  writeFile(root, LOCK_REL, JSON.stringify(tick));
+  const attempt = acquireMissionLock(MISSION_ID, root);
+  if (attempt.ok) releaseMissionLock(attempt);
+  assert.equal(attempt.busy, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, LOCK_REL))), tick);
+  const health = missionDriverHealth(mission, root);
+  assert.equal(health.alive, true);
+  assert.equal(health.pid, process.pid);
+  writeFile(root, LOCK_REL, JSON.stringify({ ...tick, driver_pid: tick.pid }));
+  const retry = acquireMissionLock(MISSION_ID, root);
+  assert.ok(retry.ok);
+  releaseMissionLock(retry);
+});
+
+test('a recorded exit or a different mission sharing the filename cannot supply a live driver', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeFile(root, STATE_REL, JSON.stringify({ mission_id: MISSION_ID, pid: process.pid, exited_at: new Date().toISOString() }));
+  assert.equal(missionDriverHealth(mission, root).alive, false);
+  writeFile(root, STATE_REL, JSON.stringify({ mission_id: 'other-' + SHORT_ID, pid: process.pid, log_path: 'other.log' }));
+  const health = missionDriverHealth(mission, root);
+  assert.equal(health.pid, null);
+  assert.equal(health.log_path, LOG_REL);
+});

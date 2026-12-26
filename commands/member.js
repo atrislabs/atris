@@ -11079,7 +11079,8 @@ function memberSleep(target, ...args) {
     if (missionRootExists) {
       try {
         const driver = missionDriverHealth(m, missionRoot);
-        if (driver?.alive && Number.isInteger(driver.pid) && driver.pid > 1) candidatePids.add(driver.pid);
+        // The parent finishing a tick holds the lock but is not the worker to stop.
+        if (driver?.alive && driver.source !== 'mission_parent' && Number.isInteger(driver.pid) && driver.pid > 1) candidatePids.add(driver.pid);
       } catch { /* ignore unreadable driver state */ }
     }
     const directPid = Number(m.driver_pid || m.driver?.pid || 0);

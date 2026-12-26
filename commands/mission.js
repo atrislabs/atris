@@ -125,7 +125,6 @@ const {
   stampIso,
   todayName,
   slugify,
-  shortHash,
   missionId,
   missionDrive,
   proposeMissionDestinationChange,
@@ -197,6 +196,7 @@ const {
   removeLegacyGeneratedMissionViews,
   runMissionAudible,
 } = require('../lib/mission-core');
+const { missionDriverHealth, missionDriverPaths, missionLockOwnerIsAlive } = require('../lib/mission-driver-health');
 const { EFFORT_LEVELS } = require('../lib/effort-router');
 const {
   DIFFICULTY_LEVELS,
@@ -7722,32 +7722,6 @@ function isWithinActiveHours(activeHours, now = new Date()) {
   return cur >= start || cur < end;
 }
 
-function missionLockOwnerIsAlive(pid) {
-  const ownerPid = Number(pid);
-  if (!Number.isInteger(ownerPid) || ownerPid <= 0) return false;
-  try {
-    process.kill(ownerPid, 0);
-    return true;
-  } catch (error) {
-    return error && error.code === 'EPERM';
-  }
-}
-
-function missionDriverShortId(mission) {
-  const id = String(mission?.id || mission || 'mission').trim();
-  return id.slice(-8).replace(/[^a-zA-Z0-9_-]/g, '') || shortHash(id);
-}
-
-function missionDriverPaths(mission, root = process.cwd()) {
-  const shortId = missionDriverShortId(mission);
-  return {
-    shortId,
-    stateFile: path.join(root, '.atris', 'state', `mission-driver-${shortId}.json`),
-    logFile: path.join(root, 'atris', 'logs', `mission-${shortId}-driver.log`),
-    lockFile: path.join(root, '.atris', 'state', `mission-${mission.id}.lock`),
-  };
-}
-
 function readMissionDriverState(stateFile) {
   return readJson(stateFile, {}) || {};
 }
@@ -7849,28 +7823,6 @@ function missionHasDeadDriver(mission, root = process.cwd()) {
   return Boolean(driver.pid) && driver.alive !== true;
 }
 
-function missionDriverHealth(mission, root = process.cwd()) {
-  const paths = missionDriverPaths(mission, root);
-  const driverState = readJson(paths.stateFile);
-  const lockState = readJson(paths.lockFile);
-  const candidates = [
-    driverState ? { ...driverState, source: 'driver_state' } : null,
-    lockState ? { ...lockState, source: 'mission_lock' } : null,
-  ].filter(Boolean);
-  const selected = candidates.find((candidate) => missionLockOwnerIsAlive(candidate.pid))
-    || candidates[0]
-    || null;
-  const pid = selected ? Number(selected.pid) : null;
-  return {
-    alive: missionLockOwnerIsAlive(pid),
-    pid: Number.isInteger(pid) && pid > 0 ? pid : null,
-    started_at: selected?.started_at || null,
-    source: selected?.source || null,
-    state_path: fs.existsSync(paths.stateFile) ? path.relative(root, paths.stateFile) : null,
-    log_path: driverState?.log_path || path.relative(root, paths.logFile),
-  };
-}
-
 function acquireMissionLock(missionId, root = process.cwd(), options = {}) {
   const dir = path.join(root, '.atris', 'state');
   fs.mkdirSync(dir, { recursive: true });
@@ -7900,7 +7852,10 @@ function acquireMissionLock(missionId, root = process.cwd(), options = {}) {
         // the lock and clobber each other's writes. Only steal when the holder pid
         // is known-dead, or when a pidless lock has sat abandoned past the tiny
         // creation window (guards against a crash between openSync and writeSync).
-        let stealable = holderKnown && !missionLockOwnerIsAlive(holderPid);
+        // A tick temporarily names the child. Its parent still owns the
+        // lock while recording the result after that child has exited.
+        let stealable = holderKnown && !missionLockOwnerIsAlive(holderPid)
+          && !(info.phase === 'tick' && info.mission_id === missionId && missionLockOwnerIsAlive(info.driver_pid));
         if (!holderKnown) {
           stealable = Date.now() - judged.mtimeMs > 1000;
         }
