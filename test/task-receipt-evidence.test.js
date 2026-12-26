@@ -444,3 +444,30 @@ test('receipt links can move within a project but cannot import proof from anoth
   assert.deepEqual(evidence.missing, [other]);
   assert.deepEqual(evidence.receipts.map(r => r.path), [local]);
 });
+
+test('a cited hand-in must still match the saved check and submitted commit', t => {
+  const { extractReceiptEvidence, receiptHold } = require('../lib/receipt-evidence');
+  const { receiptDigest } = require('../lib/task-receipt');
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const file = writeMissionReceipt(dir, 'submitted.json');
+  const task = { id: 'task-stock', metadata: { work_commit: 'submitted' } };
+  const original = {
+    schema: 'atris.task_receipt.v1', task_id: task.id, commit: 'submitted',
+    command: 'node --test stock.test.js', at: '2026-01-01T00:00:00Z',
+    result: { exit: 0, passed: true, output: 'stock balances' },
+  };
+  const check = receipt => {
+    fs.writeFileSync(path.join(dir, file), JSON.stringify(receipt, null, 2));
+    return receiptHold(extractReceiptEvidence(file, dir, { task }));
+  };
+  task.metadata.hand_in_receipt = { path: file, digest: receiptDigest(original) };
+  assert.equal(check(original), null);
+  assert.equal(check({ ...original, result: { ...original.result, output: 'changed' } }), 'receipt_changed');
+  assert.equal(check({ ...original, schema: 'atris.mission_receipt.v1' }), 'receipt_changed');
+  assert.equal(check({ ...original, at: '2026-02-01T00:00:00Z' }), 'receipt_changed');
+  delete task.metadata.hand_in_receipt;
+  assert.equal(check({ ...original, commit: 'older' }), 'receipt_changed');
+  assert.equal(check({ ...original, commit: null }), 'receipt_changed');
+  assert.equal(check(original), null);
+});

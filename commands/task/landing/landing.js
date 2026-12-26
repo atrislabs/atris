@@ -1455,11 +1455,11 @@ function cmdAutoAcceptCertified(args) {
       }
     }
     const evaluation = evaluateAutoAccept(task, { strictVerify, acceptAll, includeProtected, verifyCache });
-    // A missing file must not strand check-less work in review. Preserve
+    // Unusable proof must not strand check-less work in review. Preserve
     // the existing send-back for the builder without entering acceptance.
     let landingVerify;
     if (!evaluation.eligible) {
-      if (acceptAll && !dryRun && evaluation.reason === 'receipt_missing'
+      if (!strictVerify && !dryRun && ['receipt_missing', 'receipt_changed', 'receipt_stale'].includes(evaluation.reason)
           && !protectedLaneOf(task) && !certifyVerifyCandidate(task)) {
         landingVerify = reviseMissingCheck(taskDb, db, task, 'autoland-verifier');
       } else {
