@@ -599,7 +599,7 @@ function postTaskApiRevise({ res, taskDb, db, taskId, body }) {
 
 function postTaskApiReview({ res, taskDb, db, taskId, body }) {
   const currentTask = taskDb.getTask(db, taskId);
-  const rewardValue = body.reward === undefined ? 0 : body.reward;
+  const rewardValue = require('../../../lib/review-integrity').reviewScore(body.reward === undefined ? 0 : body.reward);
   const proof = String(body.proof || '').trim();
   const hasExplicitLesson = Object.prototype.hasOwnProperty.call(body, 'lesson');
   const hasExplicitNext = Object.prototype.hasOwnProperty.call(body, 'next')
@@ -615,6 +615,9 @@ function postTaskApiReview({ res, taskDb, db, taskId, body }) {
   const clearedFields = [];
   if (hasExplicitLesson && !lessonText.trim()) clearedFields.push('lesson');
   if (hasExplicitNext && !String(rawNext || '').trim()) clearedFields.push('next_task');
+  if (rewardValue === null) {
+    return sendJson(res, 400, { ok: false, reason: 'invalid_reward' });
+  }
   const proofIssue = Number(rewardValue) > 0 || proof
     ? meaningfulTaskProofIssue(proof)
     : null;
@@ -629,6 +632,7 @@ function postTaskApiReview({ res, taskDb, db, taskId, body }) {
     careerXpEligible: false,
     clearedFields,
   });
+  if (!reviewed.reviewed) return sendJson(res, 409, { ok: false, reason: reviewed.reason });
   const nextCreated = body.createNext ? createNextTaskIfRequested(taskDb, db, ['--create-next'], currentTask, reviewed.episode.next_task_suggestion) : null;
   const xpProjection = refreshCareerXpAfterReview(reviewed);
   const { projection, outPath } = writeDefaultProjection(taskDb, db);

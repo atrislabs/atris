@@ -189,7 +189,10 @@ function cmdReview(args) {
   const verify = textFlag(args, ['--verify']);
   guardExplicitActor('atris task review', flag(args, '--as'));
   const actor = flag(args, '--as') || DEFAULT_OWNER;
-  const rewardValue = reward === true || reward === null ? 0 : reward;
+  const rewardValue = require('../../../lib/review-integrity').reviewScore(reward === null ? 0 : reward);
+  if (rewardValue === null || (reward === null && hasFlag(args, '--reward')) || hasEmptyFlagValue(args, '--reward')) {
+    failTask('atris task review', 'invalid_reward', 'Review score must be a number.');
+  }
   if (agentProofOnlyMode() && Number(rewardValue) > 0) {
     failAgentProofOnly(
       'atris task review',

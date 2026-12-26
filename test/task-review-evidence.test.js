@@ -335,3 +335,21 @@ test('a negative review never certifies work and can withdraw a previous pass', 
   assert.equal(withdrawn.agent_review_pass_count, 1);
   assert.equal(grade('observer', 0).independent_review_by, 'observer');
 });
+
+test('task review refuses a mistyped or missing explicit score before storing a pass', t => {
+  const { db, env, root } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { title: 'Check returns', status: 'claimed', claimedBy: 'scout', workspaceRoot: root });
+  assert.ok(tasks.readyTask(db, { id, actor: 'scout', proof: 'Checked returns with node --test.' }).ready);
+  const before = tasks.listTaskEvents(db, { taskId: id });
+  for (const args of [['oops'], [], ['']]) {
+    const result = require('node:child_process').spawnSync(process.execPath, [
+      require.resolve('../bin/atris.js'), 'task', 'review', id, '--as', 'validator', '--reward', ...args,
+    ], { cwd: root, env, timeout: 15000, encoding: 'utf8' });
+    assert.notEqual(result.status, 0, JSON.stringify(args));
+    assert.match(result.stderr + result.stdout, /score must be a number/);
+  }
+  assert.equal(tasks.reviewTask(db, { id, actor: 'validator', reward: NaN }).reason, 'invalid_reward');
+  assert.deepEqual(tasks.listTaskEvents(db, { taskId: id }), before);
+  assert.equal(tasks.getTask(db, id).metadata.agent_review_pass_count, 1);
+});

@@ -304,3 +304,25 @@ test('the board page carries its pairing token through real read and write reque
   });
   assert.equal(taskStore.getTask(db, created.task_id).title, 'People can keep using the paired board page');
 });
+
+test('invalid review scores cannot silently become a passing zero', async () => {
+  const { id } = taskStore.addTask(db, { title: 'Check returns', status: 'claimed', claimedBy: 'scout', workspaceRoot: workspace });
+  assert.ok(taskStore.readyTask(db, { id, actor: 'scout', proof: 'Checked returns with node --test.' }).ready);
+  const before = taskStore.getTask(db, id);
+  const events = taskStore.listTaskEvents(db, { taskId: id });
+  const grade = reward => boardFetch(`${baseUrl}/api/tasks/${id}/review`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actor: 'validator', reward }),
+  });
+  for (const reward of ['oops', '', '  ', false, null, [], {}, 'Infinity']) {
+    const res = await grade(reward);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).reason, 'invalid_reward');
+  }
+  assert.deepEqual(taskStore.getTask(db, id), before);
+  assert.deepEqual(taskStore.listTaskEvents(db, { taskId: id }), events);
+  const accepted = await grade('0');
+  assert.equal(accepted.status, 200);
+  await accepted.text();
+  assert.equal(taskStore.getTask(db, id).metadata.agent_certified, true);
+});
