@@ -22,13 +22,13 @@ function cleanupTempDir(base) {
   fs.rmSync(base, { recursive: true, force: true });
 }
 
-function runCli(args, { cwd, env = {} } = {}) {
+function runCli(args, { cwd, env = {}, human = false } = {}) {
   const result = spawnSync(process.execPath, [cliPath, ...withMissionFullJson(args)], {
     cwd,
     encoding: 'utf8',
     timeout: 20000,
     env: {
-      ...process.env,
+      ...(human ? require('./helpers/agent-env').scrubAgentEnv() : process.env),
       ATRIS_SKIP_UPDATE_CHECK: '1',
       ...env,
     },
@@ -250,4 +250,78 @@ test('mission start without --worktree keeps the current-directory behavior', ()
   } finally {
     cleanupTempDir(base);
   }
+});
+
+for (const action of ['ping', 'pause', 'stop', 'attach-task', 'set-verifier', 'set-runner', 'tick', 'complete']) {
+  test('mission ' + action + ' writes only to the owning Git worktree', t => {
+    const { base, repo } = makeTempDir();
+    t.after(() => cleanupTempDir(base));
+    initWorkspace(repo);
+    const owner = path.join(base, 'other checkout');
+    runGit(['worktree', 'add', '--detach', owner], repo);
+    const env = { HOME: base, ATRIS_TASKS_DB: path.join(base, 'tasks.db') };
+    const cli = (cwd, ...args) => {
+      const res = runCli(['mission', ...args, '--json'], { cwd, env, human: true });
+      assert.equal(res.status, 0, res.stdout + res.stderr);
+      return JSON.parse(res.stdout);
+    };
+    const { mission } = cli(owner, 'start', 'Count loaves', '--owner', 'mission-lead', '--runner', 'manual',
+      ...(action === 'tick' ? ['--verify', 'node check.cjs'] : ['--no-verify']));
+    const journal = path.join('.atris', 'state', 'missions.jsonl');
+    const read = () => JSON.parse(fs.readFileSync(path.join(owner, journal), 'utf8').trim().split('\n').at(-1));
+    const before = fs.readFileSync(path.join(owner, journal), 'utf8');
+    const args = {
+      'attach-task': [], ping: ['Count rye too'], pause: ['--reason', 'waiting for inventory'], stop: ['--reason', 'closed'],
+      'set-verifier': ['node check.cjs'], 'set-runner': ['codex'], tick: ['--verify'], complete: ['--proof', 'Counted all loaves'],
+    };
+    for (const cwd of [owner, repo]) fs.writeFileSync(path.join(cwd, 'check.cjs'), "require('fs').writeFileSync('checked', 'yes')");
+    cli(repo, action, mission.id, ...args[action]);
+    assert.equal(fs.existsSync(path.join(repo, journal)), false);
+    assert.notEqual(fs.readFileSync(path.join(owner, journal), 'utf8'), before);
+    const saved = read();
+    assert.equal(saved.id, mission.id);
+    assert.equal(saved.worktree_root, undefined);
+    if (action === 'attach-task') assert.ok(saved.current_task_id || saved.xp_task?.task_id);
+    if (action === 'ping') assert.equal(saved.pings.at(-1).text, 'Count rye too');
+    if (action === 'pause') assert.equal(saved.status, 'paused');
+    if (action === 'stop') assert.equal(saved.status, 'stopped');
+    if (action === 'complete') assert.equal(saved.status, 'complete');
+    if (action === 'set-verifier') assert.equal(saved.verifier, 'node check.cjs');
+    if (action === 'set-runner') assert.equal(saved.runner, 'codex');
+    if (action === 'tick') {
+      assert.equal(saved.verifier_result.passed, true);
+      assert.equal(fs.existsSync(path.join(repo, 'checked')), false);
+      assert.equal(fs.existsSync(path.join(owner, 'checked')), true);
+    }
+    if (['tick', 'stop'].includes(action)) assert.ok(fs.existsSync(path.join(owner, saved.receipt_path)));
+  });
+}
+
+test('answers follow the selected mission and a saved path cannot redirect local notes', t => {
+  const { base, repo } = makeTempDir();
+  t.after(() => cleanupTempDir(base));
+  initWorkspace(repo);
+  const other = path.join(base, 'other checkout');
+  runGit(['worktree', 'add', '--detach', other], repo);
+  const journal = cwd => path.join(cwd, '.atris', 'state', 'missions.jsonl');
+  const last = cwd => JSON.parse(fs.readFileSync(journal(cwd), 'utf8').trim().split('\n').at(-1));
+  for (const [cwd, id] of [[repo, 'mission-local'], [other, 'mission-remote']]) {
+    fs.mkdirSync(path.dirname(journal(cwd)), { recursive: true });
+    fs.writeFileSync(journal(cwd), JSON.stringify({
+      id, objective: 'Count stock', status: 'paused', human_asks: ['Recount?'],
+      ...(cwd === repo ? { worktree_root: other } : {}),
+    }) + '\n');
+  }
+  const previous = process.cwd();
+  process.chdir(repo);
+  try {
+    const { answerMissionHumanAsk } = require('../commands/mission');
+    answerMissionHumanAsk('mission-remote', 0, 'yes');
+    assert.equal(last(other).human_asks[0].answer, 'yes');
+    assert.equal(last(other).worktree_root, undefined);
+    assert.equal(last(repo).id, 'mission-local');
+    answerMissionHumanAsk('mission-local', 0, 'no');
+    assert.equal(last(repo).human_asks[0].answer, 'no');
+    assert.equal(last(other).id, 'mission-remote');
+  } finally { process.chdir(previous); }
 });

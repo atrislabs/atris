@@ -14,6 +14,8 @@ Use `readReceiptText` in `lib/receipt-evidence.js` for receipt reads. The resolv
 
 Mission doctor and Element use `missionReceiptHealth` for ordinary ready missions. Keep other checkouts visible in doctor. Drive records `worktree_check_required` and leaves verification and parking to the owning checkout. See `test/drive-command.test.js` and `test/mission-complete-guard.test.js`.
 
+`listWorktreeRollupMissions` maps each view to its source row and Git checkout through `missionHomes`. Use `inMissionHome` for synchronous CLI mutations and `findMissionAcrossWorktrees` for notes and answers. Never persist a second journal in the caller’s checkout. Verify with `test/mission-worktree-start.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

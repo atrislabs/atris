@@ -495,6 +495,10 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
 // Cross-worktree rollup: missions started with --worktree keep their state inside
 // that worktree, so a plain `mission status` from any single checkout is blind to
 // them. Enumerate sibling git worktrees and surface their missions read-only.
+// Only Git-discovered sibling rows carry an owning checkout. A journal
+// field named worktree_root is display data, never authority to redirect a write.
+const missionHomes = new WeakMap();
+
 function listWorktreeRollupMissions(root = process.cwd()) {
   let entries = [];
   try {
@@ -516,7 +520,9 @@ function listWorktreeRollupMissions(root = process.cwd()) {
     }
     if (wtRoot === here) continue;
     for (const mission of listMissions(wtRoot)) {
-      rolled.push({ ...mission, worktree_root: entry.path, worktree_branch: entry.branch });
+      const view = { ...mission, worktree_root: entry.path, worktree_branch: entry.branch };
+      missionHomes.set(view, { mission, root: wtRoot });
+      rolled.push(view);
     }
   }
   return rolled;
@@ -4035,7 +4041,20 @@ function presentMissionRun(saved, args, {
   );
 }
 
-function attachMissionTask(args) {
+// These synchronous commands resolve files, locks and verifier commands
+// from cwd. Use the exact row already selected, even for a short reference.
+function inMissionHome(view, command, args) {
+  const { mission, root } = missionHomes.get(view);
+  const previous = process.cwd();
+  process.chdir(root);
+  try {
+    return command(args, mission);
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+function attachMissionTask(args, selectedMission) {
   const asJson = wantsJson(args);
   if (hasFlag(args, '--help') || hasFlag(args, '-h') || String(args[0] || '').trim() === 'help') {
     console.log('Usage: atris mission attach-task <id> [--task <task-id>] [--json]');
@@ -4048,7 +4067,8 @@ function attachMissionTask(args) {
     exitMissionError('Usage: atris mission attach-task <id> [--task <task-id>] [--json]', 1, asJson);
   }
   const explicitTaskIds = readRepeatedFlag(args, '--task');
-  let mission = resolveMission(ref);
+  let mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, attachMissionTask, args);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
@@ -4181,7 +4201,7 @@ function attachMissionTask(args) {
   }
 }
 
-function setMissionRunner(args) {
+function setMissionRunner(args, selectedMission) {
   const asJson = wantsJson(args);
   if (hasFlag(args, '--help') || hasFlag(args, '-h') || String(args[0] || '').trim() === 'help') {
     console.log('Usage: atris mission set-runner <id> <runner|engine> [--model <id>] [--json]');
@@ -4197,7 +4217,8 @@ function setMissionRunner(args) {
 
   const selection = resolveMissionRunnerSelection(runnerArg, { asJson, label: 'runner' });
   const model = readFlag(args, '--model', '');
-  let mission = resolveMission(ref);
+  let mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, setMissionRunner, args);
   if (!mission) exitMissingMission(ref, 1, asJson);
 
   const lock = acquireMissionLock(mission.id);
@@ -4261,7 +4282,7 @@ function setMissionRunner(args) {
   }
 }
 
-function setMissionVerifier(args) {
+function setMissionVerifier(args, selectedMission) {
   const asJson = wantsJson(args);
   if (hasFlag(args, '--help') || hasFlag(args, '-h') || String(args[0] || '').trim() === 'help') {
     console.log('Usage: atris mission set-verifier <id> "<cmd>" [--json]');
@@ -4277,7 +4298,8 @@ function setMissionVerifier(args) {
   }
   const verifier = String(positionals[1]).trim();
   assertMissionVerifier(verifier, asJson);
-  let mission = resolveMission(ref);
+  let mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, setMissionVerifier, args);
   if (!mission) exitMissingMission(ref, 1, asJson);
 
   const lock = acquireMissionLock(mission.id);
@@ -10826,7 +10848,7 @@ function sweepMergedMemberWork(context) {
   } catch {}
 }
 
-function tickMission(args) {
+function tickMission(args, selectedMission) {
   const asJson = wantsJson(args);
   if (hasFlag(args, '--help') || hasFlag(args, '-h') || String(args[0] || '').trim() === 'help') {
     console.log('Usage: atris mission tick <id> [--verify] [--summary "..."] [--complete-on-pass] [--self-drive]');
@@ -10845,7 +10867,8 @@ function tickMission(args) {
   const nativeGoalOptions = codexNativeGoalOptionsFromArgs(args);
   const operatorSummaryWarning = warnIfSummaryNeedsOperatorWhy(summary);
   const ref = stripKnownFlags(args, ['--summary', '--verify', '--native-goal-status', '--native-goal-objective', '--visible-goal-status', '--visible-goal-objective'], ['--json', '--complete-on-pass', '--self-drive', '--manual-ack', '--allow-native-goal-supersede', '--supersede-paused-native-goal'])[0] || '';
-  let mission = resolveMission(ref);
+  let mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, tickMission, args);
   if (!mission) {
     if (ref) exitMissingMission(ref, 1, asJson);
     exitMissionError('No mission found. Run: atris mission start "..."', 1, asJson);
@@ -11257,7 +11280,7 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
   return { ok: false, source: 'mission_state', reason: 'verifier has not passed for this mission and proof is not a passing receipt' };
 }
 
-function completeMission(args) {
+function completeMission(args, selectedMission) {
   const asJson = wantsJson(args);
   if (hasFlag(args, '--help') || hasFlag(args, '-h') || String(args[0] || '').trim() === 'help') {
     console.log('Usage: atris mission complete <id> --proof "..."');
@@ -11274,7 +11297,8 @@ function completeMission(args) {
   if (force && Boolean(workerEnvMarker())) {
     exitMissionError('only a person can override completion gates with --force', 2, asJson);
   }
-  const mission = resolveMission(ref);
+  const mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, completeMission, args);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
@@ -11384,7 +11408,7 @@ function stopMissionRecord(mission, reason, root = process.cwd(), options = {}) 
   return { saved, receiptPath, directGoalRequestCleared, logPath };
 }
 
-function stopMission(args) {
+function stopMission(args, selectedMission) {
   const asJson = wantsJson(args);
   // Help is read-only: `mission stop <id> --help` must never resolve the id and
   // stop the mission just to be asked for usage.
@@ -11399,7 +11423,8 @@ function stopMission(args) {
   if (!ref) {
     exitMissionError('Usage: atris mission stop <id> [--pause] [--reason "..."]', 1, asJson);
   }
-  const mission = resolveMission(ref);
+  const mission = selectedMission || resolveMission(ref);
+  if (mission && missionHomes.has(mission)) return inMissionHome(mission, stopMission, args);
   if (!mission) {
     exitMissingMission(ref, 1, asJson);
   }
@@ -12096,12 +12121,11 @@ function pruneRunsMission(args) {
 // missions keep their jsonl there). Returns the mission plus the root whose
 // state file owns it, so writes land where the runner reads.
 function findMissionAcrossWorktrees(ref, root = process.cwd()) {
-  const local = resolveMission(ref, root);
-  if (local) return { mission: local, root };
+  const selected = resolveMission(ref, root);
+  if (selected) return missionHomes.get(selected) || { mission: selected, root };
   for (const rolled of listWorktreeRollupMissions(root)) {
     if (rolled.id === ref || rolled.id.startsWith(ref) || rolled.slug === ref) {
-      const { worktree_root, worktree_branch, ...mission } = rolled;
-      return { mission, root: worktree_root };
+      return missionHomes.get(rolled);
     }
   }
   return null;

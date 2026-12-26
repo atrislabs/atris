@@ -246,6 +246,8 @@ Keep `ROADMAP.md` and today’s journal as regular files. If the queue is incomp
 
 A new project can start without a task database. If a running inspector loses its database, it keeps the roadmap visible, hides approvals and shows dashes for unknown counts. It retries automatically. A business watch that loses the database stops before saving a draft. Restore the database before restarting the watch.
 
+When you select a mission from a linked Git worktree, pings, answers, pauses, stops and changes to its tasks or settings go to the owning checkout. Explicit ticks and completion also use that checkout for checks and receipts.
+
 Mission doctor checks ready receipts against the mission, current step, verifier and review verdict. If a linked Git worktree needs attention, `atris drive --json` reports its path under `worktree_root`. Run drive from that checkout to repair its missions.
 
 For a change reviewed in an isolated worktree, keep the original review receipt intact. Element and `atris mission doctor` flag a missing or changed review. Drive leaves it for independent review in that worktree. Older isolated reviews that lack a recorded task and receipt fingerprint also need a new review.
