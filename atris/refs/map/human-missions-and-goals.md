@@ -2,7 +2,7 @@
 
 Human-facing missions, goals, the overnight runner and the Codex goal bridge. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
-- `atris element loops` and the inspector show **Check completed missions** when a completed mission in this checkout has a visible live task whose acceptance or receipt needs checking. See `completion_reviews` in `lib/element-loops.js`. This leaves the mission journal and active worker counts unchanged.
+- `atris element loops` and the inspector show **Check completed missions** when a completed mission here or in a linked checkout for the same business and workspace has a visible live task whose acceptance or receipt needs checking. See `completion_reviews` in `lib/element-loops.js`. This leaves the mission journal and active worker counts unchanged.
 
 Element checks the saved business and workspace of cloud wishes in `lib/element-loop-scope.js` before polling. See [cloud wish approvals](ideas-and-wishes.md).
 

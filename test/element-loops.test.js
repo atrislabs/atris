@@ -1731,3 +1731,25 @@ test('completed missions surface reopened tasks separately until accepted again'
   accept();
   assert.deepEqual(reviews(), []);
 });
+
+test('a reopened result in another checkout stays visible only in the same workspace', t => {
+  const { root, other, scope, db, add, write, env, bind } = siblingFixture(t);
+  const id = add('Recount receipts', 'scout', scope);
+  const accept = () => assert.ok(tasks.acceptTask(db, { id, actor: 'reviewer', reward: 1, proof: 'Compared receipts' }).updated);
+  accept();
+  write('missions.jsonl', { ...scope, id: 'm', objective: 'Receipt count', status: 'completed', current_task_id: id });
+  const snapshot = () => loopSnapshot(other, env);
+  assert.deepEqual(snapshot().completion_reviews, []);
+  assert.ok(tasks.reopenTask(db, { id, actor: 'reviewer', reason: 'check receipts' }).reopened);
+  const pending = snapshot();
+  assert.deepEqual(pending.missions, []);
+  assert.deepEqual(pending.completion_reviews.map(r => [r.id, r.sibling_worktree]), [['m', true]]);
+  assert.match(loopLines(pending).join('\n'), /other checkout · Receipt count/);
+  bind(root, { ...scope, workspace_id: 'wholesale' });
+  assert.deepEqual(snapshot().completion_reviews, []);
+  bind(root, { ...scope, business_id: 'cafe' });
+  assert.deepEqual(snapshot().completion_reviews, []);
+  bind(root, scope);
+  accept();
+  assert.deepEqual(snapshot().completion_reviews, []);
+});
