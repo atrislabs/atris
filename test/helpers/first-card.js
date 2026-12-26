@@ -15,6 +15,19 @@ async function visibleLines(selectors) {
     const center = document.elementFromPoint(left + width / 2, top + height / 2);
     if (!width || !height || left < 0 || top < 0 || right > innerWidth || bottom > innerHeight ||
         !el.contains(center) || getComputedStyle(el).color === 'rgba(0, 0, 0, 0)') return null;
+    // A clipped suffix can hide the event time while the line's center
+    // and its full DOM text still look right. Check each printed character
+    // in these short labels, including wrapped lines and nested emphasis.
+    const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      for (const match of node.data.matchAll(/\S/gu)) {
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        const rect = range.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (!rect.width || !rect.height || !node.parentElement.contains(hit)) return null;
+      }
+    }
     return { text: el.innerText.trim(), left, top, right, bottom };
   });
 }

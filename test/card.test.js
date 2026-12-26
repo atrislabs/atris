@@ -102,3 +102,17 @@ test('the weekly check reports small-window problems separately and keeps deskto
   const hidden = html.replace('</head>', '<style>.sub{display:none}</style></head>');
   await assert.rejects(checkFirstCard(chrome, hidden, undefined, () => {}), /must all be visible at 1200/);
 });
+
+test('the announcement check catches a clipped time even when the center of the line is visible', async t => {
+  const chrome = require('../scripts/gm-phone-trace').findChrome();
+  if (!chrome && !process.env.GITHUB_ACTIONS && !process.env.ATRIS_LONG_SESSION) return t.skip('Chrome required');
+  const { checkFirstCard } = require('./helpers/first-card');
+  const { html } = buildCard({ headline: 'Saturday market', brand: 'Maple Bakery', sub: 'Fresh bread at 9 AM' });
+  const clip = '.sub{width:max-content;clip-path:inset(0 25% 0 0)}';
+  const desktop = html.replace('</head>', '<style>' + clip + '</style></head>');
+  await assert.rejects(checkFirstCard(chrome, desktop, undefined, () => {}), /must all be visible at 1200/);
+  const phone = html.replace('</head>', '<style>@media(max-width:500px){' + clip + '}</style></head>');
+  const reports = [];
+  await checkFirstCard(chrome, phone, undefined, report => reports.push(report));
+  assert.deepEqual(reports.map(r => [r.width, r.visible]), [[390, false], [844, true]]);
+});

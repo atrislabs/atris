@@ -28,6 +28,7 @@ function fixture(t) {
     if (cmd === 'git') {
       const stdout = args.slice(4).map(file => {
         const data = fs.readFileSync(path.join(__dirname, '..', file));
+        if (state.changedFile === file) return "100644 blob " + "b".repeat(40) + "\t" + file;
         const hash = require('node:crypto').createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex');
         return '100644 blob ' + hash + '\t' + file;
       }).join('\n');
@@ -154,4 +155,13 @@ test('weekly receipts retain required step numbers and omit unrelated job text',
   const row = JSON.parse(receipt).observation.rows[0];
   assert.deepEqual(row.job.steps.map(step => step.number), [2, 3, 6]);
   assert.equal(latest(f.root)[0].verdict, 'passed');
+});
+
+test('weekly evidence requires the reviewed Chrome launcher and visibility check', async t => {
+  const f = fixture(t);
+  for (const file of ['lib/headless-chrome.js', 'test/helpers/first-card.js']) {
+    f.changedFile = file;
+    assert.equal(await f.execute(), 1, file);
+    assert.match(latest(f.root)[0].detail, /files need review/);
+  }
 });
