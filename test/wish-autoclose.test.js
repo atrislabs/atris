@@ -42,6 +42,11 @@ test('wish sweep fulfills landed delegated work once and leaves other wishes unt
     const db = taskDb.open(dbPath);
     const doneTaskId = addTask(db, root, 'claimed');
     assert.equal(taskDb.doneTask(db, { id: doneTaskId, actor: 'builder' }).updated, true);
+    taskDb.reviewTask(db, { id: doneTaskId, actor: 'reviewer', reward: 1, proof: 'Order count verified' });
+    fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.atris/state/missions.jsonl'), JSON.stringify({
+      id: 'mission-landed', status: 'complete', task_ids: [doneTaskId],
+    }) + '\n');
     const claimedTaskId = addTask(db, root, 'claimed');
     const closedTaskId = addTask(db, root, 'done');
     appendWish(root, {
@@ -86,4 +91,94 @@ test('wish sweep fulfills landed delegated work once and leaves other wishes unt
     taskDb.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+function sweepBoard(t) {
+  const root = workspace();
+  const other = workspace();
+  t.after(() => {
+    taskDb.close();
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(other, { recursive: true, force: true });
+  });
+  const dbPath = path.join(root, '.atris', 'tasks.db');
+  const db = taskDb.open(dbPath);
+  const accepted = (workspaceRoot = root, metadata) => {
+    const { id } = taskDb.addTask(db, { title: 'Count orders', workspaceRoot, metadata,
+      status: 'claimed', claimedBy: 'builder' });
+    assert.equal(taskDb.acceptTask(db, { id, actor: 'reviewer', reward: 1, proof: 'Order count check passed' }).updated, true);
+    return id;
+  };
+  const delegate = (id, task_id, extra) => appendWish(root, { id, task_id, status: 'delegated', ...extra });
+  const sweep = () => sweepWishes(root, { dbPath }).fulfilled_results.map(row => row.id);
+  return { root, other, db, accepted, delegate, sweep };
+}
+
+test('a matching local task cannot fulfill a cloud wish, even after a partial update', t => {
+  const { root, accepted, delegate, sweep } = sweepBoard(t);
+  const task = accepted();
+  delegate('wish-cloud', task, { cloud: true, cloud_scope: {} });
+  delegate('wish-partial', task, { cloud: true });
+  delegate('wish-partial', task);
+  delegate('wish-local', task);
+  assert.deepEqual(sweep(), ['wish-local']);
+  assert.deepEqual(sweep(), []);
+  assert.deepEqual(readWishes(root).filter(w => w.kind === 'fulfilled').map(w => w.id), ['wish-local']);
+});
+
+test('a wish needs acceptance and a receipt in its own project and business', t => {
+  const { root, other, db, accepted, delegate, sweep } = sweepBoard(t);
+  fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify({ business_id: 'bakery', workspace_id: 'shop' }));
+  const unreviewed = addTask(db, root, 'claimed');
+  assert.equal(taskDb.doneTask(db, { id: unreviewed, actor: 'builder' }).updated, true);
+  delegate('wish-unreviewed', unreviewed);
+  const empty = addTask(db, root, 'claimed');
+  assert.equal(taskDb.acceptTask(db, { id: empty, actor: 'reviewer', reward: 1 }).updated, true);
+  delegate('wish-no-proof', empty);
+  delegate('wish-other', accepted(other));
+  delegate('wish-wrong-team', accepted(root, { business_id: 'cafe' }));
+  delegate('wish-wrong-office', accepted(root, { workspace_id: 'office' }));
+  delegate('wish-ok', accepted(root, { business_id: 'bakery', workspace_id: 'shop' }));
+  assert.deepEqual(sweep(), ['wish-ok']);
+});
+
+test('a wish cannot finish from just the first task of a linked mission', t => {
+  const { root, db, accepted, delegate, sweep } = sweepBoard(t);
+  const first = accepted();
+  const next = addTask(db, root, 'claimed');
+  delegate('wish-both', first, { mission_id: 'mission-both' });
+  fs.writeFileSync(path.join(root, '.atris/state/missions.jsonl'), JSON.stringify({
+    id: 'mission-both', status: 'active', task_ids: [first, next],
+  }) + '\n');
+  assert.deepEqual(sweep(), []);
+  assert.equal(taskDb.acceptTask(db, { id: next, actor: 'reviewer', reward: 1, proof: 'Second count passed' }).updated, true);
+  assert.deepEqual(sweep(), ['wish-both']);
+});
+
+test('an omitted, missing or replaced mission link cannot release the old task', t => {
+  const { root, accepted, delegate, sweep } = sweepBoard(t);
+  const first = accepted(), replacement = accepted();
+  delegate('wish-change', first, { mission_id: 'mission-change' });
+  delegate('wish-change', first);
+  const file = path.join(root, '.atris/state/missions.jsonl');
+  const save = ids => fs.writeFileSync(file, JSON.stringify({ id: 'mission-change', task_ids: ids }) + '\n');
+  assert.deepEqual(sweep(), []);
+  save([replacement]);
+  assert.deepEqual(sweep(), []);
+  save([first]);
+  fs.appendFileSync(file, '{"id":');
+  assert.deepEqual(sweep(), []);
+  save([first]);
+  assert.deepEqual(sweep(), ['wish-change']);
+});
+
+test('a damaged wish journal pauses fulfillment until the missing history is restored', t => {
+  const { root, accepted, delegate, sweep } = sweepBoard(t);
+  delegate('wish-cut', accepted());
+  const file = path.join(root, '.atris/state/wishes.jsonl');
+  const intact = fs.readFileSync(file);
+  fs.appendFileSync(file, '{"id":"wish-cut"');
+  assert.deepEqual(sweep(), []);
+  fs.writeFileSync(file, intact);
+  assert.deepEqual(sweep(), ['wish-cut']);
 });
