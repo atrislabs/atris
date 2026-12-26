@@ -395,7 +395,7 @@ test('merged or closed: dropped from the list and never touched', () => {
   for (const state of ['MERGED', 'CLOSED']) {
     const fx = fixture();
     withFakeGh(fx, () => {
-      setView(fx, { state });
+      setView(fx, { state, mergedAt: state === 'MERGED' ? new Date().toISOString() : null });
       const out = requeueDroppedAutolands({ cwd: fx.main });
       assert.equal(out.results[0].state, state === 'MERGED' ? 'merged' : 'closed');
       assert.equal(ghCalls(fx).filter((c) => c[1] === 'merge').length, 0);

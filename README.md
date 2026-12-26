@@ -280,6 +280,8 @@ The CI check uses the signed-in GitHub CLI to count up to 20 consecutive first-a
 
 Run `atris element check first-use` from an up-to-date CLI checkout to verify the latest scheduled install and announcement check. Manual runs cannot satisfy it. It expires a week after the run began. The separate unaided recording still needs a reviewer.
 
+When automatic merging is enabled, Atris checks the queued pull request number, source and target branches, repository boundary, commit and merge time before closing its linked jobs. If GitHub has incomplete details, Atris keeps the entry for a later check. If the target changed, the job stays open for review.
+
 Run `atris element check roadmap-prs` to list open pull requests in atrislabs/atris older than seven days, including drafts. Element shows the count and up to six numbers. Exit 0 means none are overdue, 1 means some need review and 2 means the queue could not be verified. This read-only check does not assess duplicate business themes or close any pull requests.
 
 From an Atris CLI checkout, `atris element check roadmap-ci` verifies the first attempt of each consecutive run against the CI files at `71f14fa92`. It requires 30 unit jobs for scheduled and manually started master runs or 12 for pull requests, plus decks and the final test. The merge queue uses a different plan and stops the count. Missing local commits, an incomplete GitHub response or a changing run list leave the check unknown. Use `--json` to inspect job evidence. While a new first attempt runs, Element shows the last verified count and the number pending. Even at 20, pending returns exit code 2 and cannot pass the goal. A retry breaks the streak.

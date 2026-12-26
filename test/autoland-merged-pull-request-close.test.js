@@ -114,6 +114,8 @@ function tick(fx, args = [], { outage = false, expectStatus = 0, seen = null } =
     PATH: `${fx.bin}${path.delimiter}${process.env.PATH}`,
     ATRIS_TASKS_DB: fx.dbPath,
     ATRIS_SKIP_UPDATE_CHECK: '1',
+    // The GitHub-shaped origin identifies the fixture only.
+    GIT_ALLOW_PROTOCOL: 'file',
     FAKE_GH_ANSWERS: fx.answers,
     FAKE_GH_LOG: fx.log,
   };
@@ -172,6 +174,8 @@ test('a merge GitHub does not tie to this one job never closes it', () => {
     pull(fx, LINK('repo', 14), { state: 'MERGED', mergedAt: '2026-11-15T09:00:00Z', title: 'Stripe checkout fix' });
     // GitHub answers for some other pull request than the one asked about.
     pull(fx, LINK('repo', 15), { state: 'MERGED', mergedAt: '2026-11-15T09:00:00Z', number: 99, title: 'github answered for another number' });
+    pull(fx, LINK('repo', 16), { state: 'MERGED', mergedAt: '2099-01-01T00:00:00Z', title: 'confirm the future merge timestamp' });
+    const future = reviewJob(fx, { title: 'confirm the future merge timestamp', proof: ready(LINK('repo', 16)) });
     const intoFeature = reviewJob(fx, { title: 'merged into a feature branch', proof: ready(LINK('repo', 10)) });
     const beforeJob = reviewJob(fx, { title: 'merged before the job was written', proof: ready(LINK('repo', 11)) });
     const sharedA = reviewJob(fx, { title: 'first job naming one pull request', proof: ready(LINK('repo', 12)) });
@@ -181,7 +185,7 @@ test('a merge GitHub does not tie to this one job never closes it', () => {
     const wrongAnswer = reviewJob(fx, { title: 'github answered for another number', proof: ready(LINK('repo', 15)) });
 
     const receipt = tick(fx);
-    for (const id of [intoFeature, beforeJob, sharedA, sharedB, twoLinks, protectedLane, wrongAnswer]) {
+    for (const id of [future, intoFeature, beforeJob, sharedA, sharedB, twoLinks, protectedLane, wrongAnswer]) {
       assert.equal(statusOf(fx, id), 'review', `${taskDb.getTask(fx.db, id).title}: ${JSON.stringify(receipt.merged_close)}`);
     }
     assert.deepEqual(receipt.merged_close.closed, []);

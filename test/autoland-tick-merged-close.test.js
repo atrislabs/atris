@@ -244,3 +244,19 @@ test('a job given new proof after the scan read it is not closed by the old read
     cleanup(fx);
   }
 });
+
+test('a Git merge cannot close work before the recorded landing time', () => {
+  const fx = project();
+  try {
+    const work = mergeMemberWork(fx, { file: 'lib/clock.js', branch: 'codex/clock', when: '2026-10-15T03:00:00Z' });
+    reviewJob(fx, { title: 'Check the clock', metadata: { work_commit: work, start_commit: fx.start } });
+    const check = now => closeMergedReviewJobs({ root: fx.repo, tasks: reviewRows(fx), dryRun: true, now });
+    const later = check(Date.parse('2026-10-16T00:00:00Z'));
+    assert.equal(later.matched.length, 1);
+    const landed = Date.parse(later.matched[0].landed_at);
+    assert.equal(check(landed - 1).matched.length, 0);
+    assert.equal(check(landed).matched.length, 1);
+  } finally {
+    cleanup(fx);
+  }
+});

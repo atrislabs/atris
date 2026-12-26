@@ -179,7 +179,7 @@ test('its own change merged: the job closes with no approval and leaves the merg
     const a = job(fx, 'review');
     const b = job(fx, 'claimed');
     queue(fx, [a, b]);
-    setView(fx, { state: 'MERGED' });
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
     const out = requeueDroppedAutolands({ cwd: fx.main });
     assert.equal(out.closed, 2, out.line);
     assert.equal(statusOf(fx, a), 'done');
@@ -227,7 +227,7 @@ test('a job a person held while the change waited is not closed by the merge', (
     fx.db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?')
       .run(JSON.stringify({ latest_agent_proof: 'confirmed no invoice text changed' }), free);
     queue(fx, [held, free]);
-    setView(fx, { state: 'MERGED' });
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
     const out = requeueDroppedAutolands({ cwd: fx.main });
     assert.equal(out.closed, 1, out.line);
     assert.equal(statusOf(fx, held), 'review');
@@ -244,7 +244,7 @@ test('a hold the job picker honors also keeps the job open at merge', () => {
     fx.db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run(JSON.stringify({ tag: '#needs-human' }), hashed);
     fx.db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run(JSON.stringify({ body: 'Rotate the stripe refund webhook secret' }), lane);
     queue(fx, [held, hashed, lane]);
-    setView(fx, { state: 'MERGED' });
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
     const out = requeueDroppedAutolands({ cwd: fx.main });
     assert.equal(out.closed, 0, out.line);
     for (const id of [held, hashed, lane]) assert.equal(statusOf(fx, id), 'review');
@@ -267,7 +267,7 @@ test('a job already closed, or one that is missing, is not counted twice', () =>
   withFixture((fx) => {
     const done = job(fx, 'done');
     queue(fx, [done, 'no-such-job']);
-    setView(fx, { state: 'MERGED' });
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
     const out = requeueDroppedAutolands({ cwd: fx.main });
     assert.equal(out.closed, 0);
     assert.equal(out.results[0].line, 'pull request #7 (codex/member-work): merged');
@@ -326,7 +326,7 @@ function redoMerges(fx, id, oldView) {
     schema: 'atris.autoland_queue.v1',
     entries: { [BRANCH]: { branch: BRANCH, base: 'master', number: 8, pushed: fx.pushed, requeues: 0, task_ids: [id] } },
   }));
-  const merged = { number: 8, state: 'MERGED', headRefName: BRANCH, baseRefName: 'master', headRefOid: fx.pushed, isCrossRepository: false };
+  const merged = { number: 8, state: 'MERGED', mergedAt: new Date().toISOString(), headRefName: BRANCH, baseRefName: 'master', headRefOid: fx.pushed, isCrossRepository: false };
   fs.writeFileSync(fx.config, JSON.stringify({ views: { 8: merged, 7: oldView } }));
   taskDb.claimTask(fx.db, { id, claimedBy: 'generalist' });
   return requeueDroppedAutolands({ cwd: fx.main });
@@ -501,5 +501,27 @@ test('a live team loop does the closing itself; a dead one left behind does not 
     fs.writeFileSync(upFile, JSON.stringify({ pid: dead.pid, started_at: '2026-10-15T06:41:53.787Z' }));
     assert.equal(sweepAfterMissionRun({ cwd: fx.main, now: AFTER_1319 }).closed, 1);
     assert.equal(statusOf(fx, id), 'done');
+  });
+});
+
+test('a merged commit only closes its job on the queued pull request and target', () => {
+  withFixture(fx => {
+    const id = job(fx);
+    const now = Date.now();
+    for (const patch of [
+      { baseRefName: 'preview' }, { headRefName: 'unrelated' }, { isCrossRepository: true },
+      { number: 8 }, { state: null }, { isCrossRepository: null }, { headRefOid: null }, { mergedAt: null }, { mergedAt: 'invalid' },
+      { mergedAt: new Date(now + 86400000).toISOString() }, { baseRefName: null },
+    ]) {
+      queue(fx, [id]);
+      setView(fx, { state: 'MERGED', mergedAt: new Date(now).toISOString(), ...patch });
+      const out = requeueDroppedAutolands({ cwd: fx.main, now });
+      assert.equal(out.closed, 0, JSON.stringify(patch));
+      assert.equal(statusOf(fx, id), 'review');
+      assert.ok(!out.results[0].own);
+      const moved = patch.baseRefName === 'preview' || patch.headRefName === 'unrelated' || patch.isCrossRepository === true;
+      assert.equal(out.results[0].state, moved ? 'moved' : 'unreadable');
+      assert.equal(Boolean(readQueue(fx)[BRANCH]), !moved);
+    }
   });
 });
