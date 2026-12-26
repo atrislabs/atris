@@ -1,0 +1,101 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { project } = require('./helpers/feed-project');
+const { check, latest } = require('../lib/element-check');
+
+const tree = [
+  '100644 blob f499841f37506dc463de950633fc4aab99daed10\t.github/workflows/ci.yml',
+  '100644 blob e2446b12812fb60b14bff7a2de2ec4fd94b5edf5\tscripts/ci-test-plan.js',
+  '100644 blob 0b81cef688e0bb160270b3037a660a614edc7357\tscripts/ci-test-shard.js',
+];
+function fixture(t) {
+  const { root } = project(t);
+  const runs = Array.from({ length: 20 }, (_, i) => ({ id: 40 - i, run_number: 80 - i, run_attempt: 1, status: 'completed',
+    repository: { full_name: 'atrislabs/atris' }, event: i === 1 ? 'pull_request' : 'workflow_dispatch',
+    head_branch: i === 1 ? 'feature' : 'master', head_sha: String(40 - i).padStart(40, '0'), conclusion: 'success' }));
+  const jobs = runs.map(r => {
+    const n = r.event === 'pull_request' ? 12 : 30;
+    return ['plan', 'decks', 'test', ...Array.from({length:n}, (_,i) => 'unit (' + (i+1) + '/' + n + ')')]
+      .map(name => ({ name, head_sha: r.head_sha, run_attempt: 1, run_id: r.id, status: 'completed',
+        conclusion: name === 'plan' ? 'skipped' : 'success' }));
+  });
+  const state = { runs, jobs, root, reads: 0, tree: [...tree] };
+  const runCheck = (cmd, args) => {
+    if (cmd === 'git') return { status: state.noCommit ? 1 : 0, stdout: state.tree.join('\n')+'\n' };
+    const endpoint = args.at(-1);
+    if (endpoint.endsWith('ci.yml/runs?per_page=20')) {
+      state.reads++;
+      if (state.change && state.reads === 2) runs[0].run_attempt++;
+      return { status: 0, stdout: JSON.stringify({ total_count: 20, workflow_runs: runs }) };
+    }
+    const id = endpoint.match(/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100$/)?.[1];
+    const list = jobs[40 - Number(id)];
+    return { status: 0, stdout: JSON.stringify({ total_count: list.length + (state.partial ? 1 : 0), jobs: list }) };
+  };
+  state.lines = [];
+  state.run = (json = true) => check(json ? ['roadmap-ci','--json'] : ['roadmap-ci'], {
+    root, deps: { runCheck, log: s => { if (json) state.reply = JSON.parse(s); else state.lines.push(s); } },
+  });
+  return state;
+}
+
+test('a full first-attempt streak requires the master and pull request matrices', async t => {
+  const x = fixture(t);
+  assert.equal(await x.run(), 0);
+  assert.equal(latest(x.root)[0].value,20);
+  const record = x.reply;
+  record.observation.rows[0].jobs.pop();
+  fs.writeFileSync(path.join(x.root,'.atris/state/element-check-roadmap-ci.json'),JSON.stringify(record));
+  assert.deepEqual(latest(x.root), []);
+});
+
+test('an overall green run with missing, skipped, duplicate or unrelated jobs breaks the streak', async t => {
+  for (const change of [jobs => jobs.pop(), jobs => { jobs[3].conclusion='skipped'; },
+    jobs => { jobs[4]=jobs[3]; }, jobs => { jobs[1].head_sha='a'.repeat(40); },
+    jobs => { jobs[1].run_attempt=2; }, jobs => { jobs[1].run_id=40; }]) {
+    const x = fixture(t);
+    change(x.jobs[1]);
+    assert.equal(await x.run(), 1);
+    assert.equal(x.reply.observation.value,1);
+  }
+});
+
+test('changed CI files, a retry and a moving snapshot cannot produce a pass', async t => {
+  const x = fixture(t);
+  x.tree.pop();
+  assert.equal(await x.run(),1);
+  assert.equal(x.reply.observation.value,0);
+  x.tree = tree;
+  x.runs[2].run_attempt=2;
+  assert.equal(await x.run(),1);
+  assert.equal(x.reply.observation.value,2);
+  x.change=true;
+  x.reads=0;
+  assert.equal(await x.run(),2);
+  assert.equal(latest(x.root)[0].verdict,'unknown');
+});
+
+test('a missing commit, partial jobs or gap in history retires the previous pass', async t => {
+  const x = fixture(t);
+  assert.equal(await x.run(), 0);
+  for (const flag of ['noCommit', 'partial']) {
+    x[flag] = true;
+    assert.equal(await x.run(), 2);
+    assert.equal(latest(x.root)[0].verdict, 'unknown');
+    x[flag] = false;
+  }
+  x.runs[2].run_number--;
+  assert.equal(await x.run(), 2);
+  assert.equal(latest(x.root)[0].verdict, 'unknown');
+});
+
+test('the CLI explains the first missed run without printing job details', async t => {
+  const x = fixture(t);
+  x.runs[3].run_attempt = 2;
+  assert.equal(await x.run(false), 1);
+  assert.match(x.lines[0], /3 of 20/);
+  assert.equal(x.lines[1], 'Stopped at run 37 because it was retried.');
+});
