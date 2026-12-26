@@ -96,7 +96,7 @@ const {
   normalizeHumanAsks,
   openHumanAsks,
 } = require('../lib/mission-human-asks');
-const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+const { missionLinkedTaskGate, taskLinkAction } = require('../lib/mission-task-gate');
 const { memberApprovalAsks, runBlockingAsks } = require('../lib/member-approval');
 const { workerEnvMarker } = require('../lib/task-core');
 const {
@@ -10293,6 +10293,7 @@ async function executeMissionRunTicksPhase(context) {
           : latestOnDisk.last_check_feedback || '',
         receipt_path: receiptPath,
         next_action: nextAction,
+        task_link_issue: acceptGate.task_link_issue || null,
         claude_session_ticks: rotateSessionForContext ? 0 : claudeSessionTicks,
       }, cwd, 'mission_tick', {
         tick_index: tickIdx,
@@ -10968,6 +10969,7 @@ function tickMission(args) {
 	        ? nextCandidateTickAction(mission)
 	        : 'attach task, verifier, or proof');
 	    const nextGoalChain = advanceMissionGoalChain(mission.goal_chain, summary || tickRecord.summary, verifierResult);
+	    let taskLinkIssue = null;
 	    const protectedLaneGuard = tickRecord.protected_lane_guard || { allowed: true };
 	    if (!protectedLaneGuard.allowed) {
 	      status = 'paused';
@@ -10982,6 +10984,7 @@ function tickMission(args) {
       const acceptGate = (completeOnPass && !mission.always_on && !xpReadyAction && !budgetOpen)
         ? missionLinkedTaskGate(mission, process.cwd())
         : { ok: true };
+      taskLinkIssue = acceptGate.task_link_issue || null;
       status = (completeOnPass && !mission.always_on && !xpReadyAction && !budgetOpen && acceptGate.ok) ? 'complete'
         : (budgetOpen && !mission.always_on && !xpReadyAction ? 'running' : 'ready');
       nextAction = mission.always_on ? nextCandidateTickAction(mission) :
@@ -11019,6 +11022,7 @@ function tickMission(args) {
 	        : mission.last_check_feedback || '',
 	      ...(nextGoalChain ? { goal_chain: nextGoalChain } : {}),
 	      next_action: nextAction,
+	      task_link_issue: taskLinkIssue,
 	    };
     // The tick can run for minutes; a stop/pause/complete issued meanwhile wins.
     const haltedMeanwhile = missionHaltedSince(mission, cwd);
@@ -11144,12 +11148,14 @@ function missionCompletionGate(mission, proof, root = process.cwd()) {
       task_ref: linked.task_ref,
       accept_command: linked.accept_command,
       archived_only: linked.archived_only === true,
+      task_link_issue: linked.task_link_issue,
     };
   }
   return linked.tasks.length ? { ...base, linked_tasks: linked.tasks } : base;
 }
 
 function missionAcceptNextAction(mission, gate) {
+  if (gate.task_link_issue) return taskLinkAction(gate.task_link_issue);
   const how = gate.accept_command || (gate.archived_only ? 'link a live task and accept it' : 'attach a receipt to it');
   return `verifier passed but ${gate.reason}; accept it (${how}), then: atris mission complete ${mission.id} --proof "<receipt>"`;
 }
@@ -11227,13 +11233,15 @@ function completeMission(args) {
   }
   const gate = missionCompletionGate(mission, proof, root);
   if (!gate.ok && !force) {
-    const fix = gate.source === 'linked_task'
-      ? (gate.accept_command
-        ? `Accept it first: ${gate.accept_command}, then re-run mission complete`
-        : (gate.archived_only ? 'Link a live task to the mission and accept it first' : 'Attach a receipt to it first'))
-      : `Run: atris mission tick ${mission.id} --verify`;
+    let fix = taskLinkAction(gate.task_link_issue);
+    if (!fix && gate.source === 'linked_task') {
+      fix = gate.accept_command
+        ? `Accept it first: ${gate.accept_command}, then re-run mission complete.`
+        : (gate.archived_only ? 'Link a live task to the mission and accept it first.' : 'Attach a receipt to it first.');
+    }
+    if (!fix) fix = `Run: atris mission tick ${mission.id} --verify.`;
     const also = gate.linked_task_note ? ` ${gate.linked_task_note}.` : '';
-    exitMissionError(`[mission complete] ${gate.reason}. ${fix}.${also} (or override as operator with --force)`, 2, asJson);
+    exitMissionError(`[mission complete] ${gate.reason}. ${fix}${also} (or override as operator with --force)`, 2, asJson);
   }
   if (!gate.ok && force && gate.source === 'linked_task') {
     console.error(`[mission complete] WARNING --force overrides the accepted-task gate: ${gate.reason}. Recorded as completion_gate.forced.`);

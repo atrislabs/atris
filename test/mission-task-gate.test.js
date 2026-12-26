@@ -25,14 +25,14 @@ function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-function runCli(dir, args) {
+function runCli(dir, args, dbRoot = dir) {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd: dir,
     encoding: 'utf8',
     timeout: 20000,
     env: {
       ...scrubAgentEnv(),
-      ATRIS_TASKS_DB: path.join(dir, 'tasks.db'),
+      ATRIS_TASKS_DB: path.join(dbRoot, 'tasks.db'),
       ATRIS_SKIP_UPDATE_CHECK: '1',
       NODE_NO_WARNINGS: '1',
     },
@@ -313,4 +313,72 @@ test('later notes cannot hide current proof or archived acceptance, or revive a 
   assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1 }).updated);
   notes();
   assert.match(gate().reason, /no receipt/);
+});
+
+test('a receipt in another project sharing the database cannot finish a mission', { skip: !hasNodeSqlite() }, t => {
+  const dir = makeWorkspace();
+  const other = makeWorkspace();
+  t.after(() => { cleanup(dir); cleanup(other); });
+  const add = runCli(other, ['task', 'add', 'Private customer totals', '--to', 'game-manager', '--json'], dir);
+  assert.equal(add.status, 0, errorText(add));
+  const row = JSON.parse(add.stdout);
+  const id = row.task_id || row.id || row.task?.id;
+  assert.ok(id);
+  const accept = runCli(other, ['task', 'accept', id, '--proof', 'Ran node --test, exit 0, receipt atris/runs/receipt.md', '--as', 'owner', '--json'], dir);
+  assert.equal(accept.status, 0, errorText(accept));
+  const mission = startMission(dir, 'Check inventory', ['--task', id, '--verify', PASSING_VERIFIER, '--runner', 'manual']);
+  const tick = runCli(dir, ['mission', 'tick', mission.id, '--verify', '--complete-on-pass', '--json', '--full']);
+  assert.equal(tick.status, 0, errorText(tick));
+  const after = JSON.parse(tick.stdout).mission;
+  assert.equal(after.status, 'ready');
+  assert.match(after.next_action, /this project/);
+  const loops = runCli(dir, ['element', 'loops', '--json']);
+  assert.equal(loops.status, 0, errorText(loops));
+  const card = JSON.parse(loops.stdout).missions.find(m => m.id === mission.id);
+  assert.match(card.blocker, /this project/);
+  assert.equal(card.landed, null);
+  assert.doesNotMatch(loops.stdout, /Private customer totals/);
+  assert.doesNotMatch(after.next_action, /task accept|Private customer totals/);
+  const complete = runCli(dir, ['mission', 'complete', mission.id, '--proof', 'checked totals', '--json']);
+  assert.equal(complete.status, 2, errorText(complete));
+  assert.match(errorText(complete), /this project/);
+  assert.doesNotMatch(errorText(complete), /task accept|Private customer totals/);
+  assert.equal(missionFromList(dir, mission.id).status, 'ready');
+});
+
+test('a main checkout can still use an accepted receipt from its linked worktree', { skip: !hasNodeSqlite() }, t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const worker = path.join(path.dirname(root), 'worker');
+  const git = (...args) => {
+    const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: scrubAgentEnv() });
+    assert.equal(run.status, 0, run.stderr);
+  };
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'initial');
+  git('worktree', 'add', '-q', '--detach', worker);
+  const { id } = tasks.addTask(db, { workspaceRoot: worker, title: 'Check inventory', status: 'claimed', claimedBy: 'scout' });
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1, proof: 'Compared inventory with orders' }).updated);
+  const gate = missionLinkedTaskGate({ current_task_id: id }, root, { taskDb: { ...tasks, open: () => db } });
+  assert.equal(gate.ok, true);
+  assert.equal(gate.tasks[0].state, 'accepted');
+  assert.equal(gate.tasks[0].has_receipt, true);
+});
+
+test('missing links and unreadable task records cannot silently waive review', () => {
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const mission = { task_ids: ['review-link'] };
+  const unavailable = () => { throw new Error('private database path'); };
+  const db = { open: () => ({}), workspaceRoot: () => '/project',
+    getTask: () => null, listTasks: () => [], withTaskDisplayRefs: rows => rows };
+  for (const [override, issue] of [[{}, 'missing'], [{ open: unavailable }, 'unavailable'],
+    [{ getTask: unavailable }, 'unavailable'], [{ listTasks: unavailable }, 'unavailable']]) {
+    const gate = missionLinkedTaskGate(mission, '/project', { taskDb: { ...db, ...override } });
+    assert.equal(gate.ok, false);
+    assert.equal(gate.task_link_issue, issue);
+    assert.equal(gate.accept_command, null);
+    assert.doesNotMatch(JSON.stringify(gate), /private database path/);
+  }
+  assert.equal(missionLinkedTaskGate({}, '/project', { taskDb: { open: unavailable } }).ok, true);
 });

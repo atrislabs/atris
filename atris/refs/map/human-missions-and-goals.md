@@ -38,3 +38,7 @@ rg "codexGoalCommand|completed_task_closed|thread_goals" commands/codex-goal.js 
 ### Matching roadmap entries
 
 `lib/roadmap-queue.js` compares queued and claimed titles before Element screens sensitive text. The loop report and Element show one-based source lines in `roadmap_matches`. The comparison ignores case and spacing. It leaves completed entries out and preserves each active entry and its count. Adding a second open copy is refused. An explicit reopen of claimed or completed work remains possible. A malformed boundary like `##Later` stops selection from that section and leaves the count unavailable until corrected. Verify with `node --test test/roadmap-progress.test.js`.
+
+### Project boundaries for mission proof
+
+`lib/mission-task-gate.js` checks full task IDs against the same workspace view as the task list. A missing or unreadable link blocks completion. An accepted receipt from another project cannot satisfy completion. Missions without links remain unaffected. The explicit operator override remains recorded. The main checkout includes linked Git worktrees. When a passing tick would otherwise complete the mission, `commands/mission.js` records the link issue so Element can explain the blocker without displaying the other project’s details. Verify with `node --test test/mission-task-gate.test.js`.
