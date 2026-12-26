@@ -96,3 +96,42 @@ test('a stale queue button cannot release someone who already started the work',
   assert.deepEqual(tasks.getTask(ctx.db, id), before);
   assert.equal(fs.readFileSync(file, 'utf8'), queue);
 });
+
+test('a reused task ID cannot replace a local queue position with another workspace’s live worker', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const ctx = project(t);
+  const scope = { business_id: 'bakery', workspace_id: 'shop' };
+  fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, '.atris/business.json'), JSON.stringify(scope));
+  ctx.deps.maxRunning = 0;
+  const { card } = feed.proposeCard(ctx.root, { as: 'scout', title: 'Count loaves', why: 'Order flour', env: ctx.env });
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const file = feed._internal.runsFile(ctx.root);
+  const [local] = JSON.parse(fs.readFileSync(file)).entries;
+  const foreign = { ...local, id: 'other', workspace_id: 'office', status: 'running', pid: process.pid,
+    started_at: '2026-01-01T12:34:56Z' };
+  const read = () => feed.readCard(ctx.root, card.id, { env: ctx.env });
+  fs.writeFileSync(file, JSON.stringify({ entries: [local, foreign] }));
+  const current = read();
+  assert.equal(current.run?.status, 'queued');
+  assert.equal(current.run.position, 1);
+  assert.doesNotMatch(JSON.stringify(current), /12:34:56Z/);
+  const listed = feed.listCards(ctx.root, { env: ctx.env, filter: 'working' }).cards.find(c => c.id === card.id);
+  assert.deepEqual(listed.run, current.run);
+
+  const later = Date.now() + 120_000;
+  t.mock.method(Date, 'now', () => later);
+  const saved = JSON.stringify({ entries: [foreign] });
+  fs.writeFileSync(file, saved);
+  const held = read();
+  assert.equal(held.run, null);
+  assert.equal(held.needs_decision, false);
+  assert.equal(held.can_decide, false);
+  assert.match(feed.decisionNote(held), /workspace/i);
+  assert.doesNotMatch(JSON.stringify(held), /12:34:56Z/);
+  const retry = feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.card.run, null);
+  assert.equal(fs.readFileSync(file, 'utf8'), saved);
+});
