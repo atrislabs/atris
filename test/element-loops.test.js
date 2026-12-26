@@ -1415,3 +1415,20 @@ test('mission worker status follows the matching local process without rewriting
   assert.equal(read().worker_status, undefined);
   assert.equal(fs.readFileSync(path.join(state, 'missions.jsonl'), 'utf8'), journal);
 });
+
+test('older driver files match only one possible mission and never override a full ID', t => {
+  const { write, cli } = fixture(t);
+  const row = { id: 'mission-deadbeef', status: 'running', objective: 'Check requests' };
+  const other = { ...row, id: 'other-deadbeef' };
+  const file = 'mission-driver-deadbeef.json';
+  const statuses = () => JSON.parse(cli('--json')).missions.map(m => m.worker_status);
+  write('missions.jsonl', JSON.stringify(row));
+  write(file, { pid: 2147483647 });
+  assert.deepEqual(statuses(), ['stopped']);
+  write(file, { pid: process.pid });
+  assert.deepEqual(statuses(), ['active']);
+  write('missions.jsonl', [row, other].map(m => JSON.stringify(m)).join('\n'));
+  assert.deepEqual(statuses(), [undefined, undefined]);
+  write(file, { pid: process.pid, mission_id: 'different-deadbeef' });
+  assert.deepEqual(statuses(), [undefined, undefined]);
+});

@@ -176,3 +176,17 @@ test('a recorded exit or a different mission sharing the filename cannot supply 
   assert.equal(health.pid, null);
   assert.equal(health.log_path, LOG_REL);
 });
+
+test('legacy process ownership is ignored when two journal IDs share the short filename', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const journal = path.join('.atris', 'state', 'missions.jsonl');
+  writeFile(root, STATE_REL, JSON.stringify({ pid: process.pid }));
+  const first = { ...mission, status: 'running' };
+  writeFile(root, journal, JSON.stringify(first));
+  assert.equal(missionDriverHealth(mission, root).alive, true);
+  writeFile(root, journal, [first, { ...first, id: 'other-' + SHORT_ID }].map(m => JSON.stringify(m)).join('\n'));
+  assert.equal(missionDriverHealth(mission, root).pid, null);
+  writeFile(root, STATE_REL, JSON.stringify({ pid: process.pid, mission_id: mission.id }));
+  assert.equal(missionDriverHealth(mission, root).alive, true);
+});
