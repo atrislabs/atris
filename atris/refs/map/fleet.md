@@ -4,7 +4,7 @@ The fleet that runs many members at once, the orb and zen. Code refs and search 
 
 The Orb canvas in `lib/gm-phone-page.js` fills up to eight separated dots at once. The real browser test in `test/gm-phone-motion.test.js` counts arcs and fills and checks that overlapping dots use separate fills.
 
-The Orb reads the team count from `statusTable` in `lib/gm-bet.js`. A project without a roster skips the worktree scan for this count. The mission poll still checks for decisions.
+The Orb reads the team count from `statusTable` in `lib/gm-bet.js`. A project without a roster skips the worktree scan for this count. The mission poll still checks for decisions. The fallback question formats integer installs without loading locale data on the first tap. Keep the one-second HTTP check and the exact displayed counts in `test/gm-phone.test.js`.
 
 ## Search shortcuts: Modular commands
 

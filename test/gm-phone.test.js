@@ -453,10 +453,15 @@ test('over http: an empty queue tap gets a question card at once; its answer goe
     // No team exists here. A tap must not wait for a Git worktree scan
     // just to display a team count of zero.
     const scan = t.mock.method(require('../commands/worktree'), 'listWorktrees');
+    const locale = t.mock.method(Number.prototype, 'toLocaleString');
+    const mono = performance.now();
     const started = Date.now();
     const tap = await post({ orb: true });
-    assert.ok(Date.now() - started < 1000);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 1000, `empty Orb tap took ${elapsed} ms (monotonic ${performance.now() - mono} ms)`);
     assert.equal(scan.mock.callCount(), 0);
+    assert.equal(locale.mock.callCount(), 0, 'integer install counts need no locale startup on a tap');
+    locale.mock.restore();
     scan.mock.restore();
     assert.equal(tap.json.team_working, 0);
     assert.equal(tap.status, 200);

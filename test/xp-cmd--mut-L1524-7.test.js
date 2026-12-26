@@ -16,6 +16,8 @@ test('session goal exposes the update timestamp from native goal state', async (
   const exit = process.exit;
   try {
     for (const key of Object.keys(process.env)) delete process.env[key];
+    // Goal history uses the SQLite CLI, which may be installed outside /usr/bin.
+    if (env.PATH) process.env.PATH = env.PATH;
     process.env.HOME = root;
     const dbPath = path.join(root, 'state.sqlite');
     process.env.CODEX_STATE_DB = dbPath;
@@ -54,6 +56,8 @@ test('session goal exposes the update timestamp from native goal state', async (
     process.exit = exit;
     process.chdir(cwd);
     for (const key of Object.keys(process.env)) delete process.env[key];
+    // Goal history uses the SQLite CLI, which may be installed outside /usr/bin.
+    if (env.PATH) process.env.PATH = env.PATH;
     Object.assign(process.env, env);
   }
 });
