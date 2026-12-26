@@ -675,6 +675,14 @@ test('polling keeps a focused reply intact while team work and counts change', a
   poll();
   await tick();
   assert.match(node('loops').innerHTML, /Count stock/);
+  assert.doesNotMatch(node('loops').innerHTML, /Compare 2 tasks/);
+  require('../lib/task-db').addTask(db, { workspaceRoot: root, title: 'Count stock', metadata: { assigned_to: '<writer>' } });
+  snapshot = inspect.stateSnapshot(root, { env });
+  poll();
+  await tick();
+  assert.match(node('loops').innerHTML, /Compare 2 tasks/);
+  assert.match(node('loops').innerHTML, /&lt;writer&gt;/);
+  assert.doesNotMatch(node('loops').innerHTML, /<writer>/);
   assert.ok(node('waiting').textContent > before);
   assert.equal(node('feed').innerHTML, savedCards);
   assert.equal(document.activeElement, reply);

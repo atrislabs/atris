@@ -1432,3 +1432,69 @@ test('older driver files match only one possible mission and never override a fu
   write(file, { pid: process.pid, mission_id: 'different-deadbeef' });
   assert.deepEqual(statuses(), [undefined, undefined]);
 });
+
+test('Element flags matching queued work before review, keeping each owner and task separate', t => {
+  const { add, cli, root, env, db } = fixture(t);
+  const pr = suffix => ({ pull_request: { url: 'https://github.com/example/shop/pull/' + suffix } });
+  const first = add('Count orders', 'scout', pr('42'), 'open');
+  const second = add('COUNT   orders', 'writer');
+  const third = add('Compare the totals', 'closer', pr('0042/files?token=example_secret_123456789'));
+  for (const status of ['done', 'failed']) add('Count orders', 'former', pr('42'), status);
+  const old = add('Count orders', 'former', pr('42'));
+  tasks.archiveTask(db, { id: old, actor: 'former', reason: 'superseded' });
+  const before = tasks.listTasks(db, { workspaceRoot: root });
+  const read = () => JSON.parse(cli('--json'));
+  const view = read();
+  assert.equal(view.reviews.count, 0);
+  assert.deepEqual(view.reviews.repeated_titles, []);
+  assert.deepEqual(view.reviews.shared_pull_requests, []);
+  const matches = view.queue_matches;
+  assert.equal(matches.repeated_titles.length, 1);
+  assert.deepEqual(matches.repeated_titles[0].task_ids.slice().sort(), [first, second].sort());
+  assert.equal(matches.shared_pull_requests.length, 1);
+  assert.deepEqual(matches.shared_pull_requests[0].task_ids.slice().sort(), [first, third].sort());
+  assert.equal(matches.shared_pull_requests[0].number, 42);
+  assert.deepEqual(view.queue_tasks.map(task => task.id).sort(), [first, second, third].sort());
+  assert.equal(view.queue_tasks.find(task => task.id === first).pull_request, 42);
+  assert.equal(view.queue_tasks.find(task => task.id === second).owner, 'writer');
+  assert.deepEqual(stateSnapshot(root, { env }).loops.queue_matches, matches);
+  assert.match(cli(), /2 tasks share a title before review/i);
+  assert.match(cli(), /2 tasks point to PR #42 before review/i);
+  assert.doesNotMatch(JSON.stringify(view), /example_secret|github\.com/);
+  assert.deepEqual(tasks.listTasks(db, { workspaceRoot: root }), before);
+  db.prepare("UPDATE tasks SET status = 'review' WHERE id = ?").run(first);
+  const moved = read();
+  assert.equal(moved.reviews.count, 1);
+  assert.equal(moved.reviews.repeated_titles.length, 1);
+  assert.equal(moved.reviews.shared_pull_requests.length, 1);
+  assert.deepEqual(moved.queue_tasks, []);
+  assert.deepEqual(moved.queue_matches, { repeated_titles: [], shared_pull_requests: [] });
+});
+
+test('matching titles and PR links stay within one business and workspace even after review', t => {
+  const { add, root, env } = fixture(t);
+  const link = { url: 'https://github.com/example/shop/pull/42' };
+  for (const [business_id, workspace_id, status] of [
+    ['a','one','open'], ['b','one','review'], ['a','two','claimed'], ['a',null,'open'], [null,null,'review'],
+  ]) add('Count orders', 'scout', { business_id, workspace_id, pull_request: link }, status);
+  const view = loopSnapshot(root, env);
+  assert.equal(view.reviews.count, 2);
+  for (const group of [view.reviews, view.queue_matches]) {
+    assert.deepEqual(group.repeated_titles, []);
+    assert.deepEqual(group.shared_pull_requests, []);
+  }
+});
+
+test('saved matches use original titles, screen secrets and keep the stale list warning', t => {
+  const { write, cli } = fixture(t);
+  assert.equal(JSON.parse(cli('--json')).queue_matches, null);
+  const title = 'password=example_secret_123456789';
+  write('tasks.projection.json', { tasks: [
+    { id: 'a', title, status: 'open' }, { id: 'b', title, status: 'open' },
+    { id: 'c', title: title + '0', status: 'open' },
+  ] });
+  const view = JSON.parse(cli('--json'));
+  assert.deepEqual(view.queue_matches.repeated_titles, [{ title: 'Private task', task_ids: ['a','b'] }]);
+  assert.match(cli(), /Using a saved task list/);
+  assert.doesNotMatch(JSON.stringify(view) + cli(), /example_secret/);
+});
