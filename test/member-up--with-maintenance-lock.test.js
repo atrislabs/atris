@@ -218,3 +218,14 @@ test('a linked work folder uses the main checkout state and waits on its lock', 
 test.after(() => {
   fs.rmSync(ROOT, { recursive: true, force: true });
 });
+
+const { linuxProc, withExitedWorker } = require('./helpers/exited-worker');
+
+test('maintenance can resume before an exited owner is reaped', linuxProc, async () => {
+  const cwd = makeRepo('exited');
+  await withExitedWorker(pid => {
+    writeLock(cwd, JSON.stringify({ pid, at: NOW }));
+    assert.strictEqual(withMaintenanceLock({ cwd, now: NOW, stateFile: STATE_FILE }, () => 'ran'), 'ran');
+    assert.ok(!fs.existsSync(lockPath(cwd)));
+  });
+});

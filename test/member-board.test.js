@@ -614,32 +614,21 @@ test('progress watcher reports a directory that disappears after startup', (t) =
   assert.ok(errors.some(([context, code]) => context.startsWith('list ') && code === 'ENOENT'));
 });
 
-test('the board, feed queue and thinking indicator stop counting an exited Linux worker before reaping', {
-  skip: process.platform !== 'linux' || !fs.existsSync('/proc/self/stat'),
-}, async () => {
+const { linuxProc, withExitedWorker } = require('./helpers/exited-worker');
+
+test('the board, feed queue and thinking indicator stop counting an exited Linux worker before reaping', linuxProc, async t => {
   const feed = require('../lib/feed-run-state');
   const turns = require('../lib/feed-turns');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-exit-'));
-  const child = spawn('/bin/sh', ['-c', 'exit 0'], { stdio: 'ignore' });
-  const closed = new Promise(resolve => child.once('close', resolve));
-  try {
-    const stat = () => fs.readFileSync(`/proc/${child.pid}/stat`, 'utf8');
-    // Keep this turn synchronous until the assertions finish. The parent
-    // collects the child on the next event loop turn.
-    const pause = new Int32Array(new SharedArrayBuffer(4));
-    const end = Date.now() + 3000;
-    while (!/\) Z /.test(stat()) && Date.now() < end) Atomics.wait(pause, 0, 0, 10);
-    assert.match(stat(), /\) Z /);
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  await withExitedWorker(pid => {
     fs.writeFileSync(path.join(root, 'scout.log'),
-      `${new Date().toISOString()} m-1 started: [pid ${child.pid} engine codex run 0123456789abcdef] Count rolls\n`);
-    turns.noteLive(root, child.pid, 'think', { ATRIS_FEED_TURNS: 'caller' });
+      `${new Date().toISOString()} m-1 started: [pid ${pid} engine codex run 0123456789abcdef] Count rolls\n`);
+    turns.noteLive(root, pid, 'think', { ATRIS_FEED_TURNS: 'caller' });
     assert.equal(readBoard({ dir: root, all: true })[0].state, 'stopped');
-    assert.equal(feed.pidAlive(child.pid), false);
+    assert.equal(feed.pidAlive(pid), false);
     assert.equal(turns.thinking(root), false);
     assert.equal(isAlive(process.pid), true);
     assert.equal(feed.pidAlive(process.pid), true);
-  } finally {
-    await closed;
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
