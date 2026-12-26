@@ -190,3 +190,55 @@ test('missing step evidence retires a saved pass and the optional Node setup may
   assert.equal(await x.run(), 2);
   assert.equal(latest(x.root)[0].verdict, 'unknown');
 });
+
+test('Element explains a green manual run outside master without echoing branch text', async t => {
+  const x = fixture(t);
+  x.runs[0].head_branch = 'other/private-notes';
+  assert.equal(await x.run(), 1);
+  const [saved] = latest(x.root);
+  assert.equal(saved.value, 0);
+  assert.equal(saved.detail, 'Run #80 passed. Manual runs count only on master.');
+  const { loopLines, loopSnapshot } = require('../lib/element-loops');
+  const text = loopLines(loopSnapshot(x.root)).join('\n');
+  assert.ok(text.includes(saved.detail));
+  assert.doesNotMatch(text, /private-notes/);
+  assert.equal(await x.run(false), 1);
+  assert.match(x.lines.join(' '), /Manual runs count only on master/);
+});
+
+test('the card names the first interrupted run and keeps pending and expired states distinct', async t => {
+  const x = fixture(t);
+  x.runs[3].run_attempt = 2;
+  x.runs[4].conclusion = 'failure';
+  assert.equal(await x.run(), 1);
+  const [saved] = latest(x.root);
+  assert.equal(saved.detail, 'Stopped at run #77 because it was retried.');
+  assert.equal(latest(x.root, Date.parse(saved.expires_at))[0].detail, undefined);
+  start(x);
+  assert.equal(await x.run(), 2);
+  assert.equal(latest(x.root)[0].detail, undefined);
+});
+
+test('Element separates a short history from a failed run and a complete streak', async t => {
+  const x = fixture(t);
+  assert.equal(await x.run(), 0);
+  assert.equal(latest(x.root)[0].detail, undefined);
+  x.runs.length = 3;
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Fewer than 20 runs are available.');
+  x.runs[2].conclusion = 'failure';
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Stopped at run #78 because it did not pass.');
+});
+
+test('a retry or failure on another branch takes priority over the manual run explanation', async t => {
+  const x = fixture(t);
+  x.runs[0].head_branch = 'feature';
+  x.runs[0].conclusion = 'failure';
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Stopped at run #80 because it did not pass.');
+  x.runs[0].conclusion = 'success';
+  x.runs[0].run_attempt = 2;
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Stopped at run #80 because it was retried.');
+});
