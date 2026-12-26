@@ -127,7 +127,16 @@ async function withPage(fn) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const timeout =(p, ms) => Promise.race([p, sleep(ms).then(() => undefined)])
+const timeout = (p, ms) => new Promise((ok, fail) => {
+  const timer = setTimeout(() => ok(undefined), ms)
+  p.then((value) => {
+    clearTimeout(timer)
+    ok(value)
+  }, (error) => {
+    clearTimeout(timer)
+    fail(error)
+  })
+})
 
 async function go(send, events, url) {
   const loaded = events('Page.loadEventFired').then(() => true)
