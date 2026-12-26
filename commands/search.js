@@ -11,6 +11,9 @@ const MEMORY_LAYERS = [
   { key: 'logs', dir: path.join('atris', 'logs') },
 ];
 
+// Folders under atris/ that have their own layer, or hold how-to text for agents.
+const NOT_DOCS = new Set(['features', 'team', 'wiki', 'logs', 'skills']);
+
 const SOURCE_DIRS = ['bin', 'commands', 'lib', 'utils', 'scripts'];
 const SOURCE_EXTS = new Set(['.js', '.mjs', '.cjs', '.ts', '.sh', '.md']);
 
@@ -23,7 +26,10 @@ const STOPWORDS = new Set(`a about after all an and any are as at be before but 
 // file must cover before it is worth showing.
 const WEIGHT = { path: 6, map: 3, head: 3, body: 0.5 };
 const RELEVANT = { source: 0.38, notes: 0.62, map: 0.62 };
-const SOURCE_SHOWN = 3;
+const SOURCE_SHOWN = 5;
+// How much it counts that the words sit close together, and how close, in characters.
+const TOGETHER = 0.1;
+const NEARBY = 400;
 const HEAD_CHARS = 1200;
 
 function showSearchHelp() {
@@ -83,19 +89,21 @@ function stem(word) {
 const ENDING = /^(?:.?(?:e|y|s|es|ies|ied|ed|er|ers|ing|ings|ation|ations|or|ors))?$/;
 
 // Counts a word at the start of a word or of a camelCase part, with any simple ending.
-function countWord(text, lower, word) {
+// Fills places, when given, with where each one is.
+function countWord(text, lower, word, places) {
   let count = 0;
   for (let at = lower.indexOf(word); at >= 0; at = lower.indexOf(word, at + word.length)) {
     if (/[a-z]/i.test(text[at - 1] || '') && !(/[A-Z]/.test(text[at]) && /[a-z]/.test(text[at - 1]))) continue;
     const rest = text.slice(at + word.length, at + word.length + 12).match(/^[a-z]*/)[0];
-    if (ENDING.test(rest)) count += 1;
+    if (!ENDING.test(rest)) continue;
+    count += 1;
+    if (places) places.push(at);
   }
   return count;
 }
 
-const countWords = (text, words) => {
-  const lower = text.toLowerCase();
-  return words.map(word => countWord(text, lower, word));
+const countWords = (text, words, places = [], lower = text.toLowerCase()) => {
+  return words.map((word, i) => countWord(text, lower, word, places[i]));
 };
 
 function hasTerm(value, terms) {
@@ -132,6 +140,21 @@ function listMarkdownFiles(rootDir) {
   return files;
 }
 
+// A script with no extension, such as a git hook, says so in its first two characters.
+function isScript(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const start = Buffer.alloc(2);
+    fs.readSync(fd, start, 0, 2, 0);
+    return start.toString() === '#!';
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
 function listSourceFiles(root, dirs = SOURCE_DIRS) {
   const files = [];
 
@@ -152,7 +175,8 @@ function listSourceFiles(root, dirs = SOURCE_DIRS) {
           return;
         }
         if (!entry.isFile()) return;
-        if (SOURCE_EXTS.has(path.extname(entry.name).toLowerCase())) files.push(fullPath);
+        const ext = path.extname(entry.name).toLowerCase();
+        if (ext ? SOURCE_EXTS.has(ext) : isScript(fullPath)) files.push(fullPath);
       });
   }
 
@@ -209,15 +233,17 @@ function scanFiles(root, key, dirLabel, files, terms, words) {
     const fileRecency = recencyMs(relativePath, stat);
     const pathMatched = hasTerm(relativePath, terms);
     const fileLineHits = [];
-    const body = countWords(content, words);
+    const lower = content.toLowerCase();
+    const places = words.map(() => []);
+    const body = countWords(content, words, places, lower);
     const named = countWords(relativePath, words);
     if (body.some(Boolean) || named.some(Boolean)) {
       const top = /\.md$/i.test(relativePath) ? (content.match(/^(?:#|name:|description:).*$/gm) || []).join('\n') : content.slice(0, HEAD_CHARS);
-      result.ranked.push({ file: relativePath, recencyMs: fileRecency, length: content.length, body, path: named, head: countWords(top, words), lines: fileLineHits });
+      result.ranked.push({ file: relativePath, recencyMs: fileRecency, length: content.length, body, places, path: named, head: countWords(top, words), lines: fileLineHits });
     }
     result.total += 1;
 
-    if (pathMatched || hasTerm(content, terms)) content.split(/\r?\n/).forEach((line, index) => {
+    if (terms.some(term => lower.includes(term))) content.split(/\r?\n/).forEach((line, index) => {
       if (!hasTerm(line, terms)) return;
       const hit = {
         layer: key,
@@ -260,6 +286,19 @@ function scanMap(root, terms, words) {
   return scanFiles(root, 'map', 'atris/MAP.md', files, terms, words);
 }
 
+// Everything else written under atris/, such as policies.
+function scanDocs(root, terms, words) {
+  const base = path.join(root, 'atris');
+  const maps = new Set(existingMapDocs(root));
+  let dirs = [];
+  try {
+    dirs = fs.readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory() && !NOT_DOCS.has(e.name));
+  } catch { /* no atris folder */ }
+  const files = dirs.flatMap(e => listMarkdownFiles(path.join(base, e.name)))
+    .filter(file => !maps.has(toRelative(root, file)));
+  return scanFiles(root, 'docs', 'atris', files, terms, words);
+}
+
 function scanSource(root, terms, words) {
   const files = listSourceFiles(root);
   if (!files.length) return emptyLayerResult('source', 'bin,commands,lib,utils,scripts');
@@ -293,6 +332,24 @@ function rankLayers(layers, words) {
   const whole = rare.reduce((a, b) => a + b, 0) || 1;
   const cover = (strength) => rare.reduce((sum, r, i) => sum + r * strength(i), 0) / whole;
 
+  // The most of the question that any one short stretch of a file covers.
+  const nearby = (places) => {
+    const found = places.flatMap((list, i) => list.map(at => [at, i])).sort((a, b) => a[0] - b[0]);
+    const seen = words.map(() => 0);
+    let first = 0;
+    let sum = 0;
+    let best = 0;
+    for (const [at, i] of found) {
+      if (seen[i]++ === 0) sum += rare[i];
+      for (; at - found[first][0] > NEARBY; first += 1) {
+        const gone = found[first][1];
+        if (--seen[gone] === 0) sum -= rare[gone];
+      }
+      best = Math.max(best, sum);
+    }
+    return best / whole;
+  };
+
   // A map row covers what it says, and lends its words to the files it names.
   const rows = [];
   const lent = new Map();
@@ -315,7 +372,7 @@ function rankLayers(layers, words) {
         const n = WEIGHT.path * Math.min(1, f.path[i]) + WEIGHT.map * (map[i] || 0)
           + WEIGHT.head * Math.min(2, f.head[i]) + WEIGHT.body * f.body[i] / long;
         return n / (n + 3);
-      });
+      }) * (1 - TOGETHER) + nearby(f.places) * TOGETHER;
     }
     layer.ranked.sort((a, b) => b.score - a.score || compareByRecency(a, b));
   }
@@ -338,6 +395,7 @@ function collectSearchResults(root, query, options = {}) {
   }
   if (!options.memoryOnly) {
     layers.map = scanMap(root, terms, words);
+    layers.docs = scanDocs(root, terms, words);
     layers.source = scanSource(root, terms, words);
   }
   rankLayers(layers, words);
@@ -376,7 +434,7 @@ function selectedOwner(root, results) {
 }
 
 function selectedWiki(results) {
-  const hit = relevant(results, 'wiki')[0];
+  const hit = relevant(results, 'wiki')[0] || relevant(results, 'docs')[0];
   return hit ? hit.file : 'gap - not indexed yet';
 }
 
@@ -475,7 +533,7 @@ function rawHits(results) {
 function renderRawSearch(results) {
   const scope = results.memoryOnly
     ? 'atris/features, atris/team, atris/wiki, atris/logs'
-    : 'source, atris/MAP.md, atris/features, atris/team, atris/wiki, atris/logs';
+    : 'source, atris/MAP.md, atris/features, atris/team, atris/wiki, atris/logs, other atris docs';
   const hits = rawHits(results);
   const lines = [
     `Searching for "${results.query}" in ${scope}...`,
