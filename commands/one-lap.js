@@ -360,28 +360,16 @@ function passingReadyProof(candidate, { taskId, wishId, missionId, verifier }) {
     && (!missionId || context.mission_id === missionId);
 }
 
-function findDispatchReceipt(root, taskId, proof = null) {
-  const dir = path.join(root, 'atris', 'runs');
-  let files = [];
-  try {
-    files = fs.readdirSync(dir).filter((name) => /^dispatch-.+\.json$/.test(name)).sort().reverse();
-  } catch {
-    return null;
-  }
-  for (const name of files) {
-    try {
-      const receipt = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
-      if (Array.isArray(receipt.tasks) && receipt.tasks.includes(taskId)) {
-        const candidate = {
-          path: path.join('atris', 'runs', name),
-          receipt,
-          ready: Array.isArray(receipt.ready) ? receipt.ready.find((row) => row.task === taskId) || null : null,
-        };
-        if (!proof || passingReadyProof(candidate, { ...proof, taskId })) return candidate;
-      }
-    } catch {}
-  }
-  return null;
+function findDispatchReceipt(root, taskId, { mission, wishId, verifier }) {
+  if (mission?.review_task_id !== taskId) return null;
+  const { isolatedReviewGate } = require('../lib/receipt-evidence');
+  // Consume the exact bytes checked against the mission's saved digest.
+  const gate = isolatedReviewGate(mission, root, { includeReceipt: true });
+  if (!gate.ok || path.dirname(gate.receipt_path) !== path.join('atris', 'runs')
+      || !/^dispatch-.*\.json$/.test(path.basename(gate.receipt_path))) return null;
+  const ready = gate.receipt.ready.find(row => row?.task === taskId);
+  const candidate = { path: gate.receipt_path, receipt: gate.receipt, ready };
+  return passingReadyProof(candidate, { taskId, wishId, missionId: mission.id, verifier }) ? candidate : null;
 }
 
 function resultBase({ status, ask, wish, mission, task, engine, validator, verifier }) {
@@ -501,7 +489,7 @@ async function runOneLap(ask, options = {}) {
     const verifier = missionVerifier(mission);
     const prior = verifier ? findDispatchReceipt(root, task.display_id, {
       wishId: wish.id,
-      missionId: mission && mission.id,
+      mission,
       verifier,
     }) : null;
     if (!prior) {

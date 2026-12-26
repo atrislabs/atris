@@ -61,6 +61,8 @@ Every member job ends with its own check, a command that must pass. Then a secon
 
 For a one-lap review, the receipt must name the engine that built the change and a different registered engine that reviewed it. The reviewer must leave the work unchanged. A rejection, a failed reviewer process or conflicting records invalidate the signoff.
 
+Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
+
 Work lands on its own only after you switch self-landing on, once. From then on Atris pushes the branch, opens a pull request, and turns on GitHub auto-merge, so GitHub merges it when the branch is up to date and CI passes.
 
 ```bash

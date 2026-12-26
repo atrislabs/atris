@@ -49,13 +49,16 @@ test('the real built diff refuses destructive added lines in an ordinary file', 
     runLap: async (_text, options) => options.onResult({
       status: 'done',
       task_id: 'T-7',
+      engine: 'claude',
       worktree: root,
       result: {
+        passed: true,
         validator_result: {
           passed: true,
           independent: true,
-          engine: 'reviewer',
-          executor_engine: 'builder',
+          engine: 'codex',
+          executor_engine: 'claude',
+          worktree_unchanged: true,
         },
       },
     }),

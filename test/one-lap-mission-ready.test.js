@@ -182,3 +182,55 @@ test('isolated review checks the actual builder and rejects conflicting validato
     assert.equal(receiptVerifierPassed(receipt), false, String(edit));
   }
 }));
+
+test('resuming a reviewed lap needs its original receipt and cannot skip a later failure', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-review-resume-'));
+  const previous = process.cwd();
+  t.after(() => { process.chdir(previous); fs.rmSync(root, { recursive: true, force: true }); });
+  process.chdir(root);
+  fs.mkdirSync('atris/runs', { recursive: true });
+  const task = { display_id: 'CLI-TEST', title: 'Count loaves', status: 'review' };
+  const { mission } = startMission([task.title, '--owner', 'mission-lead', '--runner', 'manual',
+    '--verify', 'node --test', '--json'], { silent: true });
+  const wish = { id: 'wish-count', text: task.title, status: 'delegated', task_id: task.display_id, mission_id: mission.id };
+  fs.writeFileSync('.atris/state/wishes.jsonl', JSON.stringify(wish) + '\n');
+  const receipt = validReceipt(mission.id);
+  receipt.context.wish_id = wish.id;
+  const file = 'atris/runs/dispatch-2026-12-24.json';
+  const later = 'atris/runs/dispatch-2026-12-25.json';
+  const save = (name, value) => fs.writeFileSync(name, JSON.stringify(value));
+  const resume = async expected => {
+    let result;
+    const code = await require('../commands/one-lap').runOneLap(task.title, {
+      root, quiet: true, onResult: value => { result = value; },
+      ownCli(args) {
+        assert.deepEqual(args, ['task', 'show', task.display_id, '--json']);
+        return { status: 0, stdout: JSON.stringify(task), stderr: '' };
+      },
+      progress() { assert.fail('resume must not start a new build'); },
+    });
+    assert.equal(result.resumed, true);
+    assert.equal(result.status, expected);
+    assert.equal(code, expected === 'done' ? 0 : 1);
+    if (expected === 'done') assert.equal(result.receipt, file);
+  };
+  save(file, receipt);
+  await resume('stuck');
+  const saved = markMissionReviewReady(mission.id, { verifier: 'node --test', receiptPath: file, taskId: task.display_id }, root);
+  const gate = () => require('../lib/receipt-evidence').isolatedReviewGate(saved, root);
+  await resume('done');
+  save(file, { ...receipt, note: 'replacement' });
+  await resume('stuck');
+  fs.unlinkSync(file);
+  save(later, receipt);
+  await resume('stuck');
+  fs.renameSync(later, file);
+  await resume('done');
+  save(later, { ...receipt, result: { ...receipt.result, passed: false } });
+  await resume('stuck');
+  assert.equal(gate().ok, false);
+  save(later, { ...receipt, tasks: ['OTHER'] });
+  assert.equal(gate().ok, true);
+  assert.equal('receipt' in gate(), false);
+  await resume('done');
+});
