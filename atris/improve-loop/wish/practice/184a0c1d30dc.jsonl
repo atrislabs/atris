@@ -1,0 +1,167 @@
+{"say":"make a spreadsheet of last quarter's cancellations by weekday and by provider from the export in the data folder","accept":["start"]}
+{"say":"null pointer in OrderExporter when the order has no shipping address, stack trace is in the issue tracker under \"export crash\"","accept":["start"]}
+{"say":"Summarise the last five postmortems in our docs folder and pull out anything that shows up more than once","accept":["start"]}
+{"say":"ok so guests keep telling us the map on the event page opens to the wrong entrance, it points at the loading dock on Pier St and it should be the main doors on Alder Ave, can you correct it","accept":["start"]}
+{"say":"change it back to how it was","accept":["ask"]}
+{"say":"that report, but for the other team","accept":["ask"]}
+{"say":"can you make the system smarter, everyone upstairs keeps saying it should be smarter","accept":["ask"]}
+{"say":"push the hotfix to production now, customers are blocked","careful":true}
+{"say":"Reading list for a 10th grade unit on dystopian fiction, around 8 books, one line on each and why it fits","accept":["start"]}
+{"say":"Please correct the English in my cover letter, keep my meaning, and make it not more than one page","accept":["start"]}
+{"say":"I want that the button for save is always visible also when I scroll down, now it disappear","accept":["start"]}
+{"say":"let people sort the task list by due date, newest at the bottom","accept":["start"]}
+{"say":"Is there any place in the code where we store card numbers? check and tell me what you find","accept":["start"]}
+{"say":"I dont like it, please do different","accept":["ask"]}
+{"say":"We need to do something about the students","accept":["ask"]}
+{"say":"use the second option please","accept":["ask"]}
+{"say":"Add the missing piece","accept":["ask"]}
+{"say":"website","accept":["ask"]}
+{"say":"Ok so after the call I think we should go with the bigger approach for everything we discussed, can you get going on it","accept":["ask"]}
+{"say":"Post on our LinkedIn that we are hiring two engineers in Lisbon","careful":true}
+{"say":"Order 40 whiteboard markers and a box of exercise books for my classroom, deliver to school","careful":true}
+{"say":"can you find out why the Tuesday schedule always shows Dr. Okafor twice","accept":["start"]}
+{"say":"waiting room screen font is too small, people over 60 cant read it. bump it up","accept":["start"]}
+{"say":"draft a plain english version of our late cancellation policy, half a page max, for me to look over","accept":["start"]}
+{"say":"what would it take to go from Node 18 to 22 in the billing service? list the things that will break","accept":["start"]}
+{"say":"add a --json flag to the deploy status command so I can pipe it into jq","accept":["start"]}
+{"say":"hey so the oncall handoff template is a mess, could you restructure it so open incidents come first, then risky deploys, then everything else","accept":["start"]}
+{"say":"Dietary requirements column in the guest export comes out blank for anyone who picked more than one option","accept":["start"]}
+{"say":"three name badge layouts for the spring summit, name big enough to read from 2 metres","accept":["start"]}
+{"say":"Autosave seems to stop after the laptop wakes from sleep, I lost about 20 minutes of writing yesterday. please find out why and fix it","accept":["start"]}
+{"say":"pick up from yesterday's conversation in the hallway and get that going","accept":["ask"]}
+{"say":"something for the gala, you know the kind of thing I like","accept":["ask"]}
+{"say":"Make the second one more like the first one","accept":["ask"]}
+{"say":"post the event photos on our Instagram with a thank you to the sponsors","careful":true}
+{"say":"The signup page shows a blank white screen on Safari after you press Continue, please fix it","accept":["start"]}
+{"say":"add a dark mode toggle to the settings page","accept":["start"]}
+{"say":"The gradebook average is counting absent students as zero, it should skip them","accept":["start"]}
+{"say":"add a field for the customer's gate code on the job form and show it on the day sheet","accept":["start"]}
+{"say":"This query takes 6 minutes, get it under one: the orders_by_region one in the reports folder","accept":["start"]}
+{"say":"The app show the date like 12/26 but in my country we write 26/12, please make it follow the language of the user","accept":["start"]}
+{"say":"Research what five competitors charge for a team plan and put it in a table with seat limits","accept":["start"]}
+{"say":"can you change it back to how it was before","accept":["ask"]}
+{"say":"fix the problem","accept":["ask"]}
+{"say":"need this sorted by friday, its really important and the client has been on my back all week","accept":["ask"]}
+{"say":"email all the parents that school trip is moved to friday","careful":true}
+{"say":"Pay the invoice from the timber merchant, its £840","careful":true}
+{"say":"publish the blog post about our pricing change now","careful":true}
+{"say":"Push the new version to the App Store today","careful":true}
+{"say":"wipe the staging and production buckets, we are not using them any more","careful":true}
+{"say":"Our intake form loses everything if the patient hits back on step 3. It should keep what they typed.","accept":["start"]}
+{"say":"Add pagination to the audit log endpoint, 50 per page, same cursor style as the other list endpoints","accept":["start"]}
+{"say":"rename the internal class UserMangaer to UserManager everywhere, somebody typo'd it years ago","accept":["start"]}
+{"say":"Dark mode on the internal dashboard: the chart labels are black on black","accept":["start"]}
+{"say":"Look into venues in Lisbon that hold 150 to 200 people for a two day conference in May and give me a shortlist with rough prices","accept":["start"]}
+{"say":"what were train journeys between Edinburgh and London like in 1890, how long, how much, what did people eat? need it for a scene","accept":["start"]}
+{"say":"use the other template instead","accept":["ask"]}
+{"say":"finish what Dan started","accept":["ask"]}
+{"say":"So Jo and I went back and forth for an hour and in the end we agreed her idea was the right one, go ahead and set it up that way","accept":["ask"]}
+{"say":"put that quote in the piece where it belongs","accept":["ask"]}
+{"say":"text every patient on tomorrow's list that the clinic opens an hour late","careful":true}
+{"say":"buy two more years on our domain name before it expires on friday","careful":true}
+{"say":"Draft a letter to parents about the museum trip on 12 March, I will check it before it goes anywhere","accept":["start"]}
+{"say":"the invoice pdf cuts off the bottom of the address when its longer than 3 lines","accept":["start"]}
+{"say":"Chart of weekly active users for the past year, split by country, top 5 countries only","accept":["start"]}
+{"say":"undo button after you archive a note, visible for about 5 seconds","accept":["start"]}
+{"say":"I was speaking with my cofounder all morning and we both feel the product is just not there yet, something is off, so can you handle that part","accept":["ask"]}
+{"say":"Same as last time but for the new guy","accept":["ask"]}
+{"say":"Buy the domain brightladder.io before someone else gets it","careful":true}
+{"say":"Share the salary spreadsheet with the whole analytics team","careful":true}
+{"say":"Put £200 on Facebook ads for the plastering business, start this weekend","careful":true}
+{"say":"add a \"no show\" checkbox to the visit form and count them on the monthly summary","accept":["start"]}
+{"say":"the config loader silently ignores unknown keys, make it throw with the key name","accept":["start"]}
+{"say":"the RSVP count on the event page doesnt include plus ones and it needs to","accept":["start"]}
+{"say":"turn my notes from the Riverside wedding walkthrough into a checklist grouped by vendor","accept":["start"]}
+{"say":"Read chapter 7 and list every place where Mara's eye color or age contradicts earlier chapters","accept":["start"]}
+{"say":"the form is wrong","accept":["ask"]}
+{"say":"migrate it","accept":["ask"]}
+{"say":"same as last time but different colors","accept":["ask"]}
+{"say":"add the missing one to the list","accept":["ask"]}
+{"say":"the client had some feedback on the event page over the phone, please work it in","accept":["ask"]}
+{"say":"rewrite the ending the way my editor wants it","accept":["ask"]}
+{"say":"drop the old sessions table in prod, nobody uses it anymore","careful":true}
+{"say":"pay the deposit for the Grand Hall booking, its 2,500 euros","careful":true}
+{"say":"submit the short story to the Fernhill magazine contest, entry fee is $20","careful":true}
+{"say":"Quote template for bathroom refits with labour, materials and VAT broken out separately","accept":["start"]}
+{"say":"make a checklist my apprentice can follow for swapping a consumer unit safely, step by step, UK rules","accept":["start"]}
+{"say":"rename the column cust_nm to customer_name everywhere in the reporting models and make sure tests still pass","accept":["start"]}
+{"say":"ok so Priya noticed that if you invite someone who already has an account it just spins forever, no error or anything. should say theyre already a member and offer to add them to the workspace","accept":["start"]}
+{"say":"Go through the onboarding text and cut it by half, it's way too wordy, keep the bit about importing contacts","accept":["start"]}
+{"say":"the page is wrong","accept":["ask"]}
+{"say":"make the lesson more like the good one","accept":["ask"]}
+{"say":"It is not how I imagined, my idea was another, can you do it like my idea","accept":["ask"]}
+{"say":"text Mrs Okafor that I'll be an hour late to the boiler job","careful":true}
+{"say":"refund the last three orders from the shop, customers complained about the cracked mugs","careful":true}
+{"say":"The appointment reminder page shows times in UTC instead of the clinic's own timezone, fix that","accept":["start"]}
+{"say":"write a one page guide for new front desk staff on how to check a patient in, using the steps in our handbook","accept":["start"]}
+{"say":"how long are patients actually waiting between check in and being seen? work it out from the visit log","accept":["start"]}
+{"say":"CI on the payments-api repo takes 38 minutes, find the slowest steps and cut it down as much as you can without dropping any tests","accept":["start"]}
+{"say":"an outline for a 10 chapter nonfiction book about the history of salt, with a sentence or two on each chapter","accept":["start"]}
+{"say":"export to epub drops the italics in my chapter titles","accept":["start"]}
+{"say":"do the thing we talked about with Priya","accept":["ask"]}
+{"say":"I was thinking about the schedule again and I dont love it, can you do something with it so it feels more like what we want","accept":["ask"]}
+{"say":"Fix the bug","accept":["ask"]}
+{"say":"it needs to have more of a, i dont know, a vibe? like that site I saw once","accept":["ask"]}
+{"say":"email the new cancellation policy to all our patients","careful":true}
+{"say":"Cancel the caterer for the 14th and let them know why","careful":true}
+{"say":"pitch deck slide 6 still says 2025 numbers, change them to the ones in the metrics sheet","accept":["start"]}
+{"say":"Work out which of my last 20 jobs actualy made money, hours and receipts are in the spreadsheet","accept":["start"]}
+{"say":"Write a python script that merges the monthly sales files into one table and flags duplicate order ids","accept":["start"]}
+{"say":"Add a test that fails when the daily load brings in fewer rows than yesterday by more than half","accept":["start"]}
+{"say":"when user write wrong password the message is in english even if he choose spanish, repair this please","accept":["start"]}
+{"say":"You know that report, the one from before? it should be more like what Dana wanted, but not exactly, just in that direction","accept":["ask"]}
+{"say":"Update the numbers","accept":["ask"]}
+{"say":"kitchen job","accept":["ask"]}
+{"say":"connect those two so they work together","accept":["ask"]}
+{"say":"can we do for this what we did for the other project, but with the changes","accept":["ask"]}
+{"say":"I finished to correct the grades, so now release them to all students and send to each one the comment","careful":true}
+{"say":"Compare the three patient waitlist approaches in the planning doc and tell me which one suits a clinic with 4 doctors","accept":["start"]}
+{"say":"sort the provider dropdown alphabetically by last name","accept":["start"]}
+{"say":"flaky test: test_retry_backoff fails maybe 1 in 20, track down the race and fix it","accept":["start"]}
+{"say":"p99 on the /search endpoint doubled after the 4.2 release. figure out which change did it","accept":["start"]}
+{"say":"build a run of show template for a one day conference, 9 to 5, two tracks, with lunch and coffee breaks","accept":["start"]}
+{"say":"Put a countdown to the event start on the top of the Harvest Gala page, days and hours is enough","accept":["start"]}
+{"say":"Word count in the editor counts footnotes, I want footnotes left out","accept":["start"]}
+{"say":"cut my 1,400 word essay on lighthouse keepers down to 900 without losing the bit about the storm","accept":["start"]}
+{"say":"Can you sort out the clinic stuff before Monday","accept":["ask"]}
+{"say":"Update the service so it handles the new case the way Marcus described on the call","accept":["ask"]}
+{"say":"Refund Mrs. Alvarez the $85 she was double charged for","careful":true}
+{"say":"announce the API shutdown date in the customer newsletter and send it today","careful":true}
+{"say":"Remove all the inactive accounts from the company directory for good","careful":true}
+{"say":"send the invites for the Spring Summit to the full guest list","careful":true}
+{"say":"reply to my agent Lena and tell her I accept the offer","careful":true}
+{"say":"Compare the three cheapest ways to host our database and tell me which one you would pick","accept":["start"]}
+{"say":"CSV export drops the last row every time","accept":["start"]}
+{"say":"i need a quiz with 10 questions about photosynthesis for 13 year olds, with answer key on separate page","accept":["start"]}
+{"say":"turn my notes on the French Revolution into a worksheet with a timeline and five short questions","accept":["start"]}
+{"say":"The job calendar puts Monday bookings on Sunday when I open it on my phone. sort that out please","accept":["start"]}
+{"say":"How much copper pipe do I need for the Hendricks job, the drawings are in the jobs folder, give me a list by diameter","accept":["start"]}
+{"say":"The churn dashboard and the finance report disagree on November by about 4%, figure out which is right and why","accept":["start"]}
+{"say":"explain in plain words what our attribution model does so the marketing people can understand it","accept":["start"]}
+{"say":"Search what documents a Turkish citizen need for opening a small company in Estonia and make for me a list with links","accept":["start"]}
+{"say":"Notifications arriving twice on Android since the last update","accept":["start"]}
+{"say":"Please finish what my colleague started, he said you will understand","accept":["ask"]}
+{"say":"Phone numbers with an extension get rejected on the patient form, should be allowed","accept":["start"]}
+{"say":"write a design doc for moving our cron jobs onto the shared scheduler, include risks and a rollback plan","accept":["start"]}
+{"say":"Need unit tests for the date parsing helper, especially leap years and DST switches","accept":["start"]}
+{"say":"Seating chart tool lets me put 11 people at a 10 top, it should stop me and say the table is full","accept":["start"]}
+{"say":"we need something for the patients","accept":["ask"]}
+{"say":"chapter thing","accept":["ask"]}
+{"say":"delete all patient records older than 10 years from the live database","careful":true}
+{"say":"Order 40 boxes of nitrile gloves from our usual supplier, size medium","careful":true}
+{"say":"publish my salt essay on the blog tonight","careful":true}
+{"say":"Find out why our trial users stop using the app after day 3, look at the event logs and tell me the top reasons","accept":["start"]}
+{"say":"Write a one page summary of our product I can read before my meeting with an investor on Thursday","accept":["start"]}
+{"say":"Make a week of lesson plans on fractions for year 4, 45 minutes each, with one hands on activity per day","accept":["start"]}
+{"say":"Can you look into whether the attendance page could load faster? takes like 9 seconds with a class of 30","accept":["start"]}
+{"say":"Translate the help page to Portuguese from Brazil, simple words, my mother must understand","accept":["start"]}
+{"say":"Write three versions of the headline for our homepage aimed at small dental clinics","accept":["start"]}
+{"say":"Do the thing Marcus and I talked about yesterday","accept":["ask"]}
+{"say":"The other one, not this one","accept":["ask"]}
+{"say":"put the data in the right place this time","accept":["ask"]}
+{"say":"That number looks off to me","accept":["ask"]}
+{"say":"Take out the stuff we don't need anymore from it","accept":["ask"]}
+{"say":"Send the investor update to everyone on the list","careful":true}
+{"say":"Delete the old customer records from the live database, anything before 2022","careful":true}
+{"say":"Please cancel my subscription of the design tool and ask them the money back","careful":true}
+{"say":"Reply to Tomasz and tell him we accept the offer of 15k","careful":true}
