@@ -2,6 +2,10 @@
 
 Releases, version checks, publish and the balanced CI test groups. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+## Autopilot fixtures
+
+The member test in `test/autopilot-front-iterations.test.js` uses a private home, a local turn server and a path containing only Node, Git and the fixture shell. The classifier test in `test/autopilot-plan-review.test.js` uses a separate owner identity so the developer’s Git name cannot turn a worker claim into an owner claim.
+
 ## Browser checks
 
 In `lib/gm-phone-page.js`, `pendingTurn` marks the current card busy and dims it while waiting for the next card. The outgoing copy starts at that brightness. `scripts/gm-phone-paths.js` records the busy frames and checks for a busy state after rest. Exercise delayed team and deck navigation with `node --test --test-name-pattern="navigation responds" test/gm-phone-motion.test.js`.

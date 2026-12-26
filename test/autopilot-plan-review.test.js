@@ -10,7 +10,6 @@ const {
   parseVerdict,
   runTaskOnce,
   suggestNextTask,
-  shouldSkipAutoHumanGate,
 } = require('../commands/autopilot');
 
 function cleanup(cwd) {
@@ -466,14 +465,25 @@ print("Total broken references: 0")
 });
 
 test('auto human-gate classifier keeps normal agent work runnable', () => {
-  assert.equal(shouldSkipAutoHumanGate({
-    title: 'Confirm customer destination before AEO owner approval',
-    claimed: 'operator at 2026-05-22T07:15:00Z',
-  }), true);
-  assert.equal(shouldSkipAutoHumanGate({
-    title: 'Fix mission selector regression',
-    claimed: 'codex at 2026-05-22T07:15:00Z',
-  }), false);
+  // Use an isolated identity. Codex can also be the configured Git owner.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-gate-'));
+  try {
+    const result = require('node:child_process').execFileSync(process.execPath, ['-e', `
+      const { shouldSkipAutoHumanGate } = require(process.argv[1]);
+      const check = (title, claimed) => shouldSkipAutoHumanGate({ title, claimed });
+      console.log(JSON.stringify([
+        check('Confirm customer destination before AEO owner approval', 'operator at 2026-05-22T07:15:00Z'),
+        check('Fix mission selector regression', 'codex at 2026-05-22T07:15:00Z'),
+        check('Fix mission selector regression', 'fixtureowner at 2026-05-22T07:15:00Z')
+      ]));
+    `, require.resolve('../commands/autopilot')], {
+      cwd: home, env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1',
+        ATRIS_OPERATOR: 'fixtureowner' }, timeout: 10000,
+    });
+    assert.deepEqual(JSON.parse(result), [true, false, true]);
+  } finally {
+    cleanup(home);
+  }
 });
 
 test('staleness planning prompt requires executable verify and rollback fields', () => {

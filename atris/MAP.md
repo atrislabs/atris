@@ -32,7 +32,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 
 | Task | Primary path | Notes |
 |------|--------------|-------|
-| full release check | `commands/release.js`, `bin/atris.js`, `test/release-preflight.test.js` | see [release test load](refs/map/release-and-tests.md#release-test-load) to limit simultaneous browser tests |
+| full release check and isolated autopilot tests | `commands/release.js`, `bin/atris.js`, `test/release-preflight.test.js`, `test/autopilot-front-iterations.test.js`, `test/autopilot-plan-review.test.js` | see [release test load](refs/map/release-and-tests.md#release-test-load) to limit simultaneous browser tests |
 | shared interview questions | `lib/intake-block.js`, `lib/intake-packs.json`, `lib/wish-drill.js`, `lib/wish-delegate.js` (standalone approvals, wish views and fulfillment through `lib/wish-completion.js` and `lib/mission-task-gate.js`, stable wish references across business switches, concurrent dispatch and cloud approvals tied to the business, workspace, agent and lane) | meet, theme create and wish drill. See [ideas and wishes](refs/map/ideas-and-wishes.md). |
 | interview context | `commands/interview.js`, `lib/scratch-root.js` | a nested folder can use its project. A project in the shared temporary directory cannot supply context to its neighbors. |
 | browser checks and Orb transitions | `scripts/gm-phone-trace.js`, `test/gm-phone-hands.test.js`, `test/headless-chrome-flags.test.js` | see [browser checks](refs/map/release-and-tests.md#browser-checks) for a failed launch or a lost connection |
