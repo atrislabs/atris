@@ -200,3 +200,97 @@ test('a cloud approval goes to the selected wish even when another agent asks la
   assert.equal(calls[0].agent_id, 'agent-42');
   assert.equal(require('../lib/wish-store').readWishes(root)[1].status, 'needs_input');
 });
+
+test('answer and grant cannot dispatch or decline the same wish while cloud acceptance is pending', async t => {
+  const { deps, wish, calls } = await cloudAsk(t, 'which ones?');
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const first = wishCommand(['answer', '#1', 'yes'], {
+    ...deps, apiRequestJson: async () => pending,
+  });
+  try {
+    assert.equal(await wishCommand(['grant', '1', 'yes'], deps), 2);
+    assert.equal(await wishCommand(['answer', '#1', 'no'], deps), 2);
+    assert.equal(calls.length, 0);
+    assert.equal(wish().status, 'needs_input');
+  } finally {
+    finish({ ok: true, status: 200, data: { task_id: 'first', status: 'pending', lane: 'pro' } });
+    assert.equal(await first, 0);
+  }
+  assert.equal(wish().task_id, 'first');
+  assert.deepEqual(wish().answers.filter(a => a === 'yes'), ['yes']);
+});
+
+test('a pending cloud answer leaves other wishes free and releases its claim on refusal', async t => {
+  const { deps, wish, calls } = await cloudAsk(t, 'which ones?');
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const first = wishCommand(['grant', '1', 'yes'], {
+    ...deps, apiRequestJson: async () => pending,
+  });
+  try {
+    await wishCommand(['delete all customer records from production', '--cloud', '--agent', 'agent-99'], deps);
+    assert.equal(await wishCommand(['answer', '#2', 'yes'], deps), 0);
+    assert.equal(calls[0].agent_id, 'agent-99');
+    assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  } finally {
+    finish({ ok: false, status: 503, error: 'down' });
+    assert.equal(await first, 1);
+  }
+  assert.equal(wish().status, 'needs_input');
+  assert.equal(await wishCommand(['answer', '#1', 'no'], deps), 0);
+  assert.equal(wish().status, 'closed');
+  assert.equal(calls.length, 1);
+});
+
+test('a sweep leaves an answered wish alone while a grant is writing its receipt', async t => {
+  const root = tempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const store = require('../lib/wish-store');
+  const { grantWish, sweepWishes } = require('../lib/wish-delegate');
+  store.appendWishRecord(root, {
+    id: 'wish-refund', n: 1, ts: new Date().toISOString(), status: 'needs_input',
+    text: 'refund the last three orders from the shop, customers complained about the cracked mugs',
+    questions: [require('../lib/wish-confirm').confirmQuestion('refund the last three orders from the shop')],
+  });
+  let complete;
+  const pending = new Promise(resolve => { complete = resolve; });
+  const response = grantWish(['grant', '1', 'yes'], root, { cloudDispatch: () => pending });
+  try {
+    const snapshot = store.readWishEvents(root);
+    const sweep = sweepWishes(root, { dbPath: path.join(root, 'tasks.db') });
+    assert.equal(sweep.scanned, 1);
+    assert.deepEqual(sweep.results, []);
+    assert.deepEqual(store.readWishEvents(root), snapshot);
+  } finally {
+    complete(1);
+    await response;
+  }
+});
+
+test('a refused cloud grant on a local wish cannot turn into a local dispatch on the next sweep', async t => {
+  const root = tempDir();
+  const cwd = process.cwd();
+  t.after(() => { process.chdir(cwd); fs.rmSync(root, { recursive: true, force: true }); });
+  process.chdir(root);
+  fs.mkdirSync('atris');
+  fs.writeFileSync('atris/atris.md', '# project\n');
+  const store = require('../lib/wish-store');
+  const text = 'refund the last three orders from the shop, customers complained about the cracked mugs';
+  store.appendWishRecord(root, {
+    id: 'wish-local', n: 1, text, ts: new Date().toISOString(), status: 'needs_input',
+    questions: [require('../lib/wish-confirm').confirmQuestion(text)],
+  });
+  let requests = 0;
+  const code = await wishCommand(['grant','1','yes','--cloud','--agent','agent-42'], {
+    loadCredentials: () => ({ token: 'test-token' }), error: () => {},
+    apiRequestJson: async () => { requests++; return { ok: false, status: 503, error: 'offline' }; },
+  });
+  assert.equal(code, 1);
+  assert.equal(requests, 1);
+  const [row] = store.readWishes(root);
+  assert.equal(row.cloud, true);
+  assert.equal(row.agent_id, 'agent-42');
+  assert.equal(row.status, 'needs_input');
+  assert.equal(require('../lib/wish-delegate').sweepWishes(root, { dbPath: path.join(root, 'tasks.db') }).scanned, 0);
+});

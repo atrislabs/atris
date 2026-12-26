@@ -330,6 +330,14 @@ async function runCloudWish(text, root, options, deps = {}) {
 // that row instead of opening a second one.
 async function runCloudWishGrant(wish, text, root, options, deps = {}) {
   try {
+    // A local question may be granted with --cloud. Record that choice
+    // before the request so a timeout cannot send it to a local worker.
+    if (wish.cloud !== true) {
+      appendWishRecord(root, {
+        id: wish.id, ts: stampIso(), status: 'needs_input', cloud: true,
+        lane: options.lane, agent_id: options.agentId || null,
+      });
+    }
     const mission = await enqueueCloudMission({
       text,
       lane: options.lane,
@@ -346,14 +354,14 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
       cloud: true,
       task_id: mission.task_id,
       lane: mission.lane || options.lane,
-      answers: wish.answers || undefined,
+      // The answer event already contains the reply. Do not append it twice.
       parent_id: wish.parent_id || undefined,
       decomposed_part: wish.decomposed_part || undefined,
     };
     appendWishRecord(root, record);
     const log = deps.log || console.log;
     if (options.asJson) {
-      log(JSON.stringify({ ok: true, action: 'cloud_wish_granted', mission, wish: record }, null, 2));
+      log(JSON.stringify({ ok: true, action: 'cloud_wish_granted', mission, wish: { ...record, answers: wish.answers } }, null, 2));
       return 0;
     }
     log('i answered the question and sent the wish to cloud work, and we know it is queued because the cloud accepted it.');
