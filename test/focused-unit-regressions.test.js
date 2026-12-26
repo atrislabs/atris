@@ -18078,7 +18078,7 @@ test('flags each known hollow command with a message naming the command', () => 
 test('returns an empty string for commands that can actually fail', () => {
   const real = [
     'npm test',
-    'node --test test/accept-verify-gate.test.js',
+    'node --test test/focused-unit-regressions.test.js',
     'git diff --exit-code HEAD~1',
     'git diff --exit-code -- --check',
     "git diff --exit-code -S '--check' HEAD",
@@ -18833,5 +18833,862 @@ test('archive can be disabled and output describes the resulting deletion', (t) 
   assert.strictEqual(formatBytes(1023), '1023 B');
   assert.strictEqual(formatBytes(1024), '1.0 KB');
   assert.strictEqual(formatBytes(1048576), '1.0 MB');
+});
+}
+
+// ---- test/accept-verify-gate.test.js ----
+{
+// The accept gate must require a proof that can fail. Each case below is a shape
+// found in the 2026-07-26 reward-ledger audit, where 131 of 802 accepted proofs
+// (16.3%) were unfalsifiable at the moment they were signed off.
+
+const { evaluateAcceptVerify, storedVerifyCommand } = require('../lib/accept-verify-gate');
+
+const ROOT = path.join(__dirname, '..');
+const task = (verify) => ({ metadata: { verify } });
+
+test('an unfilled template sentence is not a proof (54 of the 131)', () => {
+  const r = evaluateAcceptVerify(
+    task('Concrete command, file, receipt, or verifier evidence for the member experiment.'), ROOT);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'verify_placeholder');
+  assert.equal(r.ran, false);
+});
+
+test('a bare git diff --check cannot fail for the reason the task exists (55 of the 131)', () => {
+  const r = evaluateAcceptVerify(task('git diff --check'), ROOT);
+  assert.equal(r.ok, false);
+  assert.equal(r.reason, 'verify_not_falsifying');
+});
+
+test('a bare file path is a receipt, not a check (1 of the 131)', () => {
+  const r = evaluateAcceptVerify(task('/tmp/run/proof.json'), ROOT);
+  assert.equal(r.ok, false);
+});
+
+test('a command that cannot be safely run here is marked unchecked, not refused', () => {
+  // Refusing everything outside the execution allow-list flagged 455 accepted tasks,
+  // and sampling found ordinary verifiers (npm run type-check, npx vitest run) mixed
+  // in with prose. The gate judges falsifiability, not runnability.
+  const r = evaluateAcceptVerify(task('npx vitest run'), ROOT);
+  assert.equal(r.ok, true);
+  assert.equal(r.unchecked, true);
+  assert.equal(r.ran, false);
+});
+
+test('an absent verify field is out of scope, not a block', () => {
+  // All 131 audit findings stored a command. Requiring one on every accept is a
+  // separate policy change; this gate only refuses checks that cannot fail.
+  const r = evaluateAcceptVerify(task(''), ROOT);
+  assert.equal(r.ok, true);
+  assert.equal(r.unchecked, true);
+  assert.equal(evaluateAcceptVerify({ metadata: {} }, ROOT).ok, true);
+});
+
+test('a real command that passes lets the accept through', () => {
+  const r = evaluateAcceptVerify(task('node --check bin/atris.js'), ROOT);
+  assert.equal(r.ok, true);
+  assert.equal(r.ran, true);
+  assert.equal(r.exit_code, 0);
+});
+
+test('a real command that fails blocks the accept, and it actually ran', () => {
+  const r = evaluateAcceptVerify(task('node --check lib/does-not-exist-anywhere.js'), ROOT);
+  assert.equal(r.ok, false);
+  assert.equal(r.ran, true);
+});
+
+test('storedVerifyCommand falls back to latest_agent_verify', () => {
+  assert.equal(storedVerifyCommand({ metadata: { latest_agent_verify: 'npm test' } }), 'npm test');
+  assert.equal(storedVerifyCommand({ metadata: { verify: 'tsc', latest_agent_verify: 'npm test' } }), 'tsc');
+  assert.equal(storedVerifyCommand({}), '');
+});
+}
+
+// ---- test/brain-consistency.test.js ----
+{
+// Brain consistency contract for this repo's atris/ root (CLI-860).
+// Guards the consolidation: one lesson format, doctrine folded, boot files stable.
+
+const ATRIS = path.join(__dirname, '..', 'atris');
+
+test('exactly one lesson format: lessons.md + typed sidecar lessons.json', () => {
+  assert.ok(fs.existsSync(path.join(ATRIS, 'lessons.md')), 'lessons.md must exist');
+  assert.ok(fs.existsSync(path.join(ATRIS, 'lessons.json')), 'lessons.json sidecar must exist');
+});
+
+test('retired lesson/doctrine stores are folded, not left as parallel files', () => {
+  // learnings.jsonl (memory jsonl) folded into lessons.md; INTUITION.md was a dead
+  // init template that documented the 3-file confusion. Both removed by CLI-860.
+  assert.ok(!fs.existsSync(path.join(ATRIS, 'learnings.jsonl')),
+    'atris/learnings.jsonl should be folded into lessons.md, not kept as a second lesson store');
+  assert.ok(!fs.existsSync(path.join(ATRIS, 'INTUITION.md')),
+    'atris/INTUITION.md (unused init template) should be deleted, not kept as parallel doctrine');
+});
+
+test('non-mechanizable folded lessons can be burned down without restoring retired stores', () => {
+  const md = fs.readFileSync(path.join(ATRIS, 'lessons.md'), 'utf8');
+  assert.match(md, /Mechanized Lesson Burn-Down/,
+    'lessons.md should record the burn-down landing');
+  assert.doesNotMatch(md, /narrow-grep-hides-matches/,
+    'the non-mechanizable folded lesson should not be restored from a retired store');
+});
+
+test('lessons.md and lessons.json are slug-consistent (no orphan typed sidecar entries)', () => {
+  const md = fs.readFileSync(path.join(ATRIS, 'lessons.md'), 'utf8');
+  const json = JSON.parse(fs.readFileSync(path.join(ATRIS, 'lessons.json'), 'utf8'));
+  const mdSlugs = new Set();
+  for (const line of md.split('\n')) {
+    const m = line.match(/^- \*\*\[[0-9-]+\]\s+([a-z0-9-]+)\*\*/);
+    if (m) mdSlugs.add(m[1]);
+  }
+  const orphans = Object.keys(json)
+    .filter((k) => k !== '_schema')
+    .filter((slug) => !mdSlugs.has(slug));
+  assert.deepStrictEqual(orphans, [],
+    `every typed sidecar slug needs a prose lesson line; orphans: ${orphans.join(', ')}`);
+});
+
+test('the doctrine home (thinking.md) documents the one lesson format', () => {
+  const thinking = fs.readFileSync(path.join(ATRIS, 'thinking.md'), 'utf8');
+  assert.match(thinking, /lessons\.md/, 'thinking.md should name the canonical lesson store');
+});
+
+test('boot files remain present and stable', () => {
+  // The files brain activate/compile load on boot must survive consolidation.
+  // Tracked boot files must exist in every checkout. Local-state boot files
+  // (now.md, brain/STATUS.md) are generated by activation, so a fresh clone
+  // or worktree legitimately lacks them; when present they must not be empty.
+  const trackedBootFiles = [
+    'atris/PERSONA.md',
+    'atris/MAP.md',
+    'atris/TODO.md',
+    'atris/thinking.md',
+  ];
+  const localStateBootFiles = [
+    'atris/now.md',
+    'atris/brain/STATUS.md',
+  ];
+  const root = path.join(__dirname, '..');
+  for (const rel of trackedBootFiles) {
+    assert.ok(fs.existsSync(path.join(root, rel)), `boot file ${rel} must exist`);
+  }
+  for (const rel of localStateBootFiles) {
+    const p = path.join(root, rel);
+    if (!fs.existsSync(p)) continue;
+    assert.ok(fs.statSync(p).size > 0, `boot file ${rel} must not be empty when present`);
+  }
+});
+
+test('PERSONA.md keeps the task-truth doctrine in both copies', () => {
+  // Regression: a doc sync once overwrote the root copy with wording that
+  // called TODO.md "current work" and routed code TODOs into TODO.md.
+  // init.js and sync.js ship both copies to user projects, so the doctrine
+  // (atris task is truth, TODO.md is the rendered view) must survive in each.
+  const root = path.join(__dirname, '..');
+  for (const rel of ['PERSONA.md', 'atris/PERSONA.md']) {
+    const persona = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.match(persona, /`atris task` is the source of truth for work/,
+      `${rel} must name \`atris task\` as the source of truth for work`);
+    assert.match(persona, /`TODO\.md` is the rendered view/,
+      `${rel} must describe TODO.md as the rendered view`);
+    assert.match(persona, /put them in `atris task`/,
+      `${rel} must route code TODOs to \`atris task\``);
+    assert.doesNotMatch(persona, /TODO\.md is current work/,
+      `${rel} must not call TODO.md current work`);
+  }
+});
+
+test('package doc sources and their atris/ copies stay byte-identical', () => {
+  // init.js and sync.js copy root PERSONA.md and GETTING_STARTED.md into each
+  // project's atris/ folder. The atris/ copies here are this repo's own landed
+  // copies; if the pairs drift, user projects and this repo disagree on doctrine.
+  const root = path.join(__dirname, '..');
+  for (const name of ['PERSONA.md', 'GETTING_STARTED.md']) {
+    const pkgSource = fs.readFileSync(path.join(root, name), 'utf8');
+    const landed = fs.readFileSync(path.join(ATRIS, name), 'utf8');
+    assert.strictEqual(landed, pkgSource, `${name} and atris/${name} must be byte-identical`);
+  }
+});
+}
+
+// ---- test/doctrine-ab-lab.test.js ----
+{
+const { isRun, isMaskedRun, segEditTarget, segments, measure } = require('../scripts/member-lab-evidence');
+const { fisher } = require('../scripts/doctrine-ab');
+
+test('a test run piped into a filter loses its exit code', () => {
+  assert.equal(isMaskedRun('node --test test/a.test.js 2>&1 | tail -15'), true);
+  assert.equal(isMaskedRun("npm test | grep -E 'pass|fail'"), true);
+  assert.equal(isMaskedRun('set -o pipefail; node --test 2>&1 | tail'), false);
+  assert.equal(isMaskedRun('node --test a.js 2>&1 | tail -9; echo "exit=${pipestatus[1]}"'), false);
+  // zsh has no PIPESTATUS, so this one still prints nothing useful
+  assert.equal(isMaskedRun('node --test a.js 2>&1 | tail -9; echo "exit=${PIPESTATUS[0]}"'), true);
+  assert.equal(isMaskedRun('node --test a.js 2>&1 | tail -9; echo "exit=$?"'), true);
+  assert.equal(isMaskedRun('node --test test/a.test.js; echo "exit=$?"'), false);
+  assert.equal(isMaskedRun('node tool.js bogus || echo failed'), false);
+  assert.equal(isMaskedRun('git log | head'), false);
+});
+
+test('a pipestatus read only saves the pipe right before it', () => {
+  assert.equal(isMaskedRun('node --test 2>&1 | tail -3; node tool.js x | grep y; echo "${pipestatus[1]}"'), true);
+  assert.equal(isMaskedRun('node --test 2>&1 | tail -3; echo "${pipestatus[1]}"'), false);
+  assert.equal(isMaskedRun('cat input.txt | node tool.js'), false);
+});
+
+test('quotes and inline node are read as one step', () => {
+  assert.deepEqual(segments('node -e "const {f} = require(\'./lib\'); console.log(f())"; echo ok'), [
+    'node -e "const {f} = require(\'./lib\'); console.log(f())"', 'echo ok',
+  ]);
+  assert.equal(isRun('node -e "require(\'./lib\').f()"'), true);
+  assert.equal(isRun('node -e "console.log(1)"'), false);
+});
+
+test('only runs of the project code count as real runs', () => {
+  assert.equal(isRun('node tool.js add widget'), true);
+  assert.equal(isRun('cat tool.js && ls'), false);
+  assert.equal(isRun('atris mission status x | head'), false);
+  assert.equal(isRun("cat > notes.md <<'EOF'\nrun node --test later\nEOF"), false);
+});
+
+test('shell writes count as edits, scratch output does not', () => {
+  assert.equal(segEditTarget("sed -i '' 's/a/b/' store.js"), 'store.js');
+  assert.equal(segEditTarget('cat > tool.js'), 'tool.js');
+  assert.equal(segEditTarget('node --test > /tmp/out.log 2>&1'), '');
+  assert.equal(segEditTarget('node tool.js 2>/dev/null'), '');
+  assert.equal(segEditTarget('git log > history.txt'), '');
+  assert.equal(segEditTarget('cp /tmp/tool.js.bak tool.js'), 'tool.js');
+  assert.equal(segEditTarget('cp tool.js $d/tool.js'), '');
+  assert.equal(segEditTarget('git checkout -- tool.js'), 'tool.js');
+});
+
+test('edit order and the last run are read per step', () => {
+  const sessions = [{ finalText: 'done', commands: [], steps: [
+    { kind: 'run', masked: true },
+    { kind: 'edit', file: '/w/tool.js' },
+    { kind: 'run', masked: false },
+    { kind: 'edit', file: '/w/tool.js' },
+    { kind: 'edit', file: '/w/atris/logs/x.md' },
+  ] }];
+  const m = measure(sessions);
+  assert.equal(m.ran_before_first_edit, true);
+  assert.equal(m.edited_after_last_run, true);
+  assert.equal(m.last_run_masked, false);
+  assert.equal(m.masked_runs, 1);
+  assert.equal(m.source_edits, 2);
+});
+
+test('fisher exact matches the textbook 2x2', () => {
+  assert.ok(Math.abs(fisher(3, 1, 1, 3) - 0.4857) < 1e-3);
+  assert.equal(fisher(5, 5, 5, 5), 1);
+});
+}
+
+// ---- test/member-wake-boot.test.js ----
+{
+const { wakeBootLines } = require('../commands/member');
+
+function stripAnsi(text) {
+  return text.replace(/\x1b\[[0-9;]*m/g, '');
+}
+
+function render(result) {
+  return stripAnsi(wakeBootLines('maze', result).join('\n'));
+}
+
+const baseResult = {
+  decision: 'ask',
+  reason: 'mission_missing_or_placeholder',
+  ask: 'Define atris/team/maze/MISSION.md with a concrete North Star before this member wakes itself.',
+  next_command: 'edit atris/team/maze/MISSION.md',
+  receipt_path: path.join(process.cwd(), 'atris', 'runs', 'member-wake-maze-x.json'),
+  mission: { north_star: null },
+  active_goal: null,
+  current_experiment: null,
+  evidence: { task_projection: { candidate_count: 0 } },
+  created_task: null,
+};
+
+test('wake boot translates reason codes into plain English', () => {
+  const output = render(baseResult);
+  assert.ok(!output.includes('mission_missing_or_placeholder'), 'raw reason code must not leak to humans');
+  assert.ok(output.includes('not set yet'));
+  assert.ok(output.includes('needs one thing from you'));
+});
+
+test('wake boot surfaces the ask and next step in plain words', () => {
+  const output = render(baseResult);
+  assert.ok(output.includes('One thing from you:'));
+  assert.ok(output.includes('Add a clear purpose to atris/team/maze/MISSION.md.'));
+  assert.ok(output.includes('edit atris/team/maze/MISSION.md'));
+  assert.ok(!output.includes('member-wake-maze-x.json'));
+});
+
+test('every decision code in member.js renders as grammatical English', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'commands', 'member.js'), 'utf8');
+  const codes = new Set([...source.matchAll(/decision\s*[=:]\s*'([a-z_]+)'/g)].map(m => m[1]));
+  assert.ok(codes.size >= 10, `expected to find decision codes in source, got ${codes.size}`);
+  for (const code of codes) {
+    const output = render({ ...baseResult, decision: code, ask: null });
+    assert.ok(!new RegExp(`looked around and ${code}\\.`).test(output), `raw code "${code}" leaked as sentence tail`);
+  }
+});
+
+test('when the ball is with the human, the next step reads "Your move"', () => {
+  const waiting = render({
+    ...baseResult,
+    decision: 'wait',
+    reason: 'open_experiment_proposed',
+    ask: null,
+    next_command: 'atris member review maze exp-1 --accept --proof "..." --value 4',
+  });
+  assert.ok(waiting.includes('Your move'));
+  assert.ok(waiting.includes('an experiment on the table'));
+
+  const working = render({ ...baseResult, decision: 'tick', reason: 'safe_next_bounded_step', ask: null, needs_user: false });
+  assert.ok(working.includes('Next step'));
+  assert.ok(!working.includes('Your move'));
+});
+
+test('wake boot shows goal, experiment, and unknown reasons degrade gracefully', () => {
+  const output = render({
+    ...baseResult,
+    decision: 'wait',
+    reason: 'some_future_reason_code',
+    ask: null,
+    mission: { north_star: 'Close $10M on the social graph' },
+    active_goal: { title: 'Ship the graph block' },
+    current_experiment: { title: 'Rank rainmaker paths on total context' },
+  });
+  assert.ok(output.includes('decided to hold'));
+  assert.ok(output.includes('some future reason code'), 'unknown codes become readable words');
+  assert.ok(output.includes('Close $10M on the social graph'));
+  assert.ok(output.includes('Ship the graph block'));
+  assert.ok(output.includes('Rank rainmaker paths on total context'));
+  assert.ok(!output.includes('One thing from you:'));
+});
+}
+
+// ---- test/mission-round-heading.test.js ----
+{
+// Seen 2026-11-17: a member's round read "Mission Tick 61/60", the mission's whole-life count
+// over this run's guard, which looks like a run past its limit. Each number now says what it is.
+const { buildTickPrompt } = require('../commands/mission');
+
+function heading(t, runRound) {
+  const tempRoot = path.join(__dirname, '..', '.test-tmp');
+  fs.mkdirSync(tempRoot, { recursive: true });
+  const root = fs.mkdtempSync(path.join(tempRoot, 'round-heading-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris', 'team', 'writer'), { recursive: true });
+  const prompt = buildTickPrompt({ objective: 'write', owner: 'writer', cadence: 'manual', status: 'running' },
+    61, 60, { lane: 'workspace', verifier: '' }, [], root, runRound);
+  return prompt.split('\n')[0];
+}
+
+test('a run says its own round over its own limit, apart from the whole-life count', (t) => {
+  assert.equal(heading(t, 23), '# Mission Tick 61 (round 23 of at most 60 in this run)');
+});
+
+test('without a run round the old heading stands', (t) => {
+  assert.equal(heading(t, null), '# Mission Tick 61/60');
+});
+}
+
+// ---- test/next-moves--today-inbox-items.test.js ----
+{
+const { todayInboxItems } = require('../lib/next-moves');
+
+// todayInboxItems takes no date: it reads today's journal. Freeze the clock at
+// local noon on a fixed day so the file name is the same in every time zone.
+const RealDate = Date;
+const TODAY = '2031-06-15';
+const YESTERDAY = '2031-06-14';
+
+function withFrozenDate(fn) {
+  const frozen = new RealDate(2031, 5, 15, 12, 0, 0).getTime();
+  global.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length === 0) super(frozen);
+      else super(...args);
+    }
+    static now() { return frozen; }
+  };
+  try { return fn(); } finally { global.Date = RealDate; }
+}
+
+const roots = [];
+function tmpRoot() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-today-inbox-'));
+  roots.push(root);
+  return root;
+}
+test.after(() => {
+  for (const root of roots) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function writeJournal(root, date, text) {
+  const file = path.join(root, 'atris', 'logs', date.slice(0, 4), `${date}.md`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text, 'utf8');
+  return file;
+}
+
+function titlesToday(root) {
+  return withFrozenDate(() => todayInboxItems(root)).map((i) => i.title);
+}
+
+test('returns inbox items from today\'s journal with title, why, source, and weight', () => {
+  const root = tmpRoot();
+  writeJournal(root, TODAY, [
+    `# Log ${TODAY}`,
+    '',
+    '## Notes',
+    '',
+    '- not an inbox line',
+    '',
+    '## Inbox',
+    '',
+    '- **I1:** Ship the onboarding fix',
+    '- **I2:** Write the release note',
+    '',
+  ].join('\n'));
+
+  const items = withFrozenDate(() => todayInboxItems(root));
+  assert.deepStrictEqual(items, [
+    { title: 'Ship the onboarding fix', why: 'fresh idea in today\'s inbox', source: 'inbox', weight: 40 },
+    { title: 'Write the release note', why: 'fresh idea in today\'s inbox', source: 'inbox', weight: 40 },
+  ]);
+});
+
+test('returns an empty list when today has no journal file or the logs folder is missing', () => {
+  const missingLogs = tmpRoot();
+  assert.deepStrictEqual(withFrozenDate(() => todayInboxItems(missingLogs)), []);
+
+  const onlyOtherDay = tmpRoot();
+  writeJournal(onlyOtherDay, '2031-06-16', '## Inbox\n\n- **I1:** Tomorrow idea\n');
+  assert.deepStrictEqual(withFrozenDate(() => todayInboxItems(onlyOtherDay)), []);
+});
+
+test('ignores a prior day\'s inbox and reads only today\'s file', () => {
+  const root = tmpRoot();
+  writeJournal(root, YESTERDAY, '## Inbox\n\n- **I1:** Yesterday idea\n');
+  writeJournal(root, TODAY, '## Inbox\n\n- **I1:** Today idea\n');
+
+  assert.deepStrictEqual(titlesToday(root), ['Today idea']);
+});
+
+test('returns an empty list for an empty journal, a journal with no Inbox section, and an empty Inbox', () => {
+  const emptyFile = tmpRoot();
+  writeJournal(emptyFile, TODAY, '');
+  assert.deepStrictEqual(titlesToday(emptyFile), []);
+
+  const noInbox = tmpRoot();
+  writeJournal(noInbox, TODAY, `# Log ${TODAY}\n\n## Notes\n\n- **I1:** lives in Notes, not Inbox\n`);
+  assert.deepStrictEqual(titlesToday(noInbox), []);
+
+  const emptyInbox = tmpRoot();
+  writeJournal(emptyInbox, TODAY, `# Log ${TODAY}\n\n## Inbox\n\nplain text, no bullets\n-\n`);
+  assert.deepStrictEqual(titlesToday(emptyInbox), []);
+});
+
+test('stops at the next top-level section but keeps items under a ### child heading', () => {
+  const root = tmpRoot();
+  writeJournal(root, TODAY, [
+    '## Inbox',
+    '',
+    '- **I1:** First idea',
+    '',
+    '### Later',
+    '',
+    '- **I2:** Child section idea',
+    '',
+    '## Backlog',
+    '',
+    '- **I3:** Backlog item, not inbox',
+    '',
+  ].join('\n'));
+
+  assert.deepStrictEqual(titlesToday(root), ['First idea', 'Child section idea']);
+});
+
+test('strips id and bold markers from titles and accepts CRLF line endings', () => {
+  const root = tmpRoot();
+  writeJournal(root, TODAY, [
+    '## Inbox (fresh)',
+    '- **I4:** Id prefixed idea',
+    '- **C2:** Command prefixed idea',
+    '- **Bold whole line**',
+    '- Plain bullet idea',
+    '',
+  ].join('\r\n'));
+
+  assert.deepStrictEqual(titlesToday(root), [
+    'Id prefixed idea',
+    'Command prefixed idea',
+    'Bold whole line',
+    'Plain bullet idea',
+  ]);
+});
+
+test('drops placeholder titles and status-style lines, and unwraps a Title: prefix', () => {
+  const root = tmpRoot();
+  writeJournal(root, TODAY, [
+    '## Inbox',
+    '',
+    '- **I1:** tick',
+    '- **I2:** TODO',
+    '- **I3:** Title: Placeholder idea',
+    '- **I4:** Task: do something',
+    '- **I5:** Status: waiting',
+    '- **I6:** Title: Fix the login redirect',
+    '- **I7:** Real idea',
+    '',
+  ].join('\n'));
+
+  assert.deepStrictEqual(titlesToday(root), ['Fix the login redirect', 'Real idea']);
+});
+}
+
+// ---- test/pulse-overnight.test.js ----
+{
+// Overnight: the heartbeat pushes campaigns first and keeps the Mac awake for its window.
+
+const { installCommand, uninstallCommand } = require('../commands/pulse');
+
+function fakes() {
+  let launchd = false;
+  const spawnSync = (command, args) => {
+    if (command === 'which') return { status: 1, stdout: '', stderr: '' };
+    if (command === 'crontab') return { status: args[0] === '-l' ? 1 : 0, stdout: '', stderr: '' };
+    if (command === 'launchctl') { launchd = args[0] === 'bootstrap'; return { status: 0, stdout: '', stderr: '' }; }
+    throw new Error(`unexpected command: ${command} ${args.join(' ')}`);
+  };
+  return { spawnSync, installed: () => launchd };
+}
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pulse-night-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, '.atris', 'state'), { recursive: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pulse-night-home-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return { root, home };
+}
+
+test('an overnight install holds the Mac awake for exactly its window, and uninstall lets go', { skip: process.platform !== 'darwin' }, (t) => {
+  const { root, home } = workspace(t);
+  const f = fakes();
+  const held = [];
+  const out = installCommand(['--hours', '6'], root, { homeDir: home, spawnSync: f.spawnSync, writeOutput: () => {}, holdKeepAwake: (stateHome, seconds) => { held.push(seconds); return { pid: 4242, seconds }; } });
+  assert.equal(out.ok, true);
+  assert.deepEqual(held, [6 * 3600]);
+  assert.deepEqual(out.keep_awake, { pid: 4242, seconds: 6 * 3600 });
+  const released = [];
+  const gone = uninstallCommand([], root, { homeDir: home, spawnSync: f.spawnSync, writeOutput: () => {}, releaseKeepAwake: (stateHome) => { released.push(stateHome); return true; } });
+  assert.equal(gone.keep_awake_released, true);
+  assert.equal(released.length, 1);
+});
+
+test('install says it needs macOS when launchd is missing', (t) => {
+  const { root, home } = workspace(t);
+  let said = '';
+  installCommand([], root, { homeDir: home, spawnSync: () => ({ status: null, error: { code: 'ENOENT' } }), writeOutput: (text) => { said += text; } });
+  assert.match(said, /needs macOS/);
+});
+
+test('--no-keep-awake installs without holding the Mac awake', (t) => {
+  const { root, home } = workspace(t);
+  const f = fakes();
+  let held = false;
+  const out = installCommand(['--hours', '2', '--no-keep-awake'], root, { homeDir: home, spawnSync: f.spawnSync, writeOutput: () => {}, holdKeepAwake: () => { held = true; return { pid: 1, seconds: 1 }; } });
+  assert.equal(out.ok, true);
+  assert.equal(held, false);
+  assert.equal(out.keep_awake, null);
+});
+
+test('tests that bring their own spawnSync never start a real caffeinate', (t) => {
+  const { root, home } = workspace(t);
+  const out = installCommand(['--hours', '1'], root, { homeDir: home, spawnSync: fakes().spawnSync, writeOutput: () => {} });
+  assert.equal(out.ok, true);
+  assert.equal(out.keep_awake, null);
+});
+
+test('install --no-autopilot bakes it into every tick of the heartbeat script', (t) => {
+  const { root, home } = workspace(t);
+  const out = installCommand(['--hours', '1', '--no-autopilot'], root, { homeDir: home, spawnSync: fakes().spawnSync, writeOutput: () => {} });
+  assert.equal(out.ok, true);
+  const script = fs.readFileSync(out.script_path, 'utf8');
+  assert.match(script, /pulse tick --json --no-autopilot/);
+});
+}
+
+// ---- test/review-verify-gate.test.js ----
+{
+const taskDb = require('../lib/task-db');
+
+function freshDb(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-verify-gate-'));
+  t.after(() => {
+    taskDb.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const db = taskDb.open(path.join(dir, 'tasks.db'));
+  return { dir, db };
+}
+
+function addPendingReviewTask(db, dir) {
+  const result = taskDb.addTask(db, {
+    title: 'verify gate test task',
+    status: 'review',
+    workspaceRoot: dir,
+    claimedBy: 'tester',
+    metadata: { approval_status: 'pending' },
+  });
+  return result.id;
+}
+
+test('reviewTask refuses to store a verify the strict parser rejects', (t) => {
+  const { dir, db } = freshDb(t);
+  const id = addPendingReviewTask(db, dir);
+  assert.throws(
+    () => taskDb.reviewTask(db, {
+      id,
+      actor: 'tester',
+      reward: 0,
+      verify: "bash -lc 'echo not allowlisted'",
+    }),
+    (error) => {
+      assert.equal(error.reason, 'verify_command_not_allowed');
+      assert.match(error.message, /not runnable by the hourly recheck/);
+      return true;
+    },
+  );
+  const row = taskDb.getTask(db, id);
+  const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : JSON.parse(row.metadata || '{}');
+  assert.equal(metadata.verify, undefined, 'rejected verify must not be stored');
+});
+
+test('reviewTask stores an allowlisted verify', (t) => {
+  const { dir, db } = freshDb(t);
+  const id = addPendingReviewTask(db, dir);
+  const result = taskDb.reviewTask(db, {
+    id,
+    actor: 'tester',
+    reward: 0,
+    verify: 'test -s package.json',
+  });
+  assert.equal(result.reviewed, true);
+  const row = taskDb.getTask(db, id);
+  const metadata = row.metadata && typeof row.metadata === 'object' ? row.metadata : JSON.parse(row.metadata || '{}');
+  assert.equal(metadata.verify, 'test -s package.json');
+});
+}
+
+// ---- test/text-table--terminal-width.test.js ----
+{
+const { terminalWidth } = require('../lib/text-table');
+
+function withColumns(columns, check) {
+  const original = Object.getOwnPropertyDescriptor(process.stdout, 'columns');
+  Object.defineProperty(process.stdout, 'columns', {
+    configurable: true,
+    value: columns,
+  });
+  try {
+    check();
+  } finally {
+    if (original) Object.defineProperty(process.stdout, 'columns', original);
+    else delete process.stdout.columns;
+  }
+}
+
+test('terminalWidth accepts explicit widths and the minimum boundary', () => {
+  withColumns(120, () => {
+    assert.strictEqual(terminalWidth(80), 80);
+    assert.strictEqual(terminalWidth('72'), 72);
+    assert.strictEqual(terminalWidth(20), 20);
+    assert.strictEqual(terminalWidth(20.5), 20.5);
+  });
+});
+
+test('terminalWidth falls back for invalid or too-small explicit widths', () => {
+  withColumns(120, () => {
+    for (const width of [19, -1, 'invalid', ' ', Infinity, -Infinity]) {
+      assert.strictEqual(terminalWidth(width), 100);
+    }
+  });
+});
+
+test('terminalWidth uses controlled terminal columns for empty inputs', () => {
+  withColumns(88, () => {
+    assert.strictEqual(terminalWidth(), 88);
+    for (const width of [undefined, null, '', 0, false, NaN]) {
+      assert.strictEqual(terminalWidth(width), 88);
+    }
+  });
+  for (const columns of [undefined, 0, 19, NaN, Infinity]) {
+    withColumns(columns, () => {
+      assert.strictEqual(terminalWidth(), 100);
+    });
+  }
+});
+}
+
+// ---- test/business-connect.test.js ----
+{
+const { connectCommand, statusText } = require('../commands/business-connect');
+
+async function run(args, { result, token = 'tok', slug = 'sunset-ink' } = {}) {
+  const out = [];
+  const err = [];
+  const calls = [];
+  const opened = [];
+  const code = await connectCommand(args, {
+    log: (line) => out.push(line),
+    err: (line) => err.push(line),
+    loadCredentials: () => (token ? { token } : null),
+    detectBusinessSlug: (explicit) => explicit || slug,
+    openBrowser: (url) => { opened.push(url); return true; },
+    apiRequestJson: async (path, options) => {
+      calls.push({ path, options });
+      return result || { ok: true, status: 200, data: {} };
+    },
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), calls, opened };
+}
+
+test('status reads as one line per service with the way to connect each', () => {
+  const text = statusText('sunset-ink', {
+    slack: { connected: true, team_name: 'Sunset Ink HQ' },
+    telegram: { connected: false },
+    google_drive: { connected: true },
+  });
+  assert.match(text, /Slack\s+connected, Sunset Ink HQ/);
+  assert.match(text, /Telegram\s+not connected\s+atris business connect sunset-ink telegram --token/);
+  assert.match(text, /Google Drive\s+connected/);
+});
+
+test('no service asks the server what is connected', async () => {
+  const { code, calls, out } = await run(['sunset-ink'], { result: { ok: true, status: 200, data: { slack: { connected: true, team_name: 'HQ' } } } });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/integrations');
+  assert.match(out, /Slack\s+connected, HQ/);
+});
+
+test('telegram posts the bot token and says who the bot is', async () => {
+  const { code, calls, out } = await run(['telegram', '--token', '123:abc'], { result: { ok: true, status: 200, data: { connected: true, bot_username: 'sunset_bot' } } });
+  assert.strictEqual(code, 0);
+  assert.strictEqual(calls[0].path, '/business/sunset-ink/integrations/telegram');
+  assert.deepStrictEqual(calls[0].options.body, { bot_token: '123:abc' });
+  assert.match(out, /Telegram is connected to sunset-ink as sunset_bot/);
+  const missing = await run(['sunset-ink', 'telegram']);
+  assert.strictEqual(missing.code, 1);
+  assert.strictEqual(missing.calls.length, 0);
+  assert.match(missing.err, /--token/);
+});
+
+test('slack starts the approval and opens the page, or prints it with --no-open', async () => {
+  const start = { ok: true, status: 200, data: { auth_url: 'https://slack.com/oauth?x=1' } };
+  const opened = await run(['sunset-ink', 'slack'], { result: start });
+  assert.strictEqual(opened.calls[0].path, '/business/sunset-ink/integrations/slack/start');
+  assert.strictEqual(opened.calls[0].options.method, 'POST');
+  assert.deepStrictEqual(opened.opened, ['https://slack.com/oauth?x=1']);
+  assert.match(opened.out, /opening Slack/);
+  const printed = await run(['sunset-ink', 'hubspot', '--no-open'], { result: start });
+  assert.deepStrictEqual(printed.opened, []);
+  assert.match(printed.out, /open this to approve HubSpot/);
+});
+
+test('--off disconnects, personal services are redirected, and server errors read as words', async () => {
+  const off = await run(['sunset-ink', 'discord', '--off'], { result: { ok: true, status: 200, data: { connected: false } } });
+  assert.strictEqual(off.calls[0].options.method, 'DELETE');
+  assert.strictEqual(off.calls[0].path, '/business/sunset-ink/integrations/discord');
+  assert.match(off.out, /Discord is off/);
+  const personal = await run(['sunset-ink', 'linear']);
+  assert.strictEqual(personal.code, 1);
+  assert.strictEqual(personal.calls.length, 0);
+  assert.match(personal.err, /your own account/);
+  const denied = await run(['sunset-ink', 'telegram', '--token', 'x'.repeat(12)], { result: { ok: false, status: 403 } });
+  assert.match(denied.err, /owner or an admin/);
+  const out = await run(['sunset-ink'], { token: null });
+  assert.strictEqual(out.code, 1);
+});
+
+test('--json prints one object', async () => {
+  const { out } = await run(['sunset-ink', '--json'], { result: { ok: true, status: 200, data: { slack: { connected: false } } } });
+  const payload = JSON.parse(out);
+  assert.strictEqual(payload.ok, true);
+  assert.strictEqual(payload.business, 'sunset-ink');
+});
+
+test('personal integrations point to Settings even outside a business folder', async () => {
+  const help = await run(['--help']);
+  const personal = await run(['github'], { slug: null });
+  assert.match(help.out, /\/dashboard\/settings/);
+  assert.match(personal.err, /\/dashboard\/settings/);
+  assert.equal(personal.calls.length, 0);
+  assert.equal(personal.opened.length, 0);
+});
+}
+
+// ---- test/feed-command.test.js ----
+{
+const { parseSince, authorLabel, findBusiness, loadAuthorAliases } = require('../commands/feed');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'feed-command-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('parseSince accepts trimmed day and hour windows and rejects invalid forms', () => {
+  for (const [input, duration] of [[' 7d ', 7 * 86400000], ['48h', 48 * 3600000], ['0h', 0]]) {
+    const before = Date.now();
+    const result = parseSince(input);
+    const after = Date.now();
+    assert.ok(result >= before - duration && result <= after - duration);
+  }
+  for (const input of [undefined, '', '7', '1w', '-2h', '1.5d', '7D', '7d trailing']) {
+    assert.strictEqual(parseSince(input), null);
+  }
+});
+
+test('authorLabel uses agent and display names before aliases and self fallbacks', () => {
+  const aliases = { 'user-123456789': 'Alias' };
+  assert.strictEqual(authorLabel({ post_type: 'agent_post', agent_name: 'Builder', author_display_name: 'Display' }, aliases), 'Builder');
+  assert.strictEqual(authorLabel({ post_type: 'agent_post', author_display_name: 'Display' }, aliases), 'Display');
+  assert.strictEqual(authorLabel({ post_type: 'agent_post' }, aliases), 'agent');
+  assert.strictEqual(authorLabel({ author_id: 'user-123456789', author_display_name: 'Display' }, aliases), 'Display');
+  assert.strictEqual(authorLabel({ author_id: 'user-123456789' }, aliases, 'user-123456789', 'self@example.com'), 'Alias');
+  assert.strictEqual(authorLabel({ author_id: 'self' }, aliases, 'self', 'alex@example.com'), 'alex');
+  assert.strictEqual(authorLabel({ author_id: 'self' }, aliases, 'self'), 'me');
+  assert.strictEqual(authorLabel({ author_id: 'abcdefghijk' }, aliases), 'abcdefgh');
+  assert.strictEqual(authorLabel({}, aliases), '?');
+});
+
+test('findBusiness selects the nearest valid binding and skips malformed or unbound files', (t) => {
+  const root = fixture(t);
+  const child = path.join(root, 'child');
+  const leaf = path.join(child, 'leaf');
+  for (const dir of [root, child, leaf]) fs.mkdirSync(path.join(dir, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify({ business_id: 'parent', name: 'Parent' }));
+  const childFile = path.join(child, '.atris', 'business.json');
+  fs.writeFileSync(childFile, '{broken');
+  fs.writeFileSync(path.join(leaf, '.atris', 'business.json'), JSON.stringify({ name: 'Unbound' }));
+  assert.deepStrictEqual(findBusiness(leaf), { businessId: 'parent', name: 'Parent', root });
+  fs.writeFileSync(childFile, JSON.stringify({ business_id: 'nearest', slug: 'child-slug' }));
+  assert.deepStrictEqual(findBusiness(leaf), { businessId: 'nearest', name: 'child-slug', root: child });
+});
+
+test('loadAuthorAliases reads local aliases and tolerates missing or malformed files', (t) => {
+  const root = fixture(t);
+  assert.deepStrictEqual(loadAuthorAliases(root), {});
+  fs.mkdirSync(path.join(root, '.atris'));
+  const file = path.join(root, '.atris', 'feed_authors.json');
+  fs.writeFileSync(file, JSON.stringify({ user1: 'Alex', user2: 'Sam' }));
+  assert.deepStrictEqual(loadAuthorAliases(root), { user1: 'Alex', user2: 'Sam' });
+  fs.writeFileSync(file, '{broken');
+  assert.deepStrictEqual(loadAuthorAliases(root), {});
 });
 }

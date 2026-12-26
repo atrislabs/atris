@@ -23,7 +23,7 @@ rg "hasFlag|readFlag|readIntFlag|readNumberFlag" lib/arg-parser.js commands test
 - **Plain-English concierge:** `lib/intents.js:3` owns the intent map and `lib/intents.js:158` scores normalized token overlap; `commands/guide.js:16` prints the list, match, and JSON forms; `bin/atris.js:489` exposes help, `bin/atris.js:1790` adds the empty-project suggestion, and `bin/atris.js:1819` dispatches the command; `commands/init.js:15` renders the shared table and `commands/init.js:662` adds the generated `## You translate` rules.
   **Search:** `rg "INTENTS|matchIntent|guideCommand|## You translate|your agent translates" lib/intents.js commands/guide.js commands/init.js bin/atris.js test/guide.test.js test/init-for-agents.test.js`
 rg "valuesForRoot|extractValues|values" lib/values.js bin/atris.js atris.md test/four-a-values.test.js  # the four values (acceleration, accuracy, ambition, agency): shipped in atris.md, copied by atris init, and shown on every boot with their first sentence, falling back to the package copy for a workspace that predates them
-rg "agentDoctor|inspectAgentCliWiring|agent dogfood|agentDogfoodCommand|agentSpawnCommand|agent_spawns" bin/atris.js commands/agent-spawn.js test/commands-1.test.js test/agent-spawn.test.js commands/init.js # Local AI CLI wiring doctor, Devin/Droid GLM 5.2 dogfood smoke, durable worker spawn requests, and Devin init scaffold
+rg "agentDoctor|inspectAgentCliWiring|agent dogfood|agentDogfoodCommand|agentSpawnCommand|agent_spawns" bin/atris.js commands/agent-spawn.js test/commands-1.test.js test/generated-line-regressions.test.js commands/init.js # Local AI CLI wiring doctor, Devin/Droid GLM 5.2 dogfood smoke, durable worker spawn requests, and Devin init scaffold
 rg "agentSigninCommand|isSigninMessage|agent signin" bin/atris.js commands/agent-signin.js test/agent-signin.test.js # An agent signs in with its own Ed25519 key (challenge, signature, token); stdout carries only the token
 rg "activateAtris|showActivateHelp|activate and next --help" bin/atris.js commands/activate.js test/commands-1.test.js # Activate command + wiki status + non-mutating help
 rg "planFeedbackTriage|dispatchFeedbackTriage|recordFeedbackTriageVerdict|triageFeedback|feedback triage" lib/feedback-triage.js commands/feedback.js bin/atris.js test/generated-line-regressions.test.js  # Feedback reproduction briefs, read-only engine dispatch, and exactly-once local verdict records
@@ -123,10 +123,10 @@ rg "atris.cloud_next_work|ATRIS_LABS_CLOUD_NEXT_SYNC|cloud-self-improve-tick|cla
 - `atris agent doctor [--json]` is auth-free and checks Atris core files plus Codex/AGENTS.md, Claude, Cursor, and Devin wiring; it also reports local binaries including Devin and Antigravity (`agy`).
 - `atris agent dogfood [devin|droid|--engine all] [--model glm-5.2] [--live] [--json]` writes a receipt under `atris/runs/` and cheaply verifies external CLIs. Default mode checks binary/help/model support without a model call; `--live` sends one exact sentinel prompt through Devin/Droid GLM 5.2.
 - `atris init` now scaffolds `.devin/config.local.json` with `Exec(atris)` so Devin can run Atris boot/context commands in new workspaces.
-- **Regression:** `test/commands-1.test.js` covers workspace-free `agent --help`, Devin init scaffold, and JSON doctor output. `test/agent-spawn.test.js` covers Devin/Droid GLM 5.2 spawn commands and agent dogfood dry/live harness behavior.
+- **Regression:** `test/commands-1.test.js` covers workspace-free `agent --help`, Devin init scaffold, and JSON doctor output. `test/generated-line-regressions.test.js` covers Devin/Droid GLM 5.2 spawn commands and agent dogfood dry/live harness behavior.
 - **Value:** Switch between different agent personalities and prove local agent CLIs are connected to Atris before work starts.
 
-**Search:** `rg "agentAtris|agentDoctor|agentDogfoodCommand|inspectAgentCliWiring|agent dogfood|agent doctor" bin/atris.js commands/agent-spawn.js test/commands-1.test.js test/agent-spawn.test.js commands/init.js`
+**Search:** `rg "agentAtris|agentDoctor|agentDogfoodCommand|inspectAgentCliWiring|agent dogfood|agent doctor" bin/atris.js commands/agent-spawn.js test/commands-1.test.js test/generated-line-regressions.test.js commands/init.js`
 
 ## Feature: Interactive Chat (`atris chat`)
 
