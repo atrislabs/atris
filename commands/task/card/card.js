@@ -468,7 +468,11 @@ function taskPageCurrentStage(task) {
   return column;
 }
 
-function taskPageStageRail(current) {
+function taskPageStageRail(current, task) {
+  // Keep terminal rows in the closed column without calling a failed
+  // or unapproved result a successful handoff.
+  const terminalLabel = task?.status === 'failed' ? 'Failed'
+    : require('../../../lib/mission-task-gate').closedWithoutApproval(task) ? 'Closed' : 'Done';
   const order = ['backlog', 'plan', 'do', 'review', 'done'];
   const effectiveCurrent = current === 'blocked' ? 'do' : current;
   const currentIndex = order.indexOf(effectiveCurrent);
@@ -479,7 +483,7 @@ function taskPageStageRail(current) {
     else if (index === currentIndex) state = 'current';
     return {
       key,
-      label: key === 'do' ? 'Do' : key.charAt(0).toUpperCase() + key.slice(1),
+      label: key === 'done' && current === 'done' ? terminalLabel : key.charAt(0).toUpperCase() + key.slice(1),
       state,
     };
   });
@@ -622,7 +626,7 @@ function taskPageContract(task, { reviewer = 'codex-review', hasExistingReviewFo
     },
     stage: {
       current,
-      rail: taskPageStageRail(current),
+      rail: taskPageStageRail(current, task),
       next_action: taskPageNextAction(task, current, actions, { hasExistingReviewFollowUp }),
     },
     actions,

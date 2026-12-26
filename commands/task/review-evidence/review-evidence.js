@@ -1,5 +1,7 @@
 'use strict';
 
+const { closedWithoutApproval } = require('../../../lib/mission-task-gate');
+
 // commands/task/review-evidence/review-evidence.js: What a reviewer reads about a task: the review
 // summary, the proof and evidence commands, the review chat handoff, and follow-up tasks a review
 // asks for.
@@ -488,7 +490,11 @@ function taskReviewLanding(task, review = {}, payload = {}) {
   const explicitChecked = landingPayloadValue(payload, metadata, 'checked')
     || payload.checked || metadata.result_checked || metadata.human_checked || metadata.checked;
   const explicitTested = landingPayloadValue(payload, metadata, 'tested');
-  const explicitDecision = landingPayloadValue(payload, metadata, 'decision');
+  // A prior handoff can contain stale approval instructions. Keep the
+  // original text in history, but describe the current decision here.
+  const explicitDecision = task.status === 'failed' || closedWithoutApproval(task)
+    ? `Reopen ${taskRef(task)} before submitting new proof for review.`
+    : landingPayloadValue(payload, metadata, 'decision');
   const explicitReasonRaw = landingPayloadValue(payload, metadata, 'reason')
     || landingPayloadValue(payload, metadata, 'why')
     || payload.reason || payload.why || metadata.result_reason || metadata.review_reason || metadata.why_it_matters;
@@ -496,7 +502,8 @@ function taskReviewLanding(task, review = {}, payload = {}) {
   const missionLift = explicitHappened
     ? null
     : missionReceiptResultForProof(task, proof, task.workspace_root || process.cwd());
-  let happened = clipStatusText(explicitHappened || (missionLift && missionLift.changed) || titleToResultText(task.title), 220);
+  const fallback = task.status === 'failed' ? `Task failed: ${task.title}` : titleToResultText(task.title);
+  let happened = clipStatusText(explicitHappened || (missionLift && missionLift.changed) || fallback, 220);
   let reason = clipStatusText(explicitReason || proofToReasonText(proof) || (missionLift && missionLift.reason) || '', 220);
   if (!reason) {
     const clause = landingWhyClause(happened);
@@ -524,7 +531,8 @@ function taskReviewResult(task, review = {}, payload = {}) {
   const metadata = task.metadata || {};
   const ref = taskRef(task);
   const landing = taskReviewLanding(task, review, payload);
-  const explicitSaved = payload.saved || metadata.result_saved || metadata.human_saved || metadata.saved;
+  const explicitSaved = task.status === 'failed' || closedWithoutApproval(task)
+    ? null : payload.saved || metadata.result_saved || metadata.human_saved || metadata.saved;
   return {
     changed: landing.happened,
     reason: landing.reason,
@@ -535,6 +543,8 @@ function taskReviewResult(task, review = {}, payload = {}) {
 }
 
 function taskReviewSavedText(task, review = {}, ref = taskRef(task)) {
+  if (task.status === 'failed') return `Task ${ref} failed.`;
+  if (closedWithoutApproval(task)) return `Task ${ref} closed without approval.`;
   if (task.status === 'done') return `Result accepted as ${ref}.`;
   const metadata = task.metadata || {};
   const agentCertified = review.agent_certified === true || metadata.agent_certified === true;

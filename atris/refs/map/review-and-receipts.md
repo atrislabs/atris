@@ -2,6 +2,8 @@
 
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+The task page keeps reviewed failures and closed tasks in the terminal column. `commands/task/card/card.js` labels these results Failed or Closed. `commands/task/review-evidence/review-evidence.js` and `commands/task/projection/projection.js` check approval before describing a result as accepted. See `test/task-explanation.test.js`.
+
 Element checks the newest task receipt alongside any cited receipts. In `lib/feed-core.js`, `finishCard` fingerprints their contents and review metadata. The inspector and interactive terminal review compare this version again at approval. A changed result requires a fresh review. The version only detects changes. The task acceptance gate still checks the evidence.
 
 `buildVerifiedProof` in `lib/task-proof.js` and `writeTaskReceipt` in `lib/task-receipt.js` run checks with the worker's tools. A login profile can change which Git runs during review. Keep the mission guard first when selecting Node. The two paths share a regression test in `test/task-receipt.test.js`.

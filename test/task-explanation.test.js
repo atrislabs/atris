@@ -512,3 +512,71 @@ test('a fresh project goal is dated and not marked old', () => {
     cleanup(root);
   }
 });
+
+test('a zero-reward close does not describe a task as accepted on its page or in the queue', () => {
+  const root = tempWorkspace();
+  const dbPath = path.join(root, '.atris', 'state', 'tasks.db');
+  const db = taskDb.open(dbPath);
+  try {
+    const id = taskDb.addTask(db, { title: 'Check invoices', workspaceRoot: root,
+      claimedBy: 'builder', status: 'claimed', metadata: { result_saved: 'Result accepted as an old draft.' } }).id;
+    const run = (...args) => {
+      const r = runTaskCli(root, dbPath, args);
+      assert.equal(r.status, 0, r.stderr || r.stdout);
+      return r.stdout;
+    };
+    const json = (...args) => JSON.parse(run(...args, '--json'));
+    const proof = 'ran node --test, exit 0, receipt atris/runs/invoices.md';
+    json('done', id, '--proof', proof, '--reward', '0');
+    const shown = json('show', id);
+    const page = json('page', id).page;
+    for (const card of [shown, page]) {
+      assert.match(card.approval.question, /without approval/);
+      assert.ok(card.approval.question.includes('atris task reopen ' + shown.display_id));
+      assert.equal(card.approval.approve.enabled, false);
+      assert.equal(card.approval.approve.command, null);
+      assert.equal(card.approval.request_change.enabled, false);
+      assert.match(card.review.result.saved, /without approval/);
+      assert.match(card.review.landing.decision, /reopen/i);
+      assert.equal(card.review.result.accept, card.review.landing.decision);
+    }
+    assert.doesNotMatch(run('show', id), /Result accepted|No action needed|Approve this plan/i);
+    assert.equal(page.stage.next_action.command, null);
+    assert.equal(page.stage.rail.at(-1).label, 'Closed');
+    assert.equal(json('reviews').queue.counts.review, 0);
+    assert.equal(json('show', id).current_version, shown.current_version);
+    json('reopen', id, '--reason', 'check the totals');
+    json('accept', id, '--as', 'reviewer', '--proof', proof);
+    const accepted = json('show', id);
+    assert.equal(accepted.review.approval_status, 'accepted');
+    assert.match(accepted.approval.question, /Landed and accepted/);
+    assert.doesNotMatch(accepted.review.landing.decision, /reopen/i);
+  } finally {
+    cleanup(root);
+  }
+});
+
+test('recording proof on a failed task keeps it closed without suggesting approval', () => {
+  const root = tempWorkspace();
+  const dbPath = path.join(root, '.atris', 'state', 'tasks.db');
+  const db = taskDb.open(dbPath);
+  try {
+    const id = taskDb.addTask(db, { title: 'Check invoices', workspaceRoot: root, status: 'claimed',
+      claimedBy: 'builder', metadata: { result_saved: 'Approved', landing_decision: 'Approve now' } }).id;
+    const fail = runTaskCli(root, dbPath, ['fail', id, '--proof', 'ran node --test, exit 1, receipt atris/runs/invoices.md']);
+    assert.equal(fail.status, 0, fail.stderr);
+    const result = runTaskCli(root, dbPath, ['page', id, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const { page } = JSON.parse(result.stdout);
+    assert.equal(page.task.status, 'failed');
+    assert.match(page.approval.question, /failed.*task reopen/);
+    assert.equal(page.approval.approve.enabled, false);
+    assert.equal(page.stage.next_action.command, null);
+    assert.equal(page.stage.rail.at(-1).label, 'Failed');
+    assert.match(page.review.landing.happened, /failed/i);
+    assert.match(page.review.landing.decision, /reopen/i);
+    assert.match(page.review.result.saved, /failed/i);
+  } finally {
+    cleanup(root);
+  }
+});

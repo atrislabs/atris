@@ -1,5 +1,7 @@
 'use strict';
 
+const { closedWithoutApproval } = require('../../../lib/mission-task-gate');
+
 // commands/task/projection/projection.js: The task projection file and what it carries: goals
 // matched to tasks, task streams, approvals, missions and wishes, and the payload sent to the
 // cloud.
@@ -229,6 +231,15 @@ const PERSON_MAY_APPROVE = ['uncommitted_handoff', 'verification_checkout_change
 function taskApprovalFor(task, { reviewer = 'codex-review', hasExistingReviewFollowUp = null } = {}) {
   const metadata = task && task.metadata || {};
   const approvalStatus = (task && task.review && task.review.approval_status) || metadata.approval_status || null;
+  // The review queue can still collect missing evidence on legacy rows.
+  // A recorded review of a closed task, however, cannot accept another decision.
+  if (task?.status === 'failed' || (closedWithoutApproval(task) && taskHasReview(task))) {
+    const state = task.status === 'failed' ? 'Task failed.' : 'Closed without approval.';
+    return taskApprovalControls({
+      question: `${state} To try again, run atris task reopen ${taskRef(task)}.`,
+      approveLabel: 'Approve the completed work',
+    });
+  }
   if (task && task.status === 'done' && approvalStatus === 'accepted') {
     return taskApprovalControls({
       question: 'Landed and accepted. Nothing to do.',
