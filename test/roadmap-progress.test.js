@@ -98,3 +98,37 @@ test('comments never supply work and claiming edits only the visible checkbox', 
   assert.equal(moves.claimRoadmapItem(root, 'Hidden'), false);
   assert.equal(moves.addRoadmapItem(root, 'Another task').added, false);
 });
+
+test('matching live roadmap entries point to source lines without leaking titles or merging work', t => {
+  const {root,file,view,save,cli} = setup(t);
+  const source = ['# Plan','','## Open loop items','~~~','- [ ] Check orders','~~~',
+    '- [ ] Check   orders','- [x] Check orders','<!-- hidden -->','- [~] CHECK orders',
+    '- [ ] password=example_secret_123456789','- [~] password=example_secret_123456789',
+    '- [ ] password=example_secret_987654321','## Later','- [ ] Check orders'].join('\r\n');
+  save(source);
+  const snapshot = cli('element','loops');
+  assert.equal(snapshot.remaining,5);
+  assert.deepEqual(snapshot.roadmap_matches,[[7,10],[11,12]]);
+  assert.doesNotMatch(JSON.stringify(snapshot),/example_secret/);
+  assert.match(loopLines(snapshot).join(' '),/ROADMAP.md lines 7, 10/);
+  assert.deepEqual(cli('loop','report').roadmap_matches,snapshot.roadmap_matches);
+  assert.equal(fs.readFileSync(file,'utf8'),source);
+  save('## Open loop items\n- [ ] Check   orders\n- [x] Check orders');
+  assert.equal(moves.addRoadmapItem(root,'CHECK orders').added,false);
+  assert.deepEqual(view().roadmap_matches,[]);
+  assert.equal(moves.claimRoadmapItem(root,'Check orders'),true);
+  assert.equal(moves.addRoadmapItem(root,'Check orders').added,true);
+  assert.deepEqual(view().roadmap_matches,[[3,4]]);
+});
+
+test('a malformed section boundary cannot turn unfinished work into zero remaining', t => {
+  const {root,save,view} = setup(t);
+  save('## Open loop items\n- [x] Done\n##Next\n- [ ] Unverified');
+  assert.equal(view().remaining,null);
+  assert.equal(view().roadmap_source,'incomplete');
+  assert.equal(moves.pickRoadmapSeed(root),null);
+  assert.equal(moves.addRoadmapItem(root,'Another task').added,false);
+  save('## Open loop items\n- [x] Done\n### Next\n- [ ] Unverified');
+  assert.equal(view().remaining,1);
+  assert.equal(moves.pickRoadmapSeed(root).title,'Unverified');
+});

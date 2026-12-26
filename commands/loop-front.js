@@ -283,6 +283,7 @@ function renderLoopReport(rep) {
   const lines = ['', 'loop report: what the self-improvement loop has done', ''];
   if (rep.roadmap_notice) lines.push('  ' + rep.roadmap_notice);
   else lines.push(`  roadmap: ${r.done.length} done, ${r.claimed.length} in flight, ${r.open.length} queued`);
+  for (const notice of require('../lib/roadmap-queue').matchNotices(rep.roadmap_matches)) lines.push('  ' + notice);
   if (r.done.length) {
     lines.push('');
     lines.push('  handled:');
