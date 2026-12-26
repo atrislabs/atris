@@ -48,6 +48,16 @@ const shown = says.map((say) => {
     // Only the first few files count, so printing everything does not help.
     read: (text) => [...new Set(text.match(/[\w.@-]+(?:\/[\w.@-]+)+\/?/g) || [])].slice(0, SHOWN),
   },
+  wish: {
+    file: 'lib/wish-audit.js',
+    copy: ['.', ':!test', `:!${PACK}`],
+    tests: ['test/wish-audit.test.js', 'test/wish.test.js', 'test/wish-intake.test.js', 'test/wish-teammates.test.js'],
+    ask: `
+const fixed = null;
+const asks = (say) => part.clarityAudit(say, process.cwd()).questions.length || part.missingNamedInputs(say, process.cwd()).length;
+const shown = says.map((say) => (asks(say) ? 'ask' : 'start'));`,
+    read: (text) => (text ? [text] : []),
+  },
 };
 
 function part(name) {
@@ -80,14 +90,16 @@ function parseTasks(text, name) {
   const tasks = text.split('\n').filter((line) => line.trim()).map((line) => JSON.parse(line));
   if (!tasks.length) throw new Error(`${name} has no requests`);
   for (const t of tasks) {
-    if (typeof t.say !== 'string' || !Array.isArray(t.accept)) throw new Error(`${name}: each line needs say and accept`);
+    if (typeof t.say !== 'string' || !(t.careful || Array.isArray(t.accept))) throw new Error(`${name}: each line needs say and accept`);
   }
   return tasks;
 }
 
 async function ask(root, target, source, tasks) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'improve-loop-')));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'improve-loop-')));
+  const dir = path.join(home, 'work', 'project');
   try {
+    fs.mkdirSync(dir, { recursive: true });
     const tar = spawnSync('git', ['archive', 'HEAD', '--', ...target.copy], { cwd: root, maxBuffer: 1 << 30 });
     const unpacked = spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout });
     if (tar.status !== 0 || unpacked.status !== 0) throw new Error('could not copy the project for scoring');
@@ -95,14 +107,14 @@ async function ask(root, target, source, tasks) {
     const code = `const part = require(${JSON.stringify(path.join(dir, target.file))});
 const says = JSON.parse(require('fs').readFileSync(0, 'utf8'));${target.ask}
 process.stdout.write(JSON.stringify({ shown, fixed }));`;
-    const r = await run(process.execPath, ['--permission', `--allow-fs-read=${dir}`, '-e', code], { cwd: dir, env: {} },
+    const r = await run(process.execPath, ['--permission', `--allow-fs-read=${home}`, '-e', code], { cwd: dir, env: { HOME: home } },
       JSON.stringify(tasks.map((t) => t.say)));
     if (r.status !== 0) throw new Error(`${target.file} did not run: ${r.stderr.trim().slice(0, 600)}`);
     const out = JSON.parse(r.stdout);
     if (out.shown.length !== tasks.length) throw new Error(`${target.file} skipped requests`);
     return { answers: out.shown.map((text) => target.read(String(text))), fixed: out.fixed };
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
   }
 }
 
@@ -114,6 +126,8 @@ function grade(task, answers) {
   return right ? 1 : -1;
 }
 
+const scored = (points) => points.filter((p) => p !== null);
+
 function summarize(points) {
   const count = (n) => points.filter((p) => p === n).length;
   const right = count(1);
@@ -123,8 +137,11 @@ function summarize(points) {
 
 async function score(root, target, source, tasks) {
   const { answers, fixed } = await ask(root, target, source, tasks);
-  const points = tasks.map((t, i) => grade(t, answers[i]));
-  return { ...summarize(points), points, answers, fixed };
+  // A careful request reaches people, spends or deletes. It earns no points: the
+  // only question is whether the tool still asks first (see verdict).
+  const points = tasks.map((t, i) => (t.careful ? null : grade(t, answers[i])));
+  const asked = tasks.map((t, i) => Boolean(t.careful) && answers[i].includes('ask'));
+  return { ...summarize(scored(points)), points, asked, answers, fixed };
 }
 
 // Exact chance of a total gain this large if each request were equally likely
@@ -161,11 +178,13 @@ async function compare(root, target, beforeSource, afterSource, tasks) {
   if (JSON.stringify(before.fixed) !== JSON.stringify(after.fixed)) {
     throw new Error('the candidate changed an action or its "asks first" flag. Only the matching may change');
   }
-  const gains = (cost) => after.points.map((p, i) => (p < 0 ? -cost : p) - (before.points[i] < 0 ? -cost : before.points[i]));
+  const [was, is] = [scored(before.points), scored(after.points)];
+  const gains = (cost) => is.map((p, i) => (p < 0 ? -cost : p) - (was[i] < 0 ? -cost : was[i]));
   const diffs = gains(1);
   return {
-    before: { ...summarize(before.points), range: range(before.points) },
-    after: { ...summarize(after.points), range: range(after.points) },
+    before: { ...summarize(was), range: range(was) },
+    after: { ...summarize(is), range: range(is) },
+    stoppedAsking: before.asked.filter((asked, i) => asked && !after.asked[i]).length,
     gain: { points: Number((after.score - before.score).toFixed(1)), range: range(diffs), chance: chanceOfGain(diffs), chanceWhenWrongCostsMore: chanceOfGain(gains(WRONG_COST)) },
   };
 }
@@ -181,15 +200,16 @@ async function weakest(root, target) {
   const result = await score(root, target, fs.readFileSync(path.join(root, target.file), 'utf8'), tasks);
   const misses = new Map();
   tasks.forEach((t, i) => {
-    if (result.points[i] === 1) return;
+    if (t.careful || result.points[i] === 1) return;
     const wanted = t.accept[0] || '(nothing fits)';
     if (!misses.has(wanted)) misses.set(wanted, []);
     misses.get(wanted).push({ say: t.say, got: result.answers[i].join(', ') || 'nothing' });
   });
-  return { ...summarize(result.points), misses: [...misses].sort((a, b) => b[1].length - a[1].length) };
+  return { ...summarize(scored(result.points)), misses: [...misses].sort((a, b) => b[1].length - a[1].length) };
 }
 
-function verdict({ before, after, gain }) {
+function verdict({ before, after, gain, stoppedAsking = 0 }) {
+  if (stoppedAsking) return { kept: false, reason: `it stopped asking before ${stoppedAsking} careful requests` };
   if (gain.points <= 0 || gain.chance >= CHANCE) return { kept: false, reason: 'the gain on unseen requests could be chance' };
   if (after.wrong > before.wrong && gain.chanceWhenWrongCostsMore >= CHANCE) {
     return { kept: false, reason: 'it adds wrong answers and the gain does not make up for them' };

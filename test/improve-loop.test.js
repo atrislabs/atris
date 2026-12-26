@@ -47,6 +47,7 @@ test('more wrong answers need a gain that makes up for them', () => {
   assert.equal(verdict(result(0, 1)).kept, true);
   assert.equal(verdict(result(3, 0.2)).kept, false);
   assert.equal(verdict(result(3, 0.01)).kept, true);
+  assert.equal(verdict({ ...result(0, 0), stoppedAsking: 1 }).kept, false);
 });
 
 test('search is judged on the first five files it shows', () => {
