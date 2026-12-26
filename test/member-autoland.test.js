@@ -634,7 +634,6 @@ test('a commit made after the review gate is never pushed or merged', () => {
 // referee that passes, a bare origin, and the fake gh. Run output is
 // gitignored the way this repo ignores it.
 function runIgnitedMember({ codexLines, claudeLines = [], cliArgs }, check) {
-  const { scrubAgentEnv } = require('./helpers/agent-env');
   const cliPath = path.resolve(__dirname, '..', 'bin', 'atris.js');
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-member-autoland-cli-'));
   const root = path.join(base, 'repo');
@@ -657,6 +656,10 @@ function runIgnitedMember({ codexLines, claudeLines = [], cliArgs }, check) {
     git(['remote', 'add', 'origin', origin], root);
     git(['push', '-q', 'origin', 'master'], root);
     const script = (file, lines) => fs.writeFileSync(path.join(bin, file), ['#!/bin/sh', ...lines, ''].join('\n'), { mode: 0o755 });
+    // A login shell can replace PATH before starting a worker or referee.
+    require('./helpers/fixture-shell')(bin);
+    const home = path.join(base, 'home');
+    fs.mkdirSync(home);
     // The live-steps support check runs 'codex exec --help'; answer it without
     // doing the job.
     script('codex', ['if [ "$2" = "--help" ]; then echo "usage: codex exec"; exit 0; fi', ...codexLines(base)]);
@@ -674,7 +677,10 @@ function runIgnitedMember({ codexLines, claudeLines = [], cliArgs }, check) {
       cwd: root,
       encoding: 'utf8',
       timeout: 120000,
-      env: { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1', PATH: `${bin}${path.delimiter}${process.env.PATH || ''}` },
+      env: {
+        HOME: home, USERPROFILE: home, TMPDIR: base, ATRIS_SKIP_UPDATE_CHECK: '1',
+        PATH: [bin, path.dirname(process.execPath), process.env.PATH].join(path.delimiter),
+      },
     });
     const out = `${res.stdout}\n${res.stderr}`;
     const calls = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
