@@ -620,3 +620,66 @@ test('moves and next yes refuse a damaged decision file without seeding or claim
   assert.deepEqual(nextMoves.todayInboxItems(root), []);
   assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[ \] Count orders/);
 });
+
+test('unreadable task state cannot turn a hidden decision into a roadmap approval', t => {
+  for (const failure of ['projection', 'database', 'journal']) {
+    const root = tmp();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, 'atris'));
+    writeRoadmap(root, ['Choose a price']);
+    const env = { HOME: root, ATRIS_TASKS_DB: path.join(root, 'private.db') };
+    writeTaskProjection(root, []);
+    const file = failure === 'projection' ? path.join(root, '.atris/state/tasks.projection.json')
+      : env.ATRIS_TASKS_DB + (failure === 'journal' ? '-wal' : '');
+    fs.writeFileSync(file, 'broken task records');
+    for (const args of [['moves'], ['moves', '--approve', '1'], ['moves', '--kill', '1'],
+      ['next', 'yes'], ['next', 'skip'], ['next', 'no']]) {
+      const result = runCli([...args, '--json'], root, env);
+      assert.equal(result.status, 1, failure + ' ' + args + ' ' + result.stdout);
+      assert.equal(JSON.parse(result.stdout).reason, 'tasks_unavailable');
+      assert.doesNotMatch(result.stdout + result.stderr, /Choose a price|private\.db|broken task records/);
+    }
+    assert.equal(fs.existsSync(path.join(root, '.atris/state/moves.decisions.jsonl')), false);
+    assert.deepEqual(nextMoves.todayInboxItems(root), []);
+    assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[ \] Choose a price/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'broken task records');
+    fs.unlinkSync(file);
+    const restored = runCli(['moves', '--json'], root, env);
+    assert.equal(JSON.parse(restored.stdout).moves[0].title, 'Choose a price');
+  }
+});
+
+test('the shared ranking helpers return no cards until a damaged task list is restored', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeRoadmap(root, ['Choose a price']);
+  writeTaskProjection(root, null);
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  assert.deepEqual(nextMoves.nextMoves(root), []);
+  assert.deepEqual(nextMoves.nextCards(root), []);
+  fs.unlinkSync(file);
+  fs.symlinkSync('unavailable-snapshot', file);
+  assert.deepEqual(nextMoves.nextMoves(root), []);
+  assert.deepEqual(nextMoves.nextCards(root), []);
+  fs.unlinkSync(file);
+  writeTaskProjection(root, [{ id: 'held', title: 'Choose a price', status: 'open', tag: 'decision' }]);
+  assert.deepEqual(nextMoves.nextMoves(root), []);
+  assert.deepEqual(nextMoves.nextCards(root), []);
+});
+
+test('an empty database during setup does not claim work before the task tables exist', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeRoadmap(root, ['Choose a price']);
+  const env = { HOME: root, ATRIS_TASKS_DB: path.join(root, 'tasks.db') };
+  fs.writeFileSync(env.ATRIS_TASKS_DB, '');
+  const result = runCli(['moves', '--approve', '1'], root, env);
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /not ready.*nothing changed/);
+  assert.equal(fs.existsSync(path.join(root, '.atris/state/moves.decisions.jsonl')), false);
+  assert.deepEqual(nextMoves.todayInboxItems(root), []);
+  assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[ \] Choose a price/);
+  const json = runCli(['moves', '--approve', '1', '--json'], root, env);
+  assert.equal(json.status, 1);
+  assert.equal(JSON.parse(json.stdout).reason, 'tasks_unavailable');
+});

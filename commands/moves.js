@@ -8,7 +8,7 @@ const readline = require('readline');
 const {
   nextMoves,
   acquireLoopSelection,
-  decisionIssue,
+  moveInputs,
   approveInboxMove,
   recordDecision,
 } = require('../lib/next-moves');
@@ -130,14 +130,25 @@ async function movesCommand(args = [], root = process.cwd()) {
     return 0;
   }
 
-  const issue = decisionIssue(root);
-  if (issue) {
-    console.log(args.includes('--json') ? JSON.stringify({ ...issue, moves: [] }) : issue.message);
+  const inputs = moveInputs(root);
+  if (inputs.reason) {
+    // A newly created empty file has no tables yet. Keep the interactive
+    // no-selection result, without inferring that the queue is empty.
+    if (inputs.reason === 'tasks_unavailable' && !args.includes('--json')) {
+      const file = require('../lib/feed-core')._internal.dbPath();
+      let store;
+      try { store = require('node:fs').lstatSync(file); } catch {}
+      if (store?.isFile() && store.size === 0) {
+        console.log('the task list is not ready. nothing changed. try again when it is available.');
+        return 0;
+      }
+    }
+    console.log(args.includes('--json') ? JSON.stringify({ ...inputs, moves: [] }) : inputs.message);
     return 1;
   }
   const limitArg = readArgValue(args, '--limit');
   const limit = limitArg && !Number.isNaN(parseInt(limitArg, 10)) ? Math.max(1, parseInt(limitArg, 10)) : 3;
-  const moves = currentMoves(root, limit);
+  const moves = nextMoves(root, limit, inputs);
   const approveVal = readArgValue(args, '--approve');
   const killVal = readArgValue(args, '--kill');
   if (approveVal !== null || killVal !== null) {
