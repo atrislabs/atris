@@ -246,6 +246,8 @@ Keep `ROADMAP.md` and today’s journal as regular files. If the queue is incomp
 
 A new project can start without a task database. If a running inspector loses its database, it keeps the roadmap visible, hides approvals and shows dashes for unknown counts. It retries automatically. A business watch that loses the database stops before saving a draft. Restore the database before restarting the watch.
 
+Run `atris drive --dry-run` to preview repairs for missions that need fresh proof. A live `atris drive` counts a check as repaired only when its result and the saved receipt agree on the mission, step and passing verdict. Failed attempts stay visible in `atris drive status --json`.
+
 Keep mission receipts in the project. If you move one outside the project, restore it at its original path before resuming or approving work. A link to an external copy cannot supply proof.
 
 When resuming after an interruption, Atris keeps the finished step so the worker does not repeat it. If the check changed after the step started, Atris keeps the mission blocked until the current check passes. This also applies when the original check was restored. Run `atris mission tick <id> --verify` to check again.

@@ -2,9 +2,7 @@
 
 // Command-level tests for commands/drive.js — the argument/help handling and
 // the `status` subcommand, which reads .atris/state/drive.jsonl under cwd.
-// The default tick path is not exercised: it spawns `atris mission doctor`
-// against a real workspace with a 120s timeout, which is out of scope for a
-// fast unit test.
+// The integration case uses a disposable project and real local checks.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -114,4 +112,30 @@ test('drive status prints each tick with fixed and disengagement counts', async 
   } finally {
     cleanup(dir);
   }
+});
+
+test('drive records the actual check verdict for each stale mission', t => {
+  const dir = makeWorkspace();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const state = path.join(dir, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(path.join(dir, 'atris'));
+  const rows = ['missing', 'passing', 'failing'].map((id, index) => ({
+    id: 'mission-' + id, status: 'ready', objective: 'Count loaves ' + id, owner: 'builder',
+    verifier: index ? 'node -e "process.exit(' + (index - 1) + ')"' : '',
+  }));
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const cli = require('node:child_process').spawnSync(process.execPath,
+    [path.resolve(__dirname, '../bin/atris.js'), 'drive', '--json'], {
+      cwd: dir, encoding: 'utf8', timeout: 20000,
+      env: { HOME: dir, PATH: process.env.PATH, USER: 'owner', ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_SKIP_UPDATE_CHECK: '1' },
+    });
+  assert.equal(cli.status, 0, cli.stderr || cli.stdout);
+  const output = JSON.parse(cli.stdout);
+  assert.deepEqual(output.fixed_detail.map(row => row.mission_id), ['mission-passing']);
+  assert.equal(output.disengagements, 2);
+  assert.ok(output.disengagement_detail.some(row => row.mission_id === 'mission-failing' && row.reason === 'verify_tick_failed'));
+  const history = JSON.parse(fs.readFileSync(path.join(state, 'drive.jsonl'), 'utf8'));
+  assert.equal(history.fixed, 1);
+  assert.deepEqual(history.disengagement_detail, output.disengagement_detail);
 });

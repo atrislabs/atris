@@ -8,6 +8,8 @@ Both run and tick compare the verifier and its change time again after the check
 
 Use `readReceiptText` in `lib/receipt-evidence.js` for receipt reads. The resolved file must be a regular file inside the project, including when a parent directory is a link. Test completion, resume and review in `test/mission-complete-guard.test.js` and `test/task-receipt-evidence.test.js`.
 
+`commands/drive.js` requests the full step output and compares it with the saved mission receipt before recording a repair. A successful process exit alone can still leave a mission blocked. See `test/drive-command.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

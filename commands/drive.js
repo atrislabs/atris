@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const rsi = require('../lib/rsi-record');
+const { failedEvidence, missionReceiptProblem, readReceiptText } = require('../lib/receipt-evidence');
 
 const BIN = path.join(__dirname, '..', 'bin', 'atris.js');
 
@@ -28,6 +29,24 @@ function parseJsonLoose(text) {
   const start = text.indexOf('{');
   if (start === -1) return null;
   try { return JSON.parse(text.slice(start)); } catch (err) { return null; }
+}
+
+// A successful tick command can still report a failed or skipped check.
+// Only count a repair backed by the saved step for this mission.
+function verifiedRepair(cwd, id, result) {
+  const mission = result?.mission;
+  if (result?.ok !== true || result.action !== 'mission_tick' || mission?.id !== id
+    || !['ready', 'running', 'complete'].includes(mission.status)
+    || result.verifier_result?.passed !== true || result.tick?.verifier_passed !== true
+    || mission.verifier_result?.passed !== true || failedEvidence(result)
+    || !result.receipt_path || result.receipt_path !== mission.receipt_path
+    || !Number.isInteger(mission.last_tick_index) || result.tick.tick_index !== mission.last_tick_index) return false;
+  try {
+    const receipt = JSON.parse(readReceiptText(cwd, result.receipt_path));
+    return receipt?.schema === 'atris.mission_receipt.v1' && receipt.mission_id === id
+      && receipt.result?.tick?.tick_index === mission.last_tick_index
+      && !missionReceiptProblem(receipt, mission);
+  } catch { return false; }
 }
 
 function statePath(cwd) {
@@ -120,9 +139,9 @@ async function driveCommand(argv) {
       continue;
     }
     if (f.code === 'stale_ready_receipt' && f.mission_id && !dryRun) {
-      const tick = runAtris(['mission', 'tick', f.mission_id, '--verify', '--complete-on-pass', '--json'], cwd);
+      const tick = runAtris(['mission', 'tick', f.mission_id, '--verify', '--complete-on-pass', '--json', '--full'], cwd);
       const result = parseJsonLoose(tick.stdout);
-      const passed = tick.code === 0 && result && result.ok !== false;
+      const passed = tick.code === 0 && verifiedRepair(cwd, f.mission_id, result);
       if (passed) {
         fixed.push({ mission_id: f.mission_id, action: 'verify_tick', objective: f.objective });
         continue;
