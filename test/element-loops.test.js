@@ -269,3 +269,19 @@ test('workers wrapping up keep the exact finished task until their queue entries
   write('feed/runs.json', { entries: entries.map(r => ({ ...r, status: 'ended' })) });
   assert.deepEqual(JSON.parse(cli('--json')).members, []);
 });
+
+test('Element explains why a mission with only abandoned tasks cannot land', t => {
+  const { db, add, write, cli } = fixture(t);
+  const old = add('Monday count', 'scout');
+  const today = add('Tuesday count', 'scout');
+  const swept = add('Accepted before cleanup', 'scout', {}, 'done');
+  tasks.archiveTask(db, { id: old, actor: 'owner', reason: 'replaced' });
+  tasks.archiveTask(db, { id: swept, actor: 'owner', reason: 'cleanup', fromDone: true });
+  const refs = [[old], [old, today], [swept], [old, 'unknown']];
+  write('missions.jsonl', refs.map((task_ids, i) => JSON.stringify({
+    id: 'day' + i, status: 'ready', objective: 'Count orders', task_ids, current_task_id: task_ids[0],
+  })).join('\n'));
+  const rows = JSON.parse(cli('--json')).missions;
+  assert.match(rows[0].blocker, /archived.*accepted/);
+  assert.deepEqual(rows.slice(1).map(row => row.blocker), [null, null, null]);
+});

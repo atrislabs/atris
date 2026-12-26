@@ -104,3 +104,32 @@ test('a plain mission run keeps one matching live claim without creating another
   fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
   assert.deepEqual(run(intent).task_ids, []);
 });
+
+test('a replacement claim with the same title never inherits the archived task’s passing receipt', t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const store = require('../lib/task-db');
+  const claim = sourceKey => store.addTask(db, {
+    workspaceRoot: root, title: intent, sourceKey, status: 'claimed', claimedBy: 'mission-lead',
+  });
+  const cli = (...args) => {
+    const result = runMissionCli(['mission', ...args, '--json'], { cwd: root });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
+  };
+  const run = () => cli('run', intent, '--owner', 'mission-lead', '--verify', 'test -d atris',
+    '--native-goal-status', 'active', '--native-goal-objective', intent).mission;
+  const old = claim('monday');
+  const first = run();
+  assert.equal(first.current_task_id, old.id);
+  const step = cli('tick', first.id, '--verify');
+  assert.ok(step.receipt_path);
+  assert.equal(run().receipt_path, step.receipt_path);
+  assert.ok(store.archiveTask(db, { id: old.id, actor: 'owner', reason: 'New day' }).archived);
+  const fresh = claim('tuesday');
+  const next = run();
+  assert.equal(next.current_task_id, fresh.id);
+  assert.notEqual(next.id, first.id);
+  assert.ok(!next.receipt_path);
+  assert.equal(run().id, next.id);
+  assert.equal(store.getTask(db, old.id).status, 'archived');
+});

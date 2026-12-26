@@ -3720,6 +3720,7 @@ function matchingMissionRun(wanted) {
     && TWIN_ACTIVE_STATUSES.has(m.status)
     && !m.campaign_id && !m.codex_flight && !m.worktree_root && !m.worktree?.path
     && fields.every(key => m[key] === wanted[key])
+    && (!wanted.current_task_id || m.current_task_id === wanted.current_task_id)
     && JSON.stringify(m.budget_contract) === JSON.stringify(wanted.budget_contract)
     // Once attached, the task can appear as its owning mission on the next run.
     && (target?.source === 'mission' ? target.ref === m.id
@@ -3873,6 +3874,8 @@ async function startMissionFromRunObjective(objective, args) {
     };
   }
   if (!landRun && !mission.campaign_id && !hasFlag(args, '--duplicate')) {
+    // Resolve the current claim before reuse. Daily jobs often have the same title.
+    if (!mission.xp_task_enabled) attachMatchingLiveClaim(mission);
     const prior = matchingMissionRun(mission);
     if (prior) {
       const warnings = [missingVerifierWarning(prior), missingOwnerMemberWarning(prior.owner)].filter(Boolean);
@@ -3885,8 +3888,6 @@ async function startMissionFromRunObjective(objective, args) {
     mission.task_ids = Array.from(new Set([...(mission.task_ids || []), xpTask.task_id]));
     mission.current_task_id = xpTask.task_id;
     mission.task_ref = xpTask.ref;
-  } else if (!landRun && !mission.campaign_id && !hasFlag(args, '--duplicate')) {
-    attachMatchingLiveClaim(mission);
   }
   if (landRun) {
     const repoPath = path.resolve(readFlag(args, '--repo', process.cwd()));
