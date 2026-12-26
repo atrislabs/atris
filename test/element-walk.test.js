@@ -614,3 +614,45 @@ test('a changed version or private live row blocks an older saved recap even wit
   const preview = await cli(ctx, ['publish', '--from-shipped', '--dry-run', '--to', 'store']);
   assert.deepEqual(preview.payloads.map(p => p.result.evidence[0].ref), [saved[2].id]);
 });
+
+test('Orb and Element offer the same current review after a business switch', async t => {
+  const { root, env, db } = project(t);
+  const { collectOrbContext } = require('../lib/orb-context');
+  const tasks = require('../lib/task-db');
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'cafe' }));
+  const old = { id: 'old', title: 'Private bakery orders', status: 'review', metadata: {
+    business_id: 'bakery', feed: { gate: 'before_start', business_day: 'bakery/2026-12-26' }
+  } };
+  const saved = JSON.stringify({ schema: 'atris.task_projection.v1', tasks: [old] });
+  fs.writeFileSync(file, saved);
+  const offline = await collectOrbContext(root, { env });
+  assert.equal(offline.greeting_facts.reviewCount, 0);
+  assert.doesNotMatch(JSON.stringify(offline), /Private bakery/);
+  tasks.addTask(db, { workspaceRoot: root, title: old.title, status: old.status, metadata: old.metadata });
+  tasks.addTask(db, { workspaceRoot: root, title: 'Count cups', status: 'review' });
+  const live = await collectOrbContext(root, { env });
+  assert.equal(live.greeting_facts.reviewCount, 1);
+  assert.match(live.suggestions.find(item => item.kind === 'review').prompt, /Count cups/);
+  assert.doesNotMatch(JSON.stringify(live), /Private bakery/);
+  const orb = execFileSync(process.execPath, [bin, 'orb', '--json'], { cwd: root, env, encoding: 'utf8' });
+  assert.match(orb, /Count cups/);
+  assert.doesNotMatch(orb, /Private bakery/);
+  assert.equal(fs.readFileSync(file,'utf8'), saved);
+});
+
+test('Orb cannot recommend an outdated review when the task store is damaged', async t => {
+  const { root, env } = project(t);
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ schema: 'atris.task_projection.v1',
+    tasks: [{ id: 'old', title: 'Old review', status: 'review' }] }));
+  const bad = path.join(root, 'broken.db');
+  fs.writeFileSync(bad, 'damaged');
+  const context = await require('../lib/orb-context').collectOrbContext(root, {
+    env: { ...env, ATRIS_TASKS_DB: bad }
+  });
+  assert.equal(context.greeting_facts.reviewCount, 0);
+  assert.doesNotMatch(JSON.stringify(context), /Old review/);
+});
