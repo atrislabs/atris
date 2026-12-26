@@ -536,6 +536,7 @@ function wishCommand(args = [], deps = {}) {
         (deps.error || console.error)(optionError);
         return 2;
       }
+      options.laneExplicit = args.some(arg => arg === '--lane' || arg.startsWith('--lane='));
       options.cloudDispatch = (answeredWish, auditText, root) =>
         runCloudWishGrant(answeredWish, auditText, root, options, deps);
     }

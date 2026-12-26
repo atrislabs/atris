@@ -319,3 +319,26 @@ test('a lost cloud receipt retries the same approved wish without creating a sec
   assert.notEqual(requests[0].idempotency_key, requests[2].idempotency_key);
   assert.equal(tasks.size, 2);
 });
+
+test('grant --cloud retains the original agent and lane after a lost receipt', async t => {
+  const { calls, deps, wish } = await cloudAsk(t, 'yes', { ok: false, status: 504 });
+  assert.equal(wish().status, 'needs_input');
+  assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud'], deps), 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].agent_id, 'agent-42');
+  assert.equal(calls[1].lane, 'pro');
+  assert.equal(calls[1].idempotency_key, calls[0].idempotency_key);
+});
+
+test('grant cannot redirect an existing cloud approval or record a conflicting yes', async t => {
+  const { calls, deps, wish } = await cloudAsk(t, 'maybe');
+  const before = wish();
+  for (const flag of ['--agent=agent-99', '--lane=max']) {
+    assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud', flag], deps), 2);
+    assert.deepEqual(wish(), before);
+    assert.equal(calls.length, 0);
+  }
+  assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud', '--agent=agent-42', '--lane=pro'], deps), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].agent_id, 'agent-42');
+});
