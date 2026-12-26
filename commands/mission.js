@@ -3689,7 +3689,8 @@ function startMission(args, options = {}) {
 function attachMatchingLiveClaim(mission) {
   if (mission.task_ids?.length || mission.current_task_id || mission.mission_run_preflight?.selected_target) return;
   const root = process.cwd();
-  const { tasks, source } = require('../lib/next-moves').workspaceTaskList(root);
+  const { workspaceTaskList } = require('../lib/next-moves');
+  const { tasks, source } = workspaceTaskList(root);
   if (source !== 'live') return;
   const matches = tasks.filter(task => {
     const meta = task.metadata || {};

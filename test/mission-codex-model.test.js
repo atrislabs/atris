@@ -166,7 +166,11 @@ test('mission run hands codex its own model and never a claude one', () => {
   try {
     const binDir = path.join(dir, 'bin');
     const argsLog = path.join(dir, 'codex-args.log');
-    writeBin(binDir, 'codex', `printf '%s\\n' "$@" | grep -v '^You are' > "${argsLog}"\necho codex tick`);
+    // A capability probe alone must never count as launching a tick.
+    writeBin(binDir, 'codex', `if [ "$1" = exec ] && [ "$2" = --help ]; then exit 0; fi
+printf '%s\\n' "$@" | grep -v '^You are' > "${argsLog}"\necho codex tick`);
+    require('./helpers/fixture-shell')(binDir);
+    fs.symlinkSync(process.execPath, path.join(binDir, 'node'));
     const env = { PATH: `${binDir}${path.delimiter}/usr/bin${path.delimiter}/bin` };
 
     for (const [model, expected] of [['claude-opus-5-5', null], ['gpt-6-sol', 'gpt-6-sol']]) {
