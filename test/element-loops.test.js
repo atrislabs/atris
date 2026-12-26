@@ -181,3 +181,24 @@ test('mission blockers use the exact task ID and preserve the mission’s own re
   assert.equal(view.missions[0].task_status, 'review');
   assert.equal(view.missions[2].task_status, undefined);
 });
+
+test('older mission records recover a single linked task without guessing between candidates', t => {
+  const { root, env, write, add } = fixture(t);
+  const id = add('Review pickup times', 'scout', { blocked_reason:'Need hours' }, 'review');
+  const other = add('Review pickup times', 'writer');
+  const records = [
+    { xp_task:{ task_id:id }, task_ids:[id] },
+    { task_id:id },
+    { task_ids:[id] },
+    { task_ids:[id,other] },
+    { xp_task:{ task_id:id }, task_id:other },
+    { current_task_id:other, xp_task:{ task_id:id } },
+    { current_task_id:'missing', task_ids:[id] },
+    { task_ids:['not-in-this-project'] },
+  ];
+  write('missions.jsonl', records.map((item,i) => JSON.stringify({ id:'m'+i, status:'running', objective:'Review pickup times', ...item })).join('\n'));
+  const { missions } = loopSnapshot(root,env);
+  assert.deepEqual(missions.map(m => m.current_task_id), [id,id,id,undefined,undefined,other,'missing',undefined]);
+  assert.deepEqual(missions.map(m => m.task_status), ['review','review','review',undefined,undefined,'claimed',undefined,undefined]);
+  assert.deepEqual(missions.map(m => m.blocker), ['Need hours','Need hours','Need hours',null,null,null,null,null]);
+});
