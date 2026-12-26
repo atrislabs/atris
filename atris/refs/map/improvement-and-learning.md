@@ -2,6 +2,8 @@
 
 Improve, RSI, experiments, bench, compile, lessons and project learnings. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+`lib/loop-doctor.js` keeps repair filings and credits out of the work scores. `commands/improve.js` checks for positive work after filing before crediting a stalled loop. See `test/loop-doctor.test.js` for the CLI replay.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

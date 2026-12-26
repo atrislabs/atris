@@ -1681,6 +1681,7 @@ function reconcileLoopDoctorRewards(root, findings, now, appendScorecard) {
   for (const [missionId, row] of openByMission) {
     if (closedMissions.has(missionId)) continue;
     if (liveKinds.has(row.kind)) continue; // finding still fires, repair not proven yet
+    if (row.kind === 'reward_flatline' && !require('../lib/loop-doctor').hasRewardRecovery(rows, now)) continue;
     const closingRow = {
       schema: 'atris.loop_doctor.v1',
       ts: now.toISOString(),
@@ -1712,11 +1713,16 @@ function runLoopDoctor(argv = [], deps = {}) {
 
   if (checkRequested) {
     const finding = checkKind && findings.find((item) => item.kind === checkKind);
-    const check = {
-      kind: checkKind,
-      ok: Boolean(checkKind) && !finding,
-      reason: !checkKind ? 'missing finding kind' : (finding ? `${checkKind} is still present` : null),
-    };
+    const { FINDING_PRIORITY, hasRewardRecovery } = require('../lib/loop-doctor');
+    let reason = null;
+    if (!checkKind) reason = 'missing finding kind';
+    else if (!Object.hasOwn(FINDING_PRIORITY, checkKind)) reason = 'unknown finding kind';
+    else if (finding) reason = `${checkKind} is still present`;
+    else if (checkKind === 'reward_flatline') {
+      const rows = readJsonlFile(path.join(expandHome(deps.workspace || root), '.atris', 'state', 'scorecards.jsonl'));
+      if (!hasRewardRecovery(rows, deps.now || new Date())) reason = 'waiting for a new positive work score';
+    }
+    const check = { kind: checkKind, ok: !reason, reason };
     const payload = { schema: 'atris.loop_doctor.v1', findings, fix, check };
     if (json) console.log(JSON.stringify(payload));
     else if (check.ok) console.log(`loop doctor check passed: no ${checkKind} finding.`);

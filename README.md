@@ -235,6 +235,8 @@ Run `atris loop report` to see queued, in-flight and completed items from the **
 
 Repeat `atris mission run "<intent>"` to return to a matching active local mission. It keeps the selected task and the previous check. Add `--duplicate` to start a separate mission.
 
+Run `atris improve doctor --check reward_flatline` to check whether work has earned a positive score in the last week. After a repair is filed, the score must come later. Repair credits cannot clear the warning.
+
 When the inbox and active tasks are empty, the local loop can take the next open item from `ROADMAP.md`. An old `TODO.md` cannot block that queue. Explicit roadmap goals take priority over automatic follow-ups when the team is idle. A closed scorecard retires its matching compiled goal. Element and `atris next` leave finished and cancelled missions out of active work. A failed check, blocked mission or failed mission keeps an earlier pass from offering completion. Automatic report and wiki follow-ups skip rejected suggestions, fenced examples and items marked done or claimed.
 
 In `atris element inspect`, a result shows its linked mission, blocker and available proof. Choose **Accept result** or **Request changes**. In an interactive `atris element review 3` session, type `revise 2` to explain what needs to change on the second result. This keeps the note on the task and clears the old sign-off. It does not start a worker. When you hand in work with `atris task ready PRJ-1 --verify "node --test"`, Element checks the saved receipt for that submission. The automated review loop also checks for edits to that receipt. A revision needs fresh proof.

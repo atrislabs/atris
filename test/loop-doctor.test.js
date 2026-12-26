@@ -397,3 +397,42 @@ test('does not double-count a single errored tick across mission_run_tick and mi
 });
 
 
+
+test('doctor cannot create or hide a reward flatline with its own accounting', t => {
+  const root = workspace(t);
+  seedHealthyState(root);
+  const ts = '2026-07-10T10:00:00.000Z';
+  const file = '.atris/state/scorecards.jsonl';
+  const filing = { schema: 'atris.loop_doctor.v1', ts, reward: 0 };
+  writeJsonl(root, file, [filing, filing, { ts, reward: null }, { ts, reward: false }]);
+  assert.deepEqual(findingKinds(root), []);
+  const rows = [{ ts, reward: 0 }, { ts, reward: -1 }, { ...filing, closed: true, reward: 3 },
+    { ts, reward: 1, verify_passed: false }];
+  writeJsonl(root, file, rows);
+  assert.deepEqual(findingKinds(root), ['reward_flatline']);
+  assert.equal(nonPositiveRewardPressure([...rows, filing], NOW), 2);
+});
+
+test('doctor requires a fresh positive result after a flatline filing, even after old scores expire', t => {
+  const root = workspace(t);
+  const file = '.atris/state/scorecards.jsonl';
+  const ts = new Date(Date.now() - 60000).toISOString();
+  const rows = [{ schema: 'atris.loop_doctor.v1', ts, kind: 'reward_flatline', mission_id: 'repair', reward: 0 },
+    { ts: new Date().toISOString(), schema: 'atris.improve_tick.v1', reward: 5, verify_passed: null },
+    { ts, reward: 1 }, { ts: new Date(Date.now() + 86400000).toISOString(), reward: 1 },
+    { ts: new Date().toISOString(), schema: 'atris.loop_doctor.v1', reward: 3, closed: true }];
+  writeJsonl(root, file, rows);
+  const run = (...args) => spawnSync(process.execPath,
+    [path.resolve(__dirname, '../bin/atris.js'), 'improve', 'doctor', ...args, '--json'],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, ATRIS_SKIP_UPDATE_CHECK: '1' } });
+  const check = () => run('--check', 'reward_flatline');
+  assert.equal(run('--check', 'reward_flatlien').status, 1);
+  assert.equal(check().status, 1);
+  const waiting = JSON.parse(run().stdout);
+  assert.deepEqual(waiting.closed, []);
+  assert.ok(waiting.findings.some(item => item.kind === 'reward_flatline'));
+  writeJsonl(root, file, [...rows, { ts: new Date().toISOString(), reward: 1, verify_passed: true }]);
+  assert.equal(check().status, 0);
+  assert.deepEqual(JSON.parse(run().stdout).closed.map(row => row.mission_id), ['repair']);
+  assert.deepEqual(JSON.parse(run().stdout).closed, []);
+});

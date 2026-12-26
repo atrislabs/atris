@@ -828,6 +828,7 @@ test('doctor credits a filed repair once its finding clears, and only once', () 
       kind: 'reward_flatline', mission_id: 'mission-fixed-1', reward: 0,
       note: 'repair filed; reward is earned by the repair tick, not the filing',
     })}\n`, 'utf8');
+    fs.appendFileSync(scorecardFile, JSON.stringify({ ts: '2026-07-10T11:00:00Z', reward: 1, verify_passed: true }) + '\n');
 
     const deps = {
       workspace: root,
