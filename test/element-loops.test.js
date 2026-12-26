@@ -401,3 +401,31 @@ test('loop cards screen roadmap entries and owner names without changing task co
   assert.equal(snapshot.missions[0].owner, 'Private member');
   assert.equal(fs.readFileSync(file, 'utf8'), source);
 });
+
+test('an unmerged task stays visible after its worker stops without becoming active or landed', t => {
+  const { db, env, root, add, write, cli } = fixture(t);
+  const pr = (number, state) => ({ pull_request: { number, state } });
+  const held = add('Count orders', 'scout', pr(28, 'open'));
+  const closed = add('password=example_secret_123456789', 'writer', pr(29, 'closed'));
+  const abandoned = add('Old idea', 'scout', pr(30, 'open'));
+  tasks.archiveTask(db, { id: abandoned, actor: 'owner', reason: 'cancelled' });
+  tasks.doneTask(db, { id: held, status: 'done', actor: 'scout' });
+  assert.ok(tasks.acceptTask(db, { id: closed, actor: 'owner', reward: 1, proof: 'Checked result' }).updated);
+  tasks.archiveTask(db, { id: closed, actor: 'owner', reason: 'cleanup', fromDone: true });
+  write('feed/runs.json', { entries: [{ id: 'work', task_id: held, member: 'scout', status: 'queued' }] });
+  const waiting = loopSnapshot(root, env);
+  assert.deepEqual(waiting.pending_merges.map(m => m.id), [closed]);
+  assert.equal(waiting.members[0].blocker, 'Waiting for merge');
+  write('feed/runs.json', { entries: [] });
+  const after = JSON.parse(cli('--json'));
+  assert.deepEqual(after.members, []);
+  assert.deepEqual(after.pending_merges.map(m => m.id).sort(), [held, closed].sort());
+  assert.deepEqual(after.pending_merges, stateSnapshot(root, { env }).loops.pending_merges);
+  const lines = cli();
+  assert.match(lines, /Unmerged changes/);
+  assert.match(lines, /scout · PR #28 · Count orders/);
+  assert.match(lines, /closed without merging/);
+  assert.doesNotMatch(lines, /example_secret|No active loops|Old idea|Blocked by Waiting/);
+  tasks.updateTaskMetadata(db, held, meta => ({ ...meta, pull_request: { number: 28, state: 'merged' } }));
+  assert.deepEqual(loopSnapshot(root, env).pending_merges.map(m => m.id), [closed]);
+});
