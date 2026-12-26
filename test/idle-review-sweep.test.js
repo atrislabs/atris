@@ -51,7 +51,7 @@ test('an idle row whose check can never run from main closes with a plain reason
   const decision = idleDecision(reviewRow(), { root, policy, now: NOW });
   assert.equal(decision.action, 'close');
   assert.equal(decision.reason, 'verify_command_not_allowed');
-  const swept = sweepIdleReviews(root, { tasks: [reviewRow()], policy, now: NOW, dryRun: true });
+  const swept = sweepIdleReviews(root, { tasks: [{ ...reviewRow(), workspace_root: root }], policy, now: NOW, dryRun: true });
   assert.equal(swept.closed.length, 1);
   assert.match(swept.closed[0].text, /^Closed after 10 days waiting, because its check is a kind this machine may not run on its own/);
   assert.doesNotMatch(swept.closed[0].text, /[a-z]+_[a-z]+_[a-z]+/);
@@ -69,7 +69,7 @@ test('protected lanes stay with the human however long they sit', () => {
     const decision = idleDecision(row, { root, policy, now: NOW + 365 * DAY_MS });
     assert.equal(decision.action, 'human', row.title + ' / ' + row.tag);
   }
-  const swept = sweepIdleReviews(root, { tasks: [reviewRow({ tag: 'customer' })], policy, now: NOW + 365 * DAY_MS, dryRun: true });
+  const swept = sweepIdleReviews(root, { tasks: [{ ...reviewRow({ tag: 'customer' }), workspace_root: root }], policy, now: NOW + 365 * DAY_MS, dryRun: true });
   assert.equal(swept.closed.length, 0);
   assert.equal(swept.human_waiting.length, 1);
 });
@@ -142,4 +142,86 @@ test('the hourly tick leaves finished rows on the list for the digest', () => {
     taskStore.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+function withOldReview(run) {
+  const root = workspace();
+  const previous = process.env.ATRIS_TASKS_DB;
+  try {
+    process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
+    fs.mkdirSync(path.join(root, '.atris'));
+    const select = business_id => fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify({ business_id }));
+    select('bakery');
+    const db = taskStore.open();
+    const id = taskStore.addTask(db, { title: 'Tidy the menu', workspaceRoot: root, status: 'review',
+      metadata: { business_id: 'bakery', verify: 'curl https://example.com' } }).id;
+    const tasks = taskStore.taskProjection(db, { workspaceRoot: root }).tasks;
+    const sweep = (dryRun = false) => sweepIdleReviews(root, { tasks, dryRun, policy, now: Date.now() + 10 * DAY_MS });
+    run({ db, id, tasks, select, sweep, root });
+  } finally {
+    taskStore.close();
+    if (previous === undefined) delete process.env.ATRIS_TASKS_DB;
+    else process.env.ATRIS_TASKS_DB = previous;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('a different business never sees or archives an idle review', () => {
+  withOldReview(({ db, id, select, sweep }) => {
+    select('cafe');
+    assert.equal(sweep(true).closed.length, 0);
+    assert.equal(sweep().closed.length, 0);
+    assert.equal(taskStore.getTask(db, id).status, 'review');
+    select('bakery');
+    assert.equal(sweep().closed[0].id, id);
+  });
+});
+
+test('an outdated projection cannot archive a newly protected review', () => {
+  withOldReview(({ db, id, sweep }) => {
+    db.prepare("UPDATE tasks SET tag = 'billing' WHERE id = ?").run(id);
+    assert.equal(sweep().closed.length, 0);
+    assert.equal(taskStore.getTask(db, id).status, 'review');
+  });
+});
+
+test('routine cleanup leaves another business’s idle tasks and stopped mission blockers alone', () => {
+  withOldReview(({ db, id, root, select }) => {
+    const blocker = taskStore.addTask(db, { title: 'Fix the oven', workspaceRoot: root, tag: 'mission-blocker',
+      metadata: { business_id: 'bakery', mission_id: 'oven', mission_blocker_class: 'runner-failed' } }).id;
+    db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(Date.now() - 20 * DAY_MS, id);
+    const keep = () => keepTaskList(db, { workspaceRoot: root, missions: [{ id: 'oven', status: 'stopped' }] });
+    select('cafe');
+    assert.deepEqual(keep(), { put_away: [], reaped: [] });
+    select('bakery');
+    const result = keep();
+    assert.equal(result.put_away[0].id, id);
+    assert.equal(result.reaped[0].task_id, blocker);
+  });
+});
+
+test('a review waiting for a human decision never expires', () => {
+  const root = workspace();
+  try {
+    const row = reviewRow({ tag: 'needs-human' });
+    assert.equal(idleDecision(row, { root, policy, now: NOW }).action, 'human');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('switching businesses before the archive transaction leaves the task untouched', () => {
+  withOldReview(({ db, id, select, sweep }) => {
+    const exec = db.exec;
+    db.exec = function (sql) {
+      if (sql === 'BEGIN IMMEDIATE') select('cafe');
+      return exec.call(this, sql);
+    };
+    try {
+      assert.equal(sweep().closed.length, 0);
+      assert.equal(taskStore.getTask(db, id).status, 'review');
+    } finally {
+      db.exec = exec;
+    }
+  });
 });
