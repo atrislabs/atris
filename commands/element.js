@@ -15,7 +15,7 @@ const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
   'check', 'business', 'approve', 'result', 'publish', 'walk', 'listen', 'review',
-  'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
+  'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'loops', 'help',
 ]);
 
 const VALUE_FLAGS = new Set([
@@ -32,6 +32,7 @@ const HELP = [
   '          yes approves, no dismisses, pass skips. Use yes 2 to pick card two, next to turn the page or done to exit.',
   '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
+  '       atris element loops [--json]                             active missions, members, blockers and last changes',
   '       atris element check ci <owner/repo> | networks | test <file.test.js> [--json]   measure a project outcome',
   '       atris element business [team] [--propose <member>] [--watch] [--json]   today’s work, networks and groups. propose a private draft in a linked folder',
   '       atris element approve [card] [--seen <stamp>]   start the named proposal or the next waiting decision',
@@ -248,6 +249,13 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   }
 
   try {
+    if (sub === 'loops') {
+      if (positional.length !== 1 || Object.keys(flags).length) throw new feed.FeedError(400, 'usage: atris element loops [--json]');
+      const { loopSnapshot, loopLines } = require('../lib/element-loops');
+      const snapshot = loopSnapshot(root, env);
+      console.log(json ? JSON.stringify(snapshot) : loopLines(snapshot).join('\n'));
+      return 0;
+    }
     if (sub === 'check') return await require('../lib/element-check').check(args.slice(1), { root, deps });
     if (sub === 'result' || sub === 'publish') {
       if (flags['evidence-file']) flags['evidence-file'] = require('node:path').resolve(cwd, flags['evidence-file']);

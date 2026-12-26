@@ -1,0 +1,93 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { project } = require('./helpers/feed-project');
+const tasks = require('../lib/task-db');
+const { loopSnapshot } = require('../lib/element-loops');
+const { stateSnapshot } = require('../lib/element-inspect');
+
+function fixture(t) {
+  const ctx = project(t);
+  const state = path.join(ctx.root, '.atris', 'state');
+  fs.mkdirSync(path.join(state, 'feed'), { recursive: true });
+  function write(name, value) {
+    fs.writeFileSync(path.join(state, name), typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  function add(title, owner, metadata = {}, status = 'claimed', root = ctx.root) {
+    return tasks.addTask(ctx.db, { workspaceRoot: root, title, claimedBy: owner, status, metadata }).id;
+  }
+  function cli(...args) {
+    const result = spawnSync(process.execPath, [path.resolve(__dirname, '../bin/atris.js'), 'element', 'loops', ...args],
+      { cwd: ctx.root, env: ctx.env, encoding: 'utf8', timeout: 15000 });
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    return result.stdout;
+  }
+  return { ...ctx, write, add, cli, state };
+}
+
+test('live task list takes precedence over a stale projection, including release and review', t => {
+  const ctx = fixture(t);
+  const { root, env, db, write, add, cli } = ctx;
+  const id = add('Review stock', 'scout');
+  const review = add('Update prices', 'writer', { pull_request: { number: 27, state: 'open' } }, 'review');
+  add('Other project', 'scout', {}, 'claimed', ctx.dir);
+  write('tasks.projection.json', { tasks: [{ id, title: 'Old stock', claimed_by: 'closer', status: 'claimed' }] });
+  const files = () => fs.readdirSync(ctx.state, { recursive: true }).sort();
+  const before = files();
+  const snapshot = JSON.parse(cli('--json'));
+  assert.equal(snapshot.task_source, 'live');
+  assert.deepEqual(snapshot.members.map(m => m.id), [id, review]);
+  assert.equal(snapshot.members[1].blocker, 'Waiting for merge');
+  assert.deepEqual(snapshot, JSON.parse(JSON.stringify(stateSnapshot(root, { env }).loops)));
+  assert.match(cli(), /scout · claimed · Review stock/);
+  assert.deepEqual(files(), before);
+  tasks.releaseTask(db, { id, actor: 'scout', reason: 'changed priority' });
+  assert.deepEqual(loopSnapshot(root, env).members.map(m => m.id), [review]);
+});
+
+test('show concurrent helpers, preserve the owner and keep pending merges out of last changes', t => {
+  const { root, env, write, add, db } = fixture(t);
+  const done = (title, metadata) => {
+    const id = add(title, 'agent:scout', metadata);
+    tasks.doneTask(db, { id, status: 'done', actor: 'scout' });
+  };
+  done('Earlier job', { result: 'Checked five receipts' });
+  done('Pending', { result: 'Queued, not landed', pull_request: { number: 8, state: 'open' } });
+  const task = add('Check today', 'agent:scout', { blocked_reason: 'Need invoices' });
+  const helper = add('Prepare summary', 'writer', {}, 'review');
+  write('feed/runs.json', { entries: [
+    { id: 'a', task_id: task, member: 'scout', status: 'running', pid: process.pid },
+    { id: 'b', task_id: task, member: 'closer', status: 'queued' },
+    { id: 'c', task_id: helper, member: 'scout', status: 'running', pid: process.pid },
+    { id: 'd', member: 'writer', kind: 'ping', status: 'queued' },
+    { id: 'dead', member: 'writer', kind: 'ping', status: 'running', pid: -1 },
+  ] });
+  const { members, notices } = loopSnapshot(root, env);
+  assert.deepEqual(notices, ['One recorded worker is no longer running.']);
+  assert.deepEqual(members.map(m => [m.owner, m.status, m.run_id]), [
+    ['scout','running','a'], ['closer','queued','b'], ['writer','review',undefined],
+    ['scout','running','c'], ['writer','queued','d'],
+  ]);
+  assert.equal(members[0].landed, 'Checked five receipts');
+  assert.equal(members[1].landed, null);
+  assert.equal(members[0].blocker, 'Need invoices');
+  assert.equal(members[3].task_status, 'review');
+});
+
+test('offline and incomplete sources are visible without leaking damaged rows', t => {
+  const { root, env, write, cli } = fixture(t);
+  write('tasks.projection.json', { tasks: [{ id: 'p', title: 'Check offline', status: 'claimed' }] });
+  assert.equal(loopSnapshot(root, env).task_source, 'saved');
+  assert.match(cli(), /saved task list/);
+  write('tasks.projection.json', '{private');
+  write('feed/runs.json', '{private');
+  write('missions.jsonl', '{"id":"m","status":"active","objective":"Count orders"}\n{private');
+  const view = JSON.parse(cli('--json'));
+  assert.equal(view.notices.length, 3);
+  assert.equal(view.missions[0].title, 'Count orders');
+  assert.doesNotMatch(cli(), /No active loops|private/);
+});
