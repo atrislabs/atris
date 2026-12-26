@@ -197,6 +197,8 @@ function loopSeedMove(root = process.cwd()) {
   const activeTask = nm.readActiveTasks(root)[0];
   const moves = nm.nextMoves(root, 5);
   if (activeTask) return { ok: false, reason: 'active_task', move: activeTask, moves };
+  const pending = nm.todayInboxItems(root)[0];
+  if (pending) return { ok: false, reason: 'inbox_pending', move: pending, moves };
   const roadmap = nm.pickRoadmapSeed(root);
   const seed = roadmap || moves.find(move => move.source === 'mission' && (
     move.why === 'active mission has no concrete task queued'
@@ -209,8 +211,7 @@ function loopSeedMove(root = process.cwd()) {
 function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
   // A second worker must check for live tasks only after delegation and the
   // roadmap update finish. The child takes its own task and roadmap locks.
-  const file = require('node:path').join(root, '.atris', 'state', 'loop-selection.lock');
-  const lock = require('../lib/file-lock').acquireFileLock(file);
+  const lock = require('../lib/next-moves').acquireLoopSelection(root);
   if (!lock.ok) {
     const payload = { ok: false, action: 'create_next_skipped', reason: 'selection_in_progress', move: null };
     if (options.print !== false) console.log(argv.includes('--json') ? JSON.stringify(payload)
@@ -230,6 +231,7 @@ function selectAndDelegate(argv, root, options) {
     const payload = { ok: false, action: 'create_next_skipped', reason: seed.reason, move: seed.move || null };
     if (shouldPrint) {
       if (json) console.log(JSON.stringify(payload, null, 2));
+      else if (seed.reason === 'inbox_pending') console.log('Finish today’s inbox before choosing another task.');
       else if (seed.reason === 'active_task') console.log(`not created: active task already exists (${seed.move.ref || seed.move.title})`);
       else console.log('not created: no loop seed is available');
     }

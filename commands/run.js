@@ -375,6 +375,21 @@ function hasSeedableRoadmapItem(atrisDir) {
   }
 }
 
+function seedIdleRoadmap(atrisDir) {
+  const root = path.dirname(atrisDir);
+  const moves = require('../lib/next-moves');
+  const lock = moves.acquireLoopSelection(root);
+  if (!lock.ok) return { busy: true };
+  try {
+    if (hasInboxOrBacklogWork(atrisDir)) return {};
+    const pick = moves.pickRoadmapSeed(root);
+    if (!pick) return {};
+    // Save the inbox entry first so an interrupted claim leaves recoverable work.
+    const { file } = moves.seedInboxFromMove(root, pick);
+    return { file, title: pick.title, claimed: moves.claimRoadmapItem(root, pick.title) };
+  } finally { lock.release(); }
+}
+
 function hasWork(atrisDir) {
   return hasInboxOrBacklogWork(atrisDir) || hasSeedableRoadmapItem(atrisDir);
 }
@@ -528,24 +543,18 @@ async function runAtris(options = {}) {
     // If there's no inbox/backlog work, pull the top open ROADMAP item into the
     // inbox so this cycle pursues the goal. This is how the loop reads ROADMAP.
     if (!hasInboxOrBacklogWork(atrisDir)) {
-      try {
-        const { pickRoadmapSeed, seedInboxFromMove, claimRoadmapItem } = require('../lib/next-moves');
-        const pick = pickRoadmapSeed(process.cwd());
-        if (pick) {
-          // Seed THEN claim. A crash after the seed leaves the item in the inbox
-          // (carried as recoverable work) rather than claimed-but-lost; the seed
-          // is idempotent by title so a retry will not duplicate it. The claim
-          // ('- [~]' in the Open loop items section) then drops it from the open
-          // set so the next idle cycle advances. ROADMAP state is the one source
-          // of truth the work gate and the seed picker both read.
-          const seeded = seedInboxFromMove(process.cwd(), { title: pick.title, source: 'roadmap' });
-          context.journalPath = path.relative(process.cwd(), seeded.file);
-          claimRoadmapItem(process.cwd(), pick.title);
-          console.log(verbose
-            ? `Seeded from ROADMAP: ${pick.title}`
-            : `no inbox or backlog work, so i pulled the top ROADMAP item: ${pick.title}`);
-        }
-      } catch { /* roadmap seeding is best-effort */ }
+      const result = seedIdleRoadmap(atrisDir);
+      if (result.busy) {
+        console.log('Another worker is already choosing the next task.');
+        break;
+      }
+      if (result.file) {
+        context.journalPath = path.relative(process.cwd(), result.file);
+        console.log(verbose
+          ? `Seeded from ROADMAP: ${result.title}`
+          : `no inbox or backlog work, so i pulled the top ROADMAP item: ${result.title}`);
+        if (!result.claimed) console.log('Check ROADMAP.md. The inbox item was saved but its goal was not marked claimed.');
+      }
     }
 
     // Check if there's work
@@ -1162,4 +1171,4 @@ function diffRunLogs(args = []) {
   }
 }
 
-module.exports = { liveReviewTask, builtTask, reviewVerdict, runAtris, executePhase, hasWork, hasInboxOrBacklogWork, roadmapOpenCount, getRunLogDir, getRunLogPath, writePhaseToRunLog, appendMasterLoopReceipt, listRunLogs, pruneRunLogs, searchRunLogs, statsRunLogs, exportRunLogs, diffRunLogs, buildRunPrompt };
+module.exports = { seedIdleRoadmap, liveReviewTask, builtTask, reviewVerdict, runAtris, executePhase, hasWork, hasInboxOrBacklogWork, roadmapOpenCount, getRunLogDir, getRunLogPath, writePhaseToRunLog, appendMasterLoopReceipt, listRunLogs, pruneRunLogs, searchRunLogs, statsRunLogs, exportRunLogs, diffRunLogs, buildRunPrompt };

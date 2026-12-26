@@ -447,3 +447,34 @@ test('the build and review read live scoped task versions even if the saved boar
   const env = { ...process.env, ATRIS_TASKS_DB: path.join(root, 'missing.db') };
   assert.equal(run.liveReviewTask(root, task.id, env), null, 'no borrowing a saved claim when offline');
 });
+
+test('create-next waits for today’s inbox before taking a different roadmap item', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeRoadmap(root, ['- [ ] Later work']);
+  seedInboxFromMove(root, { title: 'Process a return' });
+  const skipped = require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  assert.equal(skipped.reason, 'inbox_pending');
+  assert.equal(skipped.move.title, 'Process a return');
+  assert.deepEqual(readRoadmapOpenItems(root).map(row => row.title), ['Later work']);
+});
+
+test('an idle local run and a direct delegation share one choice', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'atris');
+  fs.mkdirSync(dir);
+  writeRoadmap(root, ['- [ ] First goal', '- [ ] Second goal']);
+  const take = () => require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  const lock = nm.acquireLoopSelection(root);
+  try {
+    assert.equal(run.seedIdleRoadmap(dir).busy, true);
+    assert.equal(take().reason, 'selection_in_progress');
+    assert.deepEqual(nm.todayInboxItems(root), []);
+  } finally { lock.release(); }
+  assert.equal(run.seedIdleRoadmap(dir).claimed, true);
+  assert.equal(take().reason, 'inbox_pending');
+  assert.deepEqual(run.seedIdleRoadmap(dir), {});
+  assert.deepEqual(nm.todayInboxItems(root).map(row => row.title), ['First goal']);
+  assert.deepEqual(readRoadmapOpenItems(root).map(row => row.title), ['Second goal']);
+});
