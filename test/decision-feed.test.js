@@ -1209,3 +1209,28 @@ test('a cited file or member check must follow both the reopening and the revisi
     assert.equal(evidence(at).includes('Element verifier exit 0'), fresh);
   }
 });
+
+test('a one-lap review belongs to its named task, including after a display ID is reused', t => {
+  const ctx = project(t);
+  add(ctx, { title: 'Finished earlier', status: 'archived' });
+  const file = 'atris/runs/dispatch-count.json';
+  const id = add(ctx, { title: 'Count loaves', status: 'done', metadata: { latest_agent_proof: file } });
+  const ref = tasks.taskDisplayRefMap(tasks.listTasks(ctx.db, { workspaceRoot: ctx.root })).get(id);
+  fs.mkdirSync(path.join(ctx.root, 'atris', 'runs'), { recursive: true });
+  const verifier = { command: 'node --test count.test.js', status: 0, passed: true };
+  function status(task, fullId) {
+    fs.writeFileSync(path.join(ctx.root, file), JSON.stringify({
+      schema: 'atris.dispatch_receipt.v1', review_only: true, tasks: [task],
+      context: { source: 'one_lap', task_id: fullId },
+      ready: [{ task, engine: 'codex', review_recorded: true, verifier_result: verifier }],
+      result: { kind: 'dispatch_review_ready', passed: true, master_boundary_enforced: true, master_unchanged: true,
+        verifier_result: verifier, validator_result: { engine: 'claude', executor_engine: 'codex',
+          independent: true, passed: true, worktree_unchanged: true } },
+    }));
+    return cardsOf(ctx, id)[0].proof.status;
+  }
+  assert.equal(status(ref, id), 'verified');
+  assert.equal(status('OTHER-1'), 'unverified');
+  assert.equal(status(ref, 'other-id'), 'unverified');
+  assert.equal(status(id), 'verified');
+});

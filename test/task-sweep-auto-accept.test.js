@@ -386,3 +386,33 @@ test('sweep refuses stored and derived solo whitespace checks but accepts real t
     cleanupTempDir(dir);
   }
 });
+
+test('a passing stored check cannot override a foreign or unfinished one-lap review', t => {
+  if (!hasNodeSqlite()) return;
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), NODE_NO_WARNINGS: '1', ATRIS_AGENT_PROOF_ONLY: '0' };
+  const file = writeReceipt(dir, 'dispatch-stock.json', { passed: true });
+  const task = setupReadyTask(dir, env, { title: 'Count loaves for the baker', proof: verifiedProof(file) });
+  const command = 'node --test count.test.js';
+  fs.writeFileSync(path.join(dir, 'count.test.js'), "require('node:test')('stock', () => require('node:assert/strict').equal(30-12, 18));");
+  const db = require('../lib/task-db').open(env.ATRIS_TASKS_DB);
+  require('../lib/task-db').updateTaskMetadata(db, task.id, m => ({ ...m, verify: command }));
+  db.close();
+  const verifier = { passed: true, command, status: 0 };
+  const sweep = (ref, recorded) => {
+    fs.writeFileSync(path.join(dir, file), JSON.stringify({
+      schema: 'atris.dispatch_receipt.v1', context: { source: 'one_lap' }, review_only: true,
+      tasks: [ref], ready: [{ task: ref, engine: 'codex', review_recorded: recorded, verifier_result: verifier }],
+      result: { kind: 'dispatch_review_ready', passed: true, verifier_result: verifier,
+        master_boundary_enforced: true, master_unchanged: true,
+        validator_result: { passed: true, engine: 'claude', executor_engine: 'codex', independent: true, worktree_unchanged: true } },
+    }));
+    const result = runCli(['task', 'sweep', '--auto-accept', '--json'], { cwd: dir, env });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).results[0].reason;
+  };
+  assert.equal(sweep('OTHER-1', true), 'receipt_task_mismatch');
+  assert.equal(sweep(task.display_id, false), 'receipt_verifier_not_passed');
+  assert.equal(sweep(task.display_id, true), 'verified_command');
+});

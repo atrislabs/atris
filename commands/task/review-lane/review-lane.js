@@ -289,10 +289,9 @@ function taskReviewLaneActOptionsFromBody(body = {}, searchParams = new URLSearc
 // Evidence gate for the lane's own second review pass: every receipt named in
 // the proof must exist on disk and carry an explicit passing verifier state.
 // Prose-only proof, missing receipts, or unknown verifier state never certify.
-function autoReviewableEvidence(proofText, root = process.cwd()) {
-  const evidence = extractReceiptEvidence(proofText, root);
-  if (!evidence || evidence.missing.length || !evidence.receipts.length) return { ok: false, evidence };
-  return { ok: evidence.receipts.every((entry) => entry.verifier_passed === true), evidence };
+function autoReviewableEvidence(proofText, root = process.cwd(), task) {
+  const evidence = extractReceiptEvidence(proofText, root, { task });
+  return { ok: evidence?.all_passing === true, evidence };
 }
 
 function autoReviewPendingReviewTask(taskDb, db, taskId, { reviewer = 'codex-review' } = {}) {
@@ -306,7 +305,7 @@ function autoReviewPendingReviewTask(taskDb, db, taskId, { reviewer = 'codex-rev
     return { acted: false, reason: 'already_agent_certified' };
   }
   const proof = String(review.proof || metadata.latest_agent_proof || '').trim();
-  const { ok, evidence } = autoReviewableEvidence(proof);
+  const { ok, evidence } = autoReviewableEvidence(proof, task.workspace_root || process.cwd(), task);
   if (!ok) return { acted: false, reason: AUTO_REVIEW_NO_GREEN_EVIDENCE_REASON, evidence };
   const reviewed = taskDb.reviewTask(db, {
     id: taskId,

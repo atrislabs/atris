@@ -61,7 +61,7 @@ Every member job ends with its own check, a command that must pass. Then a secon
 
 For a one-lap review, the receipt must name the engine that built the change and a different registered engine that reviewed it. The reviewer must leave the work unchanged. A rejection, a failed reviewer process or conflicting records invalidate the signoff.
 
-A one-lap receipt counts only after the task enters review and its check matches the dispatch result. A paused dispatch or an unfinished task keeps the card from showing a pass.
+A one-lap receipt counts only after the task enters review and its check matches the dispatch result. A paused dispatch or an unfinished task keeps the card from showing a pass. The review queue checks the task ID before using a one-lap receipt. A pass on another task cannot authorize automatic acceptance.
 
 Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
 

@@ -520,11 +520,13 @@ test('verify honors ATRIS_VERIFY_TIMEOUT_MS instead of a flat 120s ceiling', () 
   assert.equal(cancelled.signal, 'SIGTERM');
   const key = 'ATRIS_VERIFY_TIMEOUT_MS';
   const prior = process.env[key];
-  // 1s ceiling: a sleep-3s check must be cut off and reported as timed out,
-  // never as a failed verdict. Then a generous ceiling lets it pass.
+  // Use a fixed delay instead of assuming an unrelated suite takes a second.
+  fs.mkdirSync(path.join(root, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'test', 'slow.test.js'),
+    "require('node:test')('slow', () => new Promise(resolve => setTimeout(resolve, 3000)));\n");
   process.env[key] = '1000';
   try {
-    const slow = runVerifyCommand('node --test test/commands-6.test.js', process.cwd());
+    const slow = runVerifyCommand('node --test test/slow.test.js', root);
     assert.equal(slow.ok, false);
     assert.equal(slow.reason, 'verify_unrunnable');
     assert.equal(slow.unrunnable_cause, 'verify_timed_out');
@@ -1141,4 +1143,31 @@ test('a certified row cannot reuse an independent review after a revision', () =
   assert.equal(held.reason, 'probation_needs_review');
   task.events.push({ event_type: 'reviewed', actor: 'validator' });
   assert.equal(evaluateAutoAccept(task).eligible, true);
+});
+
+test('a passing one-lap receipt cannot certify a different task', t => {
+  const { root, proof } = receiptWorkspace({ forced: false, passed: true });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const task = reviewTask({ metadata: { latest_agent_proof: proof }, review: { proof } });
+  task.workspace_root = root;
+  const verifier = { command: 'node --test count.test.js', passed: true, status: 0 };
+  function inspect(ref, fullId) {
+    const receipt = {
+      schema: 'atris.dispatch_receipt.v1', review_only: true,
+      context: { source: 'one_lap', task_id: fullId },
+      tasks: [ref], ready: [{ task: ref, engine: 'codex', review_recorded: true, verifier_result: verifier }],
+      result: {
+        kind: 'dispatch_review_ready', passed: true, master_boundary_enforced: true, master_unchanged: true,
+        verifier_result: verifier,
+        validator_result: { engine: 'claude', executor_engine: 'codex', independent: true, passed: true, worktree_unchanged: true },
+      },
+    };
+    fs.writeFileSync(path.join(root, 'atris/runs/mission-receipt.json'), JSON.stringify(receipt));
+    return evaluateAutoAccept(task, { acceptAll: true, executeVerify: false });
+  }
+  assert.equal(inspect(task.display_id, task.id).eligible, true);
+  assert.equal(inspect(task.id).eligible, true);
+  assert.equal(inspect('OTHER-1').reason, 'receipt_verifier_failed');
+  assert.equal(inspect(task.display_id, 'different-id').eligible, false);
+  assert.equal(inspect('OTHER-1', task.id).eligible, false);
 });

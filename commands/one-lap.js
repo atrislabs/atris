@@ -360,13 +360,14 @@ function passingReadyProof(candidate, { taskId, wishId, missionId, verifier }) {
     && (!missionId || context.mission_id === missionId);
 }
 
-function findDispatchReceipt(root, taskId, { mission, wishId, verifier }) {
+function findDispatchReceipt(root, taskId, { mission, wishId, verifier, fullId }) {
   if (mission?.review_task_id !== taskId) return null;
   const { isolatedReviewGate } = require('../lib/receipt-evidence');
   // Consume the exact bytes checked against the mission's saved digest.
   const gate = isolatedReviewGate(mission, root, { includeReceipt: true });
   if (!gate.ok || path.dirname(gate.receipt_path) !== path.join('atris', 'runs')
       || !/^dispatch-.*\.json$/.test(path.basename(gate.receipt_path))) return null;
+  if (gate.receipt.context.task_id !== undefined && gate.receipt.context.task_id !== fullId) return null;
   const ready = gate.receipt.ready.find(row => row?.task === taskId);
   const candidate = { path: gate.receipt_path, receipt: gate.receipt, ready };
   return passingReadyProof(candidate, { taskId, wishId, missionId: mission.id, verifier }) ? candidate : null;
@@ -494,6 +495,7 @@ async function runOneLap(ask, options = {}) {
   if (task && ['review', 'done'].includes(String(task.status || ''))) {
     const verifier = missionVerifier(mission);
     const prior = verifier ? findDispatchReceipt(root, task.display_id, {
+      fullId: task.id,
       wishId: wish.id,
       mission,
       verifier,
@@ -735,6 +737,7 @@ async function runOneLap(ask, options = {}) {
       },
       receiptContext: {
         source: 'one_lap',
+        task_id: task.id,
         ask: text,
         wish_id: wish.id,
         mission_id: mission.id,

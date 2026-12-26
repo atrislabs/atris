@@ -103,7 +103,7 @@ function reviewQueueItem(task, root = process.cwd(), evidence = undefined) {
     revise_command: `atris task revise ${ref} --note "<what must change>"`,
     send_back_command: `atris task revise ${ref} --note "<what must change>"`,
   };
-  const resolvedEvidence = evidence === undefined ? extractReceiptEvidence(task.review?.proof, root) : evidence;
+  const resolvedEvidence = evidence === undefined ? extractReceiptEvidence(task.review?.proof, root, { task }) : evidence;
   if (resolvedEvidence) item.evidence = resolvedEvidence;
   if (!acceptCommand && handoff?.reason) {
     item.blocked_accept_reason = handoff.reason;
@@ -179,7 +179,7 @@ function taskReviewQueue(projection, args = []) {
   const limit = reviewQueueLimit(args, certified.length);
   const root = projection.workspace_root || process.cwd();
   // Green-evidence items float to the top: they are the cheapest accepts.
-  const evidenceByTaskId = new Map(certified.map((task) => [task.id, extractReceiptEvidence(task.review?.proof, root)]));
+  const evidenceByTaskId = new Map(certified.map((task) => [task.id, extractReceiptEvidence(task.review?.proof, root, { task })]));
   const ordered = [...certified].sort((a, b) =>
     evidenceRiskRank(evidenceByTaskId.get(b.id)) - evidenceRiskRank(evidenceByTaskId.get(a.id))
     || Number(b.updated_at || 0) - Number(a.updated_at || 0));
@@ -243,7 +243,7 @@ function taskReviewGroups(projection, key) {
   const list = [...groups.entries()].map(([value, tasks]) => ({
     value,
     count: tasks.length,
-    evidence_passing: tasks.filter(t => extractReceiptEvidence(t.review?.proof, root)?.all_passing).length,
+    evidence_passing: tasks.filter(t => extractReceiptEvidence(t.review?.proof, root, { task: t })?.all_passing).length,
     sample_titles: tasks.slice(0, 3).map(t => t.title).filter(Boolean),
     oldest_updated_at: tasks.reduce((min, t) => Math.min(min, Number(t.updated_at || 0) || 0), Infinity),
     accept_group_command: `atris task accept-group ${key}=${JSON.stringify(value)} --spot-check 3`,

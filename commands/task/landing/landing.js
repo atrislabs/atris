@@ -93,7 +93,7 @@ function cmdAcceptGroup(args) {
   // prose-only proofs beat validated green evidence; id tie-break keeps the same
   // command surfacing the same rows to verify.
   const groupRoot = projection.workspace_root || process.cwd();
-  const groupEvidence = new Map(group.map(task => [task.id, extractReceiptEvidence(task.review?.proof, groupRoot)]));
+  const groupEvidence = new Map(group.map(task => [task.id, extractReceiptEvidence(task.review?.proof, groupRoot, { task })]));
   const need = Math.min(spotCheck, group.length);
   const sample = [...group].sort((a, b) =>
     evidenceRiskRank(groupEvidence.get(a.id)) - evidenceRiskRank(groupEvidence.get(b.id))
@@ -756,7 +756,7 @@ async function cmdAccept(args) {
   const nextMissionRoute = nextMissionRouteAfterAccept(workspaceRoot);
   // Inform the gate, never block it: show what the receipts named in the proof
   // actually say so the accepting human isn't trusting prose.
-  const evidence = extractReceiptEvidence(proof, workspaceRoot);
+  const evidence = extractReceiptEvidence(proof, workspaceRoot, { task: beforeTask });
   const publicSync = hasFlag(args, '--public') ? await publishAcceptAgentXp(args, actor) : null;
   if (wantsJson(args)) {
     printJson({
@@ -1605,8 +1605,8 @@ function autoAcceptSweepLatestProof(task) {
   return String(review.proof || metadata.latest_agent_proof || '').trim();
 }
 
-function autoAcceptSweepVerifierEvidence(proof, root) {
-  const evidence = extractReceiptEvidence(proof, root);
+function autoAcceptSweepVerifierEvidence(proof, root, task) {
+  const evidence = extractReceiptEvidence(proof, root, { task });
   if (!evidence || !evidence.receipts || !evidence.receipts.length) {
     return { ok: false, reason: 'no_passing_verifier', evidence: evidence || null };
   }
@@ -1657,6 +1657,14 @@ function evaluateSweepAutoAccept(task, root, includeProtected = false) {
   if (pullRequestOpen) return pullRequestOpen;
   const proof = autoAcceptSweepLatestProof(task);
   if (!proof) return { eligible: false, ref, reason: 'no_proof' };
+  const verifier = autoAcceptSweepVerifierEvidence(proof, root, task);
+  const evidence = verifier.evidence;
+  if (evidence?.receipts.some(entry => entry.task_mismatch)) {
+    return { eligible: false, ref, reason: 'receipt_task_mismatch', evidence };
+  }
+  if (evidence?.receipts.some(entry => entry.one_lap && (entry.verifier_passed !== true || entry.forced))) {
+    return { eligible: false, ref, reason: 'receipt_verifier_not_passed', evidence };
+  }
   const storedVerify = typeof metadata.verify === 'string' ? metadata.verify.trim() : '';
   if (storedVerify && nonFalsifyingIssue(storedVerify)) {
     return { eligible: false, ref, reason: 'non_falsifying_verify', verify: storedVerify };
@@ -1688,7 +1696,6 @@ function evaluateSweepAutoAccept(task, root, includeProtected = false) {
   }
 
   // 2. Legacy path: a receipt file explicitly named in proof text.
-  const verifier = autoAcceptSweepVerifierEvidence(proof, root);
   if (verifier.ok) {
     return {
       eligible: true,
