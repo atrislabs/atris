@@ -37,7 +37,7 @@ rg "codexGoalCommand|completed_task_closed|thread_goals" commands/codex-goal.js 
 
 ### Matching roadmap entries
 
-`lib/roadmap-queue.js` compares queued and claimed titles before Element screens sensitive text. The loop report and Element show one-based source lines in `roadmap_matches`. The comparison ignores case and spacing. It leaves completed entries out and preserves each active entry and its count. Adding a second open copy is refused. An explicit reopen of claimed or completed work remains possible. A malformed boundary like `##Later` stops selection from that section and leaves the count unavailable until corrected. Verify with `node --test test/roadmap-progress.test.js`.
+`lib/roadmap-queue.js` compares queued and claimed titles before Element screens sensitive text. The loop report and Element show one-based source lines in `roadmap_matches`. The comparison ignores case and spacing. It leaves completed entries out and preserves each active entry and its count. Adding a second open copy leaves the file unchanged. `atris loop add --json` reports that retry as successful with `added: false` and `alreadyPresent: true`. Empty or unsafe titles and ambiguous queues return a single error object and exit 1. An explicit reopen of claimed or completed work remains possible. A malformed boundary like `##Later` stops selection from that section and leaves the count unavailable until corrected. Verify with `node --test test/roadmap-progress.test.js`.
 
 ### Project boundaries for mission proof
 

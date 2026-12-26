@@ -316,3 +316,26 @@ test('`atris loop wiki` still runs the wiki upkeep analysis', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('loop add --json distinguishes new work, retries and rejected requests', () => {
+  const cwd = makeTempDir();
+  const file = path.join(cwd, 'ROADMAP.md');
+  const add = (args, status) => {
+    const res = runCli(['loop', 'add', ...args, '--json'], { cwd });
+    assert.equal(res.status, status, res.stderr + res.stdout);
+    return JSON.parse(res.stdout);
+  };
+  try {
+    assert.equal(add([], 1).reason, 'empty');
+    assert.ok(!fs.existsSync(file));
+    assert.deepEqual(add(['Check', 'orders'], 0), { ok: true, action: 'add', added: true, title: 'Check orders' });
+    const text = fs.readFileSync(file, 'utf8');
+    const repeat = add(['check   orders'], 0);
+    assert.ok(repeat.ok && repeat.alreadyPresent && !repeat.added);
+    assert.equal(add(['Check <!-- secret --> orders'], 1).ok, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), text);
+    fs.appendFileSync(file, '\n## Open loop items\n');
+    assert.equal(add(['Confirm delivery'], 1).ok, false);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Confirm delivery/);
+  } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
+});

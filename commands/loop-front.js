@@ -334,11 +334,16 @@ function loopFront(argv = []) {
     }
 
     case 'add': {
-      if (!route.text) {
+      if (!route.text && !jsonFlag.length) {
         console.log('usage: atris loop add "<one bounded task the loop should pursue>"');
         return Promise.resolve(0);
       }
       const res = require('../lib/next-moves').addRoadmapItem(process.cwd(), route.text);
+      if (jsonFlag.length) {
+        const ok = res.added || res.alreadyPresent === true;
+        console.log(JSON.stringify({ ok, action: 'add', ...res }));
+        return Promise.resolve(ok ? 0 : 1);
+      }
       if (res.added) {
         console.log(`added to the loop: ${res.title}`);
         console.log('see it: atris moves   |   run it: atris loop start');
