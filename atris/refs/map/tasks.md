@@ -1,5 +1,7 @@
 # Tasks
 
+Manual cleanup in `commands/task/closing/closing.js` checks the project before writing, including exact IDs and the clear-done sample. Run `node --test test/task-clear-done.test.js`.
+
 Hourly cleanup in `lib/idle-review-sweep.js` compares the projected review with the live task under the write lock. `lib/task-list-keeper.js` checks the current row again before archiving old work or removing stopped mission blockers. Both respect the selected business and workspace. Run `node --test test/idle-review-sweep.test.js test/task-list-keeper.test.js`.
 
 Workspace snapshots keep every active task before limiting completed and archived history. See `writeDefaultProjection` in `commands/task/projection/projection.js`, import and render in `commands/task/todo-sync/todo-sync.js`, and the workspace, mission and self-drive writers in `lib/`. Check with `node --test test/task--refresh-kept-task-list.test.js`. A custom export keeps the 500-row input limit unless you pass `--all`.

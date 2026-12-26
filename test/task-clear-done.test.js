@@ -192,3 +192,63 @@ test('task clear-done before filter drops only old completed rows from status', 
     cleanupWorkspace(dir);
   }
 });
+
+function withBusinesses(check) {
+  const cwd = makeWorkspace();
+  const env = { ATRIS_TASKS_DB: path.join(cwd, 'tasks.db') };
+  try {
+    fs.mkdirSync(path.join(cwd, '.atris', 'state'), { recursive: true });
+    const select = business_id => fs.writeFileSync(path.join(cwd, '.atris', 'business.json'), JSON.stringify({ business_id }));
+    select('cafe');
+    check({ cwd, db: taskStore.open(env.ATRIS_TASKS_DB), select,
+      run: (...args) => runCli(['task', ...args, '--json'], { cwd, env }) });
+  } finally {
+    cleanupWorkspace(cwd);
+  }
+}
+
+for (const action of ['archive', 'reopen']) {
+  test(action + ' checks the selected business even with an exact id', () => {
+    withBusinesses(({ cwd, db, run, select }) => {
+      const id = taskStore.addTask(db, { title: 'Bread menu', workspaceRoot: cwd, status: 'review',
+        metadata: { business_id: 'bakery' } }).id;
+      const args = [action, id, '--reason', 'menu changed'];
+      assert.notEqual(run(...args).status, 0);
+      assert.equal(taskStore.getTask(db, id).status, 'review');
+      select('bakery');
+      const result = run(...args);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(taskStore.getTask(db, id).status, action === 'archive' ? 'archived' : 'open');
+    });
+  });
+}
+
+test('clear-done shows and archives only the selected business', () => {
+  withBusinesses(({ cwd, db, run }) => {
+    const [bakery, cafe] = ['bakery', 'cafe'].map(business_id => {
+      const id = addDoneTask(db, cwd, business_id, Date.now());
+      taskStore.updateTaskMetadata(db, id, meta => ({ ...meta, business_id }));
+      return id;
+    });
+    for (const flags of [['--dry-run'], []]) {
+      const result = run('clear-done', ...flags);
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).sample.map(row => row.task_id), [cafe]);
+      assert.equal(taskStore.getTask(db, bakery).status, 'done');
+      assert.equal(taskStore.getTask(db, cafe).status, flags.length ? 'done' : 'archived');
+    }
+  });
+});
+
+test('reaping a stopped mission preserves blockers in another business', () => {
+  withBusinesses(({ cwd, db, run, select }) => {
+    fs.writeFileSync(path.join(cwd, '.atris', 'state', 'missions.jsonl'), '{"id":"oven","objective":"repair oven","status":"stopped"}\n');
+    const id = taskStore.addTask(db, { title: 'Repair oven', workspaceRoot: cwd, tag: 'mission-blocker',
+      metadata: { business_id: 'bakery', mission_id: 'oven', mission_blocker_class: 'runner-failed' } }).id;
+    assert.equal(JSON.parse(run('reap-mission-blockers').stdout).closed_count, 0);
+    assert.equal(taskStore.getTask(db, id).status, 'open');
+    select('bakery');
+    assert.equal(JSON.parse(run('reap-mission-blockers').stdout).closed_count, 1);
+    assert.equal(taskStore.getTask(db, id).status, 'archived');
+  });
+});

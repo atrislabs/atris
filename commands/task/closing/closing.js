@@ -207,6 +207,16 @@ function cmdFinish(args) {
 // closes the task without ever claiming it did or didn't succeed. Writing
 // 'failed' here would corrupt the reward signal readers rely on (see
 // atris/reports/failed-tasks-analysis-2026-07-03.md, cluster 2, OBL-1622).
+// Even an exact task id is local to the selected project. Resolve again
+// under the write lock so retagging cannot redirect an archive or reopen.
+function changeSelectedTask(taskDb, db, approval, taskId, change) {
+  return taskDb.inWriteTransaction(db, () => {
+    const row = taskDb.getTask(db, taskId);
+    if (!approval.current(row)) return { reason: 'not_found' };
+    return change(row);
+  });
+}
+
 function cmdArchive(args) {
   const pos = positional(args);
   const id = pos[0];
@@ -237,6 +247,7 @@ function cmdArchive(args) {
   }
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task archive');
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   // Explicit opt-in for sanctioned failed→archived cleanup (e.g. duplicate
@@ -246,9 +257,9 @@ function cmdArchive(args) {
   // --not-needed also writes who said so, which clears a dropped job off the
   // member's record when it is someone other than the member. A job that is
   // already archived only gets that note.
-  const result = notNeeded
+  const result = changeSelectedTask(taskDb, db, approval, taskId, () => notNeeded
     ? taskDb.archiveNotNeeded(db, { id: taskId, actor, reason, fromFailed })
-    : taskDb.archiveTask(db, { id: taskId, actor, reason, fromFailed });
+    : taskDb.archiveTask(db, { id: taskId, actor, reason, fromFailed }));
   if (result.archived || result.recorded) {
     const { projection, outPath } = writeDefaultProjection(taskDb, db);
     if (wantsJson(args)) {
@@ -296,9 +307,11 @@ function cmdReopen(args) {
   const reason = textFlag(args, ['--reason']) || 'reopened';
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task reopen');
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
-  const result = taskDb.reopenTask(db, { id: taskId, actor, reason, fromReview: true });
+  const result = changeSelectedTask(taskDb, db, approval, taskId, () =>
+    taskDb.reopenTask(db, { id: taskId, actor, reason, fromReview: true }));
   if (!result.reopened) {
     const detail = `reopen failed: ${taskId} ${result.reason}`;
     if (wantsJson(args)) {
@@ -349,7 +362,9 @@ function cmdClearDone(args) {
   const db = taskDb.open();
   const workspaceRoot = taskDb.workspaceRoot();
   const cutoff = beforeDays === null ? null : Date.now() - (beforeDays * 24 * 60 * 60 * 1000);
-  const candidates = taskDb.listTasks(db, { workspaceRoot, status: 'done', limit: null })
+  const approval = taskDb.approvalScope(workspaceRoot);
+  const candidates = taskDb.listTasks(db, { workspaceRoot, status: 'done', limit: null, flagUnreadable: true })
+    .filter(row => approval.current(row))
     .filter(row => cutoff === null || taskCompletionTime(row) < cutoff)
     .sort((a, b) => taskCompletionTime(a) - taskCompletionTime(b) || String(a.id).localeCompare(String(b.id)));
   const sample = candidates.slice(0, 5).map(row => ({
@@ -378,11 +393,16 @@ function cmdClearDone(args) {
 
   const reason = 'cleared by clear-done sweep';
   for (const row of candidates) {
-    const result = taskDb.archiveTask(db, {
-      id: row.id,
-      actor: String(flag(args, '--as') || DEFAULT_OWNER),
-      reason,
-      fromDone: true,
+    const result = changeSelectedTask(taskDb, db, approval, row.id, current => {
+      if (current.status !== 'done' || taskCompletionTime(current) !== taskCompletionTime(row)) {
+        return { reason: 'task_changed' };
+      }
+      return taskDb.archiveTask(db, {
+        id: row.id,
+        actor: String(flag(args, '--as') || DEFAULT_OWNER),
+        reason,
+        fromDone: true,
+      });
     });
     if (!result.archived) {
       failTask('atris task clear-done', result.reason, `clear-done failed: ${row.id} ${result.reason}`, 1);
@@ -483,8 +503,13 @@ function cmdReapMissionBlockers(args) {
   const db = taskDb.open();
   const workspaceRoot = taskDb.workspaceRoot();
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
+  const approval = taskDb.approvalScope(workspaceRoot);
   const missions = require('../../mission').listMissions(workspaceRoot);
-  const result = taskDb.reapMissionBlockerTasks(db, { workspaceRoot, missions, actor });
+  const result = taskDb.inWriteTransaction(db, () => {
+    const rows = taskDb.listTasks(db, { workspaceRoot, limit: null, flagUnreadable: true })
+      .filter(row => row.tag === 'mission-blocker' && approval.current(row));
+    return taskDb.reapMissionBlockerTasks(db, { workspaceRoot, missions, actor, rows });
+  });
   const { outPath } = writeDefaultProjection(taskDb, db);
   const taskById = new Map(taskDb.withTaskDisplayRefs(taskDb.listTasks(db, { workspaceRoot, limit: null }))
     .map(task => [task.id, task]));
