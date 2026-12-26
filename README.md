@@ -176,7 +176,7 @@ For a network check, pass the linked business ID as the target. Element replaces
 
 | You want to | Read |
 |---|---|
-| Put several helpers to work, see how work lands, or add the Host or Designer-1 | [docs/members.md](docs/members.md) |
+| Put several helpers to work, see how work lands, or add the Host or Designer-1. Automatic merging requires a known reviewer distinct from every worker, including aliases | [docs/members.md](docs/members.md) |
 | Choose which tool and model does each job, or run several at once | [docs/engines.md](docs/engines.md) |
 | Measure which AI can do your team's work | [docs/scorecard-and-rating.md](docs/scorecard-and-rating.md) |
 | Run a company, lab or team on Atris | [docs/business.md](docs/business.md) |

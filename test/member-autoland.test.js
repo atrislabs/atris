@@ -212,6 +212,12 @@ test('no review verdict: branch stays, gh is never called', () => {
       { ticks: tick({ passed: false, mode: 'engine', engine: 'codex' }) },
       // The worker graded itself: same engine on both sides.
       { ticks: tick({ passed: true, mode: 'engine', engine: 'claude' }) },
+      // Renaming the same runner does not provide an independent review.
+      { ticks: tick({ passed: true, mode: 'engine', engine: 'antigravity' }, 'agy') },
+      { ticks: tick({ passed: true, mode: 'engine', engine: 'atris-2-fast' }, 'atris2-fast') },
+      { ticks: tick({ passed: true, mode: 'engine', engine: 'auto' }) },
+      { ticks: tick({ passed: true, mode: 'engine', engine: 'unknown-runner' }) },
+      { ticks: tick({ passed: true, mode: 'engine', engine: 'codex' }, '') },
       // The member's own name is not a second reviewer.
       { ticks: tick({ passed: true, mode: 'engine', engine: 'executor' }) },
       // Worker engine unknown, so independence cannot be shown.
