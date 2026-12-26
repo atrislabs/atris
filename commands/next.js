@@ -11,6 +11,7 @@ const {
 const { loadContext } = require('../lib/state-detection');
 const {
   acquireLoopSelection,
+  decisionIssue,
   approveInboxMove,
   nextCards,
   markDreamCardConsumed,
@@ -223,6 +224,11 @@ function nextCommand(args = [], root = process.cwd(), { log = console.log } = {}
 
   if (!action || action === 'json') return speakNext(root, { asJson, log });
 
+  const issue = decisionIssue(root);
+  if (issue) {
+    log(asJson ? JSON.stringify(issue) : issue.message);
+    return 1;
+  }
   const current = nextCards(root, 1)[0] || null;
 
   if (action === 'skip') {

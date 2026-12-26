@@ -479,7 +479,7 @@ test('an idle local run and a direct delegation share one choice', t => {
   assert.deepEqual(readRoadmapOpenItems(root).map(row => row.title), ['Second goal']);
 });
 
-for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal']) {
+for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal', 'linked decisions', 'damaged decisions']) {
   test('idle selection pauses on unreadable inputs: ' + problem, t => {
     const root = tmp();
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -498,7 +498,10 @@ for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal']
     });
     if (problem === 'journal') fs.mkdirSync(file);
     if (problem === 'linked journal') fs.symlinkSync(other, file);
-    const reason = problem.includes('journal') ? 'inbox_unavailable' : 'tasks_unavailable';
+    const history = path.join(state, 'moves.decisions.jsonl');
+    if (problem === 'linked decisions') fs.symlinkSync(other, history);
+    if (problem === 'damaged decisions') fs.writeFileSync(history, '{');
+    const reason = problem.includes('decisions') ? 'decisions_unavailable' : problem.includes('journal') ? 'inbox_unavailable' : 'tasks_unavailable';
     const take = () => require('../commands/loop-front').createNextLoopTask([], root, { print: false });
     assert.equal(take().reason, reason);
     assert.equal(run.seedIdleRoadmap(dir).reason, reason);
@@ -510,6 +513,7 @@ for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal']
     if (problem === 'saved tasks') fs.unlinkSync(broken);
     if (problem === 'journal') fs.rmdirSync(file);
     if (problem === 'linked journal') fs.unlinkSync(file);
+    if (problem.includes('decisions')) fs.unlinkSync(history);
     assert.equal(run.seedIdleRoadmap(dir).claimed, true);
   });
 }

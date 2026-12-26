@@ -303,3 +303,28 @@ test('a scorecard edited on Windows still stops automatic work on a closed goal'
   write('ROADMAP.md', '## Open loop items\n- [ ] ' + title);
   assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
 });
+
+test('an incomplete move decision pauses automatic follow-ups and Element explains recovery', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Count bakery orders';
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + title + '\n');
+  write('atris/reports/outcome.md', 'Suggested target: Check supplier contracts');
+  const file = '.atris/state/moves.decisions.jsonl';
+  const row = JSON.stringify({ title, decision: 'kill' });
+  for (const broken of ['{"decision":', 'null', '{"title":"private details"}', '{"decision":"kill","title":42}']) {
+    write(file, row + '\n' + broken);
+    const paused = plan();
+    assert.equal(paused.next_action_preview.reason, 'decisions_unavailable');
+    assert.match(paused.next_action, /moves.decisions.jsonl/);
+    assert.deepEqual(moves.nextMoves(root), []);
+    assert.deepEqual(moves.nextCards(root), []);
+    assert.equal(moves.pickRoadmapSeed(root), null);
+    const snapshot = require('../lib/element-loops').loopSnapshot(root);
+    assert.match(JSON.stringify(snapshot), /Automatic selection paused.*moves.decisions.jsonl/);
+    assert.doesNotMatch(JSON.stringify(snapshot), /private details/);
+  }
+  write(file, row);
+  assert.equal(plan().next_action_preview.candidate.title, 'Check supplier contracts');
+  moves.recordDecision(root, { title: 'Check supplier contracts', source: 'wiki', id: 'other' }, 'kill');
+  assert.deepEqual(moves.readDecisions(root).killedTitles, [title.toLowerCase(), 'check supplier contracts']);
+});

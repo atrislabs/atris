@@ -8,6 +8,7 @@ const readline = require('readline');
 const {
   nextMoves,
   acquireLoopSelection,
+  decisionIssue,
   approveInboxMove,
   recordDecision,
 } = require('../lib/next-moves');
@@ -129,6 +130,11 @@ async function movesCommand(args = [], root = process.cwd()) {
     return 0;
   }
 
+  const issue = decisionIssue(root);
+  if (issue) {
+    console.log(args.includes('--json') ? JSON.stringify({ ...issue, moves: [] }) : issue.message);
+    return 1;
+  }
   const limitArg = readArgValue(args, '--limit');
   const limit = limitArg && !Number.isNaN(parseInt(limitArg, 10)) ? Math.max(1, parseInt(limitArg, 10)) : 3;
   const moves = currentMoves(root, limit);

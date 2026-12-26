@@ -602,3 +602,21 @@ test('parking one review leaves a different receipt or wish with the same title 
   write('wish-b');
   assert.equal(cards()[0]?.wish_id, 'wish-b');
 });
+
+test('moves and next yes refuse a damaged decision file without seeding or claiming anything', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'atris'));
+  writeRoadmap(root, ['Count orders']);
+  const file = path.join(root, '.atris/state/moves.decisions.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{"decision":"kill"');
+  for (const args of [['moves'], ['moves', '--approve', '1'], ['next', 'yes']]) {
+    const result = runCli([...args, '--json'], root, { HOME: root });
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stdout).reason, 'decisions_unavailable');
+  }
+  assert.equal(fs.readFileSync(file, 'utf8'), '{"decision":"kill"');
+  assert.deepEqual(nextMoves.todayInboxItems(root), []);
+  assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[ \] Count orders/);
+});
