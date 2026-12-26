@@ -40,6 +40,10 @@ function fixture(t) {
       if (state.change && state.reads === 2) runs[0].run_attempt++;
       return { status: 0, stdout: JSON.stringify({ total_count: runs.length, workflow_runs: runs.slice(0,limit) }) };
     }
+    if (endpoint.includes('/annotations')) {
+      state.annotationRequest = endpoint;
+      return { status: state.unavailable ? 1 : 0, stdout: JSON.stringify(state.annotations) };
+    }
     const id = endpoint.match(/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100$/)?.[1];
     const list = jobs[40 - Number(id)];
     return { status: 0, stdout: JSON.stringify({ total_count: list.length + (state.partial ? 1 : 0), jobs: list }) };
@@ -241,4 +245,74 @@ test('a retry or failure on another branch takes priority over the manual run ex
   x.runs[0].run_attempt = 2;
   assert.equal(await x.run(), 1);
   assert.equal(latest(x.root)[0].detail, 'Stopped at run #80 because it was retried.');
+});
+
+function failedUnit(t) {
+  const x = fixture(t);
+  x.runs[2].conclusion = 'failure';
+  const job = x.jobs[2][11];
+  Object.assign(job, { id: 123, conclusion: 'failure',
+    check_run_url: 'https://api.github.com/repos/atrislabs/atris/check-runs/123' });
+  job.steps.at(-1).conclusion = 'failure';
+  x.annotations = [{ path: '.github', message: 'private output' }, {
+    annotation_level: 'failure', path: 'test/idea-ledger.test.js', start_line: 199, message: 'private output',
+    blob_href: 'https://github.com/atrislabs/atris/blob/' + job.head_sha + '/test/idea-ledger.test.js',
+  }];
+  return x;
+}
+
+test('Element points to the failed unit and test line without saving logs or changing the streak', async t => {
+  const x = failedUnit(t);
+  assert.equal(await x.run(), 1);
+  assert.equal(x.reply.observation.value, 2);
+  assert.equal(x.annotationRequest, 'repos/atrislabs/atris/check-runs/123/annotations?per_page=100');
+  assert.doesNotMatch(JSON.stringify(x.reply), /private output/);
+  const detail = 'Run #78 failed in unit 9 of 30. Check test/idea-ledger.test.js line 199.';
+  assert.equal(latest(x.root)[0].detail, detail);
+  const { loopSnapshot, loopLines } = require('../lib/element-loops');
+  assert.ok(loopLines(loopSnapshot(x.root)).join(' ').includes(detail));
+  assert.equal(await x.run(false), 1);
+  assert.ok(x.lines.includes(detail.replace('#78', '38')));
+  x.reply.observation.rows[2].failure.path = '../private-file';
+  fs.writeFileSync(path.join(x.root,'.atris/state/element-check-roadmap-ci.json'),JSON.stringify(x.reply));
+  assert.equal(latest(x.root)[0].detail, 'Run #78 failed in unit 9 of 30.');
+});
+
+test('unavailable or unrelated annotations never replace a confirmed failure', async t => {
+  const x = failedUnit(t);
+  for (const patch of [{ blob_href: 'https://example.org' }, { start_line: -1 },
+    { path: 'test/../private.test.js' }, { annotation_level: 'warning' }]) {
+    const original = x.annotations[1];
+    x.annotations[1] = { ...original, ...patch };
+    assert.equal(await x.run(), 1);
+    assert.equal(latest(x.root)[0].detail, 'Run #78 failed in unit 9 of 30.');
+    x.annotations[1] = original;
+  }
+  x.unavailable = true;
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Run #78 failed in unit 9 of 30.');
+  for (const patch of [{ run_id: 37 }, { run_attempt: 2 }, { head_sha: x.runs[0].head_sha },
+    { name: 'unit (31/30)' }, { check_run_url: 'https://example.org' }]) {
+    const job = x.jobs[2][11];
+    x.jobs[2][11] = { ...job, ...patch };
+    delete x.annotationRequest;
+    assert.equal(await x.run(), 1);
+    assert.equal(x.annotationRequest, undefined);
+    assert.equal(latest(x.root)[0].detail, 'Stopped at run #78 because it did not pass.');
+    x.jobs[2][11] = job;
+  }
+});
+
+test('a failed pull request shows only its unit and never requests annotation content', async t => {
+  const x = fixture(t);
+  x.runs[1].conclusion = 'failure';
+  Object.assign(x.jobs[1][3], { id: 123, conclusion: 'failure',
+    check_run_url: 'https://api.github.com/repos/atrislabs/atris/check-runs/123' });
+  x.jobs[1][3].steps.at(-1).conclusion = 'failure';
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Run #79 failed in unit 1 of 12.');
+  assert.equal(x.annotationRequest, undefined);
+  x.jobs[1][3].steps.at(-1).conclusion = 'skipped';
+  assert.equal(await x.run(), 1);
+  assert.equal(latest(x.root)[0].detail, 'Stopped at run #79 because it did not pass.');
 });
