@@ -699,3 +699,33 @@ test('a saved or absent task list cannot confirm a missing mission link', t => {
     assert.match(row.task_link_notice, /could not verify a task link/);
   }
 });
+
+test('a delayed merge report cannot replace a newer landing on the member card', t => {
+  const { db, root, env, add, cli } = fixture(t);
+  const first = add('Monday delivery', 'planner');
+  const second = add('Tuesday delivery', 'planner');
+  const current = add('Wednesday delivery', 'scout');
+  let clock = Math.max(Date.now(), Date.parse('2026-01-07T12:00:00Z'));
+  t.mock.method(Date, 'now', () => ++clock);
+  function report(id, number, merged_at) {
+    tasks.readyTask(db, { id, actor: 'agent:scout', proof: 'Delivery checked', submittedFrom: root });
+    const out = tasks.doneTask(db, { id, actor: 'sweep', allowReview: true,
+      reviewMerge: { number, merged_at, merge_commit: 'abc1234', url: 'https://github.com/demo/shop/pull/' + number } });
+    assert.equal(out.updated, true);
+  }
+  report(second, 22, '2026-01-06T12:00:00Z');
+  report(first, 21, '2026-01-05T12:00:00Z');
+  assert.ok(tasks.getTask(db, first).done_at > tasks.getTask(db, second).done_at);
+  const row = () => loopSnapshot(root, env).members.find(m => m.id === current);
+  assert.equal(row().landed, null);
+  for (const id of [second, first]) {
+    assert.ok(tasks.reviewTask(db, { id, actor: 'owner', reward: 3, proof: 'Verified delivery' }).reviewed);
+    assert.equal(row().landed_task_id, second);
+  }
+  assert.match(cli(), /Last change · Tuesday delivery/);
+  assert.equal(stateSnapshot(root, { env }).loops.members[0].landed_task_id, second);
+
+  const newer = add('Checked invoices', 'scout');
+  tasks.doneTask(db, { id: newer, actor: 'scout' });
+  assert.equal(row().landed_task_id, newer);
+});
