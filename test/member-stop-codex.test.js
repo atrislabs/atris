@@ -56,6 +56,15 @@ test('member stop ends a live codex mission run started by the real runner', asy
   const pidFile = path.join(dir, 'codex.pid');
   const progress = path.join(dir, 'progress');
   fs.mkdirSync(binDir, { recursive: true });
+  // Stop checks the real sh -lc prefix and run marker in ps. Restore the
+  // fixture PATH immediately after that marker, even if /etc/profile reset it.
+  fs.writeFileSync(path.join(binDir, 'sh'), [
+    '#!/bin/sh',
+    'if [ "$1" != -lc ]; then exec /bin/sh "$@"; fi',
+    'case "$2" in ": atris-run "*"; "*) ;; *) exit 1 ;; esac',
+    'export FIXTURE_PATH="$PATH"',
+    'exec /bin/sh -lc "${2%%;*}; PATH=\\$FIXTURE_PATH; export PATH; ${2#*;}"',
+  ].join('\n'), { mode: 0o755 });
   // A codex that takes the event flags, then works until it is stopped.
   fs.writeFileSync(path.join(binDir, 'codex'), [
     '#!/bin/sh',

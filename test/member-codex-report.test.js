@@ -44,6 +44,7 @@ function runCli(args, cwd, env) {
 function runCodexTick(dir, reportFile, { lastMessageFlag }) {
   const binDir = path.join(dir, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
+  require('./helpers/fixture-shell')(binDir);
   const help = lastMessageFlag ? 'echo "      --json"; echo "  -o, --output-last-message <FILE>"' : 'echo "  -m, --model <MODEL>"';
   const body = [
     `if [ "$1" = "exec" ] && [ "$2" = "--help" ]; then ${help}; exit 0; fi`,

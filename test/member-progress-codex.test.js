@@ -75,6 +75,7 @@ function runCli(args, cwd, env) {
 function runCodexTick(dir, codexBody) {
   const binDir = path.join(dir, 'bin');
   writeBin(binDir, 'codex', codexBody);
+  require('./helpers/fixture-shell')(binDir);
   const env = {
     PATH: `${binDir}${path.delimiter}/usr/bin${path.delimiter}/bin`,
     ATRIS_PROGRESS_DIR: path.join(dir, 'progress'),

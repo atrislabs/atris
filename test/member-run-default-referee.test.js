@@ -20,6 +20,7 @@ function workspace(t, verdict = 'VERDICT: PASS') {
   const tasksDb = path.join(base, 'tasks.db');
   fs.mkdirSync(path.join(root, 'atris', 'team', 'executor'), { recursive: true });
   fs.mkdirSync(binDir, { recursive: true });
+  require('./helpers/fixture-shell')(binDir);
   fs.writeFileSync(path.join(root, 'atris', 'team', 'executor', 'MEMBER.md'), '---\nname: executor\nrole: Test Member\n---\n\n# executor\n', 'utf8');
   // The builder is claude and writes the work; the reviewer is codex and leaves a mark.
   fs.writeFileSync(path.join(binDir, 'claude'), [

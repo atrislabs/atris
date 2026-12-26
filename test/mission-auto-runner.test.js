@@ -29,6 +29,7 @@ function writeBin(binDir, name, body) {
 function executorPath(dir, codexBody = 'echo codex tick', cursorBody = 'echo cursor tick') {
   const binDir = path.join(dir, 'bin');
   writeBin(binDir, 'codex', codexBody);
+  require('./helpers/fixture-shell')(binDir);
   writeBin(binDir, 'cursor-agent', cursorBody);
   return `${binDir}${path.delimiter}/usr/bin${path.delimiter}/bin`;
 }

@@ -21,6 +21,7 @@ function freshProject(t) {
   const binDir = path.join(base, 'bin');
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(binDir, { recursive: true });
+  require('./helpers/fixture-shell')(binDir);
   // Stand-in engines: claude does the work and commits it like a real builder; codex reviews.
   fs.writeFileSync(path.join(binDir, 'claude'), [
     '#!/bin/sh',
