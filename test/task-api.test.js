@@ -326,3 +326,15 @@ test('invalid review scores cannot silently become a passing zero', async () => 
   await accepted.text();
   assert.equal(taskStore.getTask(db, id).metadata.agent_certified, true);
 });
+
+test('the detail API uses the same full review history as task show after many notes', async () => {
+  const { id } = taskStore.addTask(db, { title: 'Compare orders', status: 'claimed', claimedBy: 'scout', workspaceRoot: workspace });
+  assert.ok(taskStore.acceptTask(db, { id, actor: 'owner', reward: 2, proof: 'Checked every order' }).updated);
+  for (let i = 0; i < 12; i++) taskStore.appendTaskEvent(db, {
+    taskId: id, workspaceRoot: workspace, eventType: 'note', actor: 'owner', payload: { content: 'Update ' + i },
+  });
+  const { task } = await (await boardFetch(`${baseUrl}/api/tasks/${id}`)).json();
+  assert.ok(task.events.some(e => e.payload?.proof === 'Checked every order'));
+  assert.equal(task.review.proof, 'Checked every order');
+  assert.equal(task.review.reward, 2);
+});

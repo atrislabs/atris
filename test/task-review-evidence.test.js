@@ -353,3 +353,39 @@ test('task review refuses a mistyped or missing explicit score before storing a 
   assert.deepEqual(tasks.listTaskEvents(db, { taskId: id }), before);
   assert.equal(tasks.getTask(db, id).metadata.agent_review_pass_count, 1);
 });
+
+test('a clock correction cannot push a revision out of the task card or the CLI history', t => {
+  const { root, db, env } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { workspaceRoot: root, title: 'Check totals', status: 'claimed', claimedBy: 'scout' });
+  assert.ok(tasks.readyTask(db, { id, actor: 'scout', proof: 'Original receipt' }).ready);
+  assert.ok(tasks.readyTask(db, { id, actor: 'validator', proof: 'Original review' }).ready);
+  db.prepare('UPDATE task_events SET created_at = created_at + 60000 WHERE task_id = ?').run(id);
+  assert.ok(tasks.reviseTask(db, { id, actor: 'owner', note: 'Include returns' }).revised);
+  const compact = tasks.taskProjection(db, { workspaceRoot: root, eventLimit: 1 }).tasks.find(row => row.id === id);
+  assert.deepEqual(compact.events.map(e => e.event_type), ['revision_requested']);
+  const shown = JSON.parse(require('node:child_process').execFileSync(process.execPath, [
+    require.resolve('../bin/atris.js'), 'task', 'show', id, '--json',
+  ], { cwd: root, env, timeout: 15000, encoding: 'utf8' }));
+  assert.equal(shown.latest_event_type, 'revision_requested');
+  assert.equal(shown.current_version, Math.max(...shown.events.map(e => e.version)));
+  assert.equal(shown.events.at(-1).version, shown.current_version);
+  assert.equal(shown.review.agent_certified, false);
+  assert.equal(shown.review.human_revision_note, 'Include returns');
+});
+
+test('task show derives its review from the full task history even after the compact window fills', t => {
+  const { root, db, env } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { workspaceRoot: root, title: 'Compare orders', status: 'claimed', claimedBy: 'scout' });
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 2, proof: 'Checked every order' }).updated);
+  for (let i = 0; i < 12; i++) tasks.appendTaskEvent(db, {
+    taskId: id, workspaceRoot: root, eventType: 'note', actor: 'owner', payload: { content: 'Update ' + i },
+  });
+  const shown = JSON.parse(require('node:child_process').execFileSync(process.execPath, [
+    require.resolve('../bin/atris.js'), 'task', 'show', id, '--json',
+  ], { cwd: root, env, timeout: 15000, encoding: 'utf8' }));
+  assert.ok(shown.events.some(e => e.payload?.proof === 'Checked every order'));
+  assert.equal(shown.review.proof, 'Checked every order');
+  assert.equal(shown.review.reward, 2);
+});

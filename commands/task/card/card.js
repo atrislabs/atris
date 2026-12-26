@@ -427,20 +427,13 @@ function taskDetail(taskDb, db, taskId) {
   }
   if (!detailedTask) return null;
   const workspaceRoot = detailedTask.workspace_root || taskDb.workspaceRoot();
-  const contextProjection = enrichTaskProjection(taskDb.taskProjection(db, {
-    workspaceRoot,
-    limit: 5000,
-  }));
-  const enrichedTask = contextProjection.tasks.find(task => task.id === detailedTask.id) || null;
-  if (!enrichedTask) return enrichTaskProjection(detailedProjection).tasks[0] || detailedTask;
-  return {
-    ...enrichedTask,
-    current_version: detailedTask.current_version,
-    latest_event_type: detailedTask.latest_event_type,
-    messages: detailedTask.messages,
-    events: detailedTask.events,
-    history: detailedTask.history,
-  };
+  const context = taskDb.taskProjection(db, { workspaceRoot, limit: 5000 });
+  const index = context.tasks.findIndex(task => task.id === detailedTask.id);
+  if (index < 0) return enrichTaskProjection(detailedProjection).tasks[0] || detailedTask;
+  // Derive the review from the same full history returned to the caller.
+  // Keep neighboring tasks compact for parent and follow-up links.
+  context.tasks[index] = detailedTask;
+  return enrichTaskProjection(context).tasks[index];
 }
 
 function taskPageGoal(task) {
