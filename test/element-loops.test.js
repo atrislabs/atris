@@ -907,3 +907,47 @@ test('saved history compares ISO and millisecond dates and skips ambiguous scope
   ] });
   assert.equal(loopSnapshot(root, env).members[0].landed_task_id, 'b');
 });
+
+test('a linked task for another business cannot approve a mission or supply its review', t => {
+  const { root, env, write, add, db } = fixture(t);
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const id = add('Count cups', 'scout', { business_id: 'cafe', workspace_id: 'west' }, 'review');
+  const mission = { id: 'orders', status: 'running', objective: 'Count orders', verifier: 'count',
+    last_tick_index: 1, current_task_id: id, receipt_path: '.atris/state/pass.json',
+    business_id: 'bread', workspace_id: 'west' };
+  write('pass.json', { mission_id: 'orders', at: '2026-01-01T00:00:00Z', verifier: 'count',
+    result: { passed: true, tick: { tick_index: 1 }, landing: { changed: 'Counted cups' } } });
+  write('missions.jsonl', JSON.stringify(mission));
+  const card = () => loopSnapshot(root, env).missions[0];
+  assert.equal(card().review_task_ids, undefined);
+  assert.equal(card().task_status, undefined);
+  assert.match(card().blocker, /business or workspace/);
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Checked counts' }).updated);
+  assert.equal(card().landed, null);
+  const matched = { ...mission, business_id: 'cafe' };
+  for (const row of [mission, { ...matched, workspace_id: 'east' }, { ...matched, metadata: { business_id: 'bread' } }]) {
+    const gate = missionLinkedTaskGate(row, root);
+    assert.equal(gate.ok, false);
+    assert.equal(gate.accept_command, null);
+    assert.equal(gate.task_link_issue, 'scope_conflict');
+  }
+  assert.equal(missionLinkedTaskGate(matched, root).ok, true);
+  write('missions.jsonl', JSON.stringify(matched));
+  assert.equal(card().landed, 'Counted cups');
+});
+
+test('a legacy mission checks every linked business before suggesting the first approval', t => {
+  const { root, env, write, add } = fixture(t);
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const first = add('Review bread', 'scout', { business_id: 'bread' }, 'review');
+  const other = add('Review cups', 'scout', { business_id: 'cafe' }, 'review');
+  const mission = { id: 'orders', status: 'running', objective: 'Count orders', task_ids: [first, other] };
+  write('missions.jsonl', JSON.stringify(mission));
+  const gate = missionLinkedTaskGate(mission, root);
+  assert.equal(gate.task_link_issue, 'scope_conflict');
+  assert.equal(gate.accept_command, null);
+  const snapshot = loopSnapshot(root, env);
+  assert.equal(snapshot.missions[0].review_task_ids, undefined);
+  assert.equal(snapshot.members.length, 2);
+  assert.match(missionLinkedTaskGate({ ...mission, task_ids: [first] }, root).accept_command, /task accept/);
+});
