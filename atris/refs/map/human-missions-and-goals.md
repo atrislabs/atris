@@ -4,6 +4,7 @@ Human-facing missions, goals, the overnight runner and the Codex goal bridge. Co
 
 - `atris element loops` and the inspector show **Check completed missions** when a completed mission here or in a linked checkout for the same business and workspace has a visible live task whose acceptance or receipt needs checking. See `completion_reviews` in `lib/element-loops.js`. This leaves the mission journal and active worker counts unchanged.
 - A failed linked task appears before requests for acceptance or merge, even when a different task is current. The member row keeps the failure reason or suggests reopening the task. A mission’s own blocker still takes priority. For a failed task, `lib/mission-task-gate.js` and `commands/mission.js` suggest `atris task reopen` before any approval. They do not change the task.
+- A task marked done without approval must be reopened for a new acceptance attempt. `commands/task/landing/landing.js` refuses the closed row before running its verifier. The mission and Element use the same decision in `lib/mission-task-gate.js`.
 
 Element checks the saved business and workspace of cloud wishes in `lib/element-loop-scope.js` before polling. See [cloud wish approvals](ideas-and-wishes.md).
 

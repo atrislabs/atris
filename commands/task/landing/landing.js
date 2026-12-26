@@ -672,6 +672,14 @@ async function cmdAccept(args) {
     }
   };
   checkBrief();
+  // Do not run a stored verifier when the terminal task cannot accept a
+  // decision. In particular, a zero-reward close is not an approval.
+  if (beforeTask?.status === 'failed' || require('../../../lib/mission-task-gate').closedWithoutApproval(beforeTask)) {
+    const ref = taskRef(beforeTask);
+    const reason = beforeTask.status === 'failed' ? 'failed' : 'was marked done without approval';
+    console.error(`atris task accept: ${ref} ${reason}. to retry, run atris task reopen ${ref}.`);
+    process.exit(1);
+  }
   const proofFlag = flag(args, '--proof');
   const hasExplicitProof = typeof proofFlag === 'string';
   const proof = hasExplicitProof

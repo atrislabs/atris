@@ -1791,3 +1791,16 @@ test('failed task notices screen private titles and reasons and preserve the mis
   assert.equal(snapshot.missions[0].blocker, 'Ask the owner');
   assert.doesNotMatch(JSON.stringify(snapshot) + cli(), /example_secret/);
 });
+
+test('closing a task without approval does not offer acceptance on a terminal row', t => {
+  const { db, add, write, root, env, cli } = fixture(t);
+  const id = add('Check invoices', 'scout', {}, 'done');
+  write('missions.jsonl', { id: 'orders', objective: 'Balance orders', status: 'complete', task_ids: [id] });
+  const reviews = () => stateSnapshot(root, { env }).loops.completion_reviews;
+  assert.match(reviews()[0].blocker, /done without approval.*Reopen.*Check invoices/);
+  assert.doesNotMatch(cli(), /Waiting for task acceptance/);
+  assert.ok(tasks.reopenTask(db, { id, actor: 'reviewer', reason: 'retry' }).reopened);
+  assert.equal(reviews()[0].blocker, 'Waiting for task acceptance');
+  assert.ok(tasks.acceptTask(db, { id, actor: 'reviewer', proof: 'Compared invoice totals', reward: 1 }).updated);
+  assert.deepEqual(reviews(), []);
+});

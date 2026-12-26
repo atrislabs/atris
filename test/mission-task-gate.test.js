@@ -513,3 +513,47 @@ test('mission complete points to reopening a failed task before asking for appro
     cleanup(dir);
   }
 });
+
+test('done without approval needs reopening and must not run the verifier on a refused acceptance', { skip: !hasNodeSqlite() }, () => {
+  const dir = makeWorkspace();
+  try {
+    const mission = startMission(dir, 'Check order totals', ['--xp-task']);
+    const id = mission.xp_task.task_id;
+    const ref = shortRefOf(dir, id);
+    const proof = 'ran node --test verify.test.js, exit 0, receipt atris/runs/order.md';
+    fs.writeFileSync(path.join(dir, 'verify.test.js'), "require('node:test')('check orders', () => require('node:fs').writeFileSync('checked', 'yes'))");
+    const result = runCli(dir, ['task', 'done', id, '--reward', '0', '--proof', proof, '--json']);
+    assert.equal(result.status, 0, errorText(result));
+    const db = new (require('node:sqlite').DatabaseSync)(path.join(dir, 'tasks.db'));
+    try {
+      db.prepare("UPDATE tasks SET metadata=json_set(metadata, '$.verify', 'node --test verify.test.js') WHERE id=?").run(id);
+    } finally {
+      db.close();
+    }
+    const attempt = runCli(dir, ['task', 'accept', ref, '--proof', proof]);
+    assert.equal(attempt.status, 1, errorText(attempt));
+    assert.doesNotMatch(errorText(attempt), /already approved/);
+    assert.ok(errorText(attempt).includes('atris task reopen ' + ref), errorText(attempt));
+    assert.equal(fs.existsSync(path.join(dir, 'checked')), false);
+    const complete = runCli(dir, ['mission', 'complete', mission.id, '--proof', proof]);
+    assert.equal(complete.status, 2);
+    assert.ok(errorText(complete).includes('atris task reopen ' + ref), errorText(complete));
+    assert.doesNotMatch(errorText(complete), /atris task accept/);
+    const retry = runCli(dir, ['task', 'reopen', ref, '--json']);
+    assert.equal(retry.status, 0, errorText(retry));
+    const approved = runCli(dir, ['task', 'accept', ref, '--proof', proof, '--as', 'keshavrao', '--json']);
+    const marker = path.join(dir, 'checked');
+    if (process.env.ATRIS_VERIFY_IN_PROGRESS) {
+      // Element is already verifying the suite. The new attempt must reach
+      // the nested verifier guard without starting another verifier.
+      assert.notEqual(approved.status, 0);
+      assert.match(errorText(approved), /verify_reentrant/);
+      assert.equal(fs.existsSync(marker), false);
+    } else {
+      assert.equal(approved.status, 0, errorText(approved));
+      assert.equal(fs.existsSync(marker), true);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
