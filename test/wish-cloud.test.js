@@ -484,3 +484,78 @@ test('cloud wishes stop if the agent directory is incomplete or the login change
   assert.equal(await wishCommand(['count orders', '--cloud'], deps), 2);
   assert.deepEqual(calls, []);
 });
+
+function oldApproval(root, overrides = {}) {
+  const text = 'refund the last three orders from the original shop';
+  require('../lib/wish-store').appendWishRecord(root, {
+    id: 'wish-older', n: 1, text, ts: new Date().toISOString(),
+    status: 'needs_input', questions: [require('../lib/wish-confirm').confirmQuestion(text)],
+    cloud: true, ...overrides,
+  });
+}
+
+test('an older cloud approval with no origin cannot be adopted by a linked business', async t => {
+  const { root, bind, calls, deps, snapshot } = cloudProject(t);
+  oldApproval(root);
+  bind('bakery');
+  const store = require('../lib/wish-store');
+  const before = fs.readFileSync(store.stateFile(root), 'utf8');
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud'], deps), 2);
+  assert.deepEqual(store.readWishes(root), []);
+  const [pending] = snapshot().cloud_wishes;
+  assert.match(pending.title, /original workspace/i);
+  assert.doesNotMatch(JSON.stringify(pending), /original shop|wish-older/);
+  assert.deepEqual(calls, []);
+  assert.equal(fs.readFileSync(store.stateFile(root), 'utf8'), before);
+});
+
+test('an old unbound cloud question can still be declined without dispatch', async t => {
+  const { root, calls, deps } = cloudProject(t);
+  oldApproval(root);
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  assert.equal(await wishCommand(['answer', '#1', 'no'], deps), 0);
+  assert.deepEqual(calls, []);
+  assert.equal(require('../lib/wish-store').readWishes(root)[0].status, 'closed');
+});
+
+test('a bare yes after switching teams cannot authorize a different request', async t => {
+  const { bind, deps, calls } = cloudProject(t);
+  bind('cafe');
+  assert.equal(await wishCommand(['refund the last three orders from the cafe', '--cloud'], deps), 1);
+  bind('bakery');
+  assert.equal(await wishCommand(['refund the last three orders from the bakery', '--cloud'], deps), 1);
+  const lines = [];
+  const log = t.mock.method(console, 'log', line => lines.push(line));
+  assert.equal(await wishCommand(['answer', 'yes', '--json'], deps), 2);
+  log.mock.restore();
+  const response = JSON.parse(lines.join('\n'));
+  assert.deepEqual(response.choices.map(c => c.ref), ['#2']);
+  assert.doesNotMatch(JSON.stringify(response), /cafe/);
+  assert.equal(calls.length, 0);
+  assert.equal(await wishCommand(['answer', '#2', 'yes'], deps), 0);
+  assert.equal(calls[0].agent_id, 'baker');
+});
+
+test('a number reused across workspaces still needs the full visible wish ID', async t => {
+  const { root, bind, deps, calls } = cloudProject(t);
+  bind('bakery');
+  oldApproval(root, { cloud_scope: { business_id: 'cafe', workspace_id: 'shop' } });
+  oldApproval(root, { id: 'wish-bakery', cloud_scope: { business_id: 'bakery', workspace_id: 'shop' } });
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  assert.equal(await wishCommand(['grant', '1', 'yes'], deps), 2);
+  assert.deepEqual(calls, []);
+  assert.equal(await wishCommand(['answer', 'wish-bakery', 'yes'], deps), 0);
+  assert.equal(calls.length, 1);
+});
+
+test('a closed foreign question no longer blocks a single visible approval', async t => {
+  const { root, bind, deps, calls } = cloudProject(t);
+  bind('bakery');
+  oldApproval(root, { cloud_scope: { business_id: 'cafe', workspace_id: 'shop' } });
+  require('../lib/wish-store').appendWishRecord(root, { id: 'wish-older', status: 'closed' });
+  assert.equal(await wishCommand(['refund the last three orders from the bakery', '--cloud'], deps), 1);
+  assert.equal(await wishCommand(['answer', 'yes'], deps), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].agent_id, 'baker');
+});
