@@ -45,7 +45,7 @@ function verifiedRepair(cwd, id, result) {
     const receipt = JSON.parse(readReceiptText(cwd, result.receipt_path));
     return receipt?.schema === 'atris.mission_receipt.v1' && receipt.mission_id === id
       && receipt.result?.tick?.tick_index === mission.last_tick_index
-      && !missionReceiptProblem(receipt, mission);
+      && !missionReceiptProblem(receipt, mission, undefined, cwd);
   } catch { return false; }
 }
 

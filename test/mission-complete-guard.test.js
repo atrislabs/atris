@@ -363,3 +363,38 @@ test('doctor and Element withhold a ready pass that disagrees with its receipt',
   assert.deepEqual(doctor(), []);
   assert.equal(panel().blocker, null);
 });
+
+test('a plain folder must still contain the result checked by the mission', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  fs.mkdirSync(path.join(dir, 'atris'));
+  const output = path.join(dir, 'orders.txt');
+  fs.writeFileSync(output, 'two');
+  const check = `${process.execPath} -e "process.exit(require('fs').readFileSync('orders.txt','utf8')==='two'?0:1)"`;
+  const args = ['mission', 'run', 'Count orders', '--native-goal-status', 'active',
+    '--native-goal-objective', 'Count orders', '--verify', check];
+  const mission = JSON.parse(runCli([...args, '--json'], { cwd: dir }).stdout).mission;
+  const first = tickMission(dir, mission.id, ['--verify']);
+  const panel = () => JSON.parse(runCli(['element', 'loops', '--json'], { cwd: dir }).stdout).missions[0];
+  assert.equal(panel().blocker, null);
+  const file = path.join(dir, first.receipt_path);
+  const original = fs.readFileSync(file, 'utf8');
+  const old = JSON.parse(original);
+  assert.match(old.folder_stamp, /^[a-f0-9]{64}$/);
+  delete old.folder_stamp;
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.equal(completeMission(dir, mission.id, first.receipt_path).status, 2);
+  fs.writeFileSync(file, original);
+  fs.writeFileSync(output, 'six');
+  assert.equal(completeMission(dir, mission.id, first.receipt_path).status, 2);
+  assert.match(panel().blocker, /check again/);
+  const resumed = runCli(args, { cwd: dir });
+  assert.match(resumed.stdout, /Continuing mission[\s\S]*Check again before finishing/);
+  assert.doesNotMatch(resumed.stdout, /last check passed/);
+  fs.unlinkSync(output);
+  assert.equal(completeMission(dir, mission.id, 'use the last pass').status, 2);
+  fs.writeFileSync(output, 'two');
+  const fresh = tickMission(dir, mission.id, ['--verify']);
+  assert.equal(panel().blocker, null);
+  assert.equal(completeMission(dir, mission.id, fresh.receipt_path).status, 0);
+});

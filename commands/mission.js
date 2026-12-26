@@ -57,6 +57,7 @@ const {
   renderMorningCardRow,
 } = require('../lib/receipt-block');
 const {
+  missionFolderStamp, missionReceiptProblem, receiptShowsPass,
   readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence, missionReceiptHealth,
   checkIsolatedReview, hasIsolatedReview, isolatedReviewGate,
 } = require('../lib/receipt-evidence');
@@ -3749,6 +3750,11 @@ function matchingMissionRun(wanted) {
 
 function continuedMissionLines(mission) {
   const lines = ['Continuing mission.', `  Goal: ${mission.objective}`];
+  if (mission.status === 'ready' && mission.verifier_result?.passed
+    && !missionReceiptHealth(mission, process.cwd(), effectiveMissionVerifier(mission)).ok) {
+    return [...lines, 'Landing:', '  Changed: The last result needs another check.',
+      '  Proof: The saved check no longer confirms this result.', '  Next: Check again before finishing.'];
+  }
   const change = require('../lib/receipt-evidence').verifiedMissionChange(
     process.cwd(), mission.id, mission, { verifier: effectiveMissionVerifier(mission) });
   if (change) {
@@ -5699,6 +5705,8 @@ function writeReceipt(mission, result, root = process.cwd()) {
     tree_hash: treeHashFor(root),
     clean: codeState.clean,
     git_tree: codeState.clean ? codeState.tree : null,
+    ...(!codeState.tree && receiptShowsPass({ result: finalResult })
+      ? { folder_stamp: missionFolderStamp(root) } : {}),
     code_provenance: collectCodeProvenance(root, loadMissionWorktreeBaseline(mission.id, root)?.code),
     mission_id: mission.id,
     objective: mission.objective,
@@ -11164,7 +11172,7 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
     if (supplied && mission.receipt_path && path.resolve(root, mission.receipt_path) !== path.resolve(root, String(proof))) {
       return { ok: false, source: 'receipt', reason: 'use the latest mission receipt' };
     }
-    const reason = require('../lib/receipt-evidence').missionReceiptProblem(receipt, mission, effectiveMissionVerifier(mission));
+    const reason = missionReceiptProblem(receipt, mission, effectiveMissionVerifier(mission), root);
     if (reason) return { ok: false, source: 'receipt', reason };
     if (receipt.git_tree) {
       const current = require('../lib/member-autoland').gitCodeState(root);

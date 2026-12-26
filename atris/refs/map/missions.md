@@ -1,5 +1,7 @@
 # Missions
 
+When a passing mission has no Git tree, `commands/mission.js` saves a local folder stamp in its receipt. `lib/receipt-evidence.js` compares file names, identities, modes, sizes and change times before completion, reuse and repair. A missing or changed stamp calls for a fresh check. The walk stops after 25,000 entries and skips Git metadata, node_modules, .atris and the configured task database and Atris run, log, status, TODO, team now and thinking files. It does not read file contents or follow symlinks. External data and link targets need their own checks. Run `node --test test/mission-complete-guard.test.js`.
+
 `lib/element-loops.js` uses `savedAttempt` and `savedTaskEvidence` from `lib/mission-task-gate.js` to display accepted results offline. Only a continuous sequence ending at the saved task version can supply the handoff and receipt. The mission gate still requires the live task database. Check with `node --test test/element-loops.test.js`.
 
 After a business switch, `lib/feed-core.js` filters linked drafts in `visibleTask` and checks cached actions in `actionCardAndTask`. Direct local reads keep the original decision available for recovery. In `lib/element-loops.js`, `buildSnapshot` also filters the associated worker from live and saved views. In `lib/feed-team.js`, `answerTalk` checks the link during streaming and before saving a note or reply.
