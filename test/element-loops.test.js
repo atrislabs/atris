@@ -285,3 +285,39 @@ test('Element explains why a mission with only abandoned tasks cannot land', t =
   assert.match(rows[0].blocker, /archived.*accepted/);
   assert.deepEqual(rows.slice(1).map(row => row.blocker), [null, null, null]);
 });
+
+test('a repeated review title is flagged without merging work, counting runs or reviving old tasks', t => {
+  const { add, cli, db } = fixture(t);
+  const first = add('Check the register', 'cashier', {}, 'review');
+  const second = add('CHECK  the register', 'bookkeeper', {}, 'review');
+  const third = add('Check the register', 'owner', {}, 'open');
+  add('Check the register', 'former', {}, 'done');
+  const old = add('Check the register', 'former');
+  tasks.archiveTask(db, { id: old, actor: 'former', reason: 'superseded' });
+  add('Check the registers', 'cook', {}, 'review');
+  add('Open shop', 'cashier');
+  add('OPEN SHOP', 'owner');
+  const read = () => JSON.parse(cli('--json'));
+  const snapshot = read();
+  assert.equal(snapshot.reviews.count, 3);
+  assert.equal(snapshot.reviews.repeated_titles.length, 1);
+  const group = snapshot.reviews.repeated_titles[0];
+  assert.deepEqual(group.task_ids.sort(), [first,second,third].sort());
+  assert.match(cli(), /3 active tasks share a title in review/i);
+  assert.deepEqual(read().members, snapshot.members);
+});
+
+test('saved review matches retain their warning and a missing task list gives no review count', t => {
+  const { write, cli } = fixture(t);
+  const read = () => JSON.parse(cli('--json'));
+  assert.equal(read().reviews, null);
+  write('tasks.projection.json', { tasks: [
+    { id: '1', title: 'Order milk', status: 'review' },
+    { id: '2', title: 'Order milk', status: 'claimed' },
+    { id: '3', title: 'Order milk', status: 'failed' }
+  ] });
+  assert.equal(read().reviews.count, 1);
+  assert.equal(read().task_source, 'saved');
+  assert.match(cli(), /Using a saved task list/);
+  assert.match(cli(), /2 active tasks share a title in review/);
+});
