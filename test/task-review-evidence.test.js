@@ -311,3 +311,27 @@ test('a builder cannot certify a revision by submitting twice after an earlier i
   assert.deepEqual(repeated.agent_review_actors, ['scout']);
   assert.equal(pass('validator').agent_certified, true);
 });
+
+test('a negative review never certifies work and can withdraw a previous pass', t => {
+  const { db, root } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { title: 'Check returns', status: 'claimed', claimedBy: 'scout', workspaceRoot: root });
+  assert.ok(tasks.readyTask(db, { id, actor: 'scout', proof: 'Checked orders with node --test.' }).ready);
+  function grade(actor, reward) {
+    const out = tasks.reviewTask(db, { id, actor, reward });
+    assert.ok(out.reviewed);
+    assert.equal(out.event.payload.reward, reward);
+    return tasks.getTask(db, id).metadata;
+  }
+  const first = grade('validator', -1);
+  assert.equal(first.agent_review_pass_count, 1);
+  assert.ok(!first.agent_certified);
+  assert.equal(grade('validator', 0).agent_certified, true);
+  assert.equal(grade('observer', -1).independent_review_by, 'validator');
+  const withdrawn = grade(' Validator ', -1);
+  assert.ok(!withdrawn.agent_certified);
+  assert.ok(!withdrawn.independent_review_by);
+  assert.deepEqual(withdrawn.agent_review_actors, ['scout']);
+  assert.equal(withdrawn.agent_review_pass_count, 1);
+  assert.equal(grade('observer', 0).independent_review_by, 'observer');
+});
