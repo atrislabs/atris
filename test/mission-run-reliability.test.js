@@ -421,3 +421,91 @@ test('explicit max-wall wins over a deep tier in mission state and runtime recei
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('detached missions sharing the last eight characters keep separate state and exit logs', async t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  prepareWorkspace(root);
+  const ids = ['sales-deadbeef', 'stock-deadbeef'];
+  for (const id of ids) appendMissionState(root, { id, objective: id, status: 'ready', runner: 'manual' });
+  const args = id => ['mission', 'run', id, '--detach', '--max-ticks', '1', '--no-claude', '--no-verify', '--json'];
+  const runs = await Promise.all(ids.map(id => runCliAsync(args(id), root)));
+  const payloads = runs.map(run => {
+    assert.equal(run.status, 0, run.stderr || run.stdout);
+    return JSON.parse(run.stdout);
+  });
+  const until = Date.now() + 15000;
+  const read = run => JSON.parse(fs.readFileSync(path.join(root, run.state_path), 'utf8'));
+  while (Date.now() < until && !payloads.every(run => read(run).exited_at)) {
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.notEqual(payloads[0].state_path, payloads[1].state_path);
+  assert.notEqual(payloads[0].log_path, payloads[1].log_path);
+  for (const [i, run] of payloads.entries()) {
+    const state = read(run);
+    assert.equal(state.mission_id, ids[i]);
+    assert.equal(state.pid, run.pid);
+    assert.ok(state.exited_at);
+    const health = require('../commands/mission').missionDriverHealth({ id: ids[i] }, root);
+    assert.equal(health.state_path, run.state_path);
+    assert.equal(health.log_path, run.log_path);
+    const exits = fs.readFileSync(path.join(root, run.log_path), 'utf8').split('\n')
+      .filter(line => line.startsWith('{"event":"mission_driver_exit"')).map(line => JSON.parse(line));
+    assert.deepEqual(exits.map(e => e.mission_id), [ids[i]]);
+  }
+});
+
+test('another mission preserves an existing driver and its log even across retries', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  prepareWorkspace(root);
+  const id = 'sales-deadbeef';
+  appendMissionState(root, { id, objective: 'Count orders', status: 'ready', runner: 'manual' });
+  const state = path.join(root, '.atris/state/mission-driver-deadbeef.json');
+  const log = path.join(root, 'atris/logs/mission-deadbeef-driver.log');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const original = JSON.stringify({ mission_id: 'stock-deadbeef', pid: process.pid });
+  fs.writeFileSync(state, original);
+  fs.writeFileSync(log, 'Stock history\n');
+  const run = () => runCli(['mission', 'run', id, '--max-ticks', '1', '--no-claude', '--no-verify', '--json'],
+    root, { ATRIS_MISSION_DRIVER_DETACHED: '1', ATRIS_MISSION_DRIVER_PARENT_PID: '' });
+  const first = run();
+  assert.equal(first.status, 0, first.stderr || first.stdout);
+  assert.equal(fs.readFileSync(state, 'utf8'), original);
+  assert.equal(fs.readFileSync(log, 'utf8'), 'Stock history\n');
+  const { missionDriverHealth } = require('../commands/mission');
+  const health = missionDriverHealth({ id }, root);
+  assert.ok(health.state_path);
+  assert.notEqual(path.join(root, health.state_path), state);
+  fs.unlinkSync(state);
+  fs.unlinkSync(log);
+  const retry = run();
+  assert.equal(retry.status, 0, retry.stderr || retry.stdout);
+  const again = missionDriverHealth({ id }, root);
+  assert.equal(again.state_path, health.state_path);
+  assert.equal(again.log_path, health.log_path);
+  assert.equal(again.pid, retry.pid);
+});
+
+test('a detached driver exit does not mark a replacement worker as finished', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  prepareWorkspace(root);
+  const mission = startMission(root, 'Preserve the replacement worker', ['--runner', 'claude']);
+  const file = path.join(root, '.atris/state', 'mission-driver-' + mission.id.slice(-8) + '.json');
+  const replacement = JSON.stringify({ mission_id: mission.id, pid: process.pid, started_at: new Date().toISOString() });
+  const runner = path.join(root, 'fake-claude.js');
+  fs.writeFileSync(runner, `#!/usr/bin/env node
+if (process.argv.includes('--help')) {
+  console.log('--output-format --permission-mode --resume --session-id --include-partial-messages');
+  process.exit(0);
+}
+require('node:fs').writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(replacement)});
+console.log(JSON.stringify({type:'result', result:'Finished', is_error:false, num_turns:1}));
+`, { mode: 0o755 });
+  const result = runCli(['mission', 'run', mission.id, '--max-ticks', '1', '--no-verify', '--json'], root, {
+    ATRIS_RUNNER_BIN: runner, ATRIS_MISSION_DRIVER_DETACHED: '1', ATRIS_MISSION_DRIVER_PARENT_PID: '',
+  });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.equal(fs.readFileSync(file, 'utf8'), replacement);
+});

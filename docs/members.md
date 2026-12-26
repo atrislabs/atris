@@ -54,6 +54,8 @@ You can move or remove approved work while it waits. If the assignment, business
 
 The mission log and the local worker can have different states. In `atris element loops`, “worker stopped” means the recorded process exited. The mission can still be open between sessions. If the worker exits while its parent is saving the result, the parent keeps the lock until it finishes.
 
+Each background mission keeps its own log and worker record. If two mission IDs have the same ending, Atris gives the second mission a separate filename. Use the log path printed when the worker starts.
+
 When you approve a task in Element, the local worker can claim only that task. If someone else took it, put it on hold or changed the approval, the worker stops. Running `atris member go` directly still picks the oldest eligible assignment. Workers in a separate Git checkout report to the original feed. Switching the member off there stops new reports. The mission uses the same executable search path as the engine check, with the Git guard first.
 
 If you hand off a task while a model is writing, Element checks the assignment and approval again before posting the answer. An old answer cannot replace a newer result or take the task back from its current owner. A local worker started by the feed can report progress and results only on the card and approval that started it.

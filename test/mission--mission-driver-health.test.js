@@ -190,3 +190,15 @@ test('legacy process ownership is ignored when two journal IDs share the short f
   writeFile(root, STATE_REL, JSON.stringify({ pid: process.pid, mission_id: mission.id }));
   assert.equal(missionDriverHealth(mission, root).alive, true);
 });
+
+test('status never returns an existing log or state path belonging to a different mission', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeFile(root, STATE_REL, JSON.stringify({ mission_id: 'other-' + SHORT_ID, pid: process.pid }));
+  writeFile(root, LOG_REL, 'Other mission history');
+  const health = missionDriverHealth(mission, root);
+  assert.equal(health.state_path, null);
+  assert.notEqual(health.log_path, LOG_REL);
+  assert.equal(health.pid, null);
+  assert.equal(fs.existsSync(path.join(root, health.log_path)), false);
+});

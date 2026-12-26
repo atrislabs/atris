@@ -196,7 +196,7 @@ const {
   removeLegacyGeneratedMissionViews,
   runMissionAudible,
 } = require('../lib/mission-core');
-const { missionDriverHealth, missionDriverPaths, missionLockOwnerIsAlive } = require('../lib/mission-driver-health');
+const { withDriverSlot, missionDriverHealth, missionDriverPaths, missionLockOwnerIsAlive } = require('../lib/mission-driver-health');
 const { EFFORT_LEVELS } = require('../lib/effort-router');
 const {
   DIFFICULTY_LEVELS,
@@ -7727,7 +7727,7 @@ function readMissionDriverState(stateFile) {
 }
 
 function writeMissionDriverState(stateFile, state) {
-  writeJson(stateFile, state);
+  require('../lib/json-file').writeFileAtomic(stateFile, JSON.stringify(state, null, 2) + '\n');
 }
 
 function missionDriverError(error) {
@@ -7743,29 +7743,22 @@ function missionDriverError(error) {
 
 function installDetachedMissionDriverLifecycle(mission, root = process.cwd()) {
   if (process.env.ATRIS_MISSION_DRIVER_DETACHED !== '1') return null;
-  const paths = missionDriverPaths(mission, root);
-  const parentManaged = Boolean(process.env.ATRIS_MISSION_DRIVER_PARENT_PID);
-  if (parentManaged) {
-    const deadline = Date.now() + 2000;
-    while (Date.now() < deadline) {
-      const state = readMissionDriverState(paths.stateFile);
-      if (Number(state.pid) === process.pid) break;
-      sleepSync(10);
+  const paths = withDriverSlot(mission, root, () => {
+    const files = missionDriverPaths(mission, root, { starting: true });
+    const previous = readMissionDriverState(files.stateFile);
+    if (process.env.ATRIS_MISSION_DRIVER_PARENT_PID) {
+      // The parent published its child's identity before releasing the slot.
+      if (previous.mission_id !== mission.id || previous.pid !== process.pid || previous.exited_at) {
+        throw new Error('This worker no longer owns the mission.');
+      }
+    } else {
+      if (missionDriverHealth(mission, root).alive) throw new Error('This mission already has a worker.');
+      writeMissionDriverState(files.stateFile, {
+        mission_id: mission.id, pid: process.pid, started_at: stampIso(),
+        log_path: path.relative(root, files.logFile),
+      });
     }
-  }
-  const previous = readMissionDriverState(paths.stateFile);
-  const sameProcess = Number(previous.pid) === process.pid
-    && previous.mission_id === mission.id
-    && !previous.exited_at;
-  const { exited_at: _exitedAt, exit_reason: _exitReason, remaining_budget_seconds: _remaining, ...activeState } = sameProcess
-    ? previous
-    : {};
-  writeMissionDriverState(paths.stateFile, {
-    ...activeState,
-    mission_id: mission.id,
-    pid: process.pid,
-    started_at: sameProcess && previous.started_at ? previous.started_at : stampIso(),
-    log_path: path.relative(root, paths.logFile),
+    return files;
   });
 
   let exitReason = 'process-exit';
@@ -7792,14 +7785,14 @@ function installDetachedMissionDriverLifecycle(mission, root = process.cwd()) {
       fs.appendFileSync(paths.logFile, JSON.stringify(record) + '\n', 'utf8');
     } catch {}
     try {
-      writeMissionDriverState(paths.stateFile, {
-        ...readMissionDriverState(paths.stateFile),
-        mission_id: mission.id,
-        pid: process.pid,
-        exited_at: exitedAt,
-        exit_reason: finalReason,
-        remaining_budget_seconds: remainingBudgetSeconds,
-        ...(errorRecord ? { error: errorRecord } : {}),
+      withDriverSlot(mission, root, () => {
+        const current = readMissionDriverState(paths.stateFile);
+        if (current.mission_id !== mission.id || current.pid !== process.pid) return;
+        writeMissionDriverState(paths.stateFile, {
+          ...current, exited_at: exitedAt, exit_reason: finalReason,
+          remaining_budget_seconds: remainingBudgetSeconds,
+          ...(errorRecord ? { error: errorRecord } : {}),
+        });
       });
     } catch {}
   };
@@ -7923,117 +7916,72 @@ function missionRunnerNeedsLiveSession(runner) {
   return value === 'codex_goal' || value === 'manual' || value === '';
 }
 
-// Programmatic twin of detachMissionRun for callers that are not already
-// inside a `mission run` argv (wish delegation). A filed mission without a
-// running driver is a promise nobody is keeping.
-function spawnMissionDriver(mission, root = process.cwd()) {
-  const existing = missionDriverHealth(mission, root);
-  if (existing.alive) return { ok: true, already_running: true, pid: existing.pid };
-  const paths = missionDriverPaths(mission, root);
-  fs.mkdirSync(path.dirname(paths.stateFile), { recursive: true });
-  fs.mkdirSync(path.dirname(paths.logFile), { recursive: true });
-  if (process.env.NODE_TEST_CONTEXT) return { ok: false, error: 'driver spawn disabled inside test runners' };
-  const logFd = fs.openSync(paths.logFile, 'a');
+// Both the CLI and wish delegation must choose the log and publish the
+// matching PID together, before the child can register or finish.
+function launchMissionDriver(mission, root, childArgs) {
   try {
-    // Never process.argv[1]: when delegation runs in-process (tests, embeds),
-    // argv[1] is the caller's script and the "driver" would re-run that file.
-    const script = path.join(__dirname, '..', 'bin', 'atris.js');
-    const child = spawn(process.execPath, [script, 'mission', 'run', mission.id], {
-      cwd: root,
-      detached: true,
-      stdio: ['ignore', logFd, logFd],
-      env: {
-        ...process.env,
-        ATRIS_MISSION_DRIVER_DETACHED: '1',
-        ATRIS_MISSION_DRIVER_PARENT_PID: String(process.pid),
-      },
+    return withDriverSlot(mission, root, () => {
+      const existing = missionDriverHealth(mission, root);
+      if (existing.alive) return { ok: true, already_running: true, pid: existing.pid };
+      const paths = missionDriverPaths(mission, root, { starting: true });
+      fs.mkdirSync(path.dirname(paths.logFile), { recursive: true });
+      const logFd = fs.openSync(paths.logFile, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | (fs.constants.O_NOFOLLOW || 0));
+      let child;
+      try {
+        child = spawn(process.execPath, childArgs, {
+          cwd: root, detached: true, stdio: ['ignore', logFd, logFd],
+          env: {
+            ...process.env, ATRIS_MISSION_DRIVER_DETACHED: '1',
+            ATRIS_MISSION_DRIVER_PARENT_PID: String(process.pid),
+          },
+        });
+        if (!child.pid || !missionLockOwnerIsAlive(child.pid)) {
+          return { ok: false, error: 'mission driver exited before it could start', pid: child.pid || null };
+        }
+        const state = {
+          mission_id: mission.id, pid: child.pid, started_at: stampIso(),
+          log_path: path.relative(root, paths.logFile),
+        };
+        writeMissionDriverState(paths.stateFile, state);
+        child.unref();
+        return { ok: true, ...state, state_path: path.relative(root, paths.stateFile) };
+      } catch (error) {
+        if (child?.pid) {
+          try { child.kill('SIGTERM'); } catch {}
+        }
+        throw error;
+      } finally {
+        fs.closeSync(logFd);
+      }
     });
-    const startedAt = stampIso();
-    const logPath = path.relative(root, paths.logFile);
-    fs.writeFileSync(paths.stateFile, JSON.stringify({
-      mission_id: mission.id,
-      pid: child.pid,
-      started_at: startedAt,
-      log_path: logPath,
-    }, null, 2) + '\n', 'utf8');
-    child.unref();
-    // A returned pid is not proof the engine is running: spawn can hand back a
-    // pid for a child that never execs or exits immediately. Verify the process
-    // is actually alive before claiming a live worker, and drop the misleading
-    // driver-state file when it is not.
-    if (!child.pid || !missionLockOwnerIsAlive(child.pid)) {
-      try { fs.rmSync(paths.stateFile, { force: true }); } catch {}
-      return { ok: false, error: 'mission driver exited before it could start', pid: child.pid || null };
-    }
-    return {
-      ok: true,
-      pid: child.pid,
-      started_at: startedAt,
-      log_path: logPath,
-      state_path: path.relative(root, paths.stateFile),
-    };
   } catch (error) {
     return { ok: false, error: error.message || String(error) };
-  } finally {
-    try { fs.closeSync(logFd); } catch {}
   }
 }
 
+function spawnMissionDriver(mission, root = process.cwd()) {
+  if (process.env.NODE_TEST_CONTEXT) {
+    const existing = missionDriverHealth(mission, root);
+    if (existing.alive) return { ok: true, already_running: true, pid: existing.pid };
+    return { ok: false, error: 'driver spawn disabled inside test runners' };
+  }
+  // Embedded callers must not re-run the host script.
+  const script = path.join(__dirname, '..', 'bin', 'atris.js');
+  return launchMissionDriver(mission, root, [script, 'mission', 'run', mission.id]);
+}
+
 function detachMissionRun(args, mission, root = process.cwd(), asJson = false) {
-  const existing = missionDriverHealth(mission, root);
-  if (existing.alive) {
-    exitMissionError(`another driver is already running mission ${mission.id} (pid ${existing.pid})`, 3, asJson);
+  const childArgs = process.argv.slice(1).filter((arg) => arg !== '--detach');
+  const result = launchMissionDriver(mission, root, childArgs);
+  if (result.already_running) {
+    exitMissionError(`another driver is already running mission ${mission.id} (pid ${result.pid})`, 3, asJson);
   }
-  const paths = missionDriverPaths(mission, root);
-  fs.mkdirSync(path.dirname(paths.stateFile), { recursive: true });
-  fs.mkdirSync(path.dirname(paths.logFile), { recursive: true });
-  const logFd = fs.openSync(paths.logFile, 'a');
-  let child = null;
-  try {
-    const childArgs = process.argv.slice(1).filter((arg) => arg !== '--detach');
-    child = spawn(process.execPath, childArgs, {
-      cwd: root,
-      detached: true,
-      stdio: ['ignore', logFd, logFd],
-      env: {
-        ...process.env,
-        ATRIS_MISSION_DRIVER_DETACHED: '1',
-        ATRIS_MISSION_DRIVER_PARENT_PID: String(process.pid),
-      },
-    });
-    const startedAt = stampIso();
-    const logPath = path.relative(root, paths.logFile);
-    writeMissionDriverState(paths.stateFile, {
-      mission_id: mission.id,
-      pid: child.pid,
-      started_at: startedAt,
-      log_path: logPath,
-    });
-    child.unref();
-    printJsonOrText(
-      {
-        ok: true,
-        action: 'mission_run_detached',
-        mission_id: mission.id,
-        pid: child.pid,
-        started_at: startedAt,
-        log_path: logPath,
-        state_path: path.relative(root, paths.stateFile),
-      },
-      [
-        `mission driver started: pid ${child.pid}`,
-        `log: ${logPath}`,
-      ],
-      asJson,
-    );
-  } catch (error) {
-    if (child?.pid) {
-      try { process.kill(child.pid, 'SIGTERM'); } catch {}
-    }
-    exitMissionError(`could not detach mission driver: ${error.message}`, 1, asJson);
-  } finally {
-    try { fs.closeSync(logFd); } catch {}
-  }
+  if (!result.ok) exitMissionError(`could not detach mission driver: ${result.error}`, 1, asJson);
+  printJsonOrText(
+    { ...result, action: 'mission_run_detached' },
+    [`mission driver started: pid ${result.pid}`, `log: ${result.log_path}`],
+    asJson,
+  );
 }
 
 function probeClaudeBinary() {
