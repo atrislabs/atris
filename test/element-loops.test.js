@@ -54,8 +54,9 @@ test('show concurrent helpers, preserve the owner and keep pending merges out of
   const done = (title, metadata) => {
     const id = add(title, 'agent:scout', metadata);
     tasks.doneTask(db, { id, status: 'done', actor: 'scout' });
+    return id;
   };
-  done('Earlier job', { result: 'Checked five receipts' });
+  const earlier = done('Earlier job', { result: 'Checked five receipts' });
   done('Pending', { result: 'Queued, not landed', pull_request: { number: 8, state: 'open' } });
   const task = add('Check today', 'agent:scout', { blocked_reason: 'Need invoices' });
   const helper = add('Prepare summary', 'writer', {}, 'review');
@@ -73,6 +74,7 @@ test('show concurrent helpers, preserve the owner and keep pending merges out of
     ['scout','running','c'], ['writer','queued','d'],
   ]);
   assert.equal(members[0].landed, 'Checked five receipts');
+  assert.equal(members[0].landed_task_id, earlier);
   assert.equal(members[1].landed, null);
   assert.equal(members[0].blocker, 'Need invoices');
   assert.equal(members[3].task_status, 'review');
@@ -141,4 +143,41 @@ test('mission history keeps prior successes only under the active verifier', t =
   log(first, changed, fresh, { ...fresh, status: 'failed', receipt_path: '.atris/state/retry.json',
     verifier_result: { passed: false, status: 1 } });
   assert.equal(last(), 'Checked totals');
+});
+
+test('approved work keeps its title before a runner claims the task and after a handoff', t => {
+  const { root, env, db, add, cli, write } = fixture(t);
+  const id = add('Check the pickup times', null, { blocked_reason: 'Need opening hours' }, 'open');
+  add('Waiting for a decision', null, {}, 'open');
+  const { entry } = require('../lib/feed-core')._internal.enqueue(root, {
+    kind: 'task', key: 'pickup', card_id: 'pickup', member: 'scout', task_id: id,
+  });
+  write('missions.jsonl', JSON.stringify({ id: 'm', status: 'active', objective: 'Prepare pickup', current_task_id: id }));
+  const before = JSON.parse(cli('--json'));
+  assert.equal(before.members.length, 1);
+  assert.equal(before.members[0].title, 'Check the pickup times');
+  assert.equal(before.members[0].run_id, entry.id);
+  assert.equal(before.members[0].task_status, 'open');
+  assert.equal(before.members[0].blocker, 'Need opening hours');
+  assert.equal(before.missions[0].blocker, 'Need opening hours');
+  assert.equal(before.missions[0].task_status, 'open');
+  assert.equal(tasks.getTask(db, id).status, 'open');
+  assert.equal(tasks.claimTask(db, { id, claimedBy: 'scout' }).claimed, true);
+  const after = loopSnapshot(root, env);
+  assert.equal(after.members.length, 1);
+  assert.equal(after.members[0].run_id, entry.id);
+  assert.equal(after.missions[0].task_status, 'claimed');
+});
+
+test('mission blockers use the exact task ID and preserve the mission’s own reason', t => {
+  const { root, env, add, write } = fixture(t);
+  const id = add('Check the pickup times', 'scout', { pull_request: { number: 5, state: 'open' } }, 'review');
+  add('Check the pickup times', 'scout', { blocked_reason: 'Unrelated' });
+  const row = { status: 'active', objective: 'Check the pickup times', current_task_id: id };
+  write('missions.jsonl', [ { ...row, id: 'one' }, { ...row, id: 'two', status: 'blocked', stop_reason: 'Ask the owner' },
+    { ...row, id: 'three', current_task_id: 'missing' } ].map(r => JSON.stringify(r)).join('\n'));
+  const view = stateSnapshot(root, { env }).loops;
+  assert.deepEqual(view.missions.map(m => m.blocker), ['Waiting for merge','Ask the owner',null]);
+  assert.equal(view.missions[0].task_status, 'review');
+  assert.equal(view.missions[2].task_status, undefined);
 });

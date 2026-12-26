@@ -88,6 +88,11 @@ test('one private proposal, stale decision rejected, owner starts a single run',
   const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
   assert.equal(answer.outcome.started, true);
   assert.equal(answer.decision.choice, 'approve');
+  const active = await x.run(['loops']);
+  assert.equal(active.members.length, 1);
+  assert.equal(active.members[0].run_id, answer.outcome.run_id);
+  assert.equal(active.members[0].title, proposal.title);
+  assert.equal(active.members[0].owner, 'scout');
   assert.equal(x.spawned.length, 1);
 });
 
