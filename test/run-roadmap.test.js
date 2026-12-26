@@ -478,3 +478,38 @@ test('an idle local run and a direct delegation share one choice', t => {
   assert.deepEqual(nm.todayInboxItems(root).map(row => row.title), ['First goal']);
   assert.deepEqual(readRoadmapOpenItems(root).map(row => row.title), ['Second goal']);
 });
+
+for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal']) {
+  test('idle selection pauses on unreadable inputs: ' + problem, t => {
+    const root = tmp();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const dir = path.join(root, 'atris');
+    const state = path.join(root, '.atris', 'state');
+    const { file } = todayLogFile(root);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.mkdirSync(state, { recursive: true });
+    writeRoadmap(root, ['- [ ] Check orders']);
+    const other = path.join(root, 'other.md');
+    fs.writeFileSync(other, 'Keep these notes');
+    const broken = path.join(state, 'tasks.projection.json');
+    if (problem === 'saved tasks') fs.writeFileSync(broken, '{"tasks":');
+    if (problem === 'live tasks') t.mock.method(require('../lib/feed-core')._internal, 'openReadOnly', () => {
+      throw Error('private database details');
+    });
+    if (problem === 'journal') fs.mkdirSync(file);
+    if (problem === 'linked journal') fs.symlinkSync(other, file);
+    const reason = problem.includes('journal') ? 'inbox_unavailable' : 'tasks_unavailable';
+    const take = () => require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+    assert.equal(take().reason, reason);
+    assert.equal(run.seedIdleRoadmap(dir).reason, reason);
+    assert.equal(pickRoadmapSeed(root), null);
+    assert.equal(run.hasWork(dir), false);
+    assert.equal(fs.readFileSync(other, 'utf8'), 'Keep these notes');
+    assert.deepEqual(readRoadmapOpenItems(root).map(row => row.title), ['Check orders']);
+    if (problem === 'live tasks') t.mock.restoreAll();
+    if (problem === 'saved tasks') fs.unlinkSync(broken);
+    if (problem === 'journal') fs.rmdirSync(file);
+    if (problem === 'linked journal') fs.unlinkSync(file);
+    assert.equal(run.seedIdleRoadmap(dir).claimed, true);
+  });
+}

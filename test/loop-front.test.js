@@ -383,3 +383,8 @@ test('the loop distinguishes an unconfirmed task from a task whose roadmap chang
   assert.equal(result.roadmap_claimed, false);
   assert.equal(fs.readFileSync(file, 'utf8'), source.replace('Compare receipts', 'Check orders'));
 });
+
+test('loop start returns a failed local run to the caller', async t => {
+  t.mock.method(require('../commands/run'), 'runAtris', async () => ({ ok: false }));
+  assert.equal(await loopFront(['start', '--once']), 1);
+});

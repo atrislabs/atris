@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { project } = require('./helpers/feed-project');
 const tasks = require('../lib/task-db');
-const { loopSnapshot } = require('../lib/element-loops');
+const { loopSnapshot, loopLines } = require('../lib/element-loops');
 const { stateSnapshot } = require('../lib/element-inspect');
 
 function fixture(t) {
@@ -767,4 +767,18 @@ test('an earlier cloud response leaves a newer refresh in progress alone', async
   responses[1]({ ok: true, data: { task_id: 'abc', status: 'running' } });
   await second;
   assert.deepEqual(loopSnapshot(root, env).cloud_missions.map(m => m.status), ['running']);
+});
+
+test('Element explains why selection paused without showing private read errors', t => {
+  const { root, env } = fixture(t);
+  const { file } = require('../lib/next-moves').todayLogFile(root);
+  fs.mkdirSync(file, { recursive: true });
+  const lines = () => loopLines(loopSnapshot(root, env)).join('\n');
+  assert.match(lines(), /Automatic selection paused.*inbox/);
+  fs.rmdirSync(file);
+  assert.doesNotMatch(lines(), /selection paused/);
+  t.mock.method(require('../lib/feed-core')._internal, 'openReadOnly', () => { throw Error('private database path'); });
+  assert.match(lines(), /Automatic selection paused.*task list/);
+  assert.doesNotMatch(lines(), /private database path|No active loops/);
+  assert.equal(loopSnapshot(root, env).task_source, 'unreadable');
 });

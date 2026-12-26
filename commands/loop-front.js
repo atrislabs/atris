@@ -194,12 +194,14 @@ function loopStatusJson(root = process.cwd()) {
 function loopSeedMove(root = process.cwd()) {
   const nm = require('../lib/next-moves');
   // Ranking and title deduplication can hide a task behind its own roadmap entry.
-  const activeTask = nm.readActiveTasks(root)[0];
-  const moves = nm.nextMoves(root, 5);
+  const inputs = nm.loopInputs(root);
+  if (inputs.reason) return { ok: false, ...inputs, moves: [] };
+  const activeTask = nm.readActiveTasks(root, inputs.tasks)[0];
+  const moves = nm.nextMoves(root, 5, inputs);
   if (activeTask) return { ok: false, reason: 'active_task', move: activeTask, moves };
-  const pending = nm.todayInboxItems(root)[0];
+  const pending = inputs.inbox[0];
   if (pending) return { ok: false, reason: 'inbox_pending', move: pending, moves };
-  const roadmap = nm.pickRoadmapSeed(root);
+  const roadmap = nm.pickRoadmapSeed(root, inputs);
   const seed = roadmap || moves.find(move => move.source === 'mission' && (
     move.why === 'active mission has no concrete task queued'
     || move.why === 'latest proof timeline suggested this self-improvement target'
@@ -229,8 +231,10 @@ function selectAndDelegate(argv, root, options) {
   const seed = loopSeedMove(root);
   if (!seed.ok) {
     const payload = { ok: false, action: 'create_next_skipped', reason: seed.reason, move: seed.move || null };
+    if (seed.message) payload.message = seed.message;
     if (shouldPrint) {
       if (json) console.log(JSON.stringify(payload, null, 2));
+      else if (seed.message) console.log(seed.message);
       else if (seed.reason === 'inbox_pending') console.log('Finish today’s inbox before choosing another task.');
       else if (seed.reason === 'active_task') console.log(`not created: active task already exists (${seed.move.ref || seed.move.title})`);
       else console.log('not created: no loop seed is available');
@@ -418,7 +422,7 @@ function loopFront(argv = []) {
 
     case 'start-local':
     default:
-      return Promise.resolve(require('./run').runAtris(startLocalOptions(argv))).then(() => 0);
+      return Promise.resolve(require('./run').runAtris(startLocalOptions(argv))).then(result => result?.ok === false ? 1 : 0);
   }
 }
 

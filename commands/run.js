@@ -265,11 +265,13 @@ function executePhase(phase, context, options = {}) {
 /**
  * Check if there's work to do (inbox items or backlog tasks)
  */
-function hasInboxOrBacklogWork(atrisDir) {
+function hasInboxOrBacklogWork(atrisDir, inputs) {
   const root = path.dirname(atrisDir);
   const moves = require('../lib/next-moves');
   // A regenerated TODO may be older than the current task list.
-  const { tasks, source } = moves.workspaceTaskList(root);
+  inputs ||= moves.loopInputs(root);
+  if (inputs.reason) return false;
+  const { tasks, source } = inputs;
   if (moves.readActiveTasks(root, tasks).length) return true;
   if (source === 'empty' && !moves.hasRoadmapQueue(root)) {
     // Only legacy projects without a task list or roadmap use markdown.
@@ -277,13 +279,7 @@ function hasInboxOrBacklogWork(atrisDir) {
     if (todo.backlog.length || todo.inProgress.length) return true;
   }
 
-  // Check today's inbox through the ONE shared parser, so the gate, the seed
-  // picker, and the seeder all read the same file with the same section bounds.
-  try {
-    if (moves.todayInboxItems(root).length > 0) return true;
-  } catch { /* best-effort */ }
-
-  return false;
+  return inputs.inbox.length > 0;
 }
 
 // A phase ending successfully is not evidence that the task passed review.
@@ -364,25 +360,16 @@ function roadmapOpenCount(atrisDir) {
   }
 }
 
-// A seedable ROADMAP item (the exact thing the idle loop would pull) counts as
-// work. Using pickRoadmapSeed here means the work gate and the seed path are the
-// SAME signal, so the loop never spins on an empty inbox with nothing to seed.
-function hasSeedableRoadmapItem(atrisDir) {
-  try {
-    return require('../lib/next-moves').pickRoadmapSeed(path.dirname(atrisDir)) != null;
-  } catch {
-    return false;
-  }
-}
-
 function seedIdleRoadmap(atrisDir) {
   const root = path.dirname(atrisDir);
   const moves = require('../lib/next-moves');
   const lock = moves.acquireLoopSelection(root);
   if (!lock.ok) return { busy: true };
   try {
-    if (hasInboxOrBacklogWork(atrisDir)) return {};
-    const pick = moves.pickRoadmapSeed(root);
+    const inputs = moves.loopInputs(root);
+    if (inputs.reason) return inputs;
+    if (hasInboxOrBacklogWork(atrisDir, inputs)) return {};
+    const pick = moves.pickRoadmapSeed(root, inputs);
     if (!pick) return {};
     // Save the inbox entry first so an interrupted claim leaves recoverable work.
     const { file } = moves.seedInboxFromMove(root, pick);
@@ -390,8 +377,21 @@ function seedIdleRoadmap(atrisDir) {
   } finally { lock.release(); }
 }
 
+function workState(atrisDir) {
+  const root = path.dirname(atrisDir);
+  const moves = require('../lib/next-moves');
+  const inputs = moves.loopInputs(root);
+  if (inputs.reason) return inputs;
+  return { ready: hasInboxOrBacklogWork(atrisDir, inputs) || !!moves.pickRoadmapSeed(root, inputs) };
+}
+
 function hasWork(atrisDir) {
-  return hasInboxOrBacklogWork(atrisDir) || hasSeedableRoadmapItem(atrisDir);
+  return workState(atrisDir).ready === true;
+}
+
+function pauseRun(state) {
+  console.error(state.message);
+  return { ok: false, reason: state.reason };
 }
 
 /**
@@ -540,25 +540,23 @@ async function runAtris(options = {}) {
       console.log(`\ncycle ${cycle} of ${cycles}.`);
     }
 
-    // If there's no inbox/backlog work, pull the top open ROADMAP item into the
-    // inbox so this cycle pursues the goal. This is how the loop reads ROADMAP.
-    if (!hasInboxOrBacklogWork(atrisDir)) {
-      const result = seedIdleRoadmap(atrisDir);
-      if (result.busy) {
-        console.log('Another worker is already choosing the next task.');
-        break;
-      }
-      if (result.file) {
-        context.journalPath = path.relative(process.cwd(), result.file);
-        console.log(verbose
-          ? `Seeded from ROADMAP: ${result.title}`
-          : `no inbox or backlog work, so i pulled the top ROADMAP item: ${result.title}`);
-        if (!result.claimed) console.log('Check ROADMAP.md. The inbox item was saved but its goal was not marked claimed.');
-      }
+    const result = seedIdleRoadmap(atrisDir);
+    if (result.reason) return pauseRun(result);
+    if (result.busy) {
+      console.log('Another worker is already choosing the next task.');
+      return { ok: true, skipped: true };
+    }
+    if (result.file) {
+      context.journalPath = path.relative(process.cwd(), result.file);
+      console.log(verbose
+        ? `Seeded from ROADMAP: ${result.title}`
+        : `no inbox or backlog work, so i pulled the top ROADMAP item: ${result.title}`);
+      if (!result.claimed) console.log('Check ROADMAP.md. The inbox item was saved but its goal was not marked claimed.');
     }
 
-    // Check if there's work
-    if (!hasWork(atrisDir)) {
+    const beforePlan = workState(atrisDir);
+    if (beforePlan.reason) return pauseRun(beforePlan);
+    if (!beforePlan.ready) {
       console.log(verbose
         ? '\nInbox empty. Backlog empty. Nothing to do.'
         : 'i checked the inbox and backlog. both empty. nothing to do.');
@@ -592,7 +590,9 @@ async function runAtris(options = {}) {
         : `planned in ${Math.round(timing.plan / 1000)}s. next i'll pick the top backlog task and build it.`);
 
       // Check if plan created tasks
-      if (!hasWork(atrisDir)) {
+      const afterPlan = workState(atrisDir);
+      if (afterPlan.reason) return pauseRun(afterPlan);
+      if (!afterPlan.ready) {
         console.log(verbose ? 'No tasks created. Stopping.' : 'no tasks got created. stopping.');
         break;
       }
