@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const feed = require('../lib/feed-core');
 const inspect = require('../lib/element-inspect');
 const { project } = require('./helpers/feed-project');
@@ -84,10 +86,12 @@ test('element inspect answers only requests addressed to this computer', async (
 
 test('inspect scopes reads to the linked team and requires a current brief for proposals', async t => {
   const ctx = project(t);
+  fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
   const paths = [];
   let why = 'Check opening hours';
   const deps = {
-    token: 'local-test-token', findBusiness: () => ({ businessId: 'pine' }),
+    token: 'local-test-token',
     apiRequestJson: async (path, options) => {
       assert.equal(options.method, 'GET');
       paths.push(path);
@@ -126,6 +130,9 @@ test('inspect scopes reads to the linked team and requires a current brief for p
   assert.equal(other.proposal.owner, 'scout');
   assert.equal(other.proposal.owner_mismatch, true);
   assert.equal(other.proposal.stamp, null);
+  assert.ok(inspect.stateSnapshot(ctx.root, ctx).cards.some(card => card.id === first.proposal.id));
+  fs.unlinkSync(path.join(ctx.root, '.atris/business.json'));
+  assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
   assert.equal(ctx.spawned.length, 0);
 });
 

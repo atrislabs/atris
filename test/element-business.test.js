@@ -707,3 +707,48 @@ test('an approval queued before linking a business stays local', async t => {
   assert.equal(calls, 0);
   assert.equal(feed.readCard(x.root, card.id, { env: x.env }).needs_decision, true);
 });
+
+test('relinking isolates the inbox, worker brief and duplicate checks in the same folder', async t => {
+  const x = setup(t);
+  const options = { env: x.env };
+  const title = 'Check orders before opening';
+  const draft = () => feed.proposeCard(x.root, { ...options, as: 'scout', title, why: 'Plan the morning' }).card;
+  const first = draft();
+  const inbox = () => feed.listCards(x.root, options).cards.map(card => card.id);
+  const brief = () => JSON.stringify(require('../lib/feed-digest').projectDigest(x.root));
+  assert.match(brief(), /Check orders before opening/);
+  relink(x, 'other');
+  assert.deepEqual(inbox(), []);
+  assert.doesNotMatch(brief(), /Check orders before opening/);
+  const second = draft();
+  assert.notEqual(first.id, second.id);
+  assert.deepEqual(inbox(), [second.id]);
+  assert.equal((await x.run(['approve'])).outcome.started, true);
+  assert.equal(x.spawned.length, 1);
+  relink(x, 'biz1');
+  assert.deepEqual(inbox(), [first.id]);
+  assert.equal(feed.readCard(x.root, first.id, options).needs_decision, true);
+});
+
+test('a cached dismissal cannot discard a draft after relinking', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  relink(x, 'other');
+  feed.dismissCards(x.root, [proposal.id], { env: x.env, deps: x.deps });
+  relink(x, 'biz1');
+  assert.equal(feed.readCard(x.root, proposal.id, { env: x.env }).needs_decision, true);
+});
+
+test('a relinked loop hides a queued draft without losing the original job', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.equal(outcome.started, true);
+  const members = () => require('../lib/element-loops').loopSnapshot(x.root, x.env).members.map(m => m.id);
+  const id = proposal.id.split(':')[1];
+  assert.ok(members().includes(id));
+  relink(x, 'other');
+  assert.ok(!members().includes(id));
+  relink(x, 'biz1');
+  assert.ok(members().includes(id));
+});

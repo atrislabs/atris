@@ -241,6 +241,8 @@ test('standing yes: a ping round that ends starts what became able to start', as
 
 test('the daily business proposal waits for the owner even when a teammate backs it', t => {
   const ctx = project(t);
+  fs.mkdirSync(path.join(ctx.root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
   turnOn(ctx);
   backedIdea(ctx, FIRST, { businessDay: 'pine/2026-12-25' });
   apply(ctx);
