@@ -107,6 +107,7 @@ const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls.jsonl'))}, JSON.stringify({ model: ${JSON.stringify(name)}, args, pid: process.pid }) + '\\n');
 const mode = ${JSON.stringify(mode)};
 const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+if (mode === 'reject-pin' && args.includes('unavailable-model')) process.exit(1);
 if (mode === 'fail') { process.stderr.write('please log in first\\n'); process.exit(1); }
 if (mode === 'printfail') { process.stdout.write('error: please log in first\\n'); process.exit(1); }
 const all = args.join(' ');
@@ -733,5 +734,44 @@ test('a model added after the first answer takes the next turn as soon as it is 
     assert.ok((await read(root)).ok);
     assert.deepEqual(calls(dir), ['claude', 'codex']);
     assert.ok(calls(dir, 'args')[1].includes('new-model'));
+  });
+});
+
+test('a newly picked model can write an idea while its provider default is cooling down', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'codex', 'fail');
+  await onPath(dir, async () => {
+    assert.equal((await generate(root, { writers: 1 })).no_model, 'failed');
+    const picker = require('../lib/orb-model').createPicker(root, {
+      signedIn: () => true, codexModels: () => ['fresh-choice'],
+    });
+    assert.ok((await picker({ engine: 'codex', model: 'fresh-choice' })).ok);
+    const failed = calls(dir).length;
+    fakeModel(dir, 'codex');
+    const out = await generate(root, { writers: 1 });
+    assert.ok(out.ok, out.reason);
+    assert.ok(out.checked);
+    const attempts = calls(dir, 'args').slice(failed);
+    assert.ok(attempts.length >= 2);
+    assert.ok(attempts.every(args => args.includes('fresh-choice')));
+  });
+});
+
+test('a failed pin falls back to the provider default without changing the saved pick', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'codex', 'reject-pin');
+  await onPath(dir, async () => {
+    const prefs = require('../lib/orb-model');
+    const choice = { engine: 'codex', model: 'unavailable-model' };
+    const picker = prefs.createPicker(root, {
+      signedIn: () => true, codexModels: () => [choice.model],
+    });
+    assert.ok((await picker(choice)).ok);
+    assert.ok((await read(root)).ok);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir, 'args').map(args => args.includes(choice.model)), [true, false, false]);
+    assert.deepEqual(prefs.activePick(root), choice);
   });
 });
