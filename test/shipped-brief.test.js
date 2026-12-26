@@ -20,7 +20,7 @@ test('brief cleans private identifiers and shows held items', () => {
     const text = renderShippedBrief(brief);
     assert.doesNotMatch(text, /CLI-456|WEB-123|abcdef123|—|secretvalue/);
     assert.match(text, /redacted/); assert.equal(brief.held.length, 1);
-    assert.match(renderHtml(), /Recently shipped/); assert.match(renderHtml(), /\/api\/undo/);
+    assert.match(renderHtml(), /Recent local activity/); assert.match(renderHtml(), /\/api\/undo/);
     assert.ok(stateSnapshot(root).shipped); assert.equal(suggestionCommand({ kind: 'shipped' }, 1), 'atris element shipped');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -37,4 +37,26 @@ test('cli reports and safely reverts a real change', () => {
     fs.writeFileSync(path.join(root, 'file'), 'dirty\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 1); assert.match(result.stderr, /uncommitted changes/);
     fs.writeFileSync(path.join(root, 'file'), 'after\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(path.join(root, 'file'), 'utf8'), 'before\n'); assert.match(run(root, ['log', '-1', '--format=%s']), /^Revert /);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('local activity names its sources and holds unapproved or unmerged tasks', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'activity-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const now = Date.now();
+  const task = { status: 'done', done_at: now - 1000 };
+  fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [
+    { ...task, title: 'Complete', metadata: { approval_status: 'accepted', pull_request: { state: 'merged' } } },
+    { ...task, title: 'Revise', metadata: { approval_status: 'revise' } },
+    { ...task, title: 'Unmerged', metadata: { pull_request: { state: 'closed' } } },
+    { ...task, title: 'Old', done_at: now - 90000000, updated_at: now },
+    { ...task, title: 'Future', done_at: now + 1 },
+  ] }));
+  const brief = collectShippedBrief(root, { now, gitLog: [{ title: 'Local edit', when: new Date(now).toISOString() }] });
+  assert.deepEqual(brief.landed.map(row => row.title), ['Local edit', 'Complete']);
+  assert.deepEqual(brief.held.map(row => row.reason), ['approval outstanding', 'merge unconfirmed']);
+  const text = renderShippedBrief(brief);
+  assert.match(text, /Commit · Local edit/);
+  assert.match(text, /Task · Complete/);
+  assert.doesNotMatch(text, /on their own|changes landed|undo any change/i);
 });

@@ -68,7 +68,7 @@ const HELP = [
   '                                                                   repeating board messages (cron as a message to an agent)',
   '       atris element mirror on --channel <channel> | off | status | tick [--dry] [--limit 20]',
   '                                                                   mirror feed activity to one channel, only when a person turns it on',
-  '       atris element shipped [--hours 24] [--json]                see what landed',
+  '       atris element shipped [--hours 24] [--json]                see recent local activity',
   '       atris element result "<summary>" --project <name> [--worker <name>] [--as <author>] [--why <words>] [--finished-at <iso>]',
   '                            [--key <key>] [--decision <question>] [--evidence <json> | --evidence-file <path>] [--commit <sha>] [--run <ref>] [--test <ref>] [--json]',
   '       atris element result --payload-b64 <encoded-result> [--json]',

@@ -493,8 +493,11 @@ test('shipped task recaps retain their recorded finish and linked notes', async 
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ tasks: [
     { id: 'order-1', status: 'done', title: 'Orders reopen.', summary: 'Buyers can return today.', completed_at: when },
+    { id: 'waiting', status: 'done', title: 'Waiting on merge.', completed_at: when, metadata: { pull_request: { state: 'open' } } },
+    { id: 'local', status: 'done', title: 'Local activity.', done_at: Date.now() },
   ] }));
   const preview = await cli(ctx, ['publish', '--from-shipped', '--dry-run', '--to', 'store']);
+  assert.equal(preview.payloads.length, 1);
   const [p] = preview.payloads;
   assert.equal(p.by, 'user:owner');
   assert.equal(p.result.worker, null);
