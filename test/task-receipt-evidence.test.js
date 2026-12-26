@@ -425,3 +425,22 @@ test('a green summary cannot erase contrary check or review evidence', () => {
     assert.equal(receiptVerifierPassed({ result: { passed: true, ...patch } }), false, JSON.stringify(patch));
   }
 });
+
+test('receipt links can move within a project but cannot import proof from another project', { skip: process.platform === 'win32' }, t => {
+  const { extractReceiptEvidence } = require('../lib/receipt-evidence');
+  const project = makeTempDir();
+  const archive = makeTempDir();
+  t.after(() => { cleanupTempDir(project); cleanupTempDir(archive); });
+  writeMissionReceipt(project, 'local.json');
+  writeMissionReceipt(archive, 'foreign.json');
+  const runs = path.join(project, 'atris', 'runs');
+  fs.symlinkSync('local.json', path.join(runs, 'alias.json'));
+  fs.symlinkSync(path.join(archive, 'atris', 'runs'), path.join(runs, 'old'), 'dir');
+  const local = 'atris/runs/alias.json';
+  const other = 'atris/runs/old/foreign.json';
+  assert.equal(extractReceiptEvidence(local, project).all_passing, true);
+  const evidence = extractReceiptEvidence(local + ' ' + other, project);
+  assert.equal(evidence.all_passing, false);
+  assert.deepEqual(evidence.missing, [other]);
+  assert.deepEqual(evidence.receipts.map(r => r.path), [local]);
+});

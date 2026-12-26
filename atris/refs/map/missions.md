@@ -6,6 +6,8 @@ The completion check in `commands/mission.js` compares the current verifier with
 
 Both run and tick compare the verifier and its change time again after the check returns. A stale pass must not advance the mission or produce a passing receipt. `lib/receipt-evidence.js` compares the step start against the verifier change even when the receipt was written later.
 
+Use `readReceiptText` in `lib/receipt-evidence.js` for receipt reads. The resolved file must be a regular file inside the project, including when a parent directory is a link. Test completion, resume and review in `test/mission-complete-guard.test.js` and `test/task-receipt-evidence.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

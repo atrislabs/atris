@@ -56,7 +56,7 @@ const {
   renderEmailLine,
   renderMorningCardRow,
 } = require('../lib/receipt-block');
-const { findCachedMissionStepReceipt, failedCheck, failedEvidence } = require('../lib/receipt-evidence');
+const { readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence } = require('../lib/receipt-evidence');
 const { captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
 const {
   pruneRuns,
@@ -472,7 +472,7 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
     throw new Error('review-ready receipt must be under atris/runs');
   }
   let receipt;
-  try { receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8')); } catch {
+  try { receipt = JSON.parse(readReceiptText(root, receiptPath)); } catch {
     throw new Error('review-ready receipt is missing or invalid');
   }
   const taskId = String(options.taskId || '').trim();
@@ -4552,8 +4552,7 @@ function statusMission(args) {
 
 function readMissionReceipt(receiptPath, root = process.cwd()) {
   if (!receiptPath) return null;
-  const file = path.isAbsolute(receiptPath) ? receiptPath : path.join(root, receiptPath);
-  return readJson(file);
+  try { return JSON.parse(readReceiptText(root, receiptPath)); } catch { return null; }
 }
 
 function firstUsefulLine(text, fallback = '') {
@@ -4689,7 +4688,7 @@ function missionRunsReceiptIndex(root = process.cwd()) {
   }
   const byMission = new Map();
   for (const file of files) {
-    const receipt = readJson(file);
+    const receipt = readMissionReceipt(file, root);
     if (!receipt || !receipt.mission_id) continue;
     let bucket = byMission.get(receipt.mission_id);
     if (!bucket) {
@@ -4780,7 +4779,7 @@ function missionLandingTimeline(mission, root = process.cwd(), limit = 12, { kin
   const items = [];
   const seen = new Set();
   for (const file of files) {
-    const receipt = readJson(file);
+    const receipt = readMissionReceipt(file, root);
     if (!receipt || receipt.mission_id !== mission.id) continue;
     const receiptKind = receipt.result && receipt.result.kind ? String(receipt.result.kind) : (receipt.kind ? String(receipt.kind) : '');
     if (kindFilter && receiptKind !== kindFilter) continue;
@@ -5492,11 +5491,8 @@ function renderTimeline(payload, lines, asJson) {
 function missionReceiptHealth(mission, root = process.cwd()) {
   const receiptPath = String(mission?.receipt_path || '').trim();
   if (!receiptPath) return { ok: false, reason: 'missing_receipt_path' };
-  const file = path.isAbsolute(receiptPath) ? receiptPath : path.join(root, receiptPath);
-  let receipt = null;
-  try {
-    receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
+  const receipt = readMissionReceipt(receiptPath, root);
+  if (!receipt) {
     return { ok: false, reason: 'receipt_not_found', receipt_path: receiptPath };
   }
   const missionVerifierPassedState = mission?.verifier_result?.passed === true;
@@ -11206,7 +11202,7 @@ function tickMission(args) {
 
 // A missing or unreadable receipt is distinct from a free-text note.
 function readReceiptProof(proof, root = process.cwd()) {
-  const parsed = readJson(path.resolve(root, String(proof || '')));
+  const parsed = readMissionReceipt(proof, root);
   return parsed?.schema === 'atris.mission_receipt.v1' ? parsed : null;
 }
 

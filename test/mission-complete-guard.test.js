@@ -303,3 +303,30 @@ for (const verb of ['tick', 'run']) {
     });
   }
 }
+
+test('completion and review require the same project receipt as Element', { skip: process.platform === 'win32' }, t => {
+  const dir = makeTempDir();
+  const archive = makeTempDir();
+  t.after(() => { cleanupTempDir(dir); cleanupTempDir(archive); });
+  initWorkspace(dir);
+  const mission = startMission(dir, 'Check local inventory', ['--verify', PASSING_VERIFIER]);
+  const tick = tickMission(dir, mission.id, ['--verify']);
+  const rel = tick.receipt_path;
+  const file = path.resolve(dir, rel);
+  const moved = path.join(archive, 'saved.json');
+  fs.renameSync(file, moved);
+  fs.symlinkSync(moved, file);
+  const { extractReceiptEvidence, findCachedMissionStepReceipt } = require('../lib/receipt-evidence');
+  const review = () => extractReceiptEvidence(rel, dir);
+  const resume = () => findCachedMissionStepReceipt(dir, { missionId: mission.id, tickIndex: 1 });
+  assert.equal(completeMission(dir, mission.id, rel).status, 2);
+  assert.equal(completeMission(dir, mission.id, 'Checked inventory').status, 2);
+  assert.equal(review().all_passing, false);
+  assert.deepEqual(review().missing, [rel]);
+  assert.equal(resume(), null);
+  fs.unlinkSync(file);
+  fs.renameSync(moved, file);
+  assert.equal(review().all_passing, true);
+  assert.equal(resume().receipt_path, rel);
+  assert.equal(completeMission(dir, mission.id, file).status, 0);
+});
