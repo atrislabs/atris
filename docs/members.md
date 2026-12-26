@@ -65,6 +65,8 @@ A one-lap receipt counts only after the task enters review and its check matches
 
 Automatic acceptance checks up to five distinct receipt files. Every cited receipt must exist and show a pass without an override. A longer list needs human review. Repeating a file does not count twice.
 
+After someone asks for changes or reopens a task, run the checks again. Each cited receipt must show a time later than the last revision or reopening. An undated result or a matching timestamp leaves the task waiting for review.
+
 Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
 
 For an imported one-lap build, the idea loop checks the retained commit against the landing target. It stops if the proof reference, commit or tree differs from the review.

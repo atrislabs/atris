@@ -428,7 +428,6 @@ test('sweep holds every incomplete set of cited checks even with a passing store
   fs.writeFileSync(path.join(dir, 'count.test.js'), "require('node:test')('stock', () => require('node:assert/strict').equal(12-5, 7));");
   const db = require('../lib/task-db').open(env.ATRIS_TASKS_DB);
   require('../lib/task-db').updateTaskMetadata(db, task.id, m => ({ ...m, verify: command }));
-  db.close();
   const sweep = value => {
     if (value === null) fs.unlinkSync(path.join(dir, file));
     else fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
@@ -443,5 +442,12 @@ test('sweep holds every incomplete set of cited checks even with a passing store
   assert.equal(sweep({ result: { passed: false } }), 'receipt_verifier_not_passed');
   const receipt = { schema: 'atris.task_receipt.v1', command, result: { passed: true, exit: 0 } };
   assert.equal(sweep({ ...receipt, task_id: 'another-task' }), 'receipt_task_mismatch');
-  assert.equal(sweep({ ...receipt, task_id: task.id }), 'verified_command');
+  require('../lib/task-db').updateTaskMetadata(db, task.id, m => ({
+    ...m, human_revision_at: '2026-01-01T00:00:00Z', reopened_at: '2026-01-03T00:00:00Z',
+  }));
+  db.close();
+  for (const at of [undefined, 'invalid', '2026-01-02T00:00:00Z', '2026-01-03T00:00:00Z']) {
+    assert.equal(sweep({ ...receipt, task_id: task.id, at }), 'receipt_stale');
+  }
+  assert.equal(sweep({ ...receipt, task_id: task.id, at: '2026-01-03T00:00:00.001Z' }), 'verified_command');
 });

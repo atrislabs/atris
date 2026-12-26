@@ -2743,9 +2743,6 @@ test('after a held job is reopened and tried again with no pull request, auto-ap
   const { dir, dbPath, run } = cliWorkspace(t);
   // Give the control hand-in the actual passing receipt it cites.
   fs.mkdirSync(path.join(dir, 'atris', 'runs'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'atris', 'runs', 'review.json'), JSON.stringify({
-    schema: 'atris.mission_receipt.v1', result: { passed: true, verifier_result: { passed: true, status: 0 } },
-  }));
   fs.writeFileSync(path.join(dir, 'app.js'), 'module.exports = 1;\n');
   const id = JSON.parse(run(['task', 'new', 'Fix the feedback form so people stop retyping', '--tag', 'feedback', '--verify', 'node --check app.js', '--json']).stdout).task.display_id;
   const show = () => JSON.parse(run(['task', 'show', id, '--json']).stdout);
@@ -2764,10 +2761,15 @@ test('after a held job is reopened and tried again with no pull request, auto-ap
     args[args.indexOf('--pr-url') + 1] = url;
     return args;
   };
-  const independentLook = () => run(['task', 'ready', id,
-    '--proof', 'Independent review of the diff. Reran the check: node --check app.js exited 0. Verify output: # tests 3 # pass 3 # fail 0. Receipt saved at atris/runs/review.json.',
-    '--result', 'Operators can trust the form fix because a second reader confirmed the change.',
-    '--as', 'claude']);
+  const independentLook = () => {
+    fs.writeFileSync(path.join(dir, 'atris', 'runs', 'review.json'), JSON.stringify({
+      at: new Date().toISOString(), schema: 'atris.mission_receipt.v1', result: { passed: true, verifier_result: { passed: true, status: 0 } },
+    }));
+    return run(['task', 'ready', id,
+      '--proof', 'Independent review of the diff. Reran the check: node --check app.js exited 0. Verify output: # tests 3 # pass 3 # fail 0. Receipt saved at atris/runs/review.json.',
+      '--result', 'Operators can trust the form fix because a second reader confirmed the change.',
+      '--as', 'claude']);
+  };
   const preview = () => {
     const out = JSON.parse(run(['task', 'auto-accept-certified', '--all', '--include-protected', '--dry-run', '--json']).stdout);
     assert.equal(out.results.length, 1, JSON.stringify(out.results));
