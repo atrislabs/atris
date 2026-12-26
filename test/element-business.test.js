@@ -752,3 +752,43 @@ test('a relinked loop hides a queued draft without losing the original job', asy
   relink(x, 'biz1');
   assert.ok(members().includes(id));
 });
+
+test('switching teams during an answer stops the stream, revision and lasting note', async t => {
+  const x = setup(t);
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Count the morning orders', env: x.env });
+  const events = [];
+  x.deps.turn = async ({ onText }) => {
+    const text = x.deps.answer();
+    onText(text);
+    return { ok: true, text };
+  };
+  x.deps.answer = () => {
+    relink(x, 'other');
+    return 'Understood.\nNOTE {"text":"Order flour every morning","scope":"team"}\nREVISE {"title":"Count bags of flour"}';
+  };
+  const talk = () => feed.talk(x.root, card.id, 'Remember to order flour.', {
+    env: x.env, deps: x.deps, onEvent: event => events.push(event.type),
+  });
+  await assert.rejects(talk(), /linked business changed/i);
+  assert.deepEqual(events, ['saved']);
+  assert.equal(require('../lib/feed-digest').listNotes(x.root).length, 0);
+  relink(x, 'biz1');
+  const thread = feed.listMessages(x.root, card.id, { env: x.env });
+  assert.equal(thread.messages.length, 1);
+  assert.equal(thread.reply_pending, false);
+  assert.equal(feed.readCard(x.root, card.id, { env: x.env }).title, card.title);
+  x.deps.answer = () => 'I will check the count first.';
+  assert.ok((await talk()).reply);
+});
+
+test('a silent model turn rechecks the workspace before saving a preference', async t => {
+  const x = setup(t);
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Prepare the rolls', env: x.env });
+  x.deps.turn = async () => {
+    fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1', workspace_id: 'other' }));
+    return { ok: true, text: 'Noted.\nNOTE {"text":"Always start at six","scope":"team"}' };
+  };
+  await assert.rejects(feed.talk(x.root, card.id, 'Start at six.', { env: x.env, deps: x.deps }),
+    error => error.code === 'business_changed');
+  assert.deepEqual(require('../lib/feed-digest').listNotes(x.root), []);
+});
