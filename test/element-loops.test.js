@@ -548,3 +548,23 @@ test('cloud wishes keep each remote task once across grants, retries and local c
   assert.equal(res.status, 1);
   assert.equal(JSON.parse(res.stdout).cloud_journal_incomplete, true);
 });
+
+test('a completed cloud job with nonpassing proof needs review and cannot show a landing', async t => {
+  const { root, write, state, env } = fixture(t);
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'tester' }));
+  const checks = [{ passed: false }, { passed: true, status: 'failed' }, 'unknown', { passed: true }];
+  const cards = checks.map((check, i) => ({ task_id: 'job' + i, status: 'completed', state: 'done',
+    proof: { status: 'done', checks: [{ passed: true }] },
+    result: { proof: { checks: [check], summary: 'private details' } } }));
+  cards.push({ task_id: 'stale', status: 'completed', card: { state: 'working' } });
+  write('missions.jsonl', cards.map(({ task_id }) => JSON.stringify({ cloud: true, task_id, text: 'Check inventory' })).join('\n'));
+  await require('../lib/element-cloud-loops').refresh(root, { apiRequestJson: async url =>
+    ({ ok: true, data: cards.find(card => url.endsWith('/' + card.task_id)) }) });
+  const view = stateSnapshot(root, { env }).loops;
+  assert.equal(view.cloud_unchecked, 1);
+  assert.deepEqual(view.cloud_missions.map(row => row.status), [
+    ...Array(3).fill('needs review · not all checks passed'), 'reported complete · proof unchecked',
+  ]);
+  assert.ok(view.cloud_missions.every(row => !row.landed));
+  assert.doesNotMatch(fs.readFileSync(path.join(state, 'element-cloud-loops.json'), 'utf8'), /private details/);
+});

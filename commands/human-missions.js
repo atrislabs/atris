@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { knownCommands } = require('../lib/known-commands');
 const {
+  proofCheckPassed,
+  canShowProof,
   enqueueCloudMission,
   fetchCloudMissionStatus,
   requireMissionIdentity,
@@ -417,20 +419,6 @@ function humanLabel(value) {
   if (words.length === 0) return 'Unnamed check';
   words[0] = words[0].charAt(0).toUpperCase() + words[0].slice(1);
   return words.join(' ');
-}
-
-function proofCheckPassed(check) {
-  if (!check || typeof check !== 'object' || check.ok === false) return false;
-  const states = [check.status, check.state].filter(value => value != null);
-  if (check.passed !== undefined && check.passed !== true) return false;
-  return (check.passed === true || states.length > 0) && states.every(value =>
-    typeof value === 'string' && ['passed', 'pass', 'ok', 'done'].includes(value.toLowerCase()));
-}
-
-// A cached result does not turn a failed or unfinished execution into proof.
-function canShowProof(row) {
-  return [row?.status, row?.state].every(value =>
-    value == null || (typeof value === 'string' && ['done', 'completed', 'complete', 'passed', 'success'].includes(value.toLowerCase())));
 }
 
 function renderProofCard(proof) {
