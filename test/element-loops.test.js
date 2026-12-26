@@ -182,6 +182,8 @@ test('mission blockers use the exact task ID and preserve the mission’s own re
   const view = stateSnapshot(root, { env }).loops;
   assert.deepEqual(view.missions.map(m => m.blocker), ['Waiting for merge','Ask the owner',null]);
   assert.equal(view.missions[0].task_status, 'review');
+  assert.ok(loopLines(view).includes('    Blocked · Ask the owner'));
+  assert.ok(loopLines(view).includes('    Waiting for merge'));
   assert.equal(view.missions[2].task_status, undefined);
 });
 
@@ -861,6 +863,7 @@ test('a passing mission receipt waits for all linked approvals and keeps the ear
   const card = () => loopSnapshot(root, env).missions[0];
   assert.equal(card().landed, 'Monday counted');
   assert.match(card().blocker, /acceptance/);
+  assert.ok(loopLines(loopSnapshot(root, env)).includes('    Waiting for task acceptance'));
   accept(second);
   assert.equal(card().landed, 'Tuesday counted');
   assert.equal(card().blocker, null);
