@@ -416,3 +416,32 @@ test('a passing stored check cannot override a foreign or unfinished one-lap rev
   assert.equal(sweep(task.display_id, false), 'receipt_verifier_not_passed');
   assert.equal(sweep(task.display_id, true), 'verified_command');
 });
+
+test('sweep holds every incomplete set of cited checks even with a passing stored command', t => {
+  if (!hasNodeSqlite()) return;
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), NODE_NO_WARNINGS: '1', ATRIS_AGENT_PROOF_ONLY: '0' };
+  const file = writeReceipt(dir, 'count.json', { passed: true });
+  const task = setupReadyTask(dir, env, { title: 'Check bread stock', proof: verifiedProof(file) });
+  const command = 'node --test count.test.js';
+  fs.writeFileSync(path.join(dir, 'count.test.js'), "require('node:test')('stock', () => require('node:assert/strict').equal(12-5, 7));");
+  const db = require('../lib/task-db').open(env.ATRIS_TASKS_DB);
+  require('../lib/task-db').updateTaskMetadata(db, task.id, m => ({ ...m, verify: command }));
+  db.close();
+  const sweep = value => {
+    if (value === null) fs.unlinkSync(path.join(dir, file));
+    else fs.writeFileSync(path.join(dir, file), JSON.stringify(value));
+    const run = runCli(['task', 'sweep', '--auto-accept', '--json'], { cwd: dir, env });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout).results[0].reason;
+  };
+  const pass = { result: { passed: true } };
+  assert.equal(sweep({ ...pass, completion_gate: { forced: true } }), 'forced_completion_needs_human');
+  assert.equal(sweep(null), 'receipt_missing');
+  assert.equal(sweep({ result: {} }), 'receipt_verifier_not_passed');
+  assert.equal(sweep({ result: { passed: false } }), 'receipt_verifier_not_passed');
+  const receipt = { schema: 'atris.task_receipt.v1', command, result: { passed: true, exit: 0 } };
+  assert.equal(sweep({ ...receipt, task_id: 'another-task' }), 'receipt_task_mismatch');
+  assert.equal(sweep({ ...receipt, task_id: task.id }), 'verified_command');
+});

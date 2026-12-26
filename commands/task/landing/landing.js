@@ -1017,23 +1017,22 @@ function landingVerifyFailureNote(verify, result) {
   return `Autoland re-ran allowlisted verify at landing and it failed: ${verify} (exit ${exit}).`;
 }
 
+function reviseMissingCheck(taskDb, db, task, actor) {
+  const note = 'Autoland refused to land without a runnable verify command: record one with `atris task ready --verify "<cmd>" --result "<sentence>"`.';
+  const revised = taskDb.reviseTask(db, { id: task.id, actor, note });
+  return {
+    ok: false,
+    verify: null,
+    result: { reason: 'strict_verify_missing', status: null },
+    note,
+    revised: revised.revised === true,
+    revise_reason: revised.reason || null,
+  };
+}
+
 function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', verifyCache = null } = {}) {
   const verify = certifyVerifyCandidate(task);
-  if (!verify) {
-    // No runnable check on record. Landing anyway converts "never verified"
-    // into "accepted with XP", the exact signal poisoning this gate exists
-    // to prevent, so bounce the task back for a recorded verify instead.
-    const note = 'Autoland refused to land without a runnable verify command: record one with `atris task ready --verify "<cmd>" --result "<sentence>"`.';
-    const revised = taskDb.reviseTask(db, { id: task.id, actor, note });
-    return {
-      ok: false,
-      verify: null,
-      result: { reason: 'strict_verify_missing', status: null },
-      note,
-      revised: revised.revised === true,
-      revise_reason: revised.reason || null,
-    };
-  }
+  if (!verify) return reviseMissingCheck(taskDb, db, task, actor);
   const mainSha = mainLineSha(task, process.cwd());
   let result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
   // A job submitted on its starting commit had no branch change of its
@@ -1456,15 +1455,23 @@ function cmdAutoAcceptCertified(args) {
       }
     }
     const evaluation = evaluateAutoAccept(task, { strictVerify, acceptAll, includeProtected, verifyCache });
+    // A missing file must not strand check-less work in review. Preserve
+    // the existing send-back for the builder without entering acceptance.
+    let landingVerify;
     if (!evaluation.eligible) {
-      results.push({ ...evaluation, action: 'skipped' });
-      return;
-    }
-    if (dryRun) {
+      if (acceptAll && !dryRun && evaluation.reason === 'receipt_missing'
+          && !protectedLaneOf(task) && !certifyVerifyCandidate(task)) {
+        landingVerify = reviseMissingCheck(taskDb, db, task, 'autoland-verifier');
+      } else {
+        results.push({ ...evaluation, action: 'skipped' });
+        return;
+      }
+    } else if (dryRun) {
       results.push({ ...evaluation, action: 'would_accept', reward: parsedReward.value });
       return;
+    } else {
+      landingVerify = reverifyBeforeLanding(taskDb, db, task, { verifyCache });
     }
-    const landingVerify = reverifyBeforeLanding(taskDb, db, task, { verifyCache });
     if (!landingVerify.ok) {
       // A refused landing whose revise also failed is the worst state in the
       // loop: the work does not land AND nobody is told to fix it, so the row
@@ -1607,20 +1614,10 @@ function autoAcceptSweepLatestProof(task) {
 
 function autoAcceptSweepVerifierEvidence(proof, root, task) {
   const evidence = extractReceiptEvidence(proof, root, { task });
-  if (!evidence || !evidence.receipts || !evidence.receipts.length) {
-    return { ok: false, reason: 'no_passing_verifier', evidence: evidence || null };
-  }
-  if (evidence.missing && evidence.missing.length) {
-    return { ok: false, reason: 'receipt_missing', evidence };
-  }
-  const passing = evidence.receipts.filter((receipt) => receipt.verifier_passed === true);
-  if (!passing.length) {
-    return { ok: false, reason: 'no_passing_verifier', evidence };
-  }
-  const notPassed = evidence.receipts.find((receipt) => receipt.verifier_passed !== true);
-  if (notPassed) {
-    return { ok: false, reason: 'receipt_verifier_not_passed', evidence };
-  }
+  if (!evidence) return { ok: false, reason: 'no_passing_verifier', evidence: null };
+  const reason = require('../../../lib/receipt-evidence').receiptHold(evidence);
+  if (reason) return { ok: false, reason, evidence };
+  const passing = evidence.receipts;
   return {
     ok: true,
     evidence,
@@ -1658,12 +1655,9 @@ function evaluateSweepAutoAccept(task, root, includeProtected = false) {
   const proof = autoAcceptSweepLatestProof(task);
   if (!proof) return { eligible: false, ref, reason: 'no_proof' };
   const verifier = autoAcceptSweepVerifierEvidence(proof, root, task);
-  const evidence = verifier.evidence;
-  if (evidence?.receipts.some(entry => entry.task_mismatch)) {
-    return { eligible: false, ref, reason: 'receipt_task_mismatch', evidence };
-  }
-  if (evidence?.receipts.some(entry => entry.one_lap && (entry.verifier_passed !== true || entry.forced))) {
-    return { eligible: false, ref, reason: 'receipt_verifier_not_passed', evidence };
+  // A fresh command cannot erase a conflicting or incomplete hand-in.
+  if (verifier.evidence && !verifier.ok) {
+    return { eligible: false, ref, reason: verifier.reason, evidence: verifier.evidence };
   }
   const storedVerify = typeof metadata.verify === 'string' ? metadata.verify.trim() : '';
   if (storedVerify && nonFalsifyingIssue(storedVerify)) {

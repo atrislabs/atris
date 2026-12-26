@@ -2623,6 +2623,11 @@ test('task sweep --auto-accept --include-protected leaves a job whose pull reque
   assert.ok(sent, 'the flight sent task ready');
 
   const { dir, dbPath, run } = cliWorkspace(t);
+  // Give the control hand-in the actual passing receipt it cites.
+  fs.mkdirSync(path.join(dir, 'atris', 'runs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'atris', 'runs', 'notes.json'), JSON.stringify({
+    schema: 'atris.mission_receipt.v1', result: { passed: true, verifier_result: { passed: true, status: 0 } },
+  }));
   fs.writeFileSync(path.join(dir, 'app.js'), 'module.exports = 1;\n');
   const create = (title, ...extra) => JSON.parse(run(['task', 'new', title, '--verify', 'node --check app.js', ...extra, '--json']).stdout).task.display_id;
   const held = create('Fix the feedback form so people stop retyping', '--tag', 'feedback');
@@ -2736,6 +2741,11 @@ test('after a held job is reopened and tried again with no pull request, auto-ap
   assert.ok(sent, 'the flight sent task ready');
 
   const { dir, dbPath, run } = cliWorkspace(t);
+  // Give the control hand-in the actual passing receipt it cites.
+  fs.mkdirSync(path.join(dir, 'atris', 'runs'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'atris', 'runs', 'review.json'), JSON.stringify({
+    schema: 'atris.mission_receipt.v1', result: { passed: true, verifier_result: { passed: true, status: 0 } },
+  }));
   fs.writeFileSync(path.join(dir, 'app.js'), 'module.exports = 1;\n');
   const id = JSON.parse(run(['task', 'new', 'Fix the feedback form so people stop retyping', '--tag', 'feedback', '--verify', 'node --check app.js', '--json']).stdout).task.display_id;
   const show = () => JSON.parse(run(['task', 'show', id, '--json']).stdout);

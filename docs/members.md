@@ -63,6 +63,8 @@ For a one-lap review, the receipt must name the engine that built the change and
 
 A one-lap receipt counts only after the task enters review and its check matches the dispatch result. A paused dispatch or an unfinished task keeps the card from showing a pass. The review queue checks the task ID before using a one-lap receipt. A pass on another task cannot authorize automatic acceptance.
 
+Automatic acceptance checks up to five distinct receipt files. Every cited receipt must exist and show a pass without an override. A longer list needs human review. Repeating a file does not count twice.
+
 Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
 
 For an imported one-lap build, the idea loop checks the retained commit against the landing target. It stops if the proof reference, commit or tree differs from the review.

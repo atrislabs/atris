@@ -368,6 +368,7 @@ function cmdReviews(args) {
     console.log(`${index + 1}. ${item.explanation.what_changes} (${ref})${badge}`);
     console.log(`   why it matters: ${item.explanation.why_it_matters}`);
     console.log(`   done looks like: ${item.explanation.done_looks_like}`);
+    if (item.evidence?.truncated) console.log('   more than five receipts cited. automatic approval is on hold.');
     if (item.landing) {
       taskReviewLandingLines(item).forEach(line => console.log(line));
       if (verbose && item.result?.saved) console.log(`   saved: ${item.result.saved}`);

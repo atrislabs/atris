@@ -280,6 +280,13 @@ test('a message about a branch is never a submission or a merge record', () => {
 });
 
 function heldTask(pullRequest, { tag = 'feedback', proof = HELD_PROOF, events } = {}) {
+  // Keep the receipt valid so these cases isolate pull request state.
+  const runs = path.join(isolatedWorkspaceRoot(), 'atris', 'runs');
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, 'dispatch.json'), JSON.stringify({
+    schema: 'atris.dispatch_receipt.v1',
+    result: { kind: 'dispatch_held_for_review', passed: true, verifier_result: { passed: true, status: 0 } },
+  }));
   return reviewTask({
     tag,
     metadata: { latest_agent_proof: proof, ...(pullRequest ? { pull_request: pullRequest } : {}) },
@@ -1170,4 +1177,22 @@ test('a passing one-lap receipt cannot certify a different task', t => {
   assert.equal(inspect('OTHER-1').reason, 'receipt_verifier_failed');
   assert.equal(inspect(task.display_id, 'different-id').eligible, false);
   assert.equal(inspect('OTHER-1', task.id).eligible, false);
+});
+
+test('automatic approval requires every cited receipt even when the first five passed', t => {
+  const { root, proof } = receiptWorkspace({ forced: false, passed: true });
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const eligible = refs => {
+    const text = proof + ' ' + refs.join(' ');
+    const task = reviewTask({ metadata: { latest_agent_proof: text }, review: { proof: text } });
+    task.workspace_root = root;
+    return evaluateAutoAccept(task, { acceptAll: true, executeVerify: false });
+  };
+  const refs = Array.from({ length: 5 }, (_, i) => 'atris/runs/stock-' + i + '.json');
+  assert.equal(eligible([refs[0]]).reason, 'receipt_missing');
+  fs.writeFileSync(path.join(root, refs[0]), 'bad json');
+  assert.equal(eligible([refs[0]]).reason, 'receipt_verifier_not_passed');
+  refs.forEach((file, i) => fs.writeFileSync(path.join(root, file), JSON.stringify({ result: { passed: i !== 4 } })));
+  assert.equal(eligible(refs).reason, 'receipt_limit_exceeded');
+  assert.equal(eligible([...refs.slice(0, 4), refs[0]]).eligible, true);
 });
