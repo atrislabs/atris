@@ -130,3 +130,43 @@ for (const rejected of [false, true]) test(`mission tick reuses a completed step
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+for (const action of ['tick', 'run']) test('mission ' + action + ' resumes work without accepting a cached pass from a different verifier', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-stale-step-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  initWorkspace(dir);
+  const current = process.execPath + ' -e "process.exit(1)"';
+  const start = runCli(['mission', 'start', 'Count loaves', '--verify', current, '--owner', 'builder', '--json'], dir);
+  assert.equal(start.status, 0, start.stderr || start.stdout);
+  const { mission } = JSON.parse(start.stdout);
+  const file = path.join(dir, writeCompletedTickReceipt(dir, mission.id, 1));
+  const original = fs.readFileSync(file, 'utf8');
+  const flags = action === 'run' ? ['--max-ticks', '1', '--no-claude'] : ['--verify'];
+  const result = runCli(['mission', action, mission.id, ...flags, '--complete-on-pass', '--json'], dir);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const saved = JSON.parse(result.stdout).mission;
+  assert.equal(saved.last_tick_index, 1);
+  assert.notEqual(saved.status, 'complete');
+  assert.equal(saved.verifier_result.passed, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), original);
+});
+
+test('resuming after switching back to a verifier still requires a fresh receipt', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-changed-step-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const missionId = 'mission-bread';
+  const file = path.join(root, writeCompletedTickReceipt(root, missionId, 1));
+  const receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const verifier = receipt.result.verifier_result.command;
+  const resume = verifierChangedAt => findCachedMissionStepReceipt(root, {
+    missionId, tickIndex: 1, verifier, verifierChangedAt,
+  });
+  assert.equal(resume(receipt.at).verifier_result.passed, true);
+  const old = resume('2026-08-11T00:00:00Z');
+  assert.equal(old.verifier_result.passed, false);
+  assert.match(old.verifier_result.error, /predates/);
+  assert.equal(old.tick.verifier_passed, false);
+  receipt.result.tick.verifier_result = { passed: true, command: 'other' };
+  fs.writeFileSync(file, JSON.stringify(receipt));
+  assert.equal(resume(receipt.at).verifier_result.passed, false);
+});

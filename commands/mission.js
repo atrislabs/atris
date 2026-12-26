@@ -9873,7 +9873,10 @@ async function executeMissionRunTicksPhase(context) {
       // Set when a roster engine really ran this tick: when it stopped and the
       // usage it printed. The run record is written after the verifier.
       let tickWorkerRun = null;
-      let cachedStep = findCachedMissionStepReceipt(cwd, { missionId: mission.id, tickIndex: tickIdx });
+      let cachedStep = findCachedMissionStepReceipt(cwd, {
+        missionId: mission.id, tickIndex: tickIdx,
+        verifier: frozen.verifier, verifierChangedAt: mission.verifier_changed_at,
+      });
       let cachedVerifierResult = cachedStep ? cachedStep.verifier_result : null;
       const tickSelection = resolveMissionTickRunner(runtimeMission, cwd);
       if (tickSelection.runs_elsewhere) {
@@ -10952,7 +10955,10 @@ function tickMission(args) {
     // Interrupt between writeReceipt and saveMission leaves a completed receipt
     // for this tick_index while last_tick_index stays behind. Reuse it on resume
     // instead of re-deriving the step from scratch.
-    const cachedStep = findCachedMissionStepReceipt(cwd, { missionId: mission.id, tickIndex: tickIdx });
+    const cachedStep = findCachedMissionStepReceipt(cwd, {
+      missionId: mission.id, tickIndex: tickIdx,
+      verifier: normalizedOverride || normalizedEffective, verifierChangedAt: mission.verifier_changed_at,
+    });
     const verifierCommand = verify
       ? String(normalizedOverride || normalizedEffective || '').trim()
       : '';
