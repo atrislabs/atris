@@ -342,6 +342,61 @@ test('an empty plan stops pending pickup without replacing an approved assignmen
   assert.notEqual(restored.stamp, proposal.stamp);
 });
 
+test('the loop card follows an empty plan, a replacement and the original move', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const read = () => feed.readCard(x.root, proposal.id, { env: x.env });
+  const moves = x.story.moves;
+  const blockers = [];
+  x.deps.waitForBusinessCheck = () => {
+    const [watch] = require('../lib/element-watch').activeWatches(x.root, x.env);
+    blockers.push(watch.blocker);
+    return false;
+  };
+  x.story.moves = [];
+  await x.run([...args, '--watch']);
+  x.story.moves = [{ ...moves[0], task_id: 'another' }];
+  const changed = await x.run([...args, '--watch']);
+  assert.equal(read().can_decide, false);
+  assert.equal(changed.draft_paused, true);
+  assert.equal(changed.proposal.state, 'paused');
+  assert.match(blockers[0], /no next move/i);
+  assert.match(blockers[1], /plan changed/i);
+  x.story.moves = moves;
+  const restored = await x.run([...args, '--watch']);
+  assert.equal(restored.proposal.id, proposal.id);
+  assert.ok(read().can_decide);
+  assert.equal(blockers[2], null);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('a replacement too long to propose cannot leave the old approval active', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const why = x.story.moves[0].why;
+  x.story.moves[0].why = 'word '.repeat(1100);
+  let blocker;
+  x.deps.waitForBusinessCheck = () => {
+    blocker = require('../lib/element-watch').activeWatches(x.root, x.env)[0].blocker;
+    return false;
+  };
+  const held = await x.run([...args, '--watch']);
+  assert.equal(held.waiting_for, 'plan_revision');
+  assert.equal(held.proposal, undefined);
+  assert.equal(feed.readCard(x.root, proposal.id, { env: x.env }).can_decide, false);
+  assert.equal(held.draft_paused, true);
+  assert.match(blocker, /draft paused.*wording/i);
+  assert.notEqual((await x.run(['approve', proposal.id, '--seen', proposal.stamp])).code, 0);
+  assert.equal(x.spawned.length, 0);
+  x.story.moves[0].why = why;
+  const restored = (await x.run([...args, '--watch'])).proposal;
+  assert.ok(restored.stamp && !restored.created);
+  assert.equal(restored.id, proposal.id);
+  assert.equal(blocker, null);
+});
+
 test('a full inbox pauses the watch until there is room without discarding work', async t => {
   const x = setup(t);
   x.env.ATRIS_FEED_MAX_PENDING_PER_AUTHOR = '1';
