@@ -841,3 +841,26 @@ test('a mission with several linked results shows the next review without guessi
     assert.equal(mission().review_task_ids, undefined);
   }
 });
+
+test('a passing mission receipt waits for all linked approvals and keeps the earlier landing visible', t => {
+  const { root, env, write, add, db } = fixture(t);
+  const first = add('Monday orders', 'scout');
+  const second = add('Tuesday orders', 'scout');
+  const accept = id => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Checked order receipts' }).updated);
+  accept(first);
+  const entry = (index, changed, task_ids) => {
+    write(index + '.json', { mission_id: 'orders', at: '2026-01-0' + index + 'T00:00:00Z', verifier: 'count',
+      result: { passed: true, tick: { tick_index: index }, landing: { changed } } });
+    return JSON.stringify({ id: 'orders', objective: 'Count orders', status: 'ready', task_ids,
+      verifier: 'count', last_tick_index: index, receipt_path: '.atris/state/' + index + '.json' });
+  };
+  write('missions.jsonl', [entry(1, 'Monday counted', [first]), entry(2, 'Tuesday counted', [first, second])].join('\n'));
+  const card = () => loopSnapshot(root, env).missions[0];
+  assert.equal(card().landed, 'Monday counted');
+  assert.match(card().blocker, /acceptance/);
+  accept(second);
+  assert.equal(card().landed, 'Tuesday counted');
+  assert.equal(card().blocker, null);
+  assert.ok(tasks.reopenTask(db, { id: second, actor: 'owner', reason: 'more orders' }).reopened);
+  assert.equal(card().landed, 'Monday counted');
+});

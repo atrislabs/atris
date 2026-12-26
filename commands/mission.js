@@ -10256,22 +10256,22 @@ async function executeMissionRunTicksPhase(context) {
         });
       }
 
-      const xpReadyAction = missionXpReadyAction(mission, receiptPath);
-      const budgetRemainingSeconds = missionFullBudgetRemainingSeconds(mission);
-      const fullBudgetMode = budgetRemainingSeconds > 0;
       // Worker may call `mission complete` mid-tick. Re-read disk so we do not
       // demote terminal status back to ready (always-on + verifier-pass used to
       // reopen closed rooms, mission 32 complete@19:23:33 → ready@19:23:48).
       const latestOnDisk = loadMissionMap(cwd).get(mission.id) || mission;
+      const xpReadyAction = missionXpReadyAction(latestOnDisk, receiptPath);
+      const budgetRemainingSeconds = missionFullBudgetRemainingSeconds(latestOnDisk);
+      const fullBudgetMode = budgetRemainingSeconds > 0;
       // A pause issued during this tick stops the loop too, not just stop/complete.
       const pausedMeanwhile = String(latestOnDisk.status || '') === 'paused' && String(mission.status || '') !== 'paused';
       const alreadyTerminal = TERMINAL_STATUSES.has(String(latestOnDisk.status || '')) || pausedMeanwhile;
       // A passing verifier alone never completes a mission whose linked task
       // is not accepted: park it ready and name the accept command instead.
-      const acceptGate = (verifierResult?.passed && completeOnPass && !fullBudgetMode && !mission.always_on && !xpReadyAction)
-        ? missionLinkedTaskGate(mission, cwd)
+      const acceptGate = (verifierResult?.passed && completeOnPass && !fullBudgetMode && !latestOnDisk.always_on && !xpReadyAction)
+        ? missionLinkedTaskGate(latestOnDisk, cwd)
         : { ok: true };
-      let newStatus = (verifierResult?.passed && mission.always_on) ? 'ready' :
+      let newStatus = (verifierResult?.passed && latestOnDisk.always_on) ? 'ready' :
                         (verifierResult?.passed && xpReadyAction) ? 'ready' :
                         (verifierResult?.passed && completeOnPass && !fullBudgetMode && acceptGate.ok) ? 'complete' :
                         (verifierResult?.passed && fullBudgetMode) ? 'running' :
@@ -10283,12 +10283,12 @@ async function executeMissionRunTicksPhase(context) {
         newStatus = latestOnDisk.status;
         nextAction = latestOnDisk.next_action
           || (latestOnDisk.status === 'complete' ? 'mission complete' : nextAction);
-      } else if (verifierResult?.passed && mission.always_on) {
-        nextAction = nextCandidateTickAction(mission);
+      } else if (verifierResult?.passed && latestOnDisk.always_on) {
+        nextAction = nextCandidateTickAction(latestOnDisk);
       } else if (verifierResult?.passed && xpReadyAction) {
         nextAction = xpReadyAction;
       } else if (verifierResult?.passed && completeOnPass && !fullBudgetMode && !acceptGate.ok) {
-        nextAction = missionAcceptNextAction(mission, acceptGate);
+        nextAction = missionAcceptNextAction(latestOnDisk, acceptGate);
       } else if (verifierResult?.passed && completeOnPass && !fullBudgetMode) {
         nextAction = 'mission complete';
       } else if (verifierResult?.passed && fullBudgetMode) {
@@ -10297,8 +10297,8 @@ async function executeMissionRunTicksPhase(context) {
         nextAction = `review proof then run: atris mission complete ${mission.id} --proof "${receiptPath}"`;
       } else if (verifierResult) {
         nextAction = 'fix verifier failure or revise mission';
-      } else if (result.status === 'ran' && mission.always_on) {
-        nextAction = nextCandidateTickAction(mission);
+      } else if (result.status === 'ran' && latestOnDisk.always_on) {
+        nextAction = nextCandidateTickAction(latestOnDisk);
       }
       // Context hygiene: count ran claude ticks on this session; at the
       // rotation threshold, drop the session so the next tick starts fresh.
@@ -11003,6 +11003,10 @@ function tickMission(args) {
       });
     }
 
+    // A task may have been attached while the verifier was running. Gate
+    // completion and persist the tick against the same refreshed snapshot.
+    const beforeVerification = mission;
+    mission = loadMissionMap(cwd).get(mission.id) || mission;
 	    let status = 'running';
 	    let nextAction = (verifierCommand || effectiveVerifier)
 	      ? `run verifier: ${verifierCommand || effectiveVerifier}`
@@ -11066,7 +11070,7 @@ function tickMission(args) {
 	      task_link_issue: taskLinkIssue,
 	    };
     // The tick can run for minutes; a stop/pause/complete issued meanwhile wins.
-    const haltedMeanwhile = missionHaltedSince(mission, cwd);
+    const haltedMeanwhile = missionHaltedSince(beforeVerification, cwd);
     const { mission: saved } = saveMission(keepOperatorHalt(nextMission, haltedMeanwhile), cwd, 'mission_tick', {
       tick_index: tickIdx, verify, verifier_result: verifierResult, receipt_path: receiptPath, layer: tickRecord.layer,
       ...(haltedMeanwhile ? { kept_operator_status: haltedMeanwhile.status } : {}),

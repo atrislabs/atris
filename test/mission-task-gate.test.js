@@ -430,3 +430,32 @@ test('a malformed task list holds both automatic and explicit completion until r
   const repaired = complete();
   assert.equal(repaired.status, 0, errorText(repaired));
 });
+
+for (const verb of ['tick', 'run']) {
+  test(`mission ${verb} waits for a task linked during verification`, { skip: !hasNodeSqlite() }, () => {
+    const dir = makeWorkspace();
+    try {
+      const add = runCli(dir, ['task', 'add', 'Count open orders', '--to', 'game-manager', '--json']);
+      assert.equal(add.status, 0, errorText(add));
+      const row = JSON.parse(add.stdout);
+      const id = row.task_id || row.id || row.task?.id;
+      assert.ok(id);
+      const mission = startMission(dir, 'Compare inventory', ['--verify', 'node attach.cjs', '--runner', 'manual']);
+      // Simulate another writer committing a snapshot before the verifier exits.
+      const linked = { ...mission, task_ids: [id], current_task_id: id };
+      fs.writeFileSync(path.join(dir, 'attach.cjs'),
+        `require('node:fs').appendFileSync('.atris/state/missions.jsonl', ${JSON.stringify(JSON.stringify(linked) + '\n')});`);
+      const flags = verb === 'run' ? ['--no-claude', '--no-drain', '--max-ticks', '1'] : ['--verify', '--full'];
+      const result = runCli(dir, ['mission', verb, mission.id, ...flags, '--complete-on-pass', '--json']);
+      assert.equal(result.status, 0, errorText(result));
+      const after = missionFromList(dir, mission.id);
+      assert.equal(after.status, 'ready');
+      assert.deepEqual(after.task_ids, [id]);
+      assert.match(after.next_action, /atris task accept/);
+      const done = runCli(dir, ['mission', 'complete', mission.id, '--proof', 'Checked totals', '--json']);
+      assert.equal(done.status, 2, errorText(done));
+    } finally {
+      cleanup(dir);
+    }
+  });
+}
