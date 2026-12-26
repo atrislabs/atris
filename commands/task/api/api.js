@@ -649,18 +649,22 @@ function postTaskApiReview({ res, taskDb, db, taskId, body }) {
   });
 }
 
-function serveTaskEvents({ res, taskDb, db, taskId }) {
-  const events = taskDb.listTaskEvents(db, { taskId, limit: 500 });
-  return sendJson(res, 200, { ok: true, events });
+function serveTaskEvents({ res, taskDb, db, taskId, url }) {
+  const values = url.searchParams.getAll('before_version');
+  if (values.length && (values.length !== 1 || !/^[1-9][0-9]*$/.test(values[0]) || !Number.isSafeInteger(Number(values[0])))) {
+    return sendJson(res, 400, { ok: false, reason: 'invalid_before_version' });
+  }
+  const beforeVersion = values.length ? Number(values[0]) : undefined;
+  return sendJson(res, 200, { ok: true, ...taskDb.taskEventPage(db, { taskId, beforeVersion }) });
 }
 
-async function serveTaskOperation({ req, res, taskDb, db, match }) {
+async function serveTaskOperation({ req, res, taskDb, db, match, url }) {
   const resolved = resolveTaskRef(taskDb, db, match[1]);
   if (!resolved.ok) return sendJson(res, resolved.reason === 'ambiguous' ? 409 : 404, { ok: false, reason: resolved.reason });
   const taskId = resolved.id;
   const operation = match[2];
   if (req.method === 'GET' && operation === 'events') {
-    return serveTaskEvents({ res, taskDb, db, taskId });
+    return serveTaskEvents({ res, taskDb, db, taskId, url });
   }
   if (req.method !== 'POST') return sendJson(res, 405, { ok: false, reason: 'method_not_allowed' });
   const body = await readJsonBody(req);

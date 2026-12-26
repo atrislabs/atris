@@ -338,3 +338,34 @@ test('the detail API uses the same full review history as task show after many n
   assert.equal(task.review.proof, 'Checked every order');
   assert.equal(task.review.reward, 2);
 });
+
+test('task event pages and the CLI retain the latest decision past 500 events', async () => {
+  const { id } = taskStore.addTask(db, { title: 'Verify orders', status: 'claimed', claimedBy: 'scout', workspaceRoot: workspace });
+  const append = i => taskStore.appendTaskEvent(db, { taskId: id, workspaceRoot: workspace,
+    actor: 'scout', eventType: 'note', payload: { content: 'Update ' + i } });
+  for (let i = 0; i < 503; i++) append(i);
+  db.prepare('UPDATE task_events SET created_at = created_at + 60000 WHERE task_id = ?').run(id);
+  assert.ok(taskStore.acceptTask(db, { id, actor: 'owner', reward: 2, proof: 'Compared all orders' }).updated);
+  const all = db.prepare('SELECT version FROM task_events WHERE task_id = ? ORDER BY version').all(id).map(e => e.version);
+  const url = `${baseUrl}/api/tasks/${id}/events`;
+  const versions = data => data.events.map(e => e.version);
+  const cli = (...args) => JSON.parse(require('node:child_process').execFileSync(process.execPath,
+    [require.resolve('../bin/atris.js'), 'task', 'events', id, ...args, '--json'],
+    { cwd: workspace, env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' }, timeout: 15000, encoding: 'utf8' }));
+  const page = await (await boardFetch(url)).json();
+  assert.deepEqual(versions(page), all.slice(-500));
+  assert.equal(page.events.at(-1).event_type, 'reviewed');
+  assert.equal(page.next_before_version, page.events[0].version);
+  assert.deepEqual(versions(cli()), versions(page));
+  assert.deepEqual(versions(cli('--limit', '2')), all.slice(-2));
+  assert.deepEqual(versions(cli('--all')), all);
+  append(504);
+  const older = await (await boardFetch(url + '?before_version=' + page.next_before_version)).json();
+  assert.equal(older.next_before_version, null);
+  assert.deepEqual([...versions(older), ...versions(page)], all);
+  for (const invalid of ['', '0', '-1', '1.5', '1e3', '9007199254740992', '2&before_version=3']) {
+    const response = await boardFetch(url + '?before_version=' + invalid);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).reason, 'invalid_before_version');
+  }
+});

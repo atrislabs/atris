@@ -185,16 +185,14 @@ function cmdEvents(args) {
     explicitLimit = parsed;
   }
   const defaultRecentLimit = 24;
-  const limit = explicitLimit || (taskId ? 500 : (all || everywhere ? null : defaultRecentLimit));
+  const limit = explicitLimit || (all ? null : taskId ? 500 : everywhere ? null : defaultRecentLimit);
   const taskDb = getTaskDb();
   const db = taskDb.open();
   if (taskId) taskId = requireTaskId(taskDb, db, taskId, 'atris task events');
   const workspaceRoot = scopedWorkspaceRoot(taskDb, args, { everywhere });
-  const events = taskDb.listTaskEvents(db, {
-    taskId,
-    workspaceRoot: taskId ? null : workspaceRoot,
-    limit,
-    order: taskId || all || everywhere ? 'asc' : 'desc',
+  const page = taskId ? taskDb.taskEventPage(db, { taskId, limit }) : null;
+  const events = page ? page.events : taskDb.listTaskEvents(db, {
+    workspaceRoot, limit, order: all || everywhere ? 'asc' : 'desc',
   });
   const refRows = taskDb.listTasks(db, {
     workspaceRoot: everywhere ? null : (taskId ? (taskDb.getTask(db, taskId) || {}).workspace_root : workspaceRoot),
@@ -207,6 +205,7 @@ function cmdEvents(args) {
       task_id: taskId,
       mode: taskId ? 'task' : (everywhere ? 'ledger_everywhere' : (all ? 'ledger' : 'recent')),
       limit,
+      ...(page && { next_before_version: page.next_before_version }),
       events,
     });
     return;
@@ -222,6 +221,7 @@ function cmdEvents(args) {
     for (const e of events) console.log(formatTaskEventCompact(e, refById));
     return;
   }
+  if (page?.next_before_version) console.log('showing recent events only. use --all for the full task history.');
   for (const e of events) {
     const actor = e.actor ? ` actor=${e.actor}` : '';
     console.log(`${e.version}\t${e.event_type}\t${refById.get(e.task_id) || taskRef(e.task_id)}${actor}\t${JSON.stringify(e.payload || {})}`);
