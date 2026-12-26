@@ -255,7 +255,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       if (flags.cloud) await require('../lib/element-cloud-loops').refresh(root, deps);
       const snapshot = loopSnapshot(root, env);
       console.log(json ? JSON.stringify(snapshot) : loopLines(snapshot).join('\n'));
-      return flags.cloud && snapshot.cloud_unchecked ? 1 : 0;
+      return flags.cloud && (snapshot.cloud_unchecked || snapshot.cloud_journal_incomplete) ? 1 : 0;
     }
     if (sub === 'check') return await require('../lib/element-check').check(args.slice(1), { root, deps });
     if (sub === 'result' || sub === 'publish') {

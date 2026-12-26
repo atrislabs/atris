@@ -517,3 +517,34 @@ test('cloud refresh rejects route fragments and aborts on viewer change', async 
   assert.deepEqual(calls, ['/atris2/missions/one']);
   assert.equal(fs.existsSync(path.join(state, 'element-cloud-loops.json')), false);
 });
+
+test('cloud wishes keep each remote task once across grants, retries and local closure', async t => {
+  const { root, write, env, cli } = fixture(t);
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'test' }));
+  const job = { text: 'Check prices', task_id: 'job1', cloud: true };
+  const grant = { ...job, id: 'wish-one', status: 'delegated', answers: ['private answer'] };
+  write('missions.jsonl', job);
+  write('wishes.jsonl', [grant, { ...grant, task_id: 'job2' }, { id: grant.id, status: 'closed' },
+    { id: 'wish-local', task_id: 'local', status: 'delegated' }].map(x => JSON.stringify(x)).join('\n'));
+  assert.equal(JSON.parse(cli('--json')).cloud_unchecked, 2);
+  const calls = [];
+  await require('../lib/element-cloud-loops').refresh(root, { apiRequestJson: async url => {
+    const task_id = url.split('/').pop();
+    calls.push(task_id);
+    return { ok: true, data: { task_id, status: 'running' } };
+  } });
+  assert.deepEqual(calls, ['job1', 'job2']);
+  const view = stateSnapshot(root, { env }).loops;
+  assert.deepEqual(view.cloud_missions.map(r => r.task_sha256), calls.map(id =>
+    require('node:crypto').createHash('sha256').update(id).digest('hex')));
+  assert.doesNotMatch(JSON.stringify(view), /private answer|wish-one|job1|job2/);
+  assert.deepEqual(view.missions, []);
+  write('wishes.jsonl', '{');
+  assert.equal(loopSnapshot(root, env).cloud_journal_incomplete, true);
+  assert.match(cli(), /Some wish records could not be read/);
+  write('missions.jsonl', '');
+  const res = spawnSync(process.execPath, [path.resolve(__dirname, '../bin/atris.js'), 'element', 'loops', '--cloud', '--json'],
+    { cwd: root, env: { ...env, HOME: root, ATRIS_TOKEN: '' }, encoding: 'utf8', timeout: 15000 });
+  assert.equal(res.status, 1);
+  assert.equal(JSON.parse(res.stdout).cloud_journal_incomplete, true);
+});
