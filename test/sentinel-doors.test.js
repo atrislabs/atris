@@ -173,9 +173,10 @@ test('a setting that switches the guard off is told, the own one with what to do
   const h = newHome({ '.qwen/settings.json': '{"disableAllHooks":true}' });
   const own = inProgram(inst.install(h.both), 'qwen');
   assert.deepStrictEqual([own.on, own.step], [false, 'take the setting disableAllHooks out of ~/.qwen/settings.json, it switches the guard off']);
-  // The names that Copilot 1.0.129 and Qwen 0.32 themselves gave these lines.
-  // They write them down when the person switches one hook off.
-  const line = (id) => doors.wiring(id, '/usr/local/bin/node', `/tmp/arena/doors/homes/off-${id}3/.atris/sentinel/guard/sentinel-guard.js`);
+  // The names that Copilot 1.0.129 and Qwen 0.32 themselves gave these lines,
+  // which started with a short env then. They write them down when the person
+  // switches one hook off.
+  const line = (id) => JSON.parse(JSON.stringify(doors.wiring(id, '/usr/local/bin/node', `/tmp/arena/doors/homes/off-${id}3/.atris/sentinel/guard/sentinel-guard.js`)).replaceAll('/usr/bin/env', 'env'));
   const copilot = { disabledHooks: ['03bdd586ad766b59d639fecaceb4ecaa224d739b34d36920e0c98b29b32e273f'] };
   const qwen = { hooks: { disabled: ['v1:PreToolUse:*:b8571cfb8c91707d'] } };
   assert.deepStrictEqual([doors.offSwitch('copilot', copilot, true, line('copilot')), doors.offSwitch('qwen', qwen, true, line('qwen'))], ['disabledHooks', 'hooks.disabled']);

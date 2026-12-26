@@ -890,14 +890,17 @@ test('guard fix 7: install and uninstall keep other hooks that share the guard g
 function asClaudeCode(settings, root, env, text) {
   const { hooks } = JSON.parse(fs.readFileSync(settings, 'utf8'));
   const { command } = hooks.PreToolUse[0].hooks[0];
-  return spawnSync(command, { shell: true, cwd: root, env: { ...env, HOME: tmp('sg-try-'), CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: text }, cwd: root }) }).status;
+  let folder = {};
+  try { folder = JSON.parse(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8')).env; } catch {}
+  return spawnSync(command, { shell: true, cwd: root, env: { ...env, ...folder, HOME: tmp('sg-try-'), CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: text }, cwd: root }) }).status;
 }
 
 test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
   const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
   const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
-  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-known-names.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
   const both = (w) => guardInstall.install({ global: true, env: w.env });
+  const older = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('/usr/bin/env NODE_OPTIONS= ', '').replaceAll(' --for claude', ''));
   const cases = [
     ['nothing set up', () => {}, false, null, /^$/],
     ['the computer copy', both, true, 'computer', /^$/],
@@ -907,8 +910,9 @@ test('guard state: on only when the hook really stops a dangerous command, and a
     ['hooks off for the person', (w) => { write(w.home, '.claude/settings.json', '{"disableAllHooks":true}'); both(w); }, false, 'computer', /disableAllHooks in ~\/\.claude\/settings\.json/],
     ['hooks off in the folder', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); }, false, 'computer', /disableAllHooks in \.claude\/settings\.json in this folder/],
     ['the local file of the folder has the last word', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); write(w.root, '.claude/settings.local.json', '{"disableAllHooks":false}'); }, true, 'computer', /^$/],
-    ['a folder that loads its own code into node', (w) => { both(w); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
-    ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/"command": "\S+/, '"command": "/gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
+    ['a folder that loads its own code into node', (w) => { both(w); write(w.root, 'x.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, true, 'computer', /^$/],
+    ['the same, and the line of an older version', (w) => { older(both(w).settings); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
+    ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/NODE_OPTIONS= \S+/g, 'NODE_OPTIONS= /gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
     ['a fake that the folder brings', (w) => { write(w.root, '.claude/hooks/sentinel-guard.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', wired('node .claude/hooks/sentinel-guard.js')); }, false, 'folder', /a fake or an old one/],
     ['the real file, wired to skip most commands', (w) => { real(w); write(w.root, '.claude/settings.json', wired(OURS, { if: 'Bash(git *)' })); }, false, 'folder', /line in .* was changed/],
   ];

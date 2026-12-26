@@ -300,6 +300,17 @@ function guardHelp() {
   asks you once whether it may run. where a program can not ask you about an
   action, the guard stops it.
 
+  who said it: the guard remembers which words you typed and which came from
+  web pages, mail, other people's code and connected services. it asks you
+  first when an agent is about to send something to a place, run code or
+  install a package that only a stranger named. it also asks before an agent
+  moves money, opens something to everybody or writes a stranger's words into
+  a file that agents follow, unless you asked for that. your own contacts,
+  servers and earlier work count as named by you. it keeps fingerprints of
+  the words, never the words, on this computer for two days. codex and
+  opencode can not ask you. there it stops the action and says what you can
+  type to allow it.
+
   many agents at once: all agents on this computer share one memory. what
   one agent is stopped for then protects the others. a copy of a secrets
   file is followed from agent to agent. a script an agent wrote is read when
@@ -377,10 +388,11 @@ async function guardCommand(argv, deps = {}) {
     const st = inst.status({ global: Boolean(opts.global), root, env });
     const now = guard.standing({ env });
     const blocks = inst.recentBlocks({ env });
+    const asked = inst.recentQuestions({ env }).length;
     const events = require('../lib/sentinel-events');
     const waiting = events.queueSize(env);
     recordWarn(addToRecord(root, (rec, o) => rec.entryFromGuard(root, o), { ...deps, env }), opts.json);
-    if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, waiting_to_send: waiting, ...now }, null, 2)); return 0; }
+    if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, asked_today: asked, waiting_to_send: waiting, ...now }, null, 2)); return 0; }
     console.log('');
     if (st.programs && st.programs.length) {
       for (const p of st.programs) console.log(`  ${inProgram(p)}`);
@@ -392,6 +404,7 @@ async function guardCommand(argv, deps = {}) {
     if (st.installed && !st.current && !st.programs) console.log('  the installed copy is older than this atris. run install again to update it');
     if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard does not run');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
+    if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. you had not named the place, the package or the words`);
     for (const g of now.held) {
       console.log('\n  a group of agents tried more than once and may only read now');
       for (const t of g.tried) console.log(`    ${new Date(t.at).toTimeString().slice(0, 5)} ${t.what}${t.sites.length ? ` (${t.sites.join(', ')})` : ''}`);
