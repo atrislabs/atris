@@ -161,6 +161,8 @@ Pack CLI test runner: `test/helpers/pack-cli.js:8` binds each original fifteen- 
 
 ### Local Markdown pack previews
 
+Mission placeholders can repeat. The compiler rejects nested placeholders before collecting answers or reading an adapter. It inserts each answer as plain text in one pass.
+
 `commands/pack.js` routes `pack compile` to `lib/pack-compiler.js`. It takes one Markdown file from the current directory or a subdirectory. The required fields and their order are in `test/fixtures/pack-preview/ci.md`. Every question needs a corresponding mission placeholder. Intervals and lifetimes use positive integer minutes or hours. The lifetime must exceed the interval.
 
 `lib/pack-policy.js` permits only the CI check for one repository or the network check for the currently linked business. Every preview stays local, executes no mission and leaves acceptance to a human. A preview reads the saved check through `lib/element-check.js` and never refreshes evidence or activates a schedule. A passing check describes the metric only.

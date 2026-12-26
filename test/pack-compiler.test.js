@@ -23,6 +23,15 @@ test('a single Markdown file compiles into the golden local preview', async t =>
   assert.equal(partial.loop.active, false);
 });
 
+test('mission placeholders may repeat but cannot nest or reinterpret answers', async t => {
+  const { root } = project(t);
+  const nested = source.replace('{{focus}}', '{{fo{{audience}}cus}} and {{focus}}');
+  await assert.rejects(compile(nested, { root, answers }), /separate/);
+  const repeated = source.replace('{{focus}}', '{{focus}} and {{focus}}');
+  const preview = await compile(repeated, { root, answers: { ...answers, focus: '{{audience}}' } });
+  assert.equal(preview.mission, 'Prepare a private release summary for operators explaining {{audience}} and {{audience}}.');
+});
+
 test('the gate rejects executable checks, extra permissions, invalid scope, metrics, times and placeholders', async t => {
   const { root } = project(t);
   for (const invalid of [

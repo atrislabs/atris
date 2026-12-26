@@ -158,6 +158,8 @@ Start with the [release readiness example](test/fixtures/pack-preview/ci.md). Sa
 atris pack compile release.md --answer audience=operators --answer "focus=scheduled posts" --html > preview.html
 ```
 
+Use a separate `{{key}}` for each answer in the mission. You can repeat a key. Braces in an answer stay literal.
+
 Use `--json` to inspect the questions, proposed work, schedule and evidence. The preview leaves the schedule off and requires human review. It never sends, publishes or runs a task.
 
 The example reads the last saved result of `atris element check ci atrislabs/atris`. Use `Check: ci owner/repo` for another repository. For a linked business, use `Check: networks` and `Metric: networks` with `atris element check networks`. Missing evidence stays unknown. To refresh the metric once from the pack, supply every answer and confirm the exact target.
