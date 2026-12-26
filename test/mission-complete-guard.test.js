@@ -144,6 +144,8 @@ test('--force overrides the gate and records the forced completion', () => {
     assert.equal(payload.ok, true);
     assert.equal(payload.mission.status, 'complete');
     assert.equal(payload.mission.completion_gate.forced, true);
+    assert.match(payload.landing.happened, /operator override/);
+    assert.doesNotMatch(JSON.stringify(payload.landing), /verifier passed|passing verifier receipt|completion proof is attached/i);
   } finally {
     cleanupTempDir(dir);
   }
@@ -164,4 +166,99 @@ test('missions without a verifier complete with free-text proof as before', () =
   } finally {
     cleanupTempDir(dir);
   }
+});
+
+test('a nested pass cannot rescue a failed or forced mission receipt', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const mission = startMission(dir, 'check both decisions', ['--verify', PASSING_VERIFIER]);
+  const tick = tickMission(dir, mission.id, ['--verify']);
+  const file = path.resolve(dir, tick.receipt_path);
+  const receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const change of [
+    { result: { passed: false, verifier_result: { passed: true } } },
+    { result: { verifier_result: { passed: false }, tick: { verifier_passed: true } } },
+    { completion_gate: { forced: true } },
+    { verifier: FAILING_VERIFIER },
+    { verifier: null, result: { passed: true } },
+    { result: { passed: true, tick: { tick_index: 0, verifier_passed: true } } },
+    { result: { passed: true, verifier_result: { status: 1, passed: true } } },
+  ]) {
+    fs.writeFileSync(file, JSON.stringify({ ...receipt, ...change }));
+    const res = completeMission(dir, mission.id, tick.receipt_path);
+    assert.notEqual(res.status, 0, JSON.stringify(change));
+    assert.equal(JSON.parse(res.stdout).ok, false);
+    assert.notEqual(missionById(dir, mission.id).status, 'complete');
+  }
+});
+
+test('a previous pass cannot complete the mission after a more recent check failed', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const verifier = `${process.execPath} -e "process.exit(require('fs').existsSync('blocked') ? 1 : 0)"`;
+  const mission = startMission(dir, 'verify order readiness', ['--verify', verifier]);
+  const first = tickMission(dir, mission.id, ['--verify']);
+  assert.equal(first.verifier_result.passed, true);
+  fs.writeFileSync(path.join(dir, 'blocked'), 'orders on hold');
+  const second = tickMission(dir, mission.id, ['--verify']);
+  assert.equal(second.verifier_result.passed, false);
+  const res = completeMission(dir, mission.id, first.receipt_path);
+  assert.notEqual(res.status, 0, 'previous receipt must not override a failing check');
+  assert.notEqual(missionById(dir, mission.id).status, 'complete');
+});
+
+test('changing the verifier retires both the previous receipt and the stored pass', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const mission = startMission(dir, 'check replacement verifier', ['--verify', PASSING_VERIFIER]);
+  const pass = tickMission(dir, mission.id, ['--verify']);
+  assert.equal(pass.verifier_result.passed, true);
+  const next = `${process.execPath} -e "require('node:fs').accessSync('base.txt')"`;
+  const changed = runCli(['mission', 'set-verifier', mission.id, next, '--json'], { cwd: dir });
+  assert.equal(changed.status, 0, changed.stderr || changed.stdout);
+  assert.notEqual(completeMission(dir, mission.id, 'the old check passed').status, 0);
+  assert.notEqual(completeMission(dir, mission.id, pass.receipt_path).status, 0);
+  const fresh = tickMission(dir, mission.id, ['--verify']);
+  assert.equal(fresh.verifier_result.command, next);
+  assert.equal(fresh.verifier_result.passed, true);
+  assert.equal(completeMission(dir, mission.id, fresh.receipt_path).status, 0);
+});
+
+test('a missing or unreadable receipt cannot borrow a previous pass from state', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const mission = startMission(dir, 'check saved proof', ['--verify', PASSING_VERIFIER]);
+  const tick = tickMission(dir, mission.id, ['--verify']);
+  const file = path.resolve(dir, tick.receipt_path);
+  const saved = fs.readFileSync(file);
+  assert.notEqual(completeMission(dir, mission.id, 'missing.json').status, 0);
+  fs.writeFileSync(file, '{');
+  assert.notEqual(completeMission(dir, mission.id, tick.receipt_path).status, 0);
+  assert.notEqual(completeMission(dir, mission.id, 'it passed earlier').status, 0);
+  fs.writeFileSync(file, saved);
+  const done = completeMission(dir, mission.id, 'review the check');
+  assert.equal(done.status, 0, done.stderr || done.stdout);
+  assert.equal(JSON.parse(done.stdout).mission.completion_gate.receipt_path, tick.receipt_path);
+});
+
+test('the checked tree must still match at completion, including uncommitted changes', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const mission = startMission(dir, 'verify the current checkout', ['--verify', PASSING_VERIFIER]);
+  const checked = tickMission(dir, mission.id, ['--verify']);
+  const receipt = JSON.parse(fs.readFileSync(path.resolve(dir, checked.receipt_path)));
+  assert.equal(receipt.clean, true);
+  assert.ok(receipt.git_tree);
+  fs.writeFileSync(path.join(dir, 'base.txt'), 'changed after the check\n');
+  assert.notEqual(completeMission(dir, mission.id, checked.receipt_path).status, 0);
+  runGit(['commit', '-am', 'new version'], dir);
+  assert.notEqual(completeMission(dir, mission.id, 'old state').status, 0);
+  const fresh = tickMission(dir, mission.id, ['--verify']);
+  const done = completeMission(dir, mission.id, fresh.receipt_path);
+  assert.equal(done.status, 0, done.stderr || done.stdout);
 });

@@ -223,7 +223,7 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 Run `atris loop report` to see queued, in-flight and completed items from the **Open loop items** section of `ROADMAP.md`. Use `atris loop add "your goal"` to queue work. When the task list is clear, `atris loop create-next` can claim the next available roadmap item. A claim counts as unfinished work.
 
-Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. Mark an item `[x]` only after its own acceptance criteria have been met.
+Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. For a mission with a verifier, use its latest passing receipt. Changing the verifier requires another check. Mark an item `[x]` only after its own acceptance criteria have been met.
 
 ### Check whether a test catches a known defect
 

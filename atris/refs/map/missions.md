@@ -2,6 +2,8 @@
 
 The mission runtime: rooms, runners, ledgers, protected lanes and late pings. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+The completion check in `commands/mission.js` compares the current verifier with the latest receipt. Failed checks, damaged records and evidence from an earlier verifier stay unverified. The operator can still explicitly override a refusal. `test/mission-complete-guard.test.js` covers these paths through the CLI.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash
@@ -68,7 +70,7 @@ rg "missionBlockerTitle|missionXpTaskTitle|Mission XP|loadSwarloApiKey|postBlock
 - **Autonomy recipe:** pick or create an owner member, start with `--verify`, check `mission status --status active --json`, do one bounded step, record it with `mission tick --verify --summary`, then `complete --proof <receipt>` or repeat status -> step -> tick; use `mission run` for Claude/always-on runners.
 - **Cross-repo boot:** `atrisos-backend` and `atrisos-web` agent boot files point agents here so autonomous work starts from active mission state instead of chat-only intent.
 - **Verifier guard:** `lintMissionVerifier()` catches common shell-substitution mistakes before storing a verifier; `mission run` uses `resolveDefaultVerifier()` (`lib/default-verifier.js`) when a stored verifier is empty unless `--no-verify` was passed.
-- **Completion gate:** `mission complete` on a verifier mission requires real evidence: `missionCompletionGate()` (`commands/mission.js`) accepts only a passing receipt belonging to that mission (`readReceiptProof()`/`receiptShowsPass()`) or durable `verifier_result.passed` state; free-text proof is rejected, cross-mission receipts are rejected, and `--force` overrides as operator with `completion_gate.forced: true` recorded. No-verifier missions keep free-text proof.
+- **Completion gate**. `missionCompletionGate()` in `commands/mission.js` checks the latest verifier and any linked tasks. If the receipt names a Git tree, the checkout must still be clean and match it. A stored pass cannot substitute for a damaged mission receipt. A human can still use `--force`, which records an override. Missions without a verifier retain free-text completion.
 - **Gate visibility:** `completionGateLabel()` surfaces `gate: <source>` / `gate: forced override (<source>)` on completed missions in both `mission status` text output and the rendered `atris/status/now.md`. Regression: `test/mission-stop-receipt.test.js`
 - **Value:** Turns a broad goal into append-only state plus proof, so `atris` can surface the next concrete mission action.
 

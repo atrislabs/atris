@@ -897,11 +897,18 @@ function missionCompletionReceipt(mission, proof, xpNextCommand = null) {
     reason: missionHumanReasonText(mission, happened),
     checked,
     tested,
-    saved: proof ? `Proof saved at ${proof}.` : 'Proof saved in mission state.',
+    saved: gate.receipt_path || proof ? `Proof saved at ${gate.receipt_path || proof}.` : 'Proof saved in mission state.',
     decision: xpNextCommand
       ? 'Ready for human review; accept in Atris if the proof looks right.'
       : 'Pick the next customer-facing move.',
   };
+  if (gate.forced) {
+    landing.happened = `${mission.objective} was closed by an operator override.`;
+    landing.checked = gate.forced_reason || 'The completion check did not pass.';
+    landing.tested = 'The override does not verify the result.';
+    landing.saved = 'The override and the reason were recorded in mission state.';
+    landing.decision = 'Resolve the failed check before relying on this result.';
+  }
   const result = {
     changed: landing.happened,
     reason: landing.reason,
@@ -4180,8 +4187,15 @@ function setMissionVerifier(args) {
 
   try {
     mission = resolveMission(mission.id) || mission;
+    const changed = verifier !== mission.verifier;
     const { mission: saved } = saveMission(
-      { ...mission, verifier },
+      {
+        ...mission, verifier,
+        ...(changed ? {
+          verifier_result: null, verifier_changed_at: stampIso(),
+          ...(mission.status === 'ready' ? { next_action: `atris mission tick ${mission.id} --verify` } : {}),
+        } : {}),
+      },
       process.cwd(),
       'mission_verifier_changed',
       { verifier },
@@ -11009,9 +11023,7 @@ function tickMission(args) {
   }
 }
 
-// Proof receipts are JSON files written by writeReceipt(); anything else
-// (free text, command strings, missing paths) reads as null and falls back
-// to durable mission state.
+// A missing or unreadable receipt is distinct from a free-text note.
 function readReceiptProof(proof, root = process.cwd()) {
   const parsed = readJson(path.resolve(root, String(proof || '')));
   return parsed?.schema === 'atris.mission_receipt.v1' ? parsed : null;
@@ -11019,9 +11031,11 @@ function readReceiptProof(proof, root = process.cwd()) {
 
 function receiptShowsPass(receipt) {
   const result = receipt?.result;
-  return result?.passed === true
-    || result?.verifier_result?.passed === true
-    || result?.tick?.verifier_passed === true;
+  const status = result?.verifier_result?.status;
+  return (status == null || status === 0)
+    && !receipt?.completion_gate?.forced && !receipt?.mission?.completion_gate?.forced
+    && result?.verifier_result?.passed !== false && result?.tick?.verifier_passed !== false
+    && require('../lib/receipt-evidence').receiptVerifierPassed(receipt) === true;
 }
 
 // Terminal gate: a verifier mission may only complete on real evidence, a
@@ -11069,16 +11083,56 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
       reason: `full-budget mission still has ${durationLabel(remainingSeconds)} left; keep picking the next useful move or use --force if blocked/unsafe`,
     };
   }
-  const receipt = readReceiptProof(proof, root);
+  const supplied = readReceiptProof(proof, root);
+  const namedReceipt = /^\S+\.json$/i.test(String(proof).trim()) ||
+    (mission.receipt_path && path.resolve(root, String(proof)) === path.resolve(root, mission.receipt_path));
+  if (!supplied && namedReceipt && effectiveMissionVerifier(mission)) {
+    return { ok: false, source: 'receipt', reason: 'could not read a mission receipt at the supplied path' };
+  }
+  // Free text must not bypass a newer failure or a damaged saved receipt.
+  const useSaved = !supplied && mission.verifier_result?.passed === true && mission.receipt_path &&
+    /^mission-.*\.json$/.test(path.basename(mission.receipt_path));
+  const receipt = useSaved ? readReceiptProof(mission.receipt_path, root) : supplied;
+  if (useSaved && !receipt) {
+    return { ok: false, source: 'receipt', reason: 'could not read the latest mission receipt' };
+  }
   if (receipt) {
     if (receipt.mission_id !== mission.id) {
       return { ok: false, source: 'receipt', reason: `proof receipt belongs to mission ${receipt.mission_id}, not ${mission.id}` };
     }
-    return receiptShowsPass(receipt)
-      ? { ok: true, source: 'receipt', receipt_path: String(proof) }
-      : { ok: false, source: 'receipt', reason: 'proof receipt does not show a passing verifier' };
+    if (supplied && mission.receipt_path && path.resolve(root, mission.receipt_path) !== path.resolve(root, String(proof))) {
+      return { ok: false, source: 'receipt', reason: 'use the latest mission receipt' };
+    }
+    const expected = effectiveMissionVerifier(mission);
+    const commands = [receipt.verifier, receipt.result?.frozen?.verifier, receipt.result?.verifier_result?.command];
+    if (expected && (!commands.includes(expected) || commands.some(command => command && command !== expected))) {
+      return { ok: false, source: 'receipt', reason: 'proof receipt used a different verifier' };
+    }
+    const tick = receipt.result?.tick?.tick_index;
+    if (tick != null && mission.last_tick_index != null && tick !== mission.last_tick_index) {
+      return { ok: false, source: 'receipt', reason: 'the receipt does not match the latest mission step' };
+    }
+    if (mission.verifier_changed_at && !(Date.parse(receipt.at) >= Date.parse(mission.verifier_changed_at))) {
+      return { ok: false, source: 'receipt', reason: 'proof receipt predates the verifier change' };
+    }
+    if (mission.verifier_result?.passed === false || !receiptShowsPass(receipt)) {
+      return { ok: false, source: 'receipt', reason: 'proof receipt does not show a passing verifier' };
+    }
+    if (receipt.git_tree) {
+      const current = require('../lib/member-autoland').gitCodeState(root);
+      if (!current.clean || current.tree !== receipt.git_tree) {
+        return { ok: false, source: 'receipt', reason: 'the checkout no longer matches the verified code' };
+      }
+    }
+    return { ok: true, source: 'receipt', receipt_path: useSaved ? mission.receipt_path : String(proof) };
   }
-  if (mission.verifier_result?.passed === true) return { ok: true, source: 'mission_state' };
+  if (mission.verifier_result?.passed === true) {
+    const expected = effectiveMissionVerifier(mission);
+    if (expected && mission.verifier_result.command && mission.verifier_result.command !== expected) {
+      return { ok: false, source: 'mission_state', reason: 'the saved result used a different verifier' };
+    }
+    return { ok: true, source: 'mission_state' };
+  }
   if (!effectiveMissionVerifier(mission)) return { ok: true, source: 'no_verifier' };
   return { ok: false, source: 'mission_state', reason: 'verifier has not passed for this mission and proof is not a passing receipt' };
 }
