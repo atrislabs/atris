@@ -271,11 +271,14 @@ Run a check from the project folder. Each command stores its latest reading in t
 atris element check ci atrislabs/atris
 atris element check roadmap-ci
 atris element check roadmap-prs
+atris element check first-use
 atris element check networks
 atris element check test test/price.test.js
 ```
 
 The CI check uses the signed-in GitHub CLI to count up to 20 consecutive first-attempt successes in `ci.yml`. The network check reads the linked team's active networks and counts those with a group you have joined. Incomplete access leaves the result unknown. Both readings expire after 15 minutes. Group counts are specific to your sign-in. After signing out, switching accounts or refreshing credentials, run `atris element check networks` again to update Element and pack previews.
+
+Run `atris element check first-use` from an up-to-date CLI checkout to verify the latest scheduled install and announcement check. Manual runs cannot satisfy it. It expires a week after the run began. The separate unaided recording still needs a reviewer.
 
 Run `atris element check roadmap-prs` to list open pull requests in atrislabs/atris older than seven days, including drafts. Element shows the count and up to six numbers. Exit 0 means none are overdue, 1 means some need review and 2 means the queue could not be verified. This read-only check does not assess duplicate business themes or close any pull requests.
 

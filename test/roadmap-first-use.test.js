@@ -1,0 +1,95 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { check, latest } = require('../lib/element-check');
+const { validQuestion } = require('../lib/adapter-block');
+const { week } = require('../lib/roadmap-first-use');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'weekly-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const run = { id: 5, run_attempt: 1, head_sha: 'b'.repeat(40), head_branch: 'master',
+    event: 'schedule', path: '.github/workflows/first-use.yml', created_at: new Date().toISOString(),
+    repository: { full_name: 'atrislabs/atris' }, status: 'completed', conclusion: 'success' };
+  const passed = { status: 'completed', conclusion: 'success' };
+  const job = { ...passed, run_id: 5, run_attempt: 1, head_sha: run.head_sha, name: 'announcement',
+    steps: ['Run actions/checkout@v6', 'Run actions/setup-node@v6', 'Install from npm and check the first announcement']
+      .map(name => ({ ...passed, name })) };
+  const state = { root, run, job, calls: [], output: [],
+    history: { total_count: 1, workflow_runs: [run] }, jobs: { total_count: 1, jobs: [job] } };
+  const runCheck = (cmd, args) => {
+    state.calls.push([cmd, ...args]);
+    if (cmd === 'git') {
+      const stdout = args.slice(4).map(file => {
+        const data = fs.readFileSync(path.join(__dirname, '..', file));
+        const hash = require('node:crypto').createHash('sha1').update('blob ' + data.length + '\0').update(data).digest('hex');
+        return '100644 blob ' + hash + '\t' + file;
+      }).join('\n');
+      return { status: 0, stdout: state.changed ? stdout + 'changed' : stdout };
+    }
+    const history = args.at(-1).includes('/workflows/');
+    if (!history && state.race) run.run_attempt++;
+    return { status: 0, stdout: JSON.stringify(history ? state.history : state.jobs) };
+  };
+  state.execute = (...args) => check(['first-use', ...args], { root, deps: { runCheck, log: x => state.output.push(x) } });
+  return state;
+}
+
+test('weekly first task accepts only the fixed scheduled job with the reviewed browser and install steps', async t => {
+  const f = fixture(t);
+  assert.equal(await f.execute(), 0);
+  assert.equal(latest(f.root)[0].verdict, 'passed');
+  assert.equal(f.calls.length, 4);
+  assert.deepEqual(f.calls[0], ['gh', 'api', '--hostname', 'github.com',
+    'repos/atrislabs/atris/actions/workflows/first-use.yml/runs?branch=master&event=schedule&per_page=1']);
+  assert.deepEqual(f.calls[1].slice(0, 5), ['git', '--no-replace-objects', 'ls-tree', f.run.head_sha, '--']);
+  assert.match(f.calls[2].at(-1), /\/runs\/5\/attempts\/1\/jobs\?/);
+  assert.deepEqual(f.calls[3], f.calls[0]);
+  f.job.steps.at(-1).conclusion = 'skipped';
+  assert.equal(await f.execute(), 1);
+  assert.equal(latest(f.root)[0].verdict, 'failed');
+  f.job.steps.at(-1).conclusion = 'success';
+  f.job.run_attempt++;
+  assert.equal(await f.execute(), 1);
+  f.job.run_attempt--;
+  f.changed = true;
+  assert.equal(await f.execute(), 1);
+  assert.match(latest(f.root)[0].detail, /files need review/);
+});
+
+test('manual, foreign, missing and unstable runs cannot substitute for a scheduled first task', async t => {
+  const f = fixture(t);
+  assert.equal(await f.execute('other/project'), 2);
+  assert.equal(f.calls.length, 0);
+  assert.equal(validQuestion({ adapter: 'github', query: { repo: 'other/project', audit: 'first-use', workflow: 'first-use.yml' } }), false);
+  f.history.workflow_runs = [];
+  assert.equal(await f.execute(), 2);
+  f.history.total_count = 0;
+  assert.equal(await f.execute(), 1);
+  assert.match(f.output.at(-1), /No scheduled run/);
+  f.history = { total_count: 1, workflow_runs: [f.run] };
+  for (const change of [{ event: 'workflow_dispatch' }, { path: 'ci.yml' }, { head_branch: 'review' },
+    { repository: { full_name: 'other/project' } }, { head_sha: '--help' }]) {
+    f.history.workflow_runs = [{ ...f.run, ...change }];
+    assert.equal(await f.execute(), 2);
+    assert.equal(latest(f.root)[0].verdict, 'unknown');
+  }
+  f.history.workflow_runs = [f.run];
+  f.race = true;
+  assert.equal(await f.execute(), 2);
+});
+
+test('rechecking a week-old run cannot renew the weekly result', async t => {
+  const f = fixture(t);
+  const at = Date.now() - week + 60000;
+  f.run.created_at = new Date(at).toISOString();
+  assert.equal(await f.execute(), 0);
+  assert.equal(latest(f.root, at + week)[0].verdict, 'stale');
+  f.run.created_at = new Date(at - 120000).toISOString();
+  assert.equal(await f.execute(), 2);
+  assert.equal(latest(f.root)[0].verdict, 'stale');
+});
