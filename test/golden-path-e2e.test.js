@@ -351,6 +351,14 @@ test('packed golden path follows printed talk do ready and autoland handoffs', a
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const example = readme.split(/\r?\n/).find(line => line.startsWith('atris card "Saturday market"'));
     assert.ok(example, 'missing bakery example in the README');
+    const help = runInstalled(['help'], { cwd: bakery });
+    assertGoldenPathStep(help, 'installed help in an empty folder');
+    assert.ok(help.stdout.includes('atris help card'), 'first task is discoverable from help');
+    const guide = runInstalled(['help', 'card'], { cwd: bakery });
+    assertGoldenPathStep(guide, 'installed card guide');
+    assert.ok(guide.stdout.split(/\r?\n/).some(line => line.trim() === example), 'the printed command matches the README');
+    assert.match(guide.stdout, /open market\.html in (a|your) browser/i);
+    assert.deepEqual(fs.readdirSync(bakery), [], 'help does not initialize a project');
     const args = parseShellWords(example);
     assert.deepEqual(args, ['atris', 'card', 'Saturday market', '--brand', 'Maple Bakery',
       '--sub', 'Fresh bread at 9 AM', '--html-only', '--out', 'market']);

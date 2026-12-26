@@ -563,7 +563,7 @@ function showHelpShort() {
   console.log('  atris mission                    see the current goal');
   console.log('  atris gm                         run your team like a sports front office');
   console.log('');
-  console.log('More: atris help --all   ·   one command: atris help <command>   ·   for scripts: atris help --json');
+  console.log('Try a local card: atris help card   ·   atris help --all   ·   atris help --json');
 }
 
 function helpCatalog() {

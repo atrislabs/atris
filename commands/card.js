@@ -74,6 +74,10 @@ function run(argv) {
     console.log(`\n  atris card, one line of text into an on-brand image\n
   atris card "Your headline" [--kind statement|quote|stat] [--theme <name>] [--size og|wide|square|story]
   flags: --sub --kicker --by --number --label --brand --version --out <file.png> or --html-only --out <file.html>\n
+  Make a local announcement in an empty folder. No sign-in or project setup needed.
+    atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
+  Open market.html in your browser to check the bakery name, event and time.
+
   examples:
     atris card "Design that builds itself" --kicker "Atris v3.23.0" --theme brand
     atris card "It just works." --kind quote --by "a founder" --size square

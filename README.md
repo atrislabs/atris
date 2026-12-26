@@ -4,9 +4,22 @@
 
 It adds an `atris/` folder to your repo that every coding agent reads before it works: a map of the code, a task list with proof, a daily log and the rules. Your next session, or a different agent, starts where the last one stopped.
 
+## Make a first card without an account
+
+You need [Node.js](https://nodejs.org/) 22.13 or newer and a browser. You can skip Git, project setup and coding tools for this task.
+
+Open a terminal in an empty folder. Run these commands one at a time to install Atris and make a local announcement.
+
+```bash
+npm install -g atris
+atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
+```
+
+Atris adds the `.html` extension. Open `market.html` in a browser. Check that the bakery name, event and time are visible on the 1200 × 630 card. You can edit the words in quotes and run the command again to replace the card. Nothing is published. For more card options, run `atris help card`.
+
 ## Start here
 
-**You need**
+**For coding projects, you need**
 
 - Node.js 22.13 or newer. Check with `node --version`.
 - A project folder in git.
@@ -15,6 +28,8 @@ It adds an `atris/` folder to your repo that every coding agent reads before it 
 You do not need an Atris account for any step in this section.
 
 **1. Install and set up**
+
+Skip the install command if you already made the card.
 
 ```bash
 npm install -g atris
@@ -63,17 +78,6 @@ That is the whole loop. Next, tell your agent something you really want, in plai
 **If something is off,** run `atris doctor`. It checks Node, git and your coding tools, then prints one fix. `atris doctor --live` proves that Claude Code or Codex really answers.
 
 **Prefer to hand over the setup?** Tell your coding agent: "Set up https://github.com/atrislabs/atris". It follows [FOR_AGENTS.md](FOR_AGENTS.md).
-
-## Make a first card without an account
-
-With Node.js 22.13 or newer, open an empty folder in your terminal. Install Atris if you haven't already, then make a local announcement for a bakery.
-
-```bash
-npm install -g atris
-atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
-```
-
-Atris adds the `.html` extension. Open `market.html` in a browser. Check that the bakery name, event and time are visible on the 1200 × 630 card. You can edit the words in quotes and run the command again to replace the card. Nothing is published.
 
 ## What needs an account
 
