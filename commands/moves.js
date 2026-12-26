@@ -7,6 +7,8 @@
 const readline = require('readline');
 const {
   nextMoves,
+  acquireLoopSelection,
+  claimRoadmapItem,
   recordDecision,
   seedInboxFromMove,
 } = require('../lib/next-moves');
@@ -57,22 +59,54 @@ function resolveSelection(moves, value) {
   return out;
 }
 
-function applyDecision(root, selectedMoves, decision, stamp) {
-  const { claimRoadmapItem } = require('../lib/next-moves');
-  const acted = [];
-  for (const move of selectedMoves) {
-    recordDecision(root, move, decision, stamp);
-    if (decision === 'approve') {
-      // Seed then claim, mirroring the loop. For a roadmap-sourced move, mark it
-      // claimed in ROADMAP so the loop and the moves list agree it is handled.
-      const seeded = seedInboxFromMove(root, move);
-      if (move.source === 'roadmap') claimRoadmapItem(root, move.title);
-      acted.push({ move, seeded });
-    } else {
-      acted.push({ move });
-    }
+function saveChoices(root, moves, limit, approve, kill) {
+  const approved = resolveSelection(moves, approve);
+  const killed = resolveSelection(moves, kill);
+  if (!approved.length && !killed.length) {
+    console.log('no matching move for that id or number.');
+    return 0;
   }
-  return acted;
+  if (approved.some(a => killed.some(k => k.id === a.id))) {
+    console.log('choose either approve or kill for each move. nothing changed.');
+    return 1;
+  }
+
+  // Never hold the loop lock while a person is thinking. Resolve positions
+  // against the displayed list, then check those exact choices under the lock.
+  const lock = acquireLoopSelection(root);
+  if (!lock.ok) {
+    console.log('another worker is choosing a move. retry atris moves.');
+    return 1;
+  }
+  try {
+    const fresh = currentMoves(root, limit);
+    const selected = [...approved, ...killed];
+    if (!selected.every(move => fresh.some(row => row.id === move.id &&
+        row.source === move.source && row.title === move.title))) {
+      console.log('the selected work changed. run atris moves again. nothing was saved.');
+      return 1;
+    }
+
+    const stamp = new Date().toISOString();
+    for (const move of approved) {
+      // Seeding is idempotent. A failed write must not suppress the retry.
+      const seeded = seedInboxFromMove(root, move);
+      if (move.source === 'roadmap' && !claimRoadmapItem(root, move.title)) {
+        console.log('the inbox has the move, but the roadmap claim failed. check ROADMAP.md and retry.');
+        return 1;
+      }
+      recordDecision(root, move, 'approve', stamp);
+      const note = seeded.alreadyPresent ? 'already in the inbox' : 'seeded into the loop';
+      console.log(`approved: ${move.title}  ->  ${note}`);
+    }
+    for (const move of killed) {
+      recordDecision(root, move, 'kill', stamp);
+      console.log(`killed: ${move.title}  ->  will not suggest again`);
+    }
+    return 0;
+  } finally {
+    lock.release();
+  }
 }
 
 function readArgValue(args, name) {
@@ -100,25 +134,12 @@ async function movesCommand(args = [], root = process.cwd()) {
 
   const limitArg = readArgValue(args, '--limit');
   const limit = limitArg && !Number.isNaN(parseInt(limitArg, 10)) ? Math.max(1, parseInt(limitArg, 10)) : 3;
-  const stamp = new Date().toISOString();
-
+  const moves = currentMoves(root, limit);
   const approveVal = readArgValue(args, '--approve');
   const killVal = readArgValue(args, '--kill');
-
   if (approveVal !== null || killVal !== null) {
-    const moves = currentMoves(root, limit);
-    const killed = applyDecision(root, resolveSelection(moves, killVal), 'kill', stamp);
-    const approved = applyDecision(root, resolveSelection(moves, approveVal), 'approve', stamp);
-    for (const a of approved) {
-      const note = a.seeded && a.seeded.alreadyPresent ? 'already in the inbox' : 'seeded into the loop';
-      console.log(`approved: ${a.move.title}  ->  ${note}`);
-    }
-    for (const k of killed) console.log(`killed: ${k.move.title}  ->  will not suggest again`);
-    if (!approved.length && !killed.length) console.log('no matching move for that id or number.');
-    return 0;
+    return saveChoices(root, moves, limit, approveVal, killVal);
   }
-
-  const moves = currentMoves(root, limit);
 
   if (args.includes('--json')) {
     console.log(JSON.stringify({ moves }, null, 2));
@@ -136,14 +157,12 @@ async function movesCommand(args = [], root = process.cwd()) {
   });
   if (!answer) return 0;
 
-  const killTokens = (answer.match(/k\s*\d+/gi) || []).map((t) => t.replace(/k/i, '').trim());
-  const approveTokens = answer.replace(/k\s*\d+/gi, '').trim();
-
-  const killed = applyDecision(root, resolveSelection(moves, killTokens.join(' ')), 'kill', stamp);
-  const approved = applyDecision(root, resolveSelection(moves, approveTokens), 'approve', stamp);
-  for (const a of approved) console.log(`approved: ${a.move.title}  ->  seeded into the loop`);
-  for (const k of killed) console.log(`killed: ${k.move.title}`);
-  return 0;
+  const kill = [], approve = [];
+  for (const token of answer.replace(/\bk\s+(?=\d)/gi, 'k').split(/[\s,]+/)) {
+    if (/^k\d+$/i.test(token)) kill.push(token.slice(1));
+    else approve.push(token);
+  }
+  return saveChoices(root, moves, limit, approve.join(' '), kill.join(' '));
 }
 
 module.exports = { movesCommand, renderMoves, currentMoves, resolveSelection };

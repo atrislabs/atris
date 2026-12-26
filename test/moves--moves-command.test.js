@@ -97,3 +97,97 @@ test('movesCommand reports unmatched selections without recording a decision', a
     assert.deepStrictEqual(fs.readdirSync(root), ['ROADMAP.md']);
   });
 });
+
+async function answerPrompt(t, movesCommand, root, respond) {
+  const original = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
+  Object.defineProperty(process.stdin, 'isTTY', { configurable: true, value: true });
+  const mock = t.mock.method(require('node:readline'), 'createInterface', () => ({
+    question(_message, done) { done(respond()); }, close() {},
+  }));
+  try { return await movesCommand([], root); }
+  finally {
+    mock.mock.restore();
+    if (original) Object.defineProperty(process.stdin, 'isTTY', original);
+    else delete process.stdin.isTTY;
+  }
+}
+
+test('a business switch while deciding cancels the whole prompt without writing either decision', async t => {
+  await withWorkspace(async ({ root, output, movesCommand }) => {
+    writeRoadmap(root);
+    fs.mkdirSync(path.join(root, '.atris'));
+    const bind = business_id => fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id }));
+    bind('bakery');
+    const code = await answerPrompt(t, movesCommand, root, () => {
+      bind('cafe');
+      return '1 k2';
+    });
+    assert.equal(code, 1);
+    assert.match(output.at(-1), /changed.*atris moves/i);
+    assert.equal(fs.existsSync(path.join(root, 'atris/logs')), false);
+    assert.equal(fs.existsSync(path.join(root, '.atris/state/moves.decisions.jsonl')), false);
+    assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[ \] Fix search/);
+  });
+});
+
+test('a reordered prompt still selects the displayed move while it remains available', async t => {
+  await withWorkspace(async ({ root, movesCommand }) => {
+    writeRoadmap(root);
+    const file = path.join(root, 'ROADMAP.md');
+    const code = await answerPrompt(t, movesCommand, root, () => {
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('- [ ] Fix search', '- [ ] Count orders\n- [ ] Fix search'));
+      return '1';
+    });
+    assert.equal(code, 0);
+    assert.match(fs.readFileSync(file, 'utf8'), /\[ \] Count orders\n- \[~\] Fix search/);
+  });
+});
+
+test('conflicting choices or a busy selector cannot record a move', async () => {
+  await withWorkspace(async ({ root, movesCommand }) => {
+    writeRoadmap(root);
+    const moves = require('../lib/next-moves');
+    const id = moves.nextMoves(root)[0].id;
+    assert.equal(await movesCommand(['--approve', id, '--kill', '1'], root), 1);
+    const lock = moves.acquireLoopSelection(root);
+    assert.ok(lock.ok);
+    try { assert.equal(await movesCommand(['--approve', '1'], root), 1); }
+    finally { lock.release(); }
+    assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+    assert.deepEqual(moves.readDecisions(root).killedIds, []);
+    assert.equal(fs.existsSync(moves.todayLogFile(root).file), false);
+    assert.equal(await movesCommand(['--approve', '1'], root), 0);
+  });
+});
+
+test('a failed inbox write leaves the move available for retry', async () => {
+  await withWorkspace(async ({ root, movesCommand }) => {
+    writeRoadmap(root);
+    const moves = require('../lib/next-moves');
+    const file = moves.todayLogFile(root).file;
+    fs.mkdirSync(file, { recursive: true });
+    await assert.rejects(movesCommand(['--approve', '1'], root), /journal file/);
+    assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+    assert.equal(moves.nextMoves(root)[0].title, 'Fix search');
+    fs.rmdirSync(file);
+    assert.equal(await movesCommand(['--approve', '1'], root), 0);
+    assert.equal(moves.todayInboxItems(root)[0].title, 'Fix search');
+  });
+});
+
+test('a delayed roadmap claim reports the inbox entry and a retry does not seed it twice', async () => {
+  await withWorkspace(async ({ root, output, movesCommand }) => {
+    writeRoadmap(root);
+    const moves = require('../lib/next-moves');
+    const id = moves.nextMoves(root)[0].id;
+    const lock = require('../lib/file-lock').acquireFileLock(path.join(root, 'ROADMAP.md.lock'));
+    assert.ok(lock.ok);
+    try { assert.equal(await movesCommand(['--approve', id], root), 1); }
+    finally { lock.release(); }
+    assert.match(output.at(-1), /inbox.*claim failed/);
+    assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+    assert.equal(await movesCommand(['--approve', id], root), 0);
+    assert.deepEqual(moves.todayInboxItems(root).map(row => row.title), ['Fix search']);
+    assert.deepEqual(moves.readDecisions(root).approvedIds, [id]);
+  });
+});
