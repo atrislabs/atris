@@ -236,3 +236,34 @@ test('resuming a reviewed lap needs its original receipt and cannot skip a later
   assert.equal('receipt' in gate(), false);
   await resume('done');
 });
+
+test('review cards, task evidence and missions agree on incomplete one-lap work', () => withTempRoot(root => {
+  const { checkIsolatedReview, extractReceiptEvidence } = require('../lib/receipt-evidence');
+  const { receiptProblem } = require('../lib/receipt-block');
+  const file = 'atris/runs/dispatch-2026-12-25.json';
+  function inspect(edit) {
+    const receipt = JSON.parse(JSON.stringify(validReceipt('count')));
+    edit(receipt, receipt.ready[0]);
+    fs.writeFileSync(file, JSON.stringify(receipt));
+    let accepted = true;
+    try { checkIsolatedReview({ id: 'count' }, root, file, 'CLI-TEST', 'node --test'); }
+    catch { accepted = false; }
+    const evidence = extractReceiptEvidence(file, root).receipts[0];
+    return [accepted, evidence.verifier_passed, receiptProblem(receipt)];
+  }
+  assert.deepEqual(inspect(() => {}), [true, true, null]);
+  for (const edit of [
+    (r, row) => { row.verifier_result.status = 1; },
+    (r, row) => { row.verifier_result.referee = { passed: false }; },
+    (r, row) => { row.review_recorded = false; },
+    (r, row) => { row.verifier_result.command = 'other'; },
+    (r, row) => { delete row.verifier_result.status; },
+    r => { r.tasks = ['OTHER']; },
+    r => { r.tasks.push('OTHER'); },
+    r => { r.tasks.push('CLI-TEST'); },
+    r => { r.paused = [{ task: 'CLI-TEST', stage: 'validation_rejected' }]; },
+    r => { delete r.ready; },
+    r => { delete r.ready; delete r.tasks; },
+    r => { r.result.kind = 'dispatch_landed'; },
+  ]) assert.deepEqual(inspect(edit), [false, false, 'failed'], String(edit));
+}));
