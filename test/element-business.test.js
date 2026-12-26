@@ -338,3 +338,60 @@ test('a link change while waiting for the proposal lock leaves the inbox empty',
   assert.equal(result.status, 409);
   assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
 });
+
+function relink(x, business_id) {
+  fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id }));
+}
+
+test('switching businesses after drafting refuses approval without consuming the decision', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  relink(x, 'other');
+  const approve = () => x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.notEqual((await approve()).code, 0);
+  assert.equal(x.spawned.length, 0);
+  assert.equal(feed.readCard(x.root, proposal.id, { env: x.env }).needs_decision, true);
+  relink(x, 'biz1');
+  assert.equal((await approve()).outcome.started, true);
+  assert.equal(x.spawned.length, 1);
+});
+
+test('switching businesses after approval stops the queued model and restores the decision', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  relink(x, 'other');
+  let calls = 0;
+  await feed.runEntry(x.root, answer.outcome.run_id, { ...x.deps,
+    spawnSync: () => { calls++; return { status: 1 }; }, memberStillWorking: () => false });
+  assert.equal(calls, 0);
+  const card = feed.readCard(x.root, proposal.id, { env: x.env });
+  assert.equal(card.needs_decision, true);
+  assert.match(card.last_failure.reason, /business/);
+});
+
+test('switching businesses prevents a helper claiming a previous team’s approved draft', async t => {
+  const x = setup(t);
+  await x.run(['connect', '--as', 'codex'], x.agentEnv);
+  const { proposal } = await x.run(['business', '--propose', 'codex']);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.equal(answer.outcome.reason, 'waits_for_outside_helper');
+  const claim = () => x.run(['claim', proposal.id, '--as', 'codex'], x.agentEnv);
+  relink(x, 'other');
+  assert.notEqual((await claim()).code, 0);
+  relink(x, 'biz1');
+  assert.equal((await claim()).code, 0);
+});
+
+test('a queued draft that left the workspace cannot launch or change the moved task', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  const run = feed.readRuns(x.root).find(r => r.id === outcome.run_id);
+  x.db.prepare('UPDATE tasks SET workspace_root = ? WHERE id = ?').run(x.dir, run.task_id);
+  const read = () => require('../lib/task-db').getTask(x.db, run.task_id);
+  const before = read();
+  await feed.runEntry(x.root, run.id, { ...x.deps, spawnSync: () => assert.fail('wrong project') });
+  assert.deepEqual(read(), before);
+  assert.equal(feed.readRuns(x.root).find(r => r.id === run.id).status, 'failed');
+});
