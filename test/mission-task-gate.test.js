@@ -218,6 +218,9 @@ test('the gate counts archived as not accepted, and skips an archived task only 
   assert.equal(swept('C', [{ event_type: 'reviewed', payload: { reward: 3 } }]).ok, true, 'accepted then swept still counts');
   assert.equal(swept('D', [{ event_type: 'completed', payload: {} }]).ok, false, 'done but never accepted, then swept, does not');
   assert.equal(swept('C', [{ event_type: 'reviewed', payload: { reward: 0 } }]).ok, false, 'a review that rejected does not count');
+  assert.equal(swept('C', [
+    { event_type: 'completed' }, { event_type: 'reviewed', payload: { reward: 3 } },
+  ]).ok, false, 'a positive review before completion cannot accept a later hand-in');
   const beside = missionLinkedTaskGate({ task_ids: ['AAAAAAAAAAAA', 'BBBBBBBBBBBB'] }, '/w', { taskDb: fakeDb(['A', 'B']) });
   assert.equal(beside.ok, true);
 });
@@ -254,4 +257,38 @@ test('the short id in the refusal is one atris task accept takes', { skip: !hasN
   } finally {
     cleanup(dir);
   }
+});
+
+test('a reopened task cannot reuse an older acceptance or receipt after cleanup', { skip: !hasNodeSqlite() }, t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const create = () => tasks.addTask(db, { workspaceRoot: root, title: 'Count orders', status: 'claimed', claimedBy: 'scout' }).id;
+  const accept = (id, proof) => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof }).updated);
+  const reopen = id => assert.ok(tasks.reopenTask(db, { id, actor: 'owner', reason: 'new count' }).reopened);
+  const sweep = id => assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'tidy' }).archived);
+  const gate = id => missionLinkedTaskGate({ current_task_id: id }, root, { taskDb: { ...tasks, open: () => db } });
+  const revised = create();
+  accept(revised, 'Original receipt');
+  assert.ok(tasks.reviseTask(db, { id: revised, actor: 'owner', note: 'Correct the count', allowDone: true }).revised);
+  accept(revised);
+  assert.equal(gate(revised).ok, false, 'the original receipt cannot cover a requested correction');
+  const id = create();
+  accept(id, 'Checked Monday');
+  assert.equal(gate(id).ok, true);
+  // A wall-clock correction must not reorder events across the reset.
+  db.prepare('UPDATE task_events SET created_at = created_at + 60000 WHERE task_id = ?').run(id);
+  reopen(id);
+  accept(id);
+  assert.equal(gate(id).ok, false, 'a new acceptance needs a new receipt');
+  sweep(id);
+  assert.equal(gate(id).ok, false, 'cleanup must not revive Monday’s receipt');
+  reopen(id);
+  assert.ok(tasks.doneTask(db, { id, actor: 'scout', proof: 'Checked Tuesday' }).updated);
+  sweep(id);
+  assert.equal(gate(id).ok, false, 'a fresh receipt does not restore the first approval');
+  reopen(id);
+  accept(id, 'Checked Wednesday');
+  sweep(id);
+  assert.equal(gate(id).ok, true);
 });

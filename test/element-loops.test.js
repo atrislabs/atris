@@ -274,16 +274,20 @@ test('Element explains why a mission with only abandoned tasks cannot land', t =
   const { db, add, write, cli } = fixture(t);
   const old = add('Monday count', 'scout');
   const today = add('Tuesday count', 'scout');
-  const swept = add('Accepted before cleanup', 'scout', {}, 'done');
+  const swept = add('Accepted before cleanup', 'scout');
+  assert.ok(tasks.acceptTask(db, { id: swept, actor: 'owner', reward: 3, proof: 'Checked orders' }).updated);
   tasks.archiveTask(db, { id: old, actor: 'owner', reason: 'replaced' });
   tasks.archiveTask(db, { id: swept, actor: 'owner', reason: 'cleanup', fromDone: true });
-  const refs = [[old], [old, today], [swept], [old, 'unknown']];
+  const unreviewed = add('Marked done only', 'scout', {}, 'done');
+  tasks.archiveTask(db, { id: unreviewed, actor: 'owner', reason: 'cleanup', fromDone: true });
+  const refs = [[old], [old, today], [swept], [old, 'unknown'], [unreviewed]];
   write('missions.jsonl', refs.map((task_ids, i) => JSON.stringify({
     id: 'day' + i, status: 'ready', objective: 'Count orders', task_ids, current_task_id: task_ids[0],
   })).join('\n'));
   const rows = JSON.parse(cli('--json')).missions;
   assert.match(rows[0].blocker, /archived.*accepted/);
-  assert.deepEqual(rows.slice(1).map(row => row.blocker), [null, null, null]);
+  assert.deepEqual(rows.slice(1, 4).map(row => row.blocker), [null, null, null]);
+  assert.match(rows[4].blocker, /archived.*accepted/);
 });
 
 test('a repeated review title is flagged without merging work, counting runs or reviving old tasks', t => {
@@ -344,4 +348,31 @@ test('loop cards keep task links without exposing keys in repeated titles, resul
   assert.equal(view.missions[0].title, 'Restock');
   assert.ok(view.members.every(member => member.title));
   assert.ok(view.missions.every(mission => mission.blocker));
+});
+
+test('a cleanup preserves accepted work and exposes reopened tasks missing fresh proof', t => {
+  const { db, add, write, cli } = fixture(t);
+  const first = add('Monday orders', 'scout');
+  const next = add('Tuesday orders', 'scout');
+  add('Wednesday orders', 'scout');
+  const accept = (id, proof) => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof }).updated);
+  const sweep = id => assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  accept(first, 'Saw Monday receipts');
+  sweep(first);
+  accept(next, 'Early count');
+  assert.ok(tasks.reopenTask(db, { id: next, actor: 'owner', reason: 'more orders' }).reopened);
+  assert.ok(tasks.claimTask(db, { id: next, claimedBy: 'scout' }).claimed);
+  accept(next);
+  write('missions.jsonl', [first, next].map(id => JSON.stringify({
+    id, status: 'ready', objective: 'Count orders', current_task_id: id,
+  })).join('\n'));
+  for (const archived of [false, true]) {
+    if (archived) sweep(next);
+    const snapshot = JSON.parse(cli('--json'));
+    assert.equal(snapshot.missions[0].blocker, null);
+    assert.match(snapshot.missions[1].blocker, /receipt/);
+    assert.equal(snapshot.members[0].landed_task_id, first);
+    assert.equal(snapshot.members[0].landed, 'Monday orders');
+    assert.match(cli(), /Last change · Monday orders/);
+  }
 });
