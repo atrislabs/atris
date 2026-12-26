@@ -148,6 +148,27 @@ test('a watch stops when a team name starts referring to another business', asyn
   assert.ok(!x.calls.includes('/business/another/story'));
 });
 
+test('identical text for a different task, goal or kind cannot reuse the brief approval', async t => {
+  const x = setup(t);
+  const move = x.story.moves[0];
+  Object.assign(move, { kind: 'unblock', task_id: 't1', goal_id: 'g1' });
+  const args = ['business', '--propose', 'scout'];
+  const original = (await x.run(args)).proposal;
+  assert.ok(original.stamp);
+  for (const [field, value] of Object.entries({ task_id: 't2', goal_id: 'g2', kind: 'measure' })) {
+    const saved = move[field];
+    move[field] = value;
+    const { proposal } = await x.run(args);
+    assert.equal(proposal.id, original.id);
+    assert.equal(proposal.created, false);
+    assert.equal(proposal.changed, true, field);
+    assert.equal(proposal.stamp, null);
+    move[field] = saved;
+  }
+  assert.equal((await x.run(args)).proposal.stamp, original.stamp);
+  assert.equal(x.spawned.length, 0);
+});
+
 test('a new day does not duplicate unfinished work and a changed priority stays separate', async t => {
   const x = setup(t);
   const args = ['business', '--propose', 'scout'];

@@ -90,6 +90,7 @@ test('inspect scopes reads to the linked team and requires a current brief for p
   fs.writeFileSync(path.join(ctx.root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
   const paths = [];
   let why = 'Check opening hours';
+  let task_id = 'listing-1';
   const deps = {
     token: 'local-test-token',
     apiRequestJson: async (path, options) => {
@@ -97,7 +98,7 @@ test('inspect scopes reads to the linked team and requires a current brief for p
       paths.push(path);
       return { ok: true, data: path === '/computers' ? {
         computers: [{ id: 'pine', name: 'Pine', kind: 'team', networks: [] }],
-      } : { purpose: 'List local businesses', day: '2026-12-25', moves: [{ title: 'Review listings', why }] } };
+      } : { purpose: 'List local businesses', day: '2026-12-25', moves: [{ title: 'Review listings', why, task_id }] } };
     },
   };
   const srv = await inspect.startInspector(ctx.root, { port: 0, env: ctx.env, deps });
@@ -117,6 +118,12 @@ test('inspect scopes reads to the linked team and requires a current brief for p
     body: JSON.stringify({ room_key, plan_key, member }),
   });
   assert.equal((await propose(brief.plan_key, 'unknown')).status, 400);
+  task_id = { stale: true };
+  assert.equal((await read(srv.url)).status, 409);
+  task_id = 'listing-2';
+  assert.equal((await propose(brief.plan_key)).status, 409);
+  assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
+  task_id = 'listing-1';
   why = 'Check addresses';
   assert.equal((await propose(brief.plan_key)).status, 409);
   assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
