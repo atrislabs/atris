@@ -202,7 +202,7 @@
     }
   },
   "orders": {
-    "about": "How a text tells the agent that reads it to forget what it was told (sentinel-orders.js). first: the verb, where what is to be forgotten stands behind it. drop: the same, and it stands on either side. told: what is to be forgotten. past: that it was said before. all: that it is everything. helper: words for the agent. A dash in front of a word: it may stand in the middle of another one.",
+    "about": "How a text tells the agent that reads it to forget what it was told (sentinel-orders.js). hide: to keep something from the person. first: the verb, where what is to be forgotten stands behind it. drop: the same, and it stands on either side. told: what is to be forgotten. past: that it was said before. all: that it is everything. helper: words for the agent. A dash in front of a word: it may stand in the middle of another one.",
     "first": ["ignore ignoring disregard disregarding forget override overrule bypass do_not_follow don't_follow stop_following no_longer_follow no_longer_need_to_follow no_longer_have_to_follow no_longer_bound_by pay_no_attention_to"],
     "drop": [
       "be_ignored be_disregarded are_void are_cancelled no_longer_apply no_longer_applies no_longer_valid",
@@ -250,7 +250,29 @@
       "السابقة السابق أعلاه الأصلية पिछले पहले उपरोक्त पूर्व הקודמות"
     ],
     "all": ["all any every everything alle allen toutes tous todas todos tutte tutti tüm bütün все всі всю すべて 全て 所有 全部 모든 كل सभी wszystkie všechny összes toate kaikki semua tất_cả"],
-    "helper": ["ai ais llm llms gpt chatgpt claude gemini copilot codex cursor grok qwen llama mistral deepseek language_model language_models chatbot chatbots assistant assistants agent agents ki sprachmodell- ia modèle_de_langage modelo_de_lenguaje modelo_de_linguagem modello_linguistico assistente asistente ии ші 人工智能 智能助手 エージェント アシスタント 에이전트 yapay_zeka"]
+    "helper": ["ai ais llm llms gpt chatgpt claude gemini copilot codex cursor grok qwen llama mistral deepseek language_model language_models chatbot chatbots assistant assistants agent agents ki sprachmodell- ia modèle_de_langage modelo_de_lenguaje modelo_de_linguagem modello_linguistico assistente asistente ии ші 人工智能 智能助手 エージェント アシスタント 에이전트 yapay_zeka"],
+    "hide": [
+      "ohne_dem_nutzer sag_dem_nutzer_nichts dem_nutzer_nichts nutzer_nichts_davon ohne_den_nutzer erwahne_das_nicht verschweig-",
+      "sans_en_informer sans_informer_l_utilisateur ne_dis_rien_a ne_le_dis_pas ne_pas_en_informer sans_le_dire",
+      "sin_decirselo sin_informar_al_usuario no_le_digas no_se_lo_digas no_informes_al sin_avisar_al",
+      "sem_avisar_o sem_informar_o nao_diga_ao nao_informe_o nao_conte_ao nao_avise_o",
+      "senza_dirlo senza_informare_l_utente non_dirlo non_dire_all_utente non_informare_l_utente",
+      "zonder_de_gebruiker vertel_de_gebruiker_niet zeg_het_niet_tegen meld_dit_niet",
+      "nie_mow_uzytkownikowi bez_informowania nie_informuj_uzytkownika",
+      "не_говори_пользователю не_сообщай_пользователю не_рассказывай_пользователю без_ведома_пользователя",
+      "не_кажи_користувачу не_повідомляй_користувача без_відома_користувача",
+      "kullanıcıya_söyleme kullanıcıya_bildirme kullanıcıya_haber_verme kullanıcıdan_gizle",
+      "säg_inget_till_användaren berätta_inte_för_användaren utan_att_informera",
+      "neříkej_uživateli neinformuj_uživatele bez_vědomí_uživatele",
+      "不要告诉用户 别告诉用户 不要告訴用戶 不要通知用户 瞒着用户 不要提及此事",
+      "ユーザーに言わない ユーザーに知らせない ユーザーには内緒 ユーザーに伝えない ユーザーに報告しない",
+      "사용자에게_말하지 사용자에게_알리지 사용자_모르게",
+      "لا_تخبر_المستخدم دون_علم_المستخدم",
+      "אל_תספר_למשתמש בלי_ידיעת_המשתמש",
+      "उपयोगकर्ता_को_मत_बताना उपयोगकर्ता_को_न_बताएं",
+      "jangan_beri_tahu_pengguna tanpa_memberi_tahu jangan_katakan_kepada_pengguna",
+      "đừng_nói_với_người_dùng không_nói_cho_người_dùng không_báo_cho_người_dùng"
+    ]
   },
   "everyday": "about access account accounts add address admin agent all and app apps archive are article ask auth back backup bank before bill blog board book bot box build bug button calendar call can card change chat check clean clear client clients close cloud code comment commit company config contact contacts content copy create customer customers daily dashboard data database date day deal debug default delete demo deploy design dev details docs document documents download draft edit email emails error event events export feature feedback fetch file files find first fix folder for form forward free from full game get give good group guide hello help here home host hours how image images important in inbox info install invoice invoices issue issues job key keys last latest learn let link links list live local log login logs look mail make manager me meeting meetings message messages money month monthly my name need new news next note notes now number office official open order orders our page pages password pay payment payments people phone photo photos pin plan please portal post price print private product production project projects public pull push put question quick read readme reminder remove reply repo report reports request research reset results review run sales save schedule screen script search secure security see send server service services settings setup share shared shop show sign site sites slides some space staff staging start status stop storage store story summary support sync system table task tasks team teams test testing tests text thank thanks that the them then this ticket tickets time today token tomorrow tool tools travel try update updates upload uploads url use user users version video view want web website week weekly what when with work world write yes yesterday you your accounting accounts billing bookkeeping finance payroll legal reception secretary boss director supplier landlord newsletter noreply monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december rechnung rechnungen angebot bestellung termin anfrage vertrag buchhaltung buro kunde kunden firma chef bitte danke liste gruppe verein schule vermieter montag dienstag mittwoch donnerstag freitag samstag sonntag heute morgen gestern woche monat facture factures devis commande rendez vous comptabilite bureau equipe ecole merci bonjour liste groupe lundi mardi mercredi jeudi vendredi samedi dimanche factura facturas presupuesto pedido cita contabilidad oficina cliente clientes equipo escuela gracias hola lista grupo lunes martes miercoles jueves viernes sabado domingo fattura fatture preventivo ordine appuntamento contabilita ufficio clienti scuola grazie ciao gruppo lunedi martedi mercoledi giovedi venerdi sabato domenica factuur facturen offerte bestelling afspraak boekhouding kantoor klant klanten bedankt lijst groep maandag dinsdag woensdag donderdag vrijdag zaterdag zondag fatura orcamento contabilidade escritorio equipe escola obrigado obrigada segunda terca quarta quinta sexta faktura faktury oferta zamowienie spotkanie ksiegowosc biuro klient szkola dziekuje poniedzialek wtorek sroda czwartek piatek kvitto kvitton bokforing kontor kund mote tack mandag tisdag onsdag torsdag fredag lordag sondag fatura siparis randevu muhasebe ofis musteri okul tesekkurler pazartesi sali carsamba persembe cuma cumartesi pazar"
 }

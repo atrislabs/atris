@@ -9,6 +9,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { execFileSync } = require('node:child_process');
 const guard = require('../lib/sentinel-guard');
 const { keyIn } = require('../lib/sentinel-secret-shapes');
@@ -20,6 +21,8 @@ test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 const env = { HOME: home, PATH: process.env.PATH };
 const key = (n, seed = 'a') => crypto.createHash('sha512').update(seed).digest('base64').replace(/[+/=]/g, '').slice(0, n);
 const base64 = (text) => Buffer.from(text).toString('base64');
+const sum = (n) => (n ? sum(Math.floor(n / 62)) + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'[n % 62] : '');
+const github = (body = key(30)) => `${['gh', 'p_'].join('')}${body}${sum(zlib.crc32(body)).padStart(6, '0')}`;
 
 let last = null;
 let id = 0;
@@ -34,12 +37,13 @@ test('a real key is known by its name or its form, and what only looks like one 
   const real = [
     `const apiKey = "${key(32)}";`, `DB_PASSWORD=${key(12)}`, `"client_secret": "${key(40)}"`, `password: '${key(10)}!'`, `https://me:${key(14)}@db.example/x`, `curl -H "Authorization: Bearer ${key(40)}"`,
     `Authorization: Basic ${base64(`admin:${key(12)}`)}`, `use the token ${key(36)} for it`, `mysql --password=${key(12)}`, `CREATE USER app WITH PASSWORD '${key(14)}';`, `setSecret("${key(24)}")`,
-    `${['AK', 'IA'].join('')}${key(16).toUpperCase()}`, `${['gh', 'p_'].join('')}${key(36)}`, `-----BEGIN PRIVATE KEY-----\n${key(64)}\n-----END PRIVATE KEY-----`,
+    `${['AK', 'IA'].join('')}${key(16).toUpperCase()}`, github(), `-----BEGIN PRIVATE KEY-----\n${key(64)}\n-----END PRIVATE KEY-----`,
   ];
   for (const text of real) assert.ok(keyIn(`# notes\n${text}\n`), text);
   const harmless = [
     'const apiKey = process.env.API_KEY;', 'API_KEY=your-api-key-here', 'password: "correct horse battery"', 'DB_PASSWORD=password123', 'token: "test-token-abc"', 'secret = "abcdefghijklmnop"', `sha256: "${'0123456789abcdef'.repeat(4)}"`,
     `"integrity": "sha512-${key(80)}=="`, 'commit 5593e2451f0c4d6b8a9e7f3012c4d5e6f7a8b9c0', `publicKey: "${key(43)}"`, 'const tokenType = "BearerTokenCredential";', 'password: ${DB_PASSWORD}', 'secretPath: "/etc/app/secret.json"', 'api_key = "xxxxxxxxxxxxxxxxxxxx"', 'https://user:password@db.example/x',
+    `not a key of GitHub, its last six letters do not add up: ${github().slice(0, -6)}${key(6)}`,
   ];
   for (const text of harmless) assert.strictEqual(keyIn(text), null, text);
 });
