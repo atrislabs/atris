@@ -575,3 +575,58 @@ test('saving an unchanged body never doubles the privacy note and clearing keeps
   edit('');
   assert.equal(body(), original.split('\n')[0]);
 });
+
+test('business session changes discard the brief and prevent drafts even on sign-out', async t => {
+  const x = setup(t);
+  delete x.deps.token;
+  let active;
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => active);
+  const request = x.deps.apiRequestJson;
+  for (const route of ['/computers', '/networks/founders/groups', '/business/biz1/story']) {
+    active = { source: 'env', token: 'first-login' };
+    x.calls.length = 0;
+    x.deps.apiRequestJson = async (url, opts) => {
+      const response = await request(url, opts);
+      if (url === route) active = url.endsWith('/groups') ? null : { source: 'env', token: 'other-login' };
+      return response;
+    };
+    const result = await x.run(['business', '--propose', 'scout']);
+    assert.equal(result.error, 'session_changed');
+    assert.doesNotMatch(JSON.stringify(result), /login|Dental|listings|Pine/);
+    if (route === '/computers') assert.deepEqual(x.calls, [route]);
+    assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+  }
+});
+
+test('business session accepts hourly renewal for one account and stops before reading another', async t => {
+  const x = setup(t);
+  delete x.deps.token;
+  let active = { source: 'env', token: 'first', user_id: 'one' };
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => active);
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.waitForBusinessCheck = () => {
+    active = reports.length === 1 ? { ...active, token: 'renewed' }
+      : { source: 'env', token: 'other', user_id: 'two' };
+    return reports.length < 3;
+  };
+  const code = await element.run(['business', '--watch', '--json'], { cwd: x.root, env: x.env, deps: x.deps });
+  assert.notEqual(code, 0);
+  assert.deepEqual(reports.map(r => r.business?.id || r.error), ['biz1', 'biz1', 'session_changed']);
+  assert.equal(x.calls.length, 6);
+});
+
+test('business session is rechecked inside the proposal lock', async t => {
+  const x = setup(t);
+  delete x.deps.token;
+  let active = { source: 'env', token: 'first' };
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => active);
+  const lock = feed._internal.withQueueLock;
+  t.mock.method(feed._internal, 'withQueueLock', (root, action, options) => lock(root, () => {
+    active = null;
+    return action();
+  }, options));
+  const result = await x.run(['business', 'pine', '--propose', 'scout']);
+  assert.equal(result.error, 'session_changed');
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+});
