@@ -1,0 +1,81 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { project } = require('./helpers/feed-project');
+const moves = require('../lib/next-moves');
+const { loopSnapshot, loopLines } = require('../lib/element-loops');
+
+function setup(t) {
+  const {root,env} = project(t);
+  const file = path.join(root,'ROADMAP.md');
+  const cli = (...args) => {
+    const result = spawnSync(process.execPath,[path.resolve(__dirname,'../bin/atris.js'),...args,'--json'],
+      {cwd:root,env,encoding:'utf8',timeout:15000});
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  return {root,file,cli,view:()=>loopSnapshot(root,env),save:text=>fs.writeFileSync(file,text)};
+}
+
+test('missing, unreadable and empty roadmaps never report a finished count', t => {
+  const {file,view,save,cli} = setup(t);
+  assert.equal(cli('element','loops').remaining,null);
+  assert.equal(view().roadmap_source,'missing');
+  fs.mkdirSync(file);
+  assert.equal(view().roadmap_source,'unreadable');
+  fs.rmdirSync(file);
+  save('# Notes\n- [x] Example');
+  assert.equal(view().roadmap_source,'unrecognized');
+  save('## Open loop items\n## Later\n- [ ] Not part of this queue');
+  assert.equal(view().roadmap_source,'empty');
+  assert.equal(view().remaining,null);
+  assert.equal(cli('loop','report').remaining,null);
+  save('## Open loop items\n- [x] Reviewed\n');
+  assert.equal(view().remaining,0);
+  assert.equal(view().roadmap_source,'ready');
+  assert.match(loopLines(view()).join(' '), /marked done · proof not checked here/);
+});
+
+test('an unrecognized checkbox cannot make the known rows look complete', t => {
+  const {view,save,cli} = setup(t);
+  save('## Open loop items\n- [x] Reviewed\n- [?] Awaiting review\n');
+  assert.equal(view().remaining,null);
+  assert.equal(view().roadmap_source,'incomplete');
+  assert.doesNotMatch(loopLines(view()).join(' '), /0 left of/);
+  assert.equal(cli('loop','report').roadmap_source,'incomplete');
+});
+
+test('the picker, claim, add and progress views ignore fenced examples and neighboring sections', t => {
+  const {root,file,view,save} = setup(t);
+  const source = ['# Project','~~~md','## Open loop items','- [ ] Example','~~~','## Open loop items',
+    '```markdown','- [ ] Real job','## Example','```','### Current','- [ ] Real job','- [~] Started',
+    '## Later','- [ ] Deferred'].join('\r\n');
+  save(source);
+  assert.equal(moves.pickRoadmapSeed(root).title,'Real job');
+  assert.equal(moves.claimRoadmapItem(root,'Example'),false);
+  assert.equal(moves.claimRoadmapItem(root,'Real job'),true);
+  assert.equal(fs.readFileSync(file,'utf8'),source.replace('Current\r\n- [ ]','Current\r\n- [~]'));
+  assert.equal(moves.addRoadmapItem(root,'Example').added,true);
+  assert.deepEqual(view().roadmap,{open:['Example'],claimed:['Real job','Started'],done:[]});
+  assert.equal(view().remaining,3);
+});
+
+test('duplicate queues and unclosed examples cannot absorb new work', t => {
+  const {root,file,view,save} = setup(t);
+  for (const source of [
+    '## Open loop items\n- [ ] Deploy\n## Open loop items\n- [ ] Check',
+    '~~~md\n## Open loop items\n- [ ] Deploy',
+  ]) {
+    save(source);
+    assert.equal(view().remaining,null);
+    assert.equal(moves.addRoadmapItem(root,'New work').added,false);
+    assert.equal(moves.claimRoadmapItem(root,'Deploy'),false);
+    assert.equal(fs.readFileSync(file,'utf8'),source);
+  }
+  save('# Project\n## Open loop items');
+  assert.equal(moves.addRoadmapItem(root,'New work').added,true);
+  assert.deepEqual(view().roadmap.open,['New work']);
+});

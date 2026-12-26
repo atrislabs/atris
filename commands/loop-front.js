@@ -274,17 +274,15 @@ function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
 // console so it is testable.
 function loopReport(root = process.cwd()) {
   const status = loopStatusJson(root);
-  let roadmap = { open: [], claimed: [], done: [] };
-  try {
-    roadmap = require('../lib/next-moves').roadmapItemsByState(root);
-  } catch { /* roadmap optional */ }
-  return { ok: true, action: 'loop_report', roadmap, next_moves: status.next_moves, pulse: status.pulse, local_runs: status.local_runs };
+  const progress = require('../lib/roadmap-queue').progress(root);
+  return { ok: true, action: 'loop_report', ...progress, next_moves: status.next_moves, pulse: status.pulse, local_runs: status.local_runs };
 }
 
 function renderLoopReport(rep) {
   const r = rep.roadmap;
   const lines = ['', 'loop report: what the self-improvement loop has done', ''];
-  lines.push(`  roadmap: ${r.done.length} done, ${r.claimed.length} in flight, ${r.open.length} queued`);
+  if (rep.roadmap_notice) lines.push('  ' + rep.roadmap_notice);
+  else lines.push(`  roadmap: ${r.done.length} done, ${r.claimed.length} in flight, ${r.open.length} queued`);
   if (r.done.length) {
     lines.push('');
     lines.push('  handled:');
