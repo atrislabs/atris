@@ -274,3 +274,59 @@ test('trail: the start note asks the teammate for one plain line at each step', 
   assert.match(objective, /As you work, write one plain line at each step/);
   assert.match(objective, new RegExp(`atris feed emit --as scout progress --card ${card.id.replace(/[:]/g, '[:]')}`));
 });
+
+for (const change of ['claimed', 'reassigned', 'revoked', 'restart', 'handoff', 'reapproved']) {
+  test('local work respects a changed approval or claim during ' + change, async t => {
+    const ctx = project(t);
+    const { card, entry } = approved(ctx);
+    const id = card.source.id;
+    const read = () => tasks.getTask(ctx.db, id);
+    const claim = () => tasks.claimTask(ctx.db, { id, claimedBy: 'writer' });
+    const repair = () => team.repair(ctx.root, { env: ctx.env, deps: {
+      ...ctx.deps, isAlive: () => false, memberStillWorking: () => false,
+    } });
+    if (change === 'claimed' || change === 'restart') claim();
+    if (change === 'reassigned') tasks.updateTaskMetadata(ctx.db, id, m => ({ ...m, assigned_to: 'writer' }));
+    if (change === 'revoked') tasks.updateTaskMetadata(ctx.db, id, m => {
+      delete m.feed.decisions[card.id];
+      return m;
+    });
+    if (change === 'reapproved') {
+      repair();
+      feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+      const current = feed.readRuns(ctx.root).find(r => r.id !== entry.id && r.card_id === card.id);
+      assert.ok(current);
+      // Simulate an older queue restored after the owner approved the card again.
+      fs.writeFileSync(feed._internal.runsFile(ctx.root), JSON.stringify({ version: 1, entries: [entry] }));
+    }
+    let expected = read();
+    let launches = 0;
+    if (change === 'restart') repair();
+    else await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => false,
+      spawnSync: () => {
+        launches++;
+        if (change === 'handoff') { claim(); expected = read(); }
+        return { status: 1 };
+      },
+    });
+    assert.equal(launches, Number(change === 'handoff'));
+    assert.deepEqual(read(), expected);
+    assert.equal(feed.readRuns(ctx.root).find(run => run.id === entry.id).status, 'ended');
+  });
+}
+
+test('a matching legacy approval can run without a new approval ID', async t => {
+  const ctx = project(t);
+  const { card, entry } = approved(ctx);
+  tasks.updateTaskMetadata(ctx.db, card.source.id, m => {
+    delete m.feed.decisions[card.id].approval_id;
+    return m;
+  });
+  setRun(ctx, entry.id, { approval_id: undefined });
+  let starts = 0;
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => false,
+    spawnSync: () => { starts++; return { status: 1 }; },
+  });
+  assert.equal(starts, 1);
+  assert.equal(cardOf(ctx, card.id).needs_decision, true);
+});
