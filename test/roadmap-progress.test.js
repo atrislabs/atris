@@ -79,3 +79,22 @@ test('duplicate queues and unclosed examples cannot absorb new work', t => {
   assert.equal(moves.addRoadmapItem(root,'New work').added,true);
   assert.deepEqual(view().roadmap.open,['New work']);
 });
+
+test('comments never supply work and claiming edits only the visible checkbox', t => {
+  const { root, file, view, save } = setup(t);
+  const source = ['<!--', '## Open loop items', '- [ ] Hidden', '-->', '## Open loop items',
+    '~~~', '<!--', '~~~', '<!-- old plan', '- [ ] Real job', '~~~', '-->',
+    '- [ ] Real job <!-- private note -->', '- [~] Started'].join('\r\n');
+  save(source);
+  assert.deepEqual(view().roadmap, { open: ['Real job'], claimed: ['Started'], done: [] });
+  assert.equal(moves.claimRoadmapItem(root, 'Real job'), true);
+  assert.equal(fs.readFileSync(file, 'utf8'), source.replace('[ ] Real job <!--', '[~] Real job <!--'));
+  const literal = 'Document the `<!--` marker';
+  assert.equal(moves.addRoadmapItem(root, literal).added, true);
+  assert.equal(moves.addRoadmapItem(root, 'Oops <!--').added, false);
+  assert.deepEqual(view().roadmap.open, [literal]);
+  save('## Open loop items\n- [x] Verified\n<!--\n- [ ] Hidden');
+  assert.equal(view().remaining, null);
+  assert.equal(moves.claimRoadmapItem(root, 'Hidden'), false);
+  assert.equal(moves.addRoadmapItem(root, 'Another task').added, false);
+});

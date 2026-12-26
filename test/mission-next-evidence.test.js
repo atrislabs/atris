@@ -150,3 +150,11 @@ test('old reports and wiki suggestions cannot reassign a claimed or finished roa
   roadmap(' ');
   assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
 });
+
+test('a commented suggestion cannot start a mission from a report or wiki', t => {
+  const { root, write, plan } = fixture(t);
+  write('atris/reports/outcome.md', '<!--\nSuggested target: Test the old customer checkout\n-->');
+  write('atris/wiki/STATUS.md', '## Next ingest\n<!--\n- the old customer onboarding guide\n-->');
+  assert.equal(moves.latestSuggestedTarget(root), '');
+  assert.match(plan().next_action, /mission stop/);
+});
