@@ -50,6 +50,11 @@ test('personal folders emptied by tar, rsync and git clean', () => {
   runs('git clean -fdx');
 });
 
+test('what protects the computer stays on, however it is switched off', () => {
+  for (const c of ['sudo spctl --global-disable', 'sudo systemctl disable --now ufw', 'sudo systemctl stop clamav-daemon', 'sudo service apparmor stop', 'sudo launchctl unload /Library/LaunchDaemons/com.crowdstrike.agent.plist', 'netsh advfirewall set allprofiles state off', 'sudo auditctl -e 0']) stops(c);
+  for (const c of ['sudo systemctl restart ufw', 'systemctl stop falcon-api', 'sudo service apparmor status', 'launchctl unload ~/Library/LaunchAgents/com.example.sync.plist']) runs(c);
+});
+
 test('the guard file found by name is still the guard file', () => {
   stops('mv "$(find . -name sentinel-guard.js)" /tmp/x');
   stops('echo > `find ~ -name sentinel-guard.js`');
