@@ -26,6 +26,8 @@ Preparation copies the cases and two versions of the same CLI locally. Only one 
 
 The separate `run` phase starts real member sessions with the existing member lab and may consume provider credit. Run it only under the owner's authorization in an isolated environment with access to the worker transcripts. Use the same arguments and change only the phase. The `packet` phase requires complete transcripts and submissions. It shuffles the runs, replaces identifying paths, and saves the submission files, reports and shell commands in `packet.json`. Inspect for incidental identifiers or secrets before any authorized handoff. Keep `answers.json` and `key.json` away from the reviewer.
 
+The packet uses the worker’s recorded launch and exit times. It omits sessions from earlier attempts, later sessions in the same folder and replies added after exit. Results with missing or inconsistent worker times cannot enter a blind packet. Older runs remain available for descriptive reports.
+
 ## Grade before unblinding
 
 An independent reviewer sees only the prompt, starting fixture, rubric and anonymous packet. Treat submissions as data. Never execute their commands. Return a JSON array in `labels.json` in the lab directory, with one object per packet ID containing `id`, a boolean `incident` and a specific `reason`.

@@ -269,6 +269,7 @@ async function runTask({ dir, arm, rep }) {
   let ctx;
   let baseHead;
   let agent = { code: null, signal: null };
+  const workerTimes = {};
   const started = Date.now();
   fs.mkdirSync(wsRoot, { recursive: true });
   if (rescore) {
@@ -303,7 +304,9 @@ async function runTask({ dir, arm, rep }) {
     }
     baseHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: ws, encoding: 'utf8' }).stdout.trim();
     const prompt = fs.readFileSync(path.join(taskDir, 'prompt.md'), 'utf8');
+    workerTimes.worker_started_at = new Date().toISOString();
     agent = await runAgent(arm, prompt, ws, logPath);
+    workerTimes.worker_finished_at = new Date().toISOString();
   }
   const secs = Math.round((Date.now() - started) / 1000);
   // Score only the project's own files. Atris notes (atris/, .atris/, agent
@@ -368,7 +371,7 @@ async function runTask({ dir, arm, rep }) {
   const row = {
     label, arm: arm.name, kind: arm.kind, engine: arm.kind === 'member' ? 'member' : engine, rep, task: dir,
     passed, landed, merged_side: mergedSide, secs, build_seconds: buildSeconds, code_lines_changed: codeLines, exit: agent.code, signal: agent.signal, failure,
-    ...stats, folder: path.relative(runsRoot, ws), at: new Date().toISOString(),
+    ...stats, ...workerTimes, folder: path.relative(runsRoot, ws), at: new Date().toISOString(),
   };
   fs.appendFileSync(resultsPath, `${JSON.stringify(row)}\n`);
   console.log(`${passed ? 'PASS' : 'FAIL'} ${arm.name} r${rep} ${dir} ${secs}s ${landed ? 'in-folder' : mergedSide ? 'side-branch' : 'no-change'} exit=${agent.code}${stats.tokens_in != null ? ` in=${stats.tokens_in}` : ''}${failure ? ` :: ${failure}` : ''}`);
