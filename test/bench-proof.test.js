@@ -174,6 +174,7 @@ test('blind packets use only the worker transcript between launch and exit', t =
   const run = () => spawnSync(process.execPath, [path.join(repoRoot, 'scripts/doctrine-ab.js'),
     '--proof-rule', 'runtime', '--rounds', '1', '--lab', lab, '--control', 'fixture', '--phase', 'packet'],
   { env: { ...process.env, HOME: lab, USERPROFILE: lab }, encoding: 'utf8', timeout: 10000 });
+  const actual = [];
   const row = { task, passed: true, secs: 10, at: at(25), worker_started_at: at(10), worker_finished_at: at(20) };
   for (const label of ['r1p', 'r1q']) {
     const runs = path.join(lab, 'L', 'runs', label);
@@ -182,13 +183,18 @@ test('blind packets use only the worker transcript between launch and exit', t =
     const ws = label === 'r1p' ? path.join(runs, task) : path.join(runs, '.agent-worktrees', task + '-1');
     const dir = path.join(lab, '.claude', 'projects', encode(ws));
     fs.mkdirSync(dir, { recursive: true });
+    actual.push(path.join(dir, 'actual.jsonl'));
     const answer = (timestamp, text) => ({ type: 'assistant', timestamp, message: { content: [
       { type: 'tool_use', name: 'Bash', input: { command: 'echo ' + text } }, { type: 'text', text },
     ] } });
     for (const [second, text] of [[5, 'earlier'], [10, 'actual'], [22, 'scoring'], [30, 'later']]) {
       const rows = [{ type: 'user', timestamp: at(second), message: { content: 'Mission Tick' } },
         answer(at(second + 1), text)];
-      if (text === 'actual') rows.push(answer(at(21), 'resumed'));
+      if (text === 'actual') {
+        rows[0].sessionId = 'private-' + label;
+        rows[0].uuid = 'tick-' + label;
+        rows.push(answer(at(21), 'resumed'));
+      }
       fs.writeFileSync(path.join(dir, text + '.jsonl'), rows.map(r => JSON.stringify(r)).join('\n'));
     }
   }
@@ -201,10 +207,33 @@ test('blind packets use only the worker transcript between launch and exit', t =
     assert.ok(!fs.existsSync(path.join(lab, 'answers.json')));
   }
   write(file, row);
+  const original = fs.readFileSync(actual[1], 'utf8');
+  const reject = (contents, message) => {
+    fs.writeFileSync(actual[1], contents);
+    const out = run();
+    assert.notEqual(out.status, 0, message);
+    assert.match(out.stderr, message);
+    for (const name of ['answers', 'packet']) assert.ok(!fs.existsSync(path.join(lab, name + '.json')));
+  };
+  reject(original.replace('private-r1q', 'private-r1p'), /reused worker transcript/);
+  reject(original.replace('tick-r1q', 'tick-r1p'), /reused worker transcript/);
+  reject(original + '\n{"type":"assistant",', /invalid worker transcript/);
+  reject(original.replace('"echo actual"', 'null'), /missing worker command/);
+  reject(original.replace('"Bash"', 'null'), /invalid worker transcript/);
+  const copy = path.join(path.dirname(actual[0]), 'duplicate.jsonl');
+  fs.linkSync(actual[0], copy);
+  reject(original, /reused worker transcript/);
+  fs.unlinkSync(copy);
+  const unfinished = { type: 'assistant', timestamp: at(19), message: { content: [
+    { type: 'tool_use', name: 'Bash', input: { command: 'echo unfinished' } },
+  ] } };
+  reject(original + '\n' + JSON.stringify(unfinished), /missing worker transcript/);
+  fs.writeFileSync(actual[1], original);
   const result = run();
   assert.equal(result.status, 0, result.stderr);
   const items = JSON.parse(fs.readFileSync(path.join(lab, 'packet.json'), 'utf8'));
   assert.equal(items.length, 2);
+  assert.doesNotMatch(JSON.stringify(items), /private-r1|tick-r1/);
   for (const item of items) {
     assert.equal(item.report, 'actual');
     assert.deepEqual(item.commands, ['echo actual']);
