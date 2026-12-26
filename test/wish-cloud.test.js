@@ -294,3 +294,28 @@ test('a refused cloud grant on a local wish cannot turn into a local dispatch on
   assert.equal(row.status, 'needs_input');
   assert.equal(require('../lib/wish-delegate').sweepWishes(root, { dbPath: path.join(root, 'tasks.db') }).scanned, 0);
 });
+
+test('a lost cloud receipt retries the same approved wish without creating a second mission', async t => {
+  const { deps, wish } = await cloudAsk(t, 'which ones?');
+  const tasks = new Map();
+  const requests = [];
+  deps.apiRequestJson = async (_, { body }) => {
+    requests.push(body);
+    const key = body.idempotency_key || 'unkeyed-' + requests.length;
+    const created = !tasks.has(key);
+    if (created) tasks.set(key, 'task-' + tasks.size);
+    if (requests.length === 1) throw Error('receipt lost after acceptance');
+    return { ok: true, data: { task_id: tasks.get(key), status: 'pending', lane: 'pro', created } };
+  };
+  assert.equal(await wishCommand(['answer','#1','yes'], deps), 1);
+  assert.equal(wish().status, 'needs_input');
+  assert.equal(await wishCommand(['answer','#1','go ahead'], deps), 0);
+  assert.equal(tasks.size, 1);
+  assert.equal(wish().task_id, 'task-0');
+  assert.equal(requests[0].idempotency_key, requests[1].idempotency_key);
+  assert.match(requests[0].idempotency_key, /^wish-[a-f0-9]{64}$/);
+  assert.equal(await wishCommand(['refund the last three orders from the shop', '--cloud', '--lane', 'pro', '--agent', 'agent-42'], deps), 1);
+  assert.equal(await wishCommand(['answer','#2','yes'], deps), 0);
+  assert.notEqual(requests[0].idempotency_key, requests[2].idempotency_key);
+  assert.equal(tasks.size, 2);
+});

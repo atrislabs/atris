@@ -1,5 +1,6 @@
 'use strict';
 
+const { createHash } = require('crypto');
 const { unquote } = require('../lib/arg-parser');
 const { isFreshWorkspace, speakFirstMinute } = require('../lib/first-minute');
 const {
@@ -338,8 +339,13 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
         lane: options.lane, agent_id: options.agentId || null,
       });
     }
+    // The backend scopes this key to the agent. A retry can use different
+    // approval words, but a newly captured wish gets a different identity.
+    const identity = JSON.stringify([wish.id, wish.first_ts || '', wish.text]);
+    const idempotencyKey = 'wish-' + createHash('sha256').update(identity).digest('hex');
     const mission = await enqueueCloudMission({
       text,
+      idempotencyKey,
       lane: options.lane,
       ...(options.agentId ? { agentId: options.agentId } : {}),
     }, deps);
@@ -364,7 +370,8 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
       log(JSON.stringify({ ok: true, action: 'cloud_wish_granted', mission, wish: { ...record, answers: wish.answers } }, null, 2));
       return 0;
     }
-    log('i answered the question and sent the wish to cloud work, and we know it is queued because the cloud accepted it.');
+    if (mission.created === false) log('the cloud already has this wish. here is the original task.');
+    else log('i answered the question and sent the wish to cloud work, and we know it is queued because the cloud accepted it.');
     log(`task_id: ${record.task_id}`);
     log(`watch: atris mission status --cloud ${record.task_id} --watch`);
     return 0;
