@@ -56,7 +56,7 @@ const {
   renderEmailLine,
   renderMorningCardRow,
 } = require('../lib/receipt-block');
-const { findCachedMissionStepReceipt } = require('../lib/receipt-evidence');
+const { findCachedMissionStepReceipt, failedCheck, failedEvidence } = require('../lib/receipt-evidence');
 const { captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
 const {
   pruneRuns,
@@ -491,9 +491,11 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
     : null;
   const receiptVerifier = receipt && receipt.result && receipt.result.verifier_result;
   if (receipt?.result?.passed !== true
+      || failedEvidence(receipt.result)
       || receiptVerifier?.passed !== true
       || receiptVerifier.command !== verifier
       || !readyRow
+      || failedEvidence(readyRow)
       || readyRow.review_recorded !== true
       || readyRow.verifier_result?.passed !== true
       || readyRow.verifier_result?.command !== verifier) {
@@ -503,7 +505,7 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
     throw new Error('review-ready receipt does not prove the master boundary');
   }
   const validation = receipt?.result?.validator_result;
-  if (validation?.passed !== true
+  if (validation?.passed !== true || failedCheck(validation)
       || validation?.independent !== true
       || validation?.worktree_unchanged !== true
       || !validation?.engine
@@ -11218,6 +11220,9 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
       }
     }
     return { ok: true, source: 'receipt', receipt_path: useSaved ? mission.receipt_path : String(proof) };
+  }
+  if (failedEvidence(mission)) {
+    return { ok: false, source: 'mission_state', reason: 'verifier has not passed for this mission' };
   }
   if (mission.verifier_result?.passed === true) {
     const expected = effectiveMissionVerifier(mission);

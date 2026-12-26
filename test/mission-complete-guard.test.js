@@ -184,6 +184,8 @@ test('a nested pass cannot rescue a failed or forced mission receipt', t => {
     { verifier: null, result: { passed: true } },
     { result: { passed: true, tick: { tick_index: 0, verifier_passed: true } } },
     { result: { passed: true, verifier_result: { status: 1, passed: true } } },
+    { result: { passed: true, verifier_result: { status: 0, passed: true, referee: { passed: false } } } },
+    { result: { passed: true, tick: { verifier_passed: true, referee_result: { passed: false } } } },
   ]) {
     fs.writeFileSync(file, JSON.stringify({ ...receipt, ...change }));
     const res = completeMission(dir, mission.id, tick.receipt_path);

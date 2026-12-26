@@ -412,3 +412,16 @@ test('review groups report how many tasks carry passing evidence', () => {
     cleanupTempDir(dir);
   }
 });
+
+test('a green summary cannot erase contrary check or review evidence', () => {
+  for (const patch of [
+    { tick: { verifier_passed: false } },
+    { tick: { referee_result: { passed: false } } },
+    { tick: { verifier_result: { passed: false } } },
+    ...[{ passed: false }, { status: 1 }, { timed_out: true }, { signal: 'SIGTERM' },
+      { referee: { passed: false } }, { referee: { passed: true, timedOut: true } },
+    ].map(fields => ({ verifier_result: { passed: true, ...fields } })),
+  ]) {
+    assert.equal(receiptVerifierPassed({ result: { passed: true, ...patch } }), false, JSON.stringify(patch));
+  }
+});

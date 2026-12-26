@@ -303,6 +303,12 @@ test('a review recorded on an older code tree holds the branch', () => {
 test('a failing referee on the latest run holds even when an older run passed', () => {
   const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
   withFakeGh(fx, () => {
+    const check = { passed: true, status: 0, referee: { passed: false } };
+    assert.equal(autolandMemberRun({ mission: mission({ verifier_result: check }), cwd: fx.worktree }).gate, 'check');
+    writeRunReceipt(fx, { offsetMs: 500, ticks: [passingTick({
+      referee_result: { ...passingTick().referee_result, timed_out: true },
+    })] });
+    assert.equal(autolandMemberRun({ mission: mission(), cwd: fx.worktree }).gate, 'review');
     // Older passing run is written by the fixture; the newer run failed review.
     writeRunReceipt(fx, {
       offsetMs: 1000,

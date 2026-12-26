@@ -348,7 +348,8 @@ function reviewVerdict(output, before, tasks, startedAt, root = process.cwd()) {
       }
     }
     if (require('../lib/accept-verify-gate').nonFalsifyingIssue(receipt.command)) return 'fail';
-    return receipt.result?.passed === true && receipt.result.exit === 0 ? 'pass' : 'fail';
+    return receipt.result?.passed === true && receipt.result.exit === 0
+      && require('../lib/receipt-evidence').receiptVerifierPassed(receipt) === true ? 'pass' : 'fail';
   } catch { return 'fail'; }
 }
 

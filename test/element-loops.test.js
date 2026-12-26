@@ -133,6 +133,9 @@ test('mission history keeps prior successes only under the active verifier', t =
   const next = { ...receipt, at: '2026-01-03T00:00:00Z', verifier: 'new', result };
   for (const patch of [
     { verifier_result: { passed: false } }, { verifier_result: { passed: true, status: 2 } },
+    { verifier_result: { passed: true, referee: { passed: false } } },
+    { tick: { referee_result: { passed: false } } },
+    { verifier_result: { passed: true, timed_out: true } },
     { tick: { verifier_passed: false } }, { tick: { tick_index: 1 } }, { frozen: { verifier: 'old' } },
   ]) {
     write('new.json', { ...next, result: { ...result, ...patch } });
@@ -574,7 +577,7 @@ test('a failed independent review is visible even when the command passed', t =>
   const review = { mode: 'engine', passed: false, output: 'private output',
     reason: 'independent model family could not be confirmed' };
   const checks = [
-    { passed: false, status: 0, referee: review },
+    { passed: true, status: 0, referee: review },
     review,
     { ...review, reason: 'private reason' },
     { ...review, mode: 'engine-unavailable', reason: 'no reviewer' },

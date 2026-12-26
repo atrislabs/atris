@@ -81,7 +81,7 @@ test('findCachedMissionStepReceipt returns the completed receipt for a tick', ()
   }
 });
 
-test('mission tick resume skips a step that already has a receipt', () => {
+for (const rejected of [false, true]) test(`mission tick reuses a completed step after review (rejected=${rejected})`, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-step-cache-tick-'));
   try {
     initWorkspace(dir);
@@ -96,6 +96,12 @@ test('mission tick resume skips a step that already has a receipt', () => {
 
     // Simulate interrupt: receipt for tick 1 exists, mission index never advanced.
     const existingReceipt = writeCompletedTickReceipt(dir, mission.id, 1);
+    const file = path.join(dir, existingReceipt);
+    const receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (rejected) {
+      receipt.result.tick.referee_result = { passed: false };
+      fs.writeFileSync(file, JSON.stringify(receipt));
+    }
     const before = fs.readdirSync(path.join(dir, 'atris', 'runs'))
       .filter((name) => name.startsWith('mission-') && name.endsWith('.json'));
 
@@ -109,6 +115,10 @@ test('mission tick resume skips a step that already has a receipt', () => {
     assert.equal(payload.cached, true, 'resume reports a cache hit');
     assert.equal(payload.tick.reason, 'receipt-cache-hit');
     assert.equal(payload.tick.cached, true);
+    assert.equal(payload.tick.verifier_passed, !rejected);
+    if (rejected) assert.equal(payload.mission.verifier_result.referee.passed, false);
+    assert.equal(payload.mission.status, rejected ? 'blocked' : 'ready');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), receipt);
     assert.equal(payload.receipt_path, existingReceipt);
     assert.equal(payload.mission.last_tick_index, 1, 'mission advances from the cached receipt');
     assert.match(String(payload.tick.summary || ''), /already finished before interrupt/);

@@ -327,7 +327,7 @@ test('a review needs the built task, explicit approval marker, and newer hand-in
   }
   const ok = '[REVIEW_COMPLETE] abc';
   assert.equal(verdict(ok), 'fail');
-  for (const patch of [{completion_gate:{forced:true}}, {mission:{completion_gate:{forced:true}}}, {absent_work:null}, {absent_work:{probed:false}}, {at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
+  for (const patch of [{completion_gate:{forced:true}}, {mission:{completion_gate:{forced:true}}}, {absent_work:null}, {absent_work:{probed:false}}, {at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}, {result:{passed:true,exit:0,signal:'SIGTERM'}}, {result:{passed:true,exit:0,error_code:'CONTROL_FAILED'}}]) {
     save(patch);
     assert.equal(verdict(ok), 'fail');
   }
