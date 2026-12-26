@@ -155,6 +155,7 @@ test('a new day does not duplicate unfinished work and a changed priority stays 
   x.story.moves[0].title = 'Compare reviews';
   const second = (await x.run(args)).proposal;
   assert.equal(second.changed, true);
+  assert.equal(second.stamp, null);
   assert.equal(second.id, first.id);
   x.story.day = '2026-12-26';
   x.story.moves[0].title = 'Review local listings';
@@ -530,4 +531,47 @@ test('a claim cannot follow an edited or missing business day into another assig
     assert.equal(read().status, 'claimed');
     assert.equal(read().metadata.feed.completion, undefined);
   }
+});
+
+test('editing a private proposal keeps the scope and requires review of the actual card', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const first = (await x.run(args)).proposal;
+  const edit = body => feed.revise(x.root, first.id, { as: 'scout', body, env: x.agentEnv });
+  const revised = edit('Check only the two newest listings');
+  const row = () => feed._internal.cardAndTask(x.root, x.db, first.id).row;
+  assert.match(row().metadata.objective, /^Do not send, spend, publish or change access\./);
+  assert.match(row().metadata.objective, /> Check only the two newest listings/);
+  assert.ok(revised.card.stamp);
+  const again = (await x.run(args)).proposal;
+  assert.equal(again.id, first.id);
+  assert.equal(again.changed, true);
+  assert.equal(again.stamp, null);
+  assert.notEqual((await x.run(['approve', first.id, '--seen', first.stamp])).code, 0);
+  assert.equal(x.spawned.length, 0);
+  assert.equal((await x.run(['approve', first.id, '--seen', revised.card.stamp])).code, 0);
+  assert.equal(x.spawned.length, 1);
+});
+
+test('a business proposal can only be edited in its original project link', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  relink(x, 'other');
+  assert.throws(() => feed.revise(x.root, proposal.id, { as: 'scout', title: 'Check addresses', env: x.agentEnv }),
+    error => error.code === 'business_changed');
+  relink(x, 'biz1');
+  const again = await x.run(['business', '--propose', 'scout']);
+  assert.equal(again.proposal.stamp, proposal.stamp);
+});
+
+test('saving an unchanged body never doubles the privacy note and clearing keeps it', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const body = () => feed._internal.cardAndTask(x.root, x.db, proposal.id).row.metadata.feed.body;
+  const edit = text => feed.revise(x.root, proposal.id, { as: 'scout', body: text, env: x.agentEnv });
+  const original = body();
+  edit(original);
+  assert.equal(body(), original);
+  edit('');
+  assert.equal(body(), original.split('\n')[0]);
 });
