@@ -367,10 +367,11 @@ function cmdReady(args) {
     // The check runs in the copy the work was built in. Its receipt still lands under the
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({
-      taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
+      taskId: readyTarget.taskId, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
       controlRoot: controlRoot || undefined, checkCanFail: !hasFlag(args, '--no-falsify-check'),
     });
-    checked = { ...receipt.checked, command: receipt.cmd };
+    checked = { ...receipt.checked, command: receipt.cmd,
+      handInReceipt: { path: receipt.receiptPath, digest: receipt.receiptDigest } };
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
         receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
