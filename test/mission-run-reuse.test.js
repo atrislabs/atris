@@ -1,0 +1,72 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { runMissionCli } = require('./helpers/mission-json');
+
+const intent = 'Count unfilled bakery orders in orders.csv';
+function fixture(t) {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'mission-repeat-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(cwd, 'atris'));
+  function cli(...args) {
+    const result = runMissionCli(args, { cwd });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return args.includes('--json') ? JSON.parse(result.stdout) : result.stdout;
+  }
+  return Object.assign(cli, { cwd });
+}
+
+test('repeating an intent returns the existing local mission and visible goal', t => {
+  const cli = fixture(t);
+  const run = () => cli('mission', 'run', intent, '--json');
+  const first = run();
+  const again = run();
+  assert.equal(again.mission.id, first.mission.id);
+  assert.equal(again.action, 'mission_reused');
+  assert.equal(again.codex_goal_state.goal.mission_id, first.mission.id);
+  assert.equal(again.mission.created_at, first.mission.created_at);
+  assert.match(cli('mission', 'run', intent), /Continuing mission/);
+  assert.deepEqual(cli('element', 'loops', '--json').missions.map(m => m.id), [first.mission.id]);
+  const other = cli('mission', 'run', intent.replace('orders.csv', 'Orders.csv'), '--json');
+  assert.notEqual(other.mission.id, first.mission.id);
+});
+
+test('reuse keeps the checked step and does not silently change the check or restart paused work', t => {
+  const cli = fixture(t);
+  const run = (...flags) => cli('mission', 'run', intent, '--native-goal-status', 'active', '--native-goal-objective', intent, '--verify', 'test -d atris', '--json', ...flags);
+  const { mission } = run();
+  const tick = cli('mission', 'tick', mission.id, '--verify', '--json');
+  const again = run();
+  assert.equal(again.mission.id, mission.id);
+  assert.equal(again.mission.receipt_path, tick.receipt_path);
+  assert.ok(again.mission.receipt_path);
+  const text = cli('mission', 'run', intent, '--verify', 'test -d atris');
+  assert.match(text, /Continuing mission[\s\S]*Landing:[\s\S]*Changed:[\s\S]*Proof:[\s\S]*Next:/);
+  assert.doesNotMatch(text, /test -d atris|atris\/runs|mission tick|mission complete/);
+  assert.notEqual(cli('mission', 'run', intent, '--verify', 'test -s orders.csv', '--json').mission.id, mission.id);
+  cli('mission', 'pause', mission.id, '--reason', 'waiting for review', '--json');
+  const replacement = run();
+  assert.notEqual(replacement.mission.id, mission.id);
+  const duplicate = run('--duplicate');
+  assert.notEqual(duplicate.mission.id, replacement.mission.id);
+  assert.equal(duplicate.mission.objective, replacement.mission.objective);
+});
+
+test('the same request stays separate across businesses, workspaces and owners', t => {
+  const cli = fixture(t);
+  fs.mkdirSync(path.join(cli.cwd, '.atris'), { recursive: true });
+  function run(business_id, workspace_id, owner = 'mission-lead') {
+    fs.writeFileSync(path.join(cli.cwd, '.atris', 'business.json'),
+      JSON.stringify({ business_id, workspace_id, slug: business_id }));
+    return cli('mission', 'run', intent, '--owner', owner, '--json').mission;
+  }
+  const first = run('bakery', 'market');
+  const second = run('bakery', 'counter');
+  const third = run('cafe', 'counter');
+  const fourth = run('cafe', 'counter', 'validator');
+  assert.equal(new Set([first.id, second.id, third.id, fourth.id]).size, 4);
+  assert.equal(run('bakery', 'market').id, first.id);
+});

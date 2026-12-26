@@ -3675,6 +3675,41 @@ function startMission(args, options = {}) {
   return payload;
 }
 
+// Only reuse local, active runs with the same request and execution contract.
+// Comparing the original text exactly keeps case-sensitive paths distinct.
+function matchingMissionRun(wanted) {
+  const fields = ['objective', 'raw_objective', 'owner', 'requested_owner', 'executed_by',
+    'business_id', 'workspace_id', 'runner', 'runner_kind', 'model',
+    'effort', 'difficulty', 'lane', 'verifier', 'cadence', 'stop_condition',
+    'always_on', 'xp_task_enabled', 'max_ticks', 'max_wall_seconds'];
+  const target = wanted.mission_run_preflight?.selected_target;
+  const selected = missionRunSelectedTaskTarget(wanted.mission_run_preflight)?.task_id;
+  return listMissions().find(m => m.started_from === 'mission_run_objective'
+    && TWIN_ACTIVE_STATUSES.has(m.status)
+    && !m.campaign_id && !m.codex_flight && !m.worktree_root && !m.worktree?.path
+    && fields.every(key => m[key] === wanted[key])
+    && JSON.stringify(m.budget_contract) === JSON.stringify(wanted.budget_contract)
+    // Once attached, the task can appear as its owning mission on the next run.
+    && (target?.source === 'mission' ? target.ref === m.id
+      : missionRunSelectedTaskTarget(m.mission_run_preflight)?.task_id === selected
+        && (!selected || m.current_task_id === selected))
+    && lockCovered(m, wanted));
+}
+
+function continuedMissionLines(mission) {
+  const lines = ['Continuing mission.', `  Goal: ${mission.objective}`];
+  const change = require('../lib/receipt-evidence').verifiedMissionChange(
+    process.cwd(), mission.id, mission, { verifier: effectiveMissionVerifier(mission) });
+  if (change) {
+    return [...lines, 'Landing:',
+      `  Changed: ${missionLandingStepSummary(change) || 'Recorded in mission history.'}`,
+      '  Proof: The last check passed. Its result is in mission history.',
+      mission.status === 'ready' ? '  Next: Review the result before completing this mission.'
+        : '  Next: Continue from the last checked change.'];
+  }
+  return [...lines, '  Next: Continue the work and check the result.'];
+}
+
 async function startMissionFromRunObjective(objective, args) {
   const asJson = wantsJson(args);
   const codeBaseline = captureCodeBaseline(process.cwd());
@@ -3805,6 +3840,13 @@ async function startMissionFromRunObjective(objective, args) {
         : `atris loop start --overnight --cadence ${mission.cadence}`,
     };
   }
+  if (!landRun && !mission.campaign_id && !hasFlag(args, '--duplicate')) {
+    const prior = matchingMissionRun(mission);
+    if (prior) {
+      const warnings = [missingVerifierWarning(prior), missingOwnerMemberWarning(prior.owner)].filter(Boolean);
+      return presentMissionRun(prior, args, { reused: true, warnings });
+    }
+  }
   if (mission.xp_task_enabled && !selectedTargetTask) {
     const xpTask = createMissionXpTask(mission, process.cwd(), asJson);
     mission.xp_task = xpTask;
@@ -3892,6 +3934,16 @@ async function startMissionFromRunObjective(objective, args) {
   });
   const worktreeBaseline = captureMissionWorktreeBaseline(saved, process.cwd(), codeBaseline);
   const completedContinuationGoal = completeActiveContinuationForStartedMission(saved, process.cwd());
+  return presentMissionRun(saved, args, {
+    warnings, directGoalRequest, memberState, logPath, worktreeBaseline, completedContinuationGoal,
+  });
+}
+
+function presentMissionRun(saved, args, {
+  reused = false, warnings, directGoalRequest = null, memberState = null,
+  logPath = null, worktreeBaseline = null, completedContinuationGoal = null,
+}) {
+  const asJson = wantsJson(args);
   const nativeGoalOptions = codexNativeGoalOptionsFromArgs(args);
   const goalSlotHandoff = hasFlag(args, '--take-goal-slot') && isCodexGoalMission(saved)
     ? takeCodexGoalSlotForMission(saved, process.cwd(), nativeGoalOptions)
@@ -3907,7 +3959,8 @@ async function startMissionFromRunObjective(objective, args) {
   printJsonOrText(
     {
       ok: true,
-      action: 'mission_run_started',
+      action: reused ? 'mission_reused' : 'mission_run_started',
+      ...(reused ? { reused: true } : {}),
       mission: outputMission,
       budget_contract: saved.budget_contract || null,
       warnings,
@@ -3930,7 +3983,7 @@ async function startMissionFromRunObjective(objective, args) {
       native_goal_ack_command: codexGoalState?.goal?.native_goal_ack_command || codexGoalState?.active_goal_conflict?.commands?.ack_new_mission || null,
       next_command: nextCommand,
     },
-    missionRunTakeoffLines(outputMission, { warnings, nextCommand }),
+    reused ? continuedMissionLines(outputMission) : missionRunTakeoffLines(outputMission, { warnings, nextCommand }),
     asJson,
   );
 }
@@ -9270,6 +9323,7 @@ async function parseAndValidateMissionRunPhase(args) {
   };
   if (hasFlag(args, '--help') || hasFlag(args, '-h')) {
     console.log('Usage: atris mission run <id|objective> [--max-ticks 4] [--max-wall 3600]');
+    console.log('Repeat the same request to continue a matching local mission. Use --duplicate for a separate one.');
     context.handled = true;
     return context;
   }

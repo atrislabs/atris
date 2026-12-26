@@ -4246,6 +4246,12 @@ test('mission run trusted room selects real task before creating mission state',
     assert.equal(payload.mission.verifier, 'git diff --check');
     assert.equal(payload.mission.xp_task, undefined);
     assert.deepEqual(payload.mission.task_ids, ['task-1']);
+    const repeat = runCli(['mission', 'run', input, '--owner', 'mission-lead', '--json'], { cwd: dir });
+    assert.equal(repeat.status, 0, repeat.stderr || repeat.stdout);
+    const reused = JSON.parse(repeat.stdout);
+    assert.equal(reused.mission.id, payload.mission.id);
+    assert.equal(reused.mission.current_task_id, 'task-1');
+    assert.deepEqual(reused.mission.task_ids, ['task-1']);
     assert.equal(payload.mission.current_task_id, 'task-1');
     assert.equal(payload.mission.task_ref, 'CLI-758');
     assert.equal(payload.mission.task_scope_ref, 'CLI-758');
