@@ -269,10 +269,10 @@ function hasInboxOrBacklogWork(atrisDir) {
   const root = path.dirname(atrisDir);
   const moves = require('../lib/next-moves');
   // A regenerated TODO may be older than the current task list.
-  const tasks = moves.readTasksProjection(root, null);
-  if (tasks) {
-    if (moves.readActiveTasks(root, tasks).length) return true;
-  } else {
+  const { tasks, source } = moves.workspaceTaskList(root);
+  if (moves.readActiveTasks(root, tasks).length) return true;
+  if (source === 'empty' && !moves.hasRoadmapQueue(root)) {
+    // Only legacy projects without a task list or roadmap use markdown.
     const todo = parseTodo(path.join(atrisDir, 'TODO.md'));
     if (todo.backlog.length || todo.inProgress.length) return true;
   }

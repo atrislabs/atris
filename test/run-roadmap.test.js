@@ -61,7 +61,7 @@ test('the real cwd-bound idle seed lands where the loop gate reads (hasWork flip
   }
 });
 
-test('the loop ADVANCES: a handled item is marked [x] and not re-pulled', () => {
+test('the loop ADVANCES: a claimed item is marked [~] and not re-pulled', () => {
   const root = tmp();
   try {
     writeRoadmap(root, ['- [ ] ship the thing', '- [ ] second thing']);
@@ -73,7 +73,7 @@ test('the loop ADVANCES: a handled item is marked [x] and not re-pulled', () => 
     clearInbox(root);
     assert.equal(latestInboxItems(root).length, 0);
     const p2 = pickRoadmapSeed(root);
-    assert.equal(p2.title, 'second thing', 'must advance via [x], not re-pull');
+    assert.equal(p2.title, 'second thing', 'must advance via [~], not re-pull');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -375,4 +375,41 @@ test('verified work must still match the tested commit and checkout before it ca
   assert.equal(verdict(), 'fail', 'uncommitted edits invalidate the review');
   commit();
   assert.equal(verdict(), 'fail', 'a newer commit must get its own review');
+});
+
+test('an old TODO cannot keep a roadmap workspace busy without tasks or inbox work', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, 'atris');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'TODO.md'), '## Backlog\n\n- **T1:** Stale work [execute]\n');
+  assert.equal(run.hasInboxOrBacklogWork(dir), true, 'legacy project with only TODO');
+  writeRoadmap(root, ['- [ ] Fix receipts']);
+  assert.equal(run.hasInboxOrBacklogWork(dir), false);
+  assert.equal(run.hasWork(dir), true);
+  assert.equal(pickRoadmapSeed(root).title, 'Fix receipts');
+  claimRoadmapItem(root, 'Fix receipts');
+  assert.equal(run.hasWork(dir), false, 'no empty spin on a stale TODO');
+});
+
+test('the loop follows the live task list through a claim and review with stale files', t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const store = require('../lib/task-db');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const save = tasks => fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({ tasks }));
+  const dir = path.join(root, 'atris');
+  writeRoadmap(root, ['- [ ] Check welcome', '- [ ] Try offline']);
+  const task = store.addTask(db, { workspaceRoot: root, title: 'Check welcome',
+    status: 'claimed', claimedBy: 'scout' });
+  save([]);
+  assert.equal(run.hasInboxOrBacklogWork(dir), true);
+  const skipped = require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  assert.equal(skipped.reason, 'active_task');
+  assert.equal(skipped.move.task_id, task.id);
+  save([task]);
+  store.readyTask(db, { id: task.id, actor: 'scout', proof: 'Compared the welcome page against the checklist.' });
+  assert.equal(run.hasInboxOrBacklogWork(dir), false);
+  assert.equal(pickRoadmapSeed(root).title, 'Try offline');
+  assert.equal(nm.nextMoves(root, 1)[0].title, 'Try offline');
 });

@@ -225,6 +225,8 @@ Run `atris loop report` to see queued, in-flight and completed items from the **
 
 Repeat `atris mission run "<intent>"` to return to a matching active local mission. It keeps the selected task and the previous check. Add `--duplicate` to start a separate mission.
 
+When the inbox and active tasks are empty, the local loop can take the next open item from `ROADMAP.md`. An old `TODO.md` cannot block that queue.
+
 Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. For a mission with a verifier, use its latest passing receipt. Changing the verifier requires another check. Mark an item `[x]` only after its own acceptance criteria have been met.
 
 ### Check whether a test catches a known defect
