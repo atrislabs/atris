@@ -390,3 +390,42 @@ test('the inspector distinguishes a vanished task store from a first visit befor
   env.ATRIS_TASKS_DB = ctx.env.ATRIS_TASKS_DB;
   assert.deepEqual((await read()).counts, before.counts);
 });
+
+test('the inspector reaches decisions after the first 50 even when an earlier result changes', async t => {
+  const { root, db, env } = project(t);
+  const tasks = require('../lib/task-db');
+  const add = n => tasks.addTask(db, { workspaceRoot: root, status: 'review', claimedBy: 'scout',
+    title: 'Count open orders for shop ' + n, metadata: { latest_agent_proof: 'Checked order totals' } }).id;
+  const expected = Array.from({ length: 51 }, (_, i) => add(i));
+  const srv = await inspect.startInspector(root, { port: 0, host: '127.0.0.1', env });
+  t.after(() => srv.close());
+  const url = srv.url + '/api/state?filter=needs_decision';
+  const first = await (await fetch(url)).json();
+  assert.equal(first.counts.needs_decision, 51);
+  assert.equal(first.cards.length, 50);
+  assert.ok(first.next_cursor);
+  // A full cursor from a previous batch must not present a truncated
+  // queue as complete. Use synthetic old IDs to avoid creating 600 tasks.
+  const sent = Buffer.alloc(600 * 5);
+  for (let i = 0; i < 600; i++) sent.writeUInt32BE(i, i * 5);
+  const capped = await (await fetch(url + '&cursor=' + sent.toString('base64url'))).json();
+  assert.equal(capped.next_cursor, null);
+  assert.equal(capped.cursor_limited, true);
+  const seen = new Set(first.cards.map(c => c.source.id));
+  const last = expected.find(id => !seen.has(id));
+  const decision = card => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'revise', card_id: card.id, review_key: card.review_key, note: 'Check totals again' }),
+  });
+  assert.equal((await decision(first.cards[0])).status, 200);
+  const next = url + '&cursor=' + encodeURIComponent(first.next_cursor);
+  const second = await (await fetch(next)).json();
+  assert.equal(second.counts.needs_decision, 50);
+  assert.deepEqual(second.cards.map(c => c.source.id), [last]);
+  assert.equal(second.next_cursor, null);
+  assert.equal((await decision(second.cards[0])).status, 200);
+  assert.equal((await decision(second.cards[0])).status, 404); // The question no longer exists.
+  assert.equal(tasks.getTask(db, last).status, 'claimed');
+  assert.equal((await (await fetch(next)).json()).cards.length, 0);
+  assert.equal((await fetch(url + '&cursor=bad!')).status, 400);
+});
