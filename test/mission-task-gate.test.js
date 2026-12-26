@@ -292,3 +292,25 @@ test('a reopened task cannot reuse an older acceptance or receipt after cleanup'
   sweep(id);
   assert.equal(gate(id).ok, true);
 });
+
+test('later notes cannot hide current proof or archived acceptance, or revive a prior attempt', { skip: !hasNodeSqlite() }, t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const { id } = tasks.addTask(db, { workspaceRoot: root, title: 'Check totals', status: 'claimed', claimedBy: 'scout' });
+  const gate = () => missionLinkedTaskGate({ current_task_id: id }, root, { taskDb: { ...tasks, open: () => db } });
+  function notes() {
+    for (let i = 0; i < 205; i++) tasks.appendTaskEvent(db, {
+      taskId: id, workspaceRoot: root, eventType: 'note', actor: 'owner', payload: { content: 'Update ' + i },
+    });
+  }
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1, proof: 'Compared the order totals' }).updated);
+  notes();
+  assert.ok(gate().ok, 'receipt survives later notes');
+  assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  assert.ok(gate().ok, 'archived approval survives later notes');
+  assert.ok(tasks.reopenTask(db, { id, actor: 'owner', reason: 'Check again' }).reopened);
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1 }).updated);
+  notes();
+  assert.match(gate().reason, /no receipt/);
+});
