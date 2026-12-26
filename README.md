@@ -98,7 +98,7 @@ Try `atris wish drill "grow bookings"` to clarify a goal before starting work. I
 | `atris log "<note>"` | Adds a note to today's journal |
 | `atris task list` | Lists open work |
 | `atris element shipped` | Review local commits, completed tasks and pending decisions. The JSON field `landed` records activity without verifying autonomous delivery. |
-| `atris element loops` | See running missions, members, blockers and last changes. Add `--json` for task and run IDs. |
+| `atris element loops` | See running missions, members, blockers, last changes and checks. Add `--json` for task and run IDs. |
 | `atris element schedule tick --dry-run` | Shows which scheduled posts are due and when each will run next. Add `--ttl 24h` to `schedule add` to stop after a day. |
 | `atris task new "<title>" --verify "npm test"` | Adds a job with the check that proves it |
 | `atris task accept <id>` | Your yes on finished work |
@@ -154,7 +154,14 @@ atris pack compile release.md --answer audience=operators --answer "focus=schedu
 
 Use `--json` to inspect the questions, proposed work, schedule and evidence. The preview leaves the schedule off and requires human review. It never sends, publishes or runs a task.
 
-The example reads the last saved result of `atris element check ci atrislabs/atris`. Use `Check: ci owner/repo` for another repository. For a linked business, use `Check: networks` and `Metric: networks` with `atris element check networks`. Missing evidence stays unknown. Run the matching check separately to refresh it.
+The example reads the last saved result of `atris element check ci atrislabs/atris`. Use `Check: ci owner/repo` for another repository. For a linked business, use `Check: networks` and `Metric: networks` with `atris element check networks`. Missing evidence stays unknown. To refresh the metric once from the pack, supply every answer and confirm the exact target.
+
+```bash
+atris pack observe release.md --target atrislabs/atris --answer audience=operators --answer "focus=scheduled posts" --json
+atris element loops
+```
+
+For a network check, pass the linked business ID as the target. Element replaces the last saved check of that type. The JSON receipt includes the source rows, expiration time and fingerprints of the Markdown and proposed mission. Save it locally if you need history. Exit code 0 means the metric passed, 1 means the target was missed and 2 means the request was invalid or the source could not be verified. This check leaves the schedule off and the mission unaccepted.
 
 ## Go further
 

@@ -91,3 +91,20 @@ test('offline and incomplete sources are visible without leaking damaged rows', 
   assert.equal(view.missions[0].title, 'Count orders');
   assert.doesNotMatch(cli(), /No active loops|private/);
 });
+
+test('the terminal and inspector share the latest check, including an unavailable source', async t => {
+  const { root, cli, env } = fixture(t);
+  const { check } = require('../lib/element-check');
+  const repo = 'demo/shop';
+  const run = status => check(['ci', repo], { root, deps: { log() {}, runCheck() {
+    const row = { id: 1, run_attempt: 1, repository: { full_name: repo }, status: 'completed', conclusion: 'success' };
+    return { status, stdout: JSON.stringify({ workflow_runs: [row], total_count: 1 }) };
+  } } });
+  assert.equal(await run(0), 1);
+  const ui = stateSnapshot(root, { env });
+  assert.deepEqual(JSON.parse(cli('--json')).checks, ui.checks);
+  assert.match(cli(), /demo\/shop · target not met · 1 of 20/);
+  assert.equal(await run(1), 2);
+  assert.match(cli(), /demo\/shop · unknown · Source unavailable/);
+  assert.equal(JSON.parse(cli('--json')).checks[0].value, null);
+});
