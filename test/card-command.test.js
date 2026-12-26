@@ -148,3 +148,38 @@ test('HTML-only output preserves the exact extension even in a folder with space
   assert.deepStrictEqual(fs.readdirSync(dir), ['Saturday Market.HTML']);
   assert.ok(fs.readFileSync(target, 'utf8').includes('Market'));
 });
+
+test('a missing or incomplete screenshot cannot replace an older card or claim an export', { skip: process.platform === 'win32' }, t => {
+  const previous = process.env.CHROME_PATH;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CHROME_PATH;
+    else process.env.CHROME_PATH = previous;
+  });
+  const file = outBase('browser');
+  const base = outBase('Friday #2');
+  const png = base + '.png';
+  const sample = Buffer.from(require('../lib/gm-phone-icon').touchIconPng().split(',')[1], 'base64');
+  process.env.CHROME_PATH = file;
+  function render(body) {
+    fs.writeFileSync(file, [
+      '#!/usr/bin/env node',
+      "const out = process.argv.find(a => a.startsWith('--screenshot=')).slice(13);",
+      body,
+    ].join('\n'), { mode: 0o755 });
+    return runCard(['Friday', '--out', base]);
+  }
+  fs.writeFileSync(png, 'previous export');
+  for (const code of ['', "require('fs').writeFileSync(out, 'partial')",
+    "require('fs').writeFileSync(out, 'partial'); process.exit(1)"]) {
+    const r = render(code);
+    assert.equal(r.code, 0);
+    assert.match(r.out, /png render failed/);
+    assert.match(r.out, /html is ready/);
+    assert.equal(fs.readFileSync(png, 'utf8'), 'previous export');
+    assert.match(fs.readFileSync(base + '.html', 'utf8'), /Friday/);
+  }
+  const result = render("require('fs').writeFileSync(out, Buffer.from('" + sample.toString('base64') + "', 'base64'))");
+  assert.ok(result.out.includes(png));
+  assert.deepStrictEqual(fs.readFileSync(png), sample);
+  assert.deepStrictEqual(fs.readdirSync(tmp).filter(f => f.startsWith('.atris-card-')), []);
+});

@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const os = require('os');
+const { pathToFileURL } = require('node:url');
 const { execFileSync, spawnSync } = require('child_process');
 const { buildCard, SIZES, KINDS } = require('../lib/card');
 const { makeProfileDir, removeProfileDir, headlessArgs } = require('../lib/headless-chrome');
@@ -46,9 +46,12 @@ function findChrome() {
 }
 
 function renderPng(chrome, html, width, height, outPng) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-card-'));
-  const profile = makeProfileDir('atris-card-chrome-');
+  // Keep partial output beside the destination for an atomic rename, even across mounts.
+  const tmp = fs.mkdtempSync(path.join(path.dirname(outPng), '.atris-card-'));
+  let profile;
   try {
+    profile = makeProfileDir('atris-card-chrome-');
+    const screenshot = path.join(tmp, 'card.png');
     const htmlFile = path.join(tmp, 'card.html');
     fs.writeFileSync(htmlFile, html);
     const args = headlessArgs(profile, [
@@ -56,13 +59,21 @@ function renderPng(chrome, html, width, height, outPng) {
       '--force-device-scale-factor=2',
       `--window-size=${width},${height}`,
       '--virtual-time-budget=4000',
-      `--screenshot=${outPng}`,
-      `file://${htmlFile}`,
+      `--screenshot=${screenshot}`,
+      pathToFileURL(htmlFile).href,
     ]);
     execFileSync(chrome, args, { stdio: 'ignore', timeout: 60000 });
-    return fs.existsSync(outPng);
+    if (!fs.existsSync(screenshot) || !fs.lstatSync(screenshot).isFile()) {
+      throw new Error('Chrome did not write an image');
+    }
+    const bytes = fs.readFileSync(screenshot);
+    if (bytes.length < 57 || bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a' ||
+        bytes.toString('ascii', 12, 16) !== 'IHDR' || bytes.subarray(-12).toString('hex') !== '0000000049454e44ae426082') {
+      throw new Error('Chrome did not finish the PNG');
+    }
+    fs.renameSync(screenshot, outPng);
   } finally {
-    removeProfileDir(profile);
+    if (profile) removeProfileDir(profile);
     removeProfileDir(tmp);
   }
 }
