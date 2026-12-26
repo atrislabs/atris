@@ -60,3 +60,31 @@ test('local activity names its sources and holds unapproved or unmerged tasks', 
   assert.match(text, /Task · Complete/);
   assert.doesNotMatch(text, /on their own|changes landed|undo any change/i);
 });
+
+test('the local activity window follows merge times even when reports arrive late', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shipped-window-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const now = Date.parse('2026-01-07T04:00:00Z');
+  const hour = 3600000;
+  const iso = age => new Date(now - age * hour).toISOString();
+  const merged = (title, age, recorded) => ({
+    title, status: 'done', done_at: now - recorded * hour, updated_at: iso(recorded),
+    metadata: { approval_status: 'accepted', pull_request: { state: 'merged', merged_at: iso(age) } },
+  });
+  fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), JSON.stringify({ tasks: [
+    merged('Earlier night', 10, 1), merged('Awaited merge', 2, 11),
+    merged('Start of night', 8, 4), merged('Future', -1, 3),
+    ...['unknown', '2026-02-30T03:00:00Z'].map(merged_at => ({
+      title: 'No confirmation', status: 'done', done_at: now, metadata: { pull_request: { state: 'open', merged_at } },
+    })),
+  ] }));
+  const options = { now, hours: 8, gitLog: [] };
+  const brief = collectShippedBrief(root, options);
+  assert.deepEqual(brief.landed.map(r => [r.title, r.when]), [['Awaited merge', iso(2)], ['Start of night', iso(8)]]);
+  assert.deepEqual(brief.held.map(r => r.reason), ['merge unconfirmed', 'merge unconfirmed']);
+  // Preserve the timestamp and selection used by existing external recaps.
+  const publication = collectShippedBrief(root, { ...options, forPublication: true });
+  assert.deepEqual(publication.landed.map(r => [r.title, r.when]),
+    [['Earlier night', iso(1)], ['Future', iso(3)], ['Start of night', iso(4)]]);
+});

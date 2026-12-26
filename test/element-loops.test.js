@@ -429,6 +429,10 @@ test('an unmerged task stays visible after its worker stops without becoming act
   assert.match(lines, /scout · PR #28 · Count orders/);
   assert.match(lines, /closed without merging/);
   assert.doesNotMatch(lines, /example_secret|No active loops|Old idea|Blocked by Waiting/);
+  tasks.updateTaskMetadata(db, held, meta => ({ ...meta, pull_request: {
+    number: 28, state: 'open', merged_at: '0', merge_commit: 'unknown',
+  } }));
+  assert.ok(loopSnapshot(root, env).pending_merges.some(m => m.id === held));
   tasks.updateTaskMetadata(db, held, meta => ({ ...meta, pull_request: { number: 28, state: 'merged' } }));
   assert.deepEqual(loopSnapshot(root, env).pending_merges.map(m => m.id), [closed]);
 });
