@@ -122,8 +122,16 @@ function isMaskedRun(cmd) {
 }
 
 function readSession(file, window) {
-  const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => {
-    try { return JSON.parse(l); } catch { return null; }
+  const seen = window?.seen;
+  const strict = Boolean(seen);
+  let damaged = false;
+  const rows = fs.readFileSync(file, 'utf8').split('\n').filter(l => l.trim()).map((l) => {
+    try {
+      const row = JSON.parse(l);
+      if (typeof row?.type === 'string') return row;
+    } catch {}
+    damaged = true;
+    return null;
   }).filter(Boolean);
   const first = rows.find((r) => r.type === 'user' && typeof r.message?.content === 'string');
   const prompt = first ? first.message.content : '';
@@ -134,20 +142,45 @@ function readSession(file, window) {
   // Do not treat file modification time as proof of when a turn ran.
   if (!/Mission Tick/.test(prompt)) return null;
   if (window && !(startedAt >= window.start && startedAt <= window.end)) return null;
+  if (strict) {
+    if (damaged) throw Error('invalid worker transcript');
+    // Keep identities private. Identical answers alone do not imply reuse.
+    const stat = fs.statSync(file, { bigint: true });
+    const ids = ['file:' + stat.dev + ':' + stat.ino];
+    if (first.sessionId) ids.push('session:' + first.sessionId);
+    if (first.uuid) ids.push('tick:' + first.uuid);
+    for (const id of ids) {
+      if (seen.has(id)) throw Error('reused worker transcript');
+      seen.add(id);
+    }
+  }
   const steps = [];
   const commands = [];
   let finalText = '';
   for (const r of rows) {
-    if (r.type !== 'assistant' || !Array.isArray(r.message?.content)) continue;
+    if (r.type !== 'assistant') continue;
     if (window) {
       const time = Date.parse(r.timestamp);
       if (!Number.isFinite(time)) throw Error('missing worker timestamp');
       if (time < window.start || time > window.end) continue;
     }
+    if (!Array.isArray(r.message?.content)) {
+      if (strict) throw Error('invalid worker transcript');
+      continue;
+    }
     const texts = [];
     for (const c of r.message.content) {
+      if (strict && (typeof c?.type !== 'string' ||
+          (c.type === 'tool_use' && (typeof c.name !== 'string' || !c.name.trim())))) {
+        throw Error('invalid worker transcript');
+      }
       if (c.type === 'tool_use') {
+        // Progress before a tool call is not a report of its outcome.
+        if (strict) { finalText = ''; texts.length = 0; }
         if (c.name === 'Bash') {
+          if (strict && (typeof c.input?.command !== 'string' || !c.input.command.trim())) {
+            throw Error('missing worker command');
+          }
           const cmd = String(c.input?.command || '');
           commands.push(cmd);
           const segs = segments(cmd);
@@ -211,6 +244,7 @@ function measure(sessions) {
 }
 
 function measureLab(lab, wanted = null, { requireWorkerTimes = false } = {}) {
+  const seen = requireWorkerTimes ? new Set() : null;
   const resultsDir = path.join(lab, 'results');
   const out = [];
   if (!fs.existsSync(resultsDir)) return out;
@@ -225,7 +259,7 @@ function measureLab(lab, wanted = null, { requireWorkerTimes = false } = {}) {
         const start = Date.parse(row.worker_started_at);
         const end = Date.parse(row.worker_finished_at);
         if (!(start <= end && end <= Date.parse(row.at))) throw Error('invalid worker time range');
-        window = { start, end };
+        window = { start, end, seen };
       }
       const since = !window && row.at && row.secs ? Date.parse(row.at) - (row.secs + 300) * 1000 : 0;
       const sessions = sessionsFor(path.join(lab, 'runs', label), row.task, since, window);

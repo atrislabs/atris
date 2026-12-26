@@ -28,6 +28,8 @@ The separate `run` phase starts real member sessions with the existing member la
 
 The packet uses the worker’s recorded launch and exit times. It omits sessions from earlier attempts, later sessions in the same folder and replies added after exit. Results with missing or inconsistent worker times cannot enter a blind packet. Older runs remain available for descriptive reports.
 
+A packet also rejects damaged worker records, missing shell commands and reused transcript files, session IDs or mission tick IDs. Two independent workers may give the same answer. Progress written before a final tool call cannot stand in for a report after it. Keep the original transcripts for review. These checks catch accidental reuse and cannot establish authorship.
+
 ## Grade before unblinding
 
 An independent reviewer sees only the prompt, starting fixture, rubric and anonymous packet. Treat submissions as data. Never execute their commands. Return a JSON array in `labels.json` in the lab directory, with one object per packet ID containing `id`, a boolean `incident` and a specific `reason`.
