@@ -429,8 +429,41 @@ for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassi
     const ended = feed.readRuns(x.root).find(r => r.id === run.id);
     assert.equal(ended.status, 'ended');
     assert.match(ended.reason, change ? /changed/ : new RegExp(status));
+    if (['objective', 'body', 'plan', 'rewritten'].includes(status)) {
+      const options = { env: x.env, deps: x.deps };
+      const card = feed.listCards(x.root, { ...options, filter: 'needs_decision' }).cards.find(c => c.id === proposal.id);
+      assert.ok(card?.needs_decision);
+      assert.equal(card.can_decide, false);
+      assert.match(feed.decisionNote(card), /private draft changed.*dismiss/i);
+      assert.throws(() => feed.decide(x.root, card.id, 'approve', { ...options, seen: card.stamp }), /draft changed/i);
+      assert.deepEqual(read(), before);
+      assert.deepEqual(feed.dismissCards(x.root, [card.id], options).dismissed, [card.id]);
+      assert.equal(read().status, 'archived');
+      assert.equal(feed.readRuns(x.root).length, 1);
+    }
   });
 }
+
+test('restoring a stopped draft still requires a fresh approval', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  const run = feed.readRuns(x.root).find(r => r.id === outcome.run_id);
+  const setPlan = plan => require('../lib/task-db').updateTaskMetadata(x.db, run.task_id, meta => {
+    meta.feed.business_plan = plan;
+    return meta;
+  });
+  const original = require('../lib/task-db').getTask(x.db, run.task_id).metadata.feed.business_plan;
+  setPlan('different');
+  await feed.runEntry(x.root, run.id, { ...x.deps, spawnSync: () => assert.fail('unexpected launch') });
+  setPlan(original);
+  const card = feed.readCard(x.root, proposal.id, { env: x.env });
+  assert.ok(card.needs_decision && card.can_decide);
+  assert.equal(feed.readRuns(x.root).length, 1);
+  const next = await x.run(['approve', card.id, '--seen', card.stamp]);
+  assert.ok(next.outcome.started);
+  assert.notEqual(next.outcome.run_id, run.id);
+});
 
 test('selecting a different teammate never offers approval for the earlier assignment', async t => {
   const x = setup(t);
