@@ -451,3 +451,29 @@ test('sweep holds every incomplete set of cited checks even with a passing store
   }
   assert.equal(sweep({ ...receipt, task_id: task.id, at: '2026-01-03T00:00:00.001Z' }), 'verified_command');
 });
+
+test('approval scope keeps another business out of a verified sweep', () => {
+  if (!hasNodeSqlite()) return;
+  const dir = makeTempDir();
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), NODE_NO_WARNINGS: '1', ATRIS_AGENT_PROOF_ONLY: '0' };
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    const receipt = writeReceipt(dir, 'sweep-pass-receipt.json', { verifier_result: { passed: true } });
+    const task = setupReadyTask(dir, env, { title: 'Check delivery totals', tag: 'agent', proof: verifiedProof(receipt) });
+    const db = new (require('node:sqlite').DatabaseSync)(env.ATRIS_TASKS_DB);
+    try {
+      db.prepare("UPDATE tasks SET metadata=json_set(metadata, '$.business_id', 'bakery') WHERE id=?").run(task.id);
+      const sweep = business => {
+        fs.writeFileSync(path.join(dir, '.atris', 'business.json'), JSON.stringify({ business_id: business }));
+        const result = runCli(['task', 'sweep', '--auto-accept', '--json'], { cwd: dir, env });
+        assert.equal(result.status, 0, result.stderr);
+        return JSON.parse(result.stdout);
+      };
+      const status = () => db.prepare('SELECT status FROM tasks WHERE id=?').get(task.id).status;
+      assert.equal(sweep('cafe').summary.accepted, 0);
+      assert.equal(status(), 'review');
+      assert.equal(sweep('bakery').summary.accepted, 1);
+      assert.equal(status(), 'done');
+    } finally { db.close(); }
+  } finally { cleanupTempDir(dir); }
+});

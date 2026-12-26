@@ -392,3 +392,28 @@ test('the board reports a conflict if a new instruction arrives before acceptanc
   assert.equal(taskStore.getTask(db, id).status, 'review');
   assert.equal(taskStore.listTaskEvents(db, { taskId: id }).at(-1).event_type, 'message');
 });
+
+test('approval scope on the board is checked again before the acceptance write', async t => {
+  const file = path.join(workspace, '.atris', 'business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const select = business_id => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id: 'shop' }));
+  t.after(() => fs.rmSync(file, { force: true }));
+  const { id } = taskStore.addTask(db, {
+    workspaceRoot: workspace, title: 'Private supplier total', status: 'review', claimedBy: 'baker',
+    metadata: { business_id: 'bakery', workspace_id: 'shop' },
+  });
+  select('bakery');
+  const accept = taskStore.acceptTask;
+  t.mock.method(taskStore, 'acceptTask', (store, input) => {
+    select('cafe');
+    return accept(store, input);
+  });
+  const response = await boardFetch(`${baseUrl}/api/tasks/${id}/accept`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actor: 'owner', proof: 'Compared the orders against the delivery list with node --test.' }),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 409);
+  assert.equal(body.reason, 'workspace_changed');
+  assert.equal(taskStore.getTask(db, id).status, 'review');
+});

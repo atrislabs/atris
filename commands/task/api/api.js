@@ -559,6 +559,8 @@ function postTaskApiReady({ res, taskDb, db, taskId, body }) {
 
 function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
   const currentTask = enrichTaskProjection(taskDb.taskProjection(db, { taskId })).tasks[0] || null;
+  const approval = taskDb.approvalScope();
+  if (!approval.includes(currentTask)) return sendJson(res, 409, { ok: false, reason: 'workspace_changed' });
   const hasExplicitProof = Object.prototype.hasOwnProperty.call(body, 'proof');
   const proof = String(hasExplicitProof ? body.proof : currentTask?.metadata?.latest_agent_proof || '').trim();
   const proofIssue = meaningfulTaskProofIssue(proof);
@@ -573,7 +575,7 @@ function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
   const parsedReward = parseAcceptReward(body.reward);
   if (!parsedReward.ok) return sendJson(res, 400, { ok: false, reason: 'invalid_reward', detail: 'reward must be a positive number' });
   const done = taskDb.acceptTask(db, {
-    expectedTask: currentTask,
+    approval, expectedTask: currentTask,
     id: taskId,
     actor: String(body.actor || DEFAULT_OWNER),
     reward: parsedReward.value,

@@ -488,3 +488,34 @@ test('a passing task summary cannot hide a broken control or a check that always
   assert.equal(receiptVerifierPassed({ ...task, control: { passed: true, exit: 1 },
     absent_work: { probed: true, can_fail: true, exit: 1 } }), true);
 });
+
+test('approval scope removes another business from group previews and sample counts', () => {
+  if (!hasNodeSqlite()) return;
+  const dir = makeTempDir();
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), NODE_NO_WARNINGS: '1' };
+  try {
+    fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+    const proof = certifiedProofMentioning(writeMissionReceipt(dir, 'mission-orders.json', { passed: true }));
+    const local = setupCertifiedTask(dir, env, proof, 'Check delivery totals');
+    const other = setupCertifiedTask(dir, env, proof, 'Private cafe total');
+    const db = new (require('node:sqlite').DatabaseSync)(env.ATRIS_TASKS_DB);
+    try {
+      const tag = db.prepare("UPDATE tasks SET metadata=json_set(metadata, '$.business_id', ?) WHERE id=?");
+      tag.run('bakery', local.id);
+      tag.run('cafe', other.id);
+    } finally { db.close(); }
+    fs.writeFileSync(path.join(dir, '.atris', 'business.json'), '{"business_id":"bakery"}');
+    const result = runCli(['task', 'accept-group', 'tag=evidence', '--spot-check', '2', '--json'], { cwd: dir, env });
+    assert.equal(result.status, 0, result.stderr);
+    const preview = JSON.parse(result.stdout);
+    assert.equal(preview.count, 1);
+    assert.deepEqual(preview.verified_ids_to_paste, [local.id]);
+    const auto = runCli(['task', 'auto-accept-certified', '--dry-run', '--all', '--json'], { cwd: dir, env });
+    assert.equal(auto.status, 0, auto.stderr);
+    assert.equal(JSON.parse(auto.stdout).summary.scanned, 1);
+    const certify = runCli(['task', 'certify-verified', '--dry-run', '--json'], { cwd: dir, env });
+    assert.equal(certify.status, 0, certify.stderr);
+    assert.equal(JSON.parse(certify.stdout).results.length, 1);
+    assert.doesNotMatch(result.stdout, /Private cafe total/);
+  } finally { cleanupTempDir(dir); }
+});

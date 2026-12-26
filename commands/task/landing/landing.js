@@ -84,7 +84,8 @@ function cmdAcceptGroup(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const { projection } = writeDefaultProjection(taskDb, db);
-  const group = certifiedPendingReviewTasks(projection).filter(task => reviewGroupValue(task, key) === value);
+  const approval = taskDb.approvalScope();
+  const group = certifiedPendingReviewTasks(projection).filter(task => approval.includes(task) && reviewGroupValue(task, key) === value);
   if (!group.length) {
     console.error(`accept-group: no certified-pending tasks in ${key}=${value}`);
     process.exit(1);
@@ -164,7 +165,7 @@ function cmdAcceptGroup(args) {
       continue;
     }
     const done = taskDb.acceptTask(db, {
-      expectedTask: task,
+      approval, expectedTask: task,
       id: task.id,
       actor,
       reward: 1,
@@ -672,6 +673,10 @@ async function cmdAccept(args) {
     }
   };
   checkBrief();
+  const approval = taskDb.approvalScope();
+  const wrongWorkspace = () => failTask('atris task accept', 'workspace_changed',
+    'open the original business and workspace, then review the task again.');
+  if (!approval.includes(beforeTask)) wrongWorkspace();
   // Do not run a stored verifier when the terminal task cannot accept a
   // decision. In particular, a zero-reward close is not an approval.
   if (beforeTask?.status === 'failed' || require('../../../lib/mission-task-gate').closedWithoutApproval(beforeTask)) {
@@ -740,7 +745,7 @@ async function cmdAccept(args) {
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
   checkBrief();
   const done = taskDb.acceptTask(db, {
-    expectedTask: beforeTask,
+    approval, expectedTask: beforeTask,
     id: taskId,
     actor,
     reward: parsedReward.value,
@@ -750,6 +755,7 @@ async function cmdAccept(args) {
     careerXpEligible: true,
     clearedFields,
   });
+  if (done.reason === 'workspace_changed') wrongWorkspace();
   if (done.reason === 'task_changed') {
     failTask('atris task accept', done.reason, 'This task changed during verification. Review the latest work before accepting.');
   }
@@ -842,7 +848,7 @@ function stampAutoAcceptMetadata(taskDb, db, task, actor, policy) {
   return landing;
 }
 
-function acceptReviewTask(taskDb, db, taskId, { expectedTask, actor, proof, reward, lesson = '', nextTask = '', autoAccepted = false }) {
+function acceptReviewTask(taskDb, db, taskId, { expectedTask, approval, actor, proof, reward, lesson = '', nextTask = '', autoAccepted = false }) {
   const task = taskDetail(taskDb, db, taskId);
   // The last door for the machine: whatever decided this job was eligible, a job
   // whose pull request is still open is never completed without a person. A
@@ -857,7 +863,7 @@ function acceptReviewTask(taskDb, db, taskId, { expectedTask, actor, proof, rewa
   }
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
   const accepted = taskDb.acceptTask(db, {
-    expectedTask,
+    approval, expectedTask,
     id: taskId,
     actor,
     reward,
@@ -1160,8 +1166,9 @@ function cmdCertifyVerified(args, options = {}) {
     : writeDefaultProjection(taskDb, db).projection;
   // Least recently checked first, oldest first among never-checked jobs. The
   // limit counts checks that actually run, so skipped rows never use a turn.
+  const approval = options.approval || taskDb.approvalScope(options.workspaceRoot || taskDb.workspaceRoot());
   const candidates = (projection.tasks || [])
-    .filter((t) => t && t.status === 'review')
+    .filter((t) => t && t.status === 'review' && approval.includes(t))
     .sort((a, b) => lastCheckedMs(a) - lastCheckedMs(b) || Number(a.updated_at || 0) - Number(b.updated_at || 0));
   const results = [];
   let checks = 0;
@@ -1173,6 +1180,7 @@ function cmdCertifyVerified(args, options = {}) {
       results.push({ ref: item.display_id || item.id, action: 'skipped', reason: 'task_not_found' });
       continue;
     }
+    if (!approval.current(task)) continue;
     const ref = task.display_id || task.legacy_ref || task.id;
     const metadata = task.metadata || {};
     const review = task.review || {};
@@ -1180,9 +1188,9 @@ function cmdCertifyVerified(args, options = {}) {
       results.push({ ref, action: 'skipped', reason: 'not_in_review' });
       continue;
     }
-    const approval = String(review.approval_status || metadata.approval_status || 'pending').toLowerCase();
-    if (approval !== 'pending') {
-      results.push({ ref, action: 'skipped', reason: `approval_${approval}` });
+    const approvalStatus = String(review.approval_status || metadata.approval_status || 'pending').toLowerCase();
+    if (approvalStatus !== 'pending') {
+      results.push({ ref, action: 'skipped', reason: `approval_${approvalStatus}` });
       continue;
     }
     const tag = String(task.tag || '').toLowerCase();
@@ -1263,6 +1271,10 @@ function cmdCertifyVerified(args, options = {}) {
       continue;
     }
     const builderProof = String(review.proof || metadata.latest_agent_proof || '').slice(0, 200);
+    if (!approval.current(task)) {
+      results.push({ ref, action: 'skipped', reason: 'workspace_changed' });
+      continue;
+    }
     const readied = taskDb.readyTask(db, {
       id: task.id,
       actor,
@@ -1408,15 +1420,17 @@ function cmdAutoAcceptCertified(args) {
   const budgetMs = Number.isFinite(budgetRaw) && budgetRaw > 0 ? budgetRaw : 0;
   const budget = budgetMs ? createRunBudget() : null;
   const acceptDeadlineMs = budgetMs ? startedMs + budgetMs : 0;
+  const taskDb = getTaskDb();
+  const approval = taskDb.approvalScope();
   const certification = certifyFirst && !dryRun
-    ? cmdCertifyVerified([], { verifyCache, silent: true, includeProtected, budget: budgetMs ? createRunBudget() : null, deadlineMs: budgetMs ? startedMs + budgetMs / 2 : 0 })
+    ? cmdCertifyVerified([], { approval, verifyCache, silent: true, includeProtected, budget: budgetMs ? createRunBudget() : null, deadlineMs: budgetMs ? startedMs + budgetMs / 2 : 0 })
     : null;
 
-  const taskDb = getTaskDb();
   const db = taskDb.open();
   const { projection } = writeDefaultProjection(taskDb, db);
-  const queue = taskReviewQueue(projection, ['--limit', String(max)]);
-  const pendingReview = (projection.tasks || [])
+  const tasks = (projection.tasks || []).filter(approval.includes);
+  const queue = taskReviewQueue({ ...projection, tasks }, ['--limit', String(max)]);
+  const pendingReview = tasks
     .filter((t) => t && t.status === 'review' && t.review && t.review.approval_status === 'pending');
   // Honest denominator for the summary line below: how many rows the
   // projection actually certified, independent of any scan cap. If `scanned`
@@ -1448,6 +1462,10 @@ function cmdAutoAcceptCertified(args) {
     const task = fullProjection.tasks[0] || null;
     if (!task) {
       results.push({ ref: item.display_id || item.id, eligible: false, reason: 'task_not_found', action: 'skipped' });
+      return;
+    }
+    if (!approval.current(task)) {
+      results.push({ ref: item.display_id || item.id, eligible: false, reason: 'workspace_changed', action: 'skipped' });
       return;
     }
     const proofBoundary = proofBoundaryBlockedEvaluation(task);
@@ -1505,7 +1523,7 @@ function cmdAutoAcceptCertified(args) {
       return;
     }
     const accepted = acceptReviewTask(taskDb, db, task.id, {
-      expectedTask: task,
+      approval, expectedTask: task,
       actor,
       proof: includeProtected && protectedLaneOf(task)
         ? `${evaluation.proof}\nprotected lane accepted by owner policy (${protectedLaneOf(task)})`
@@ -1854,7 +1872,8 @@ function cmdSweep(args) {
   const db = taskDb.open();
   const { projection } = writeDefaultProjection(taskDb, db);
   const root = projection.workspace_root || process.cwd();
-  let pendingReview = (projection.tasks || [])
+  const approval = taskDb.approvalScope();
+  let pendingReview = (projection.tasks || []).filter(approval.includes)
     .filter((task) => task && task.status === 'review' && task.review && task.review.approval_status === 'pending')
     .sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
   if (explicitLimit) pendingReview = pendingReview.slice(0, explicitLimit);
@@ -1862,6 +1881,10 @@ function cmdSweep(args) {
   for (const item of pendingReview) {
     const fullProjection = enrichTaskProjection(taskDb.taskProjection(db, { taskId: item.id }));
     const task = fullProjection.tasks[0] || null;
+    if (!approval.current(task)) {
+      results.push({ action: 'skipped', task_id: item.id, reason: 'workspace_changed' });
+      continue;
+    }
     const includeProtected = hasFlag(args, '--include-protected');
     const evaluation = evaluateSweepAutoAccept(task, root, includeProtected);
     if (!evaluation.eligible) {
@@ -1869,7 +1892,7 @@ function cmdSweep(args) {
       continue;
     }
     const accepted = acceptReviewTask(taskDb, db, task.id, {
-      expectedTask: task,
+      approval, expectedTask: task,
       actor,
       proof: includeProtected && (protectedLaneOf(task) || autoAcceptSweepLane(task))
         ? `${evaluation.proof}\nprotected lane accepted by owner policy (${protectedLaneOf(task) || autoAcceptSweepLane(task)})`

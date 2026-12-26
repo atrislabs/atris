@@ -311,3 +311,22 @@ test('the hourly tick marks quiet checked merged work done, and agents still can
     cleanup(fx);
   }
 });
+
+test('approval scope keeps a merged job in review until its business is selected', () => {
+  const fx = project();
+  try {
+    const id = reviewJob(fx, { title: 'Load the menu when opened', metadata: { business_id: 'bakery' } });
+    const ref = refFor(fx, id);
+    const sha = squashOnMaster(fx, { file: 'app/menu.tsx', subject: `Load the menu when opened (${ref}) (#1000)` });
+    fx.db.prepare("UPDATE tasks SET metadata = json_set(metadata, '$.latest_agent_proof', ?) WHERE id = ?")
+      .run(`Second-actor check: \`node --test menu.test.js\` exited 0. Builder proof inspected: Merged as commit ${sha.slice(0, 9)} (PR 1000).`, id);
+    fs.mkdirSync(path.join(fx.repo, '.atris'), { recursive: true });
+    const close = business_id => {
+      fs.writeFileSync(path.join(fx.repo, '.atris', 'business.json'), JSON.stringify({ business_id }));
+      return closeCheckedMergedJobs({ root: fx.repo, tasks: reviewRows(fx), base: 'master' });
+    };
+    assert.deepEqual(close('cafe').done, []);
+    assert.equal(taskDb.getTask(fx.db, id).status, 'review');
+    assert.deepEqual(close('bakery').done.map(row => row.ref), [ref]);
+  } finally { cleanup(fx); }
+});

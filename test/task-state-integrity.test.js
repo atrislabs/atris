@@ -232,3 +232,43 @@ test('task accept rejects a changed assignment even when the running verifier pa
   assert.equal(taskDb.getTask(db, id).status, 'review');
   assert.equal(events(db, id, 'reviewed').length, 0);
 });
+
+test('approval scope stops a foreign verifier and a passing verifier that changes workspace', t => {
+  const db = taskDb.open();
+  const root = fs.mkdtempSync(path.join(tmpRoot, 'approval-'));
+  for (const dir of ['atris', '.atris', 'test']) fs.mkdirSync(path.join(root, dir));
+  const binding = path.join(root, '.atris', 'business.json');
+  const select = (business_id, workspace_id) => fs.writeFileSync(binding, JSON.stringify({ business_id, workspace_id }));
+  const marker = path.join(root, 'ran');
+  const { id } = taskDb.addTask(db, {
+    workspaceRoot: root, title: 'Private order totals', claimedBy: 'baker', status: 'review',
+    metadata: { business_id: 'bakery', workspace_id: 'shop', verify: 'node --test test/orders.test.js',
+      latest_agent_proof: 'Checked the delivery list with node --test test/orders.test.js and found ten orders.' },
+  });
+  fs.writeFileSync(path.join(root, 'test', 'orders.test.js'), `
+    require('node:test')('switch during verification', () => {
+      const fs = require('node:fs');
+      fs.writeFileSync('ran', 'yes');
+      fs.writeFileSync('.atris/business.json', '{"business_id":"bakery","workspace_id":"remote"}');
+    });
+  `);
+  const accept = () => require('node:child_process').spawnSync(process.execPath, [
+    path.resolve(__dirname, '../bin/atris.js'), 'task', 'accept', id, '--json',
+  ], { cwd: root, encoding: 'utf8', timeout: 30000,
+    env: { ...require('./helpers/agent-env').scrubAgentEnv(), HOME: tmpRoot,
+      ATRIS_TASKS_DB: process.env.ATRIS_TASKS_DB, ATRIS_SKIP_UPDATE_CHECK: '1' } });
+  const check = () => {
+    const result = accept();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, /workspace_changed/);
+    assert.doesNotMatch(result.stdout + result.stderr, /Private order totals/);
+    assert.equal(taskDb.getTask(db, id).status, 'review');
+    for (const event of ['reviewed', 'completed']) assert.equal(events(db, id, event).length, 0);
+  };
+  select('cafe', 'shop');
+  check();
+  assert.equal(fs.existsSync(marker), false);
+  select('bakery', 'shop');
+  check();
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'yes');
+});
