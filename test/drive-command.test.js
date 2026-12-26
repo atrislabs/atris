@@ -139,3 +139,34 @@ test('drive records the actual check verdict for each stale mission', t => {
   assert.equal(history.fixed, 1);
   assert.deepEqual(history.disengagement_detail, output.disengagement_detail);
 });
+
+test('drive leaves stale missions in another checkout for that checkout to verify', t => {
+  const parent = makeWorkspace();
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const root = path.join(parent, 'primary');
+  const sibling = path.join(parent, 'sibling');
+  fs.mkdirSync(root);
+  const { runMissionGit, runMissionCli } = require('./helpers/mission-json');
+  const git = (...args) => runMissionGit(args, root);
+  git('init');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-m', 'initial');
+  git('worktree', 'add', '--detach', sibling);
+  const row = { id: 'mission-sibling-only', status: 'ready', objective: 'Count apples', owner: 'builder', verifier: 'node count.cjs' };
+  for (const cwd of [root, sibling]) {
+    fs.mkdirSync(path.join(cwd, 'atris'));
+    fs.mkdirSync(path.join(cwd, '.atris', 'state'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'count.cjs'), "require('fs').writeFileSync('checked', 'yes')");
+  }
+  const journal = path.join('.atris', 'state', 'missions.jsonl');
+  fs.writeFileSync(path.join(sibling, journal), JSON.stringify(row) + '\n');
+  const drive = cwd => JSON.parse(runMissionCli(['drive', '--json'], { cwd }).stdout);
+  const report = drive(root);
+  assert.equal(report.fixed, 0);
+  assert.equal(report.disengagement_detail[0].worktree_root, fs.realpathSync(sibling));
+  assert.equal(report.disengagement_detail[0].reason, 'worktree_check_required');
+  assert.equal(fs.existsSync(path.join(root, 'checked')), false);
+  assert.equal(fs.existsSync(path.join(root, journal)), false);
+  assert.equal(fs.existsSync(path.join(sibling, 'checked')), false);
+  assert.equal(drive(sibling).fixed, 1);
+  assert.equal(fs.existsSync(path.join(sibling, 'checked')), true);
+});

@@ -57,7 +57,7 @@ const {
   renderMorningCardRow,
 } = require('../lib/receipt-block');
 const {
-  readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence,
+  readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence, missionReceiptHealth,
   checkIsolatedReview, hasIsolatedReview, isolatedReviewGate,
 } = require('../lib/receipt-evidence');
 const { captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
@@ -1253,6 +1253,7 @@ function missionStatusProofText(mission) {
 
 function missionLastLanding(mission, root = process.cwd()) {
   const receipt = readMissionReceipt(mission?.receipt_path, mission?.worktree_root || root);
+  if (receipt?.mission_id && receipt.mission_id !== mission.id) return null;
   const landing = receipt?.result?.landing;
   if (!landing || typeof landing !== 'object') return null;
   return {
@@ -5449,22 +5450,6 @@ function renderTimeline(payload, lines, asJson) {
   printJsonOrText(payload, lines, asJson);
 }
 
-function missionReceiptHealth(mission, root = process.cwd()) {
-  const receiptPath = String(mission?.receipt_path || '').trim();
-  if (!receiptPath) return { ok: false, reason: 'missing_receipt_path' };
-  const receipt = readMissionReceipt(receiptPath, root);
-  if (!receipt) {
-    return { ok: false, reason: 'receipt_not_found', receipt_path: receiptPath };
-  }
-  const missionVerifierPassedState = mission?.verifier_result?.passed === true;
-  const receiptPassed = receipt?.result?.passed === true
-    || receipt?.result?.verifier_result?.passed === true;
-  if (!missionVerifierPassedState || !receiptPassed) {
-    return { ok: false, reason: 'verifier_not_passed', receipt_path: receiptPath };
-  }
-  return { ok: true, reason: 'verifier_passed', receipt_path: receiptPath };
-}
-
 function missionIsDriveParked(mission) {
   if (String(mission?.status || '').toLowerCase() !== 'paused') return false;
   const reason = String(mission?.stop_reason || '').toLowerCase();
@@ -5489,6 +5474,7 @@ function collectMissionDoctorFindings(root = process.cwd(), options = {}) {
       severity,
       code,
       mission_id: mission.id,
+      ...(mission.worktree_root ? { worktree_root: mission.worktree_root } : {}),
       owner: mission.owner,
       status: mission.status,
       objective: mission.objective,
@@ -5545,7 +5531,7 @@ function collectMissionDoctorFindings(root = process.cwd(), options = {}) {
         if (!review.ok) add(mission, 'isolated_review_required', review.reason, 'high', { next: review.reason });
         continue;
       }
-      const health = missionReceiptHealth(mission, receiptRoot);
+      const health = missionReceiptHealth(mission, receiptRoot, effectiveMissionVerifier(mission));
       if (!health.ok) {
         add(
           mission,

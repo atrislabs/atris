@@ -134,6 +134,13 @@ async function driveCommand(argv) {
   );
 
   for (const f of report.findings) {
+    // Doctor includes sibling worktrees. A tick or pause issued here would
+    // write to this checkout and could run the wrong copy of the check.
+    if (f.worktree_root) {
+      disengagements.push({ ...pick(f), reason: 'worktree_check_required', worktree_root: f.worktree_root,
+        next: 'review this mission in its own checkout' });
+      continue;
+    }
     if (f.code === 'stale_ready_receipt' && f.mission_id && noVerifier.has(f.mission_id)) {
       disengagements.push({ ...pick(f), reason: 'ready_without_verifier' });
       continue;

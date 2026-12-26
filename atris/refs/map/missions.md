@@ -12,6 +12,8 @@ Use `readReceiptText` in `lib/receipt-evidence.js` for receipt reads. The resolv
 
 `markMissionReviewReady` records the reviewed task, path and SHA-256 of the dispatch receipt. Use `isolatedReviewGate` for doctor, Element and completion. A missing or changed receipt raises `isolated_review_required` so drive cannot substitute a check from another checkout. Test in `test/one-lap-mission-ready.test.js`.
 
+Mission doctor and Element use `missionReceiptHealth` for ordinary ready missions. Keep other checkouts visible in doctor. Drive records `worktree_check_required` and leaves verification and parking to the owning checkout. See `test/drive-command.test.js` and `test/mission-complete-guard.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

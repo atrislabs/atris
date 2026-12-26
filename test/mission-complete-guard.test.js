@@ -330,3 +330,36 @@ test('completion and review require the same project receipt as Element', { skip
   assert.equal(resume().receipt_path, rel);
   assert.equal(completeMission(dir, mission.id, file).status, 0);
 });
+
+test('doctor and Element withhold a ready pass that disagrees with its receipt', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  initWorkspace(dir);
+  const mission = startMission(dir, 'Count deliveries', ['--verify', PASSING_VERIFIER]);
+  const first = tickMission(dir, mission.id, ['--verify']);
+  const file = path.resolve(dir, first.receipt_path);
+  const receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const doctor = () => JSON.parse(runCli(['mission', 'doctor', '--local', '--json'], { cwd: dir }).stdout).findings;
+  const panel = () => JSON.parse(runCli(['element', 'loops', '--json'], { cwd: dir }).stdout).missions.find(r => r.id === mission.id);
+  assert.deepEqual(doctor(), []);
+  for (const patch of [
+    { mission_id: 'other' },
+    { schema: 'atris.task_receipt.v1' },
+    { result: { ...receipt.result, tick: {} } },
+    { verifier: FAILING_VERIFIER },
+    { completion_gate: { forced: true } },
+    { result: { ...receipt.result, passed: false } },
+    { result: { ...receipt.result, tick: { ...receipt.result.tick, tick_index: 9 } } },
+    { result: { ...receipt.result, verifier_result: { ...receipt.result.verifier_result, referee: { passed: false } } } },
+  ]) {
+    fs.writeFileSync(file, JSON.stringify({ ...receipt, ...patch }));
+    assert.equal(doctor()[0]?.code, 'stale_ready_receipt', JSON.stringify(Object.keys(patch)));
+    const row = panel();
+    assert.equal(row.landed, null);
+    assert.match(row.blocker, /check again/);
+    assert.equal(completeMission(dir, mission.id, first.receipt_path).status, 2);
+  }
+  fs.writeFileSync(file, JSON.stringify(receipt));
+  assert.deepEqual(doctor(), []);
+  assert.equal(panel().blocker, null);
+});
