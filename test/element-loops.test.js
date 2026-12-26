@@ -658,3 +658,44 @@ test('pending handoffs screen the original builder name before normalization can
   assert.equal(view.pending_merges[0].owner, 'Private member');
   assert.doesNotMatch(JSON.stringify(view), /123456789/);
 });
+
+test('unmatched task links stay visible beside a mission blocker and clear on an exact match', t => {
+  const { root, env, add, write, cli } = fixture(t);
+  const id = add('Check orders', 'scout');
+  const rows = [
+    { current_task_id: 'missing', task_ids: [id], status: 'blocked', stop_reason: 'Ask the owner' },
+    { current_task_id: id, task_ids: ['unknown'] },
+    { xp_task: { task_id: 'unknown' } },
+    { current_task_id: id },
+    {},
+    { current_task_id: 'missing', task_link_issue: 'missing', verifier_result: { passed: false, status: 7 } },
+    { current_task_id: 'missing', task_link_issue: 'missing' },
+  ];
+  const save = () => write('missions.jsonl', rows.map((r,i) => JSON.stringify({
+    id: 'order-' + i, objective: 'Check orders', status: 'active', ...r,
+  })).join('\n'));
+  save();
+  const missions = stateSnapshot(root, { env }).loops.missions;
+  assert.equal(missions[0].blocker, 'Ask the owner');
+  assert.equal(missions[0].task_status, undefined);
+  assert.equal(missions[1].task_status, 'claimed');
+  assert.equal(missions[1].blocker, null);
+  assert.deepEqual(missions.map(m => Boolean(m.task_link_notice)), [true,true,true,false,false,true,false]);
+  assert.match(missions[5].blocker, /exit 7/);
+  assert.match(missions[6].blocker, /missing task link/);
+  assert.match(cli(), /Ask the owner\s+could not match a task link/);
+  rows[0].current_task_id = id;
+  save();
+  assert.equal(JSON.parse(cli('--json')).missions[0].task_link_notice, undefined);
+});
+
+test('a saved or absent task list cannot confirm a missing mission link', t => {
+  const { root, env, write } = fixture(t);
+  write('missions.jsonl', JSON.stringify({ id: 'm', status: 'active', objective: 'Count orders', current_task_id: 'unknown' }));
+  for (const saved of [null, { tasks: [{ id: 'other', title: 'Count orders', status: 'claimed' }] }, '{bad']) {
+    if (saved) write('tasks.projection.json', saved);
+    const row = loopSnapshot(root, env).missions[0];
+    assert.equal(row.blocker, null);
+    assert.match(row.task_link_notice, /could not verify a task link/);
+  }
+});

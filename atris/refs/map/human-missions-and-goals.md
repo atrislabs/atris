@@ -6,6 +6,8 @@ Cloud checks, proof and Element share `cloudEvidence` in `lib/cloud-mission.js`.
 
 Element uses the builder stamp for accepted results and pending merges. The hand-in event distinguishes an `agent:` prefix from a literal `agent-` name. Older tasks without a builder stamp fall back to the claimant.
 
+Compare all mission task references with exact workspace IDs. Show unmatched links beside the mission blocker. A saved or unavailable task list cannot establish that a task is missing.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash
