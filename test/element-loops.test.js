@@ -782,3 +782,33 @@ test('Element explains why selection paused without showing private read errors'
   assert.doesNotMatch(lines(), /private database path|No active loops/);
   assert.equal(loopSnapshot(root, env).task_source, 'unreadable');
 });
+
+test('a damaged record cannot make Element declare the project idle or expose its contents', t => {
+  const { root, env, write, cli } = fixture(t);
+  for (const file of ['missions.jsonl', 'wishes.jsonl']) {
+    for (const row of [null, [], false, 1, 'private', {}, { id: '  ' }, { id: {}, status: 'active', objective: 'private' }]) {
+      write(file, JSON.stringify(row));
+      const snapshot = loopSnapshot(root, env);
+      assert.equal(snapshot.cloud_journal_incomplete, true, file + ' ' + JSON.stringify(row));
+      assert.deepEqual(snapshot.missions, []);
+      assert.doesNotMatch(JSON.stringify(snapshot), /private/);
+    }
+    assert.doesNotMatch(cli(), /No active loops|private/);
+    write(file, '');
+  }
+  assert.match(cli(), /No active loops/);
+});
+
+test('keep legacy mission IDs and cloud jobs alongside broken journal rows', t => {
+  const { root, env, write } = fixture(t);
+  write('missions.jsonl', [
+    { mission_id: 'old', status: 'active', objective: 'Count orders' },
+    { cloud: true, task_id: 'remote' },
+    { id: ['old'], status: 'done' },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const view = stateSnapshot(root, { env }).loops;
+  assert.deepEqual(view.missions.map(m => m.id), ['old']);
+  assert.equal(view.cloud_unchecked, 1);
+  assert.equal(view.cloud_journal_incomplete, true);
+  assert.match(view.notices.join(' '), /mission records/);
+});
