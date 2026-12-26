@@ -165,3 +165,98 @@ test('a late 11:15 reminder at 12:10 leaves the 12:15 slot available', t => {
   assert.equal(tick(120).fired[0].run_count, 2);
   assert.equal(tick(120).count, 0);
 });
+
+test('a business switch hides reminders and blocks firing, editing and removal until restored', t => {
+  const { root, env, deps } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const bind = (business_id, workspace_id) => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  const options = { id: 'stock', every: '1h', to: 'scout', message: 'Private stock count', nowMs: start };
+  bind('bread', 'west');
+  schedules.addSchedule(root, options);
+  const at = start + hour;
+  const tick = dryRun => schedules.tickSchedules(root, { nowMs: at, dryRun, env, deps });
+  let posts = 0;
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => ({ card_id: 'test' + ++posts }));
+  for (const data of ['{"business_id":"coffee","workspace_id":"west"}',
+    '{"business_id":"bread","workspace_id":"east"}', '{}', '{bad']) {
+    fs.writeFileSync(file, data);
+    const list = schedules.listSchedules(root, at);
+    assert.deepEqual(list.schedules, []);
+    assert.match(list.notice, /original business/);
+    assert.deepEqual(require('../lib/element-inspect').stateSnapshot(root, { env }).schedules, []);
+    assert.equal(tick(true).count, 0);
+    assert.equal(tick(false).count, 0);
+    assert.equal(schedules.removeSchedule(root, options.id).removed, false);
+    assert.throws(() => schedules.addSchedule(root, options), /business/);
+  }
+  assert.equal(posts, 0);
+  bind('bread', 'west');
+  assert.equal(tick(false).count, 1);
+  assert.equal(tick(false).count, 0);
+  assert.equal(posts, 1);
+});
+
+test('relinking during a tick pauses subsequent reminders and a reused id starts a fresh thread', t => {
+  const { root } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const bind = slug => fs.writeFileSync(file, JSON.stringify({ slug }));
+  const add = id => schedules.addSchedule(root, { id, every: '1h', to: 'scout', message: 'Review', nowMs: start });
+  bind('bakery');
+  add('one');
+  add('two');
+  const keys = [];
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', (_, { idKey }) => {
+    keys.push(idKey);
+    bind('coffee');
+    return { card_id: 'test' };
+  });
+  const tick = () => schedules.tickSchedules(root, { nowMs: start + hour });
+  assert.equal(tick().count, 1);
+  assert.equal(tick().count, 0);
+  bind('bakery');
+  assert.equal(schedules.removeSchedule(root, 'one').removed, true);
+  bind('coffee');
+  add('one');
+  assert.equal(tick().count, 1);
+  assert.equal(new Set(keys).size, 2);
+});
+
+test('a legacy reminder is local only and cannot post after linking a team', t => {
+  const { root } = project(t);
+  const file = path.join(root, '.atris/state/feed/schedules.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const legacy = { id: 'old', to: 'scout', message: 'Old count', every: '1h', every_ms: hour, next_run_ms: start };
+  fs.writeFileSync(file, JSON.stringify([legacy]));
+  const plan = () => schedules.tickSchedules(root, { nowMs: start, dryRun: true });
+  assert.equal(plan().count, 1);
+  const binding = path.join(root, '.atris/business.json');
+  fs.writeFileSync(binding, '{"business_id":"bread"}');
+  assert.equal(plan().count, 0);
+  assert.match(plan().notice, /original business/);
+  assert.equal(schedules.removeSchedule(root, 'old').removed, false);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), [legacy]);
+  fs.unlinkSync(binding);
+  assert.equal(plan().count, 1);
+});
+
+test('a missing thread cannot start a replacement under a different business', t => {
+  const { root } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{"business_id":"bread"}');
+  schedules.addSchedule(root, { id: 'daily', every: '1h', to: 'scout', message: 'Count', nowMs: start });
+  let posts = 0;
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => ({ card_id: 'test' + ++posts }));
+  const tick = h => schedules.tickSchedules(root, { nowMs: start + h * hour });
+  assert.equal(tick(1).count, 1);
+  t.mock.method(require('../lib/feed-room'), 'reply', () => {
+    fs.writeFileSync(file, '{"business_id":"coffee"}');
+    throw new (require('../lib/feed-core').FeedError)(404, 'thread missing');
+  });
+  assert.equal(tick(2).count, 0);
+  assert.equal(posts, 1);
+  fs.writeFileSync(file, '{"business_id":"bread"}');
+  assert.equal(schedules.listSchedules(root, start + 2 * hour).schedules[0].status, 'due');
+});

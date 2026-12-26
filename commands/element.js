@@ -515,12 +515,13 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       if (action === 'list') {
         const out = sched.listSchedules(root, nowMs);
         if (json) console.log(JSON.stringify(out, null, 2));
-        else if (!out.schedules.length) console.log('no schedules set.');
+        else if (!out.schedules.length && !out.notice) console.log('no schedules set.');
         else for (const s of out.schedules) {
           const next = s.status === 'waiting' ? 'next ' + s.next_run_at : s.status;
           const expiry = s.expires_at ? '  expires ' + s.expires_at : '';
           console.log(`${s.id.padEnd(20)} every ${s.every.padEnd(6)} @${s.to}  ${next}${expiry}  "${s.message}"`);
         }
+        if (!json && out.notice) console.log(out.notice);
         return 0;
       }
       if (action === 'add') {
@@ -539,9 +540,10 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       if (action === 'tick') {
         const out = sched.tickSchedules(root, { nowMs, env, deps, dryRun });
         if (json) console.log(JSON.stringify(out, null, 2));
-        else if (!out.count) console.log('no schedules due.');
+        else if (!out.count && !out.notice) console.log('no schedules due.');
         else if (dryRun) for (const f of out.planned) console.log(`would post ${f.id} to @${f.to} · ${f.next_run_at || 'last run'}`);
         else for (const f of out.fired) console.log(`fired ${f.id} -> @${f.to} (${f.card_id})`);
+        if (!json && out.notice) console.log(out.notice);
         return 0;
       }
       throw new feed.FeedError(400, 'usage: atris element schedule add --every 1h [--ttl 24h] --to <member> "<msg>" | list | remove <id> | tick [--dry-run]');
