@@ -676,3 +676,40 @@ test('a missing provider in a later catalog cannot undo its sign-out in cached f
     assert.deepEqual(calls(dir), ['claude', 'codex', 'claude']);
   });
 });
+
+test('an inconclusive sign-in probe cannot restore a signed-out provider or its saved choice', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  await onPath(dir, async () => {
+    let signed = true, catalogs = 0;
+    const picker = prefs.createPicker(root, {
+      signedIn: id => id === 'codex' ? signed : null,
+      codexModels: () => { catalogs++; return ['project-test']; },
+    });
+    const first = await picker();
+    assert.ok(first.choices.some(c => c.engine === 'claude' && c.signed_in === null));
+    const selected = first.choices.find(c => c.model === 'project-test');
+    assert.ok((await picker(selected)).ok);
+    assert.ok((await read(root)).ok);
+    signed = false;
+    assert.equal((await picker()).unavailable, true);
+    const before = catalogs;
+    signed = null;
+    const retry = await picker();
+    assert.equal(retry.unavailable, true);
+    assert.equal(retry.choices.some(c => c.engine === 'codex'), false);
+    assert.equal((await picker(selected)).ok, false);
+    assert.equal(catalogs, before);
+    assert.equal(prefs.activePick(root), null);
+    assert.equal(prefs.readPick(root).model, selected.model);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['codex', 'claude']);
+    signed = true;
+    assert.deepEqual((await picker()).selected, selected);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['codex', 'claude', 'codex']);
+  });
+});

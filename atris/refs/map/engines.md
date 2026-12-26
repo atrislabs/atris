@@ -132,6 +132,6 @@ Bounded process-reader output: `lib/engine-resource.js:94` gives only ps an eigh
 
 ### Orb model choice
 
-A partial registry refresh keeps earlier sign-outs for missing providers in the same project. The fallback list may still contain those providers. Exercise removal and return with `test/gm-bet-engines.test.js`.
+A partial registry refresh or inconclusive sign-in check keeps earlier sign-outs in the same running Orb project. Only a positive probe restores model discovery and fallback. The fallback list may still contain those providers. Exercise removal and return with `test/gm-bet-engines.test.js`.
 
 The phone's Model button uses the authenticated `/orb-model` endpoint in `lib/gm-phone.js`. Project choices live in the user's Atris state. `lib/orb-model.js` filters the engine registry and `lib/orb-codex-models.js` reads the visible Codex catalog without submitting a prompt. `lib/gm-bet.js` tries a saved choice before the usual read-only local defaults. Hosted engines stay excluded. Verify with `node --test test/orb-model.test.js test/gm-bet-engines.test.js test/gm-phone.test.js`. The picker shares explicit sign-outs with the cached lineup by real project path. A newer refresh or reset supersedes a slow save. Reopen the picker to recheck sign-in. Each open and save reads a fresh provider catalog. Only duplicate entries within a request share that lookup. Older Codex versions may fall back to the provider’s local cache.
