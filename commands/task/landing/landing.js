@@ -164,6 +164,7 @@ function cmdAcceptGroup(args) {
       continue;
     }
     const done = taskDb.acceptTask(db, {
+      expectedTask: task,
       id: task.id,
       actor,
       reward: 1,
@@ -172,7 +173,7 @@ function cmdAcceptGroup(args) {
       proof,
       careerXpEligible: isVerified, // honest: career XP ONLY for rows the human actually verified
     });
-    if (!done.updated) { accepted.push({ id: task.id, ok: false, reason: 'not_review' }); continue; }
+    if (!done.updated) { accepted.push({ id: task.id, ok: false, reason: done.reason || 'not_review' }); continue; }
     const reviewed = done.reviewed;
     refreshCareerXpAfterReview(reviewed);
     stampAcceptGroupMetadata(taskDb, db, task.id, { actor, group: groupLabel, verified: isVerified, sampleVerifiedIds: [...verifiedIds] });
@@ -717,6 +718,7 @@ async function cmdAccept(args) {
   }
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
   const done = taskDb.acceptTask(db, {
+    expectedTask: beforeTask,
     id: taskId,
     actor,
     reward: parsedReward.value,
@@ -726,6 +728,9 @@ async function cmdAccept(args) {
     careerXpEligible: true,
     clearedFields,
   });
+  if (done.reason === 'task_changed') {
+    failTask('atris task accept', done.reason, 'This task changed during verification. Review the latest work before accepting.');
+  }
   if (!done.updated) {
     const status = beforeTask?.status;
     console.error(`atris task accept: ${taskRef(beforeTask || taskId)} is already ${status === 'done' ? 'approved. nothing left to do.' : `${status}. look at it with atris task show ${taskRef(beforeTask || taskId)}`}`);
@@ -815,7 +820,7 @@ function stampAutoAcceptMetadata(taskDb, db, task, actor, policy) {
   return landing;
 }
 
-function acceptReviewTask(taskDb, db, taskId, { actor, proof, reward, lesson = '', nextTask = '', autoAccepted = false }) {
+function acceptReviewTask(taskDb, db, taskId, { expectedTask, actor, proof, reward, lesson = '', nextTask = '', autoAccepted = false }) {
   const task = taskDetail(taskDb, db, taskId);
   // The last door for the machine: whatever decided this job was eligible, a job
   // whose pull request is still open is never completed without a person. A
@@ -830,6 +835,7 @@ function acceptReviewTask(taskDb, db, taskId, { actor, proof, reward, lesson = '
   }
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
   const accepted = taskDb.acceptTask(db, {
+    expectedTask,
     id: taskId,
     actor,
     reward,
@@ -840,7 +846,7 @@ function acceptReviewTask(taskDb, db, taskId, { actor, proof, reward, lesson = '
     autoAccepted,
   });
   if (!accepted.updated) {
-    return { ok: false, reason: 'not_open_claimed_or_review' };
+    return { ok: false, reason: accepted.reason || 'not_open_claimed_or_review' };
   }
   const reviewed = accepted.reviewed;
   const acceptedRow = taskDb.getTask(db, taskId);
@@ -1470,6 +1476,7 @@ function cmdAutoAcceptCertified(args) {
       return;
     }
     const accepted = acceptReviewTask(taskDb, db, task.id, {
+      expectedTask: task,
       actor,
       proof: includeProtected && protectedLaneOf(task)
         ? `${evaluation.proof}\nprotected lane accepted by owner policy (${protectedLaneOf(task)})`
@@ -1839,6 +1846,7 @@ function cmdSweep(args) {
       continue;
     }
     const accepted = acceptReviewTask(taskDb, db, task.id, {
+      expectedTask: task,
       actor,
       proof: includeProtected && (protectedLaneOf(task) || autoAcceptSweepLane(task))
         ? `${evaluation.proof}\nprotected lane accepted by owner policy (${protectedLaneOf(task) || autoAcceptSweepLane(task)})`

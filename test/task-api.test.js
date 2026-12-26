@@ -369,3 +369,26 @@ test('task event pages and the CLI retain the latest decision past 500 events', 
     assert.equal((await response.json()).reason, 'invalid_before_version');
   }
 });
+
+test('the board reports a conflict if a new instruction arrives before acceptance commits', async t => {
+  const { id } = taskStore.addTask(db, {
+    workspaceRoot: workspace, title: 'Count orders', status: 'review', claimedBy: 'baker',
+  });
+  const accept = taskStore.acceptTask;
+  t.mock.method(taskStore, 'acceptTask', (store, input) => {
+    taskStore.appendTaskEvent(store, {
+      taskId: id, workspaceRoot: workspace, actor: 'owner', eventType: 'message',
+      payload: { content: 'Include the late orders' },
+    });
+    return accept(store, input);
+  });
+  const response = await boardFetch(`${baseUrl}/api/tasks/${id}/accept`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ actor: 'owner', proof: 'Compared the orders against the delivery list with node --test.' }),
+  });
+  const body = await response.json();
+  assert.equal(response.status, 409, JSON.stringify(body));
+  assert.equal(body.reason, 'task_changed');
+  assert.equal(taskStore.getTask(db, id).status, 'review');
+  assert.equal(taskStore.listTaskEvents(db, { taskId: id }).at(-1).event_type, 'message');
+});

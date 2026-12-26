@@ -177,3 +177,58 @@ test('the projection and TODO are written whole, with no temp files left behind'
   assert.equal(fs.readFileSync(file, 'utf8'), 'two');
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ['out.txt']);
 });
+
+test('acceptTask checks the reviewed version and metadata under the write lock', () => {
+  const db = taskDb.open();
+  const id = claimedTask(db, 'Check delivery totals');
+  const snapshot = () => taskDb.taskProjection(db, { taskId: id }).tasks[0];
+  const accept = expectedTask => taskDb.acceptTask(db, {
+    id, expectedTask, actor: 'judge', reward: 1, proof: 'checked the delivery totals',
+  });
+  const first = snapshot();
+  taskDb.updateTaskMetadata(db, id, meta => { meta.verify = 'node --test changed.test.js'; }, { touch: false });
+  assert.deepEqual(accept(first), { updated: false, reason: 'task_changed' });
+  const second = snapshot();
+  taskDb.appendTaskEvent(db, { taskId: id, workspaceRoot: ws, actor: 'person',
+    eventType: 'message', payload: { content: 'Please include the late orders.' } });
+  assert.deepEqual(accept(second), { updated: false, reason: 'task_changed' });
+  assert.equal(taskDb.getTask(db, id).status, 'claimed');
+  assert.equal(events(db, id, 'completed').length, 0);
+  assert.equal(events(db, id, 'reviewed').length, 0);
+  const last = snapshot();
+  taskDb.updateTaskMetadata(db, id, meta => { meta.verify_cache = { ok: true }; }, { touch: false });
+  assert.equal(accept(last).updated, true);
+  assert.equal(events(db, id, 'reviewed').length, 1);
+});
+
+test('task accept rejects a changed assignment even when the running verifier passes', () => {
+  const db = taskDb.open();
+  const { id } = taskDb.addTask(db, {
+    workspaceRoot: ws, title: 'Count orders', claimedBy: 'baker', status: 'review',
+    metadata: {
+      verify: 'node --test test/orders.test.js',
+      latest_agent_proof: 'Checked the delivery list with node --test test/orders.test.js and found ten orders.',
+    },
+  });
+  fs.mkdirSync(path.join(ws, 'test'), { recursive: true });
+  fs.writeFileSync(path.join(ws, 'test', 'orders.test.js'), `
+    require('node:test')('delivery instructions change during the check', () => {
+      const db = new (require('node:sqlite').DatabaseSync)(${JSON.stringify(process.env.ATRIS_TASKS_DB)});
+      const changed = db.prepare("UPDATE tasks SET title = 'Include returns' WHERE id = ?").run(${JSON.stringify(id)});
+      db.close();
+      require('node:assert/strict').equal(changed.changes, 1);
+    });
+  `);
+  const result = require('node:child_process').spawnSync(process.execPath, [
+    path.resolve(__dirname, '../bin/atris.js'), 'task', 'accept', id, '--json',
+  ], {
+    cwd: ws, encoding: 'utf8', timeout: 30000,
+    env: { ...require('./helpers/agent-env').scrubAgentEnv(), HOME: tmpRoot,
+      ATRIS_TASKS_DB: process.env.ATRIS_TASKS_DB, ATRIS_SKIP_UPDATE_CHECK: '1' },
+  });
+  assert.equal(taskDb.getTask(db, id).title, 'Include returns', result.stderr);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /task_changed|changed during verification/);
+  assert.equal(taskDb.getTask(db, id).status, 'review');
+  assert.equal(events(db, id, 'reviewed').length, 0);
+});

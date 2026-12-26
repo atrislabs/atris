@@ -573,6 +573,7 @@ function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
   const parsedReward = parseAcceptReward(body.reward);
   if (!parsedReward.ok) return sendJson(res, 400, { ok: false, reason: 'invalid_reward', detail: 'reward must be a positive number' });
   const done = taskDb.acceptTask(db, {
+    expectedTask: currentTask,
     id: taskId,
     actor: String(body.actor || DEFAULT_OWNER),
     reward: parsedReward.value,
@@ -582,7 +583,7 @@ function postTaskApiAccept({ res, taskDb, db, taskId, body }) {
     careerXpEligible: true,
     clearedFields,
   });
-  if (!done.updated) return sendJson(res, 409, { ok: false, reason: 'not_open_claimed_or_review' });
+  if (!done.updated) return sendJson(res, 409, { ok: false, reason: done.reason || 'not_open_claimed_or_review' });
   const reviewed = done.reviewed;
   const nextCreated = body.createNext ? createNextTaskIfRequested(taskDb, db, ['--create-next'], currentTask, reviewed.episode.next_task_suggestion) : null;
   const xpProjection = refreshCareerXpAfterReview(reviewed);
