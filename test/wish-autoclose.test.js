@@ -182,3 +182,86 @@ test('a damaged wish journal pauses fulfillment until the missing history is res
   fs.writeFileSync(file, intact);
   assert.deepEqual(sweep(), ['wish-cut']);
 });
+
+function wishViews(t, root) {
+  const { printList, printBoard, printReviewNudges } = require('../lib/wish-delegate');
+  function output(fn) {
+    const lines = [];
+    const log = t.mock.method(console, 'log', line => lines.push(line));
+    try { fn(root); } finally { log.mock.restore(); }
+    return lines.join('\n');
+  }
+  return { list: output(printList), board: output(printBoard), review: output(printReviewNudges) };
+}
+
+function useBoard(t, root) {
+  const prior = process.env.ATRIS_TASKS_DB;
+  process.env.ATRIS_TASKS_DB = path.join(root, '.atris/tasks.db');
+  t.after(() => {
+    if (prior === undefined) delete process.env.ATRIS_TASKS_DB;
+    else process.env.ATRIS_TASKS_DB = prior;
+  });
+}
+
+test('completed mission and passing label cannot hide an unreviewed linked task', t => {
+  const { root, db, delegate } = sweepBoard(t);
+  useBoard(t, root);
+  const task = addTask(db, root, 'claimed');
+  delegate('wish-check', task, { n: 1, mission_id: 'm', text: 'count orders', verify_status: 'passed', ts: new Date().toISOString() });
+  fs.writeFileSync(path.join(root, '.atris/state/missions.jsonl'), JSON.stringify({ id: 'm', status: 'complete', task_ids: [task] }) + '\n');
+  let view = wishViews(t, root);
+  assert.match(view.list, /stuck/);
+  assert.doesNotMatch(view.board, /done|passed/);
+  assert.equal(view.review, '');
+  assert.equal(taskDb.acceptTask(db, { id: task, actor: 'reviewer', reward: 1, proof: 'Matched five orders' }).updated, true);
+  view = wishViews(t, root);
+  assert.match(view.list, /done/);
+  assert.match(view.board, /done.*passed/);
+  assert.match(view.review, /wish review/);
+});
+
+test('a fulfilled wish returns to the list if its task is reopened, with no journal write', t => {
+  const { root, db, accepted, delegate, sweep } = sweepBoard(t);
+  useBoard(t, root);
+  const task = accepted();
+  delegate('wish-again', task, { n: 1, text: 'count orders' });
+  assert.deepEqual(sweep(), ['wish-again']);
+  const before = readWishes(root);
+  assert.match(wishViews(t, root).board, /done/);
+  assert.equal(taskDb.reopenTask(db, { id: task, actor: 'reviewer', reason: 'another order' }).reopened, true);
+  const view = wishViews(t, root);
+  assert.match(view.list, /count orders.*stuck/);
+  assert.match(view.board, /stuck/);
+  assert.equal(view.review, '');
+  assert.deepEqual(readWishes(root), before);
+});
+
+test('a missing task database never makes stale work done or creates a database on read', t => {
+  const root = workspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  useBoard(t, root);
+  appendWish(root, { id: 'wish-absent', n: 1, status: 'complete', task_id: 'missing', text: 'count orders',
+    ts: '2021-01-01T00:00:00Z' });
+  const view = wishViews(t, root);
+  assert.match(view.list, /count orders.*stuck/);
+  assert.doesNotMatch(view.board, /done/);
+  assert.equal(view.review, '');
+  assert.equal(fs.existsSync(process.env.ATRIS_TASKS_DB), false);
+});
+
+test('wish statistics drop a reopened result from the shipped count', t => {
+  const { root, accepted, db } = sweepBoard(t);
+  useBoard(t, root);
+  const task = accepted();
+  appendWish(root, { id: 'wish-first', status: 'complete', task_id: task });
+  appendWish(root, { id: 'wish-second', status: 'complete' });
+  appendWish(root, { wish_id: 'wish-second', kind: 'review', review_score: 1 });
+  const lines = [];
+  t.mock.method(console, 'log', line => lines.push(line));
+  const { printWishStats } = require('../lib/wish-stats');
+  printWishStats(root);
+  assert.match(lines.at(-1), /reviews per shipped wish: 0\.50/);
+  assert.equal(taskDb.reopenTask(db, { id: task, actor: 'reviewer' }).reopened, true);
+  printWishStats(root);
+  assert.match(lines.at(-1), /reviews per shipped wish: 1\.00/);
+});

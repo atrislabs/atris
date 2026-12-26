@@ -2,6 +2,8 @@
 
 The idea inbox, idea ticks and scores, wishes, teammate names and decisions. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+The wish list, board, review reminders and statistics share `lib/wish-completion.js`. They check linked claims against a read-only task snapshot. A reopened task puts its fulfilled wish back on the list as stuck. Reading a view does not rewrite the wish journal or create a missing database. Legacy completions with no task links retain their recorded status.
+
 The automatic sweep in `lib/wish-delegate.js` checks local fulfillment against the same SQLite database and linked-task rules as mission completion. A cloud receipt never matches local work. A wish with a mission must still point to one of its accepted tasks. Missing records, conflicting projects or businesses, incomplete task sets and missing proof leave the wish open. Run `node --test test/wish-autoclose.test.js`.
 
 Cloud wishes save the checkout binding in `cloud_scope`, including an empty object for an unlinked folder. `lib/wish-store.js` hides the whole wish after a switch. An older cloud question without a saved scope cannot authorize a dispatch. Element warns that its original workspace is unknown. Check existing cloud tasks before filing a replacement. In an unlinked folder you can decline the old question. Hidden questions still make a bare yes ambiguous. A number used in two workspaces requires the visible wish’s full ID. For a linked business, `commands/wish.js` checks the signed-in agent directory before sending text. The agent must match that team. With several choices, file the wish with `--agent <id>`. A retry keeps the saved choice. The server still decides access.
