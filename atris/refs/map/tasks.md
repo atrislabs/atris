@@ -8,7 +8,7 @@ Workspace snapshots keep every active task before limiting completed and archive
 
 `sameReviewedTask` in `lib/task-db.js` compares the task, event version and metadata with the reviewed copy inside the acceptance transaction. Only the verifier cache is excluded. Check races with `node --test test/task-state-integrity.test.js test/task-api.test.js`.
 
-Agent recommendations in `lib/agent-next.js` filter task rows by business and workspace before selection, review reminders and recent outcomes. Test all three commands with `node --test test/agent-next-cli.test.js`.
+Agent recommendations in `lib/agent-next.js` filter task rows by business and workspace before selection, review reminders and recent outcomes. Build worker evidence after the same filters, including when a mission names a task. Pause advice on unreadable active ownership or a linked offline list. Test the three commands and prompts with `node --test test/agent-next-cli.test.js test/agent-next-prompt.test.js`.
 
 Agent next steps: `lib/agent-next.js:17` recognizes the caller, `lib/agent-next.js:57` reuses member ownership/hold rules, and `lib/agent-next.js:117` assembles the read-only handoff. `commands/next.js`, `commands/now.js` and `commands/task.js` expose the same recommendation, while `lib/member-context.js:42` includes it in worker prompts without replacing a bound task. Regressions: `test/agent-next.test.js`, `test/agent-next-cli.test.js` and `test/agent-next-prompt.test.js`. Contract: `atris/features/next-work-context/build.md`.
 

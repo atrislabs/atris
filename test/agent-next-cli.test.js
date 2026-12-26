@@ -355,3 +355,49 @@ test('agent next only shares work, reviews and outcomes from the current busines
   assert.equal(c.cli(['next', '--agent', 'builder', '--json']).task_id, wrong.id);
   assert.deepEqual(c.snapshot(), before);
 });
+
+test('agent aliases pause when live task ownership is unreadable and resume after repair', sqlite, t => {
+  const c = room();
+  t.after(() => c.close());
+  const work = c.add({ title: 'Private supplier details', metadata: { assigned_to: 'builder' } });
+  const save = value => c.db.prepare('UPDATE tasks SET metadata=? WHERE id=?').run(value, work.id);
+  save('{');
+  const before = c.snapshot();
+  for (const alias of [['next'], ['now'], ['task', 'next']]) {
+    const step = c.cli([...alias, '--agent', 'builder', '--json']);
+    assert.equal(step.action, 'blocked');
+    assert.equal(step.command, null);
+    assert.ok(step.needs.includes('authoritative_task_state'));
+    assert.doesNotMatch(JSON.stringify(step), /Private supplier details/);
+  }
+  assert.deepEqual(c.snapshot(), before);
+  save('{"assigned_to":"builder"}');
+  assert.equal(c.cli(['next', '--agent', 'builder', '--json']).task_id, work.id);
+});
+
+test('agent evidence ignores linked offline task files and explains the pause', sqlite, t => {
+  const c = room();
+  t.after(() => c.close());
+  const file = path.join(c.root, '.atris', 'state', 'tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const other = path.join(c.dir, 'other.json');
+  fs.writeFileSync(other, JSON.stringify({ tasks: [{ id: 'remote', status: 'open', title: 'Outside order' }] }));
+  fs.symlinkSync(other, file);
+  const step = c.cli(['next', '--agent', 'builder', '--task', 'remote', '--json']);
+  assert.equal(step.action, 'blocked');
+  assert.equal(step.command, null);
+  assert.ok(step.needs.includes('authoritative_task_state'));
+  assert.doesNotMatch(JSON.stringify(step), /Outside order/);
+});
+
+test('an unknown saved status cannot make the agent suggest new work', sqlite, t => {
+  const c = room();
+  t.after(() => c.close());
+  const file = path.join(c.root, '.atris', 'state', 'tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ tasks: [{ id: 'supplier', title: 'Check orders', status: 'reveiw' }] }));
+  const step = c.cli(['next', '--agent', 'builder', '--json']);
+  assert.equal(step.action, 'blocked');
+  assert.equal(step.command, null);
+  assert.ok(step.needs.includes('authoritative_task_state'));
+});

@@ -71,3 +71,22 @@ test('missing and completed bindings stay bound instead of resurrecting or manuf
     assert.equal(next.safety.human_accept, false);
   }
 });
+
+test('bound member evidence respects the current business and workspace before choosing a task', t => {
+  const c = room(t);
+  const binding = { business_id: 'bakery', workspace_id: 'shop' };
+  const file = path.join(c.root, '.atris', 'business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(binding));
+  const other = c.add({ title: 'Foreign supplier notes', metadata: { ...binding, business_id: 'cafe' } });
+  c.add({ title: 'Private remote outcome', status: 'done', metadata: { ...binding, workspace_id: 'remote' } });
+  const local = c.add({ title: 'Check bakery orders', metadata: binding });
+  for (const task of [local, other]) {
+    const prompt = currentWorkPrompt(c.root, { owner: 'builder', xp_task: { task_id: task.id } });
+    assert.doesNotMatch(prompt, /Foreign supplier notes|Private remote outcome/);
+    assert.ok(!prompt.includes(other.id));
+    const step = recommendation(prompt);
+    assert.equal(step.task_id, task === local ? local.id : null);
+    if (task === other) assert.equal(step.action, 'blocked');
+  }
+});
