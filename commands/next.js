@@ -10,12 +10,12 @@ const {
 } = require('../lib/first-minute');
 const { loadContext } = require('../lib/state-detection');
 const {
-  claimRoadmapItem,
+  acquireLoopSelection,
+  approveInboxMove,
   nextCards,
   markDreamCardConsumed,
   parkNextCard,
   recordDecision,
-  seedInboxFromMove,
 } = require('../lib/next-moves');
 
 function showHelp(log = console.log) {
@@ -142,16 +142,33 @@ function printWishAnswerPrompt(card, log = console.log) {
 }
 
 function approveMove(card, root, log = console.log) {
-  recordDecision(root, card, 'approve', new Date().toISOString());
-  if (['roadmap', 'inbox', 'endgame'].includes(card.source)) {
-    seedInboxFromMove(root, card);
-    if (card.source === 'roadmap') claimRoadmapItem(root, card.title);
-    log(`${cardLabel(card)} is working.`);
-    return 0;
+  const lock = acquireLoopSelection(root);
+  if (!lock.ok) {
+    log('another worker is choosing a move. check atris next again.');
+    return 1;
   }
-  const prompt = card.next_action && card.next_action.prompt;
-  log(prompt || `${cardLabel(card)} is working.`);
-  return 0;
+  try {
+    const current = nextCards(root, 1)[0];
+    if (current?.id !== card.id || current.source !== card.source || current.title !== card.title) {
+      log('the next move changed. check atris next again.');
+      return 1;
+    }
+    const stamp = new Date().toISOString();
+    if (['roadmap', 'inbox', 'endgame'].includes(card.source)) {
+      const result = approveInboxMove(root, current, stamp);
+      if (!result.ok) {
+        log(result.message);
+        return 1;
+      }
+      log(`${cardLabel(current)} is in today’s inbox.`);
+      return 0;
+    }
+    recordDecision(root, current, 'approve', stamp);
+    log(current.next_action?.prompt || `${cardLabel(current)} is working.`);
+    return 0;
+  } finally {
+    lock.release();
+  }
 }
 
 function completeMissionFromCard(card, log = console.log) {

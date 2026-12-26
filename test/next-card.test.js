@@ -301,3 +301,48 @@ test('a failed check or blocked mission cannot offer completion from an earlier 
     assert.notEqual(card.next_action?.type, 'mission_complete');
   }
 });
+
+test('next yes leaves an unreadable inbox unapproved and permits retry', t => {
+  const root = tmp();
+  t.after(() => cleanup(root));
+  writeReadyRoom(root);
+  writeRoadmap(root, 'Count orders');
+  const file = nextMoves.todayLogFile(root).file;
+  fs.mkdirSync(file, { recursive: true });
+  const failed = runCli(['next', 'yes'], root);
+  assert.equal(failed.status, 1);
+  assert.match(failed.stderr, /journal file/);
+  assert.deepEqual(nextMoves.readDecisions(root).approvedIds, []);
+  fs.rmdirSync(file);
+  assert.equal(runCli(['next', 'yes'], root).status, 0);
+  assert.equal(nextMoves.todayInboxItems(root)[0].title, 'Count orders');
+});
+
+test('next yes respects selection and roadmap locks and retries a partial claim once', t => {
+  const root = tmp();
+  t.after(() => cleanup(root));
+  writeReadyRoom(root);
+  writeRoadmap(root, 'Count orders');
+  const id = nextMoves.nextCards(root)[0].id;
+  const busy = nextMoves.acquireLoopSelection(root);
+  assert.ok(busy.ok);
+  try {
+    const result = runCli(['next', 'yes'], root);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /another worker/);
+  } finally { busy.release(); }
+  assert.deepEqual(nextMoves.todayInboxItems(root), []);
+  const lock = require('../lib/file-lock').acquireFileLock(path.join(root, 'ROADMAP.md.lock'));
+  assert.ok(lock.ok);
+  try {
+    const result = runCli(['next', 'yes'], root);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /inbox.*claim failed/);
+  } finally { lock.release(); }
+  assert.deepEqual(nextMoves.readDecisions(root).approvedIds, []);
+  assert.equal(nextMoves.nextCards(root)[0].id, id);
+  assert.equal(runCli(['next', 'yes'], root).status, 0);
+  assert.deepEqual(nextMoves.readDecisions(root).approvedIds, [id]);
+  assert.deepEqual(nextMoves.todayInboxItems(root).map(row => row.title), ['Count orders']);
+  assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[~\] Count orders/);
+});

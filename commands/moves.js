@@ -8,9 +8,8 @@ const readline = require('readline');
 const {
   nextMoves,
   acquireLoopSelection,
-  claimRoadmapItem,
+  approveInboxMove,
   recordDecision,
-  seedInboxFromMove,
 } = require('../lib/next-moves');
 
 function currentMoves(root, limit) {
@@ -89,13 +88,11 @@ function saveChoices(root, moves, limit, approve, kill) {
 
     const stamp = new Date().toISOString();
     for (const move of approved) {
-      // Seeding is idempotent. A failed write must not suppress the retry.
-      const seeded = seedInboxFromMove(root, move);
-      if (move.source === 'roadmap' && !claimRoadmapItem(root, move.title)) {
-        console.log('the inbox has the move, but the roadmap claim failed. check ROADMAP.md and retry.');
+      const seeded = approveInboxMove(root, move, stamp);
+      if (!seeded.ok) {
+        console.log(seeded.message);
         return 1;
       }
-      recordDecision(root, move, 'approve', stamp);
       const note = seeded.alreadyPresent ? 'already in the inbox' : 'seeded into the loop';
       console.log(`approved: ${move.title}  ->  ${note}`);
     }
