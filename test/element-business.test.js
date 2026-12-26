@@ -892,3 +892,64 @@ test('an optional network lookup cannot hide a workspace switch while the story 
   assert.equal(result.networks, undefined);
   assert.deepEqual(feed.listCards(x.root, { env: x.env }).cards, []);
 });
+
+test('the loop card tracks a local watch through an outage, a proposal and exit', async t => {
+  const x = setup(t);
+  const loops = require('../lib/element-loops');
+  const snapshot = () => loops.loopSnapshot(x.root, x.env);
+  const read = x.deps.apiRequestJson;
+  const views = [];
+  x.deps.log = () => {};
+  x.deps.apiRequestJson = async (...args) => views.length ? read(...args) : { ok: false, status: 503 };
+  x.deps.waitForBusinessCheck = delay => {
+    const view = snapshot();
+    views.push(view);
+    assert.doesNotMatch(loops.loopLines(view).join('\n'), /No active loops/);
+    assert.equal(view.business_watches.length, 1);
+    const [watch] = view.business_watches;
+    assert.equal(watch.owner, 'scout');
+    assert.equal(watch.next_check_ms, delay);
+    assert.doesNotMatch(JSON.stringify(watch), /test-business-token|dentists|listings|founders/i);
+    fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1', workspace_id: 'other' }));
+    assert.deepEqual(snapshot().business_watches, []);
+    relink(x, 'biz1');
+    return views.length < 2;
+  };
+  const code = await element.run(['business', '--propose', 'scout', '--watch', '--json'], { cwd: x.root, env: x.env, deps: x.deps });
+  assert.equal(code, 0);
+  assert.match(views[0].business_watches[0].blocker, /unavailable/i);
+  assert.match(views[1].business_watches[0].landed, /propos/i);
+  assert.deepEqual(snapshot().business_watches, []);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('watch presence separates concurrent checks, stale records and unreadable status', t => {
+  const x = setup(t);
+  const home = path.join(x.dir, 'watch-home');
+  const env = { ...x.env, ATRIS_HOME: home };
+  const { startWatch, activeWatches } = require('../lib/element-watch');
+  const room = require('../lib/feed-digest').feedScopeKey(x.root);
+  const start = name => {
+    const watch = startWatch(x.root, room, name, env);
+    t.after(() => watch.close());
+    watch.update('checking');
+    return watch;
+  };
+  const one = start('scout');
+  const two = start('writer');
+  const read = () => activeWatches(x.root, env);
+  assert.deepEqual(read().map(r => r.owner).sort(), ['scout', 'writer']);
+  one.close();
+  assert.deepEqual(read().map(r => r.owner), ['writer']);
+  const base = path.join(home, 'watches');
+  const dir = path.join(base, fs.readdirSync(base)[0]);
+  const file = path.join(dir, fs.readdirSync(dir)[0]);
+  const record = JSON.parse(fs.readFileSync(file));
+  fs.writeFileSync(file, JSON.stringify({ ...record, updated: Date.now() - 120000 }));
+  assert.deepEqual(read(), []);
+  fs.writeFileSync(file, '{');
+  const snapshot = require('../lib/element-loops').loopSnapshot(x.root, env);
+  assert.ok(snapshot.notices.includes('Could not read all local business watches.'));
+  two.update('inbox_space', 3600000);
+  assert.match(read()[0].blocker, /inbox/);
+});
