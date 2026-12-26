@@ -1001,13 +1001,13 @@ test('page: one accent, no em dashes, text goes in as text', () => {
   assert.match(html, /\.choice \{ width: 100%; min-height: 52px;/);
 });
 
-test('page: only the orb, its cards, and the working count; big type and no plumbing words', () => {
+test('page: the orb, its cards, the working count and the model picker; big type and no plumbing words', () => {
   const html = phonePage('NONCE');
   const script = html.split('<script nonce="NONCE">')[1].split('</script>')[0];
   // the old decision sheet is gone from the phone: no only-you link, no review asks, no target strip
   for (const gone of ['open-only', 'id="sheet"', 'only you', "'/state'", "'/action'", 'toast', 'oldest', 'target']) assert.equal(html.includes(gone), false, gone);
   // the footer: the working count, or the team when nothing runs, and the small need-you line while yeses wait
-  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><\/div>/);
+  assert.match(html, /<div class="foot" id="foot"><button type="button" class="quiet" id="needs" hidden><\/button><button type="button" class="quiet" id="working">the team<\/button><button type="button" class="quiet" id="modelOpen" aria-haspopup="dialog">model<\/button><\/div>/);
   // no small text anywhere on the page
   const sizes = [...html.matchAll(/font-size: (\d+)px/g)].map(m => Number(m[1]));
   assert.ok(sizes.length > 3);
@@ -1770,4 +1770,24 @@ test('trace: chrome gets time to start on a cold, busy runner, still well inside
   assert.ok(wait >= 45000, `chrome start wait ${wait}ms`);
   assert.ok(wait <= 60000, `chrome start wait ${wait}ms leaves the test no time`);
   assert.match(src, /chrome did not start in \$\{CHROME_START_MS \/ 1000\}s/);
+});
+
+test('orb model selection requires the phone key and same origin', async t => {
+  const writes = [];
+  const server = await startHandler({ makeBetDesk: () => ({
+    models(body) {
+      if (body) writes.push(body);
+      return { ok: !body || body.auto === true, choices: [] };
+    },
+  }) });
+  t.after(() => server.close());
+  const route = '/orb-model';
+  const body = { auto: true };
+  assert.equal((await server.call('GET', route, { token: null })).status, 403);
+  assert.equal((await server.call('POST', route, { body, origin: 'https://example.org' })).status, 403);
+  assert.equal((await server.call('GET', route)).status, 200);
+  assert.deepEqual(writes, []);
+  assert.equal((await server.call('POST', route, { body })).status, 200);
+  assert.deepEqual(writes, [body]);
+  assert.equal((await server.call('POST', route, { body: { model: 'invalid' } })).status, 409);
 });

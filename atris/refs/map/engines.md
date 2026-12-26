@@ -129,3 +129,7 @@ Verify: `npm run test:fast && node --test test/ax.test.js test/runner-command.te
 Bounded process-reader output: `lib/engine-resource.js:94` gives only ps an eight MiB output allowance and keeps every command deadline at three seconds. Actual Node child regressions at `test/engine-resource-output-buffer.test.js:86` and `test/engine-resource-output-buffer.test.js:113` cover complete output above the former limit and unknown output above the new cap; nonzero, missing and signaled readers remain unknown. Check: `node --test test/engine-resource-output-buffer.test.js test/engine-dispatch.test.js test/engine-resource.test.js`.
 
 [The workspace roster](../../ROSTER.md) assigns each job a model and maps members to jobs. Scout and Navigator share search. Builder and Executor share build. [Computer Operator](../../team/computer-operator/MEMBER.md), [Computer Lead](../../team/computer-lead/MEMBER.md) and [Interoperability Translator](../../team/interop-translator/MEMBER.md) describe what each specialist owns.
+
+### Orb model choice
+
+The phone's Model button uses the authenticated `/orb-model` endpoint in `lib/gm-phone.js`. Project choices live in the user's Atris state. `lib/orb-model.js` filters the engine registry and `lib/orb-codex-models.js` reads the visible Codex catalog without submitting a prompt. `lib/gm-bet.js` tries a saved choice before the usual read-only local defaults. Hosted engines stay excluded. Verify with `node --test test/orb-model.test.js test/gm-bet-engines.test.js test/gm-phone.test.js`.

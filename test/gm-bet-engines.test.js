@@ -505,3 +505,54 @@ test('finding the models is cheap: read once and kept, so a tap never waits on i
   }
   assert.equal(reads, 1);
 });
+
+test('orb preferences follow the project, use a local model and survive fallback', async t => {
+  const root = workspace(), other = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, other, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  const prefs = require('../lib/orb-model');
+  const choice = { engine: 'codex', model: 'project-test' };
+  const catalog = { signedIn: () => true, codexModels: () => ['project-test', 'project-test'] };
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex', 'fail');
+  await onPath(dir, async () => {
+    const picker = prefs.createPicker(root, catalog);
+    const list = await picker();
+    assert.equal(list.choices.filter(c => c.model === choice.model).length, 1);
+    assert.ok(list.choices.some(c => c.engine === 'claude'));
+    assert.ok(list.choices.every(c => !registry.engineHosted({id:c.engine})));
+    assert.equal((await picker(choice)).ok, true);
+    assert.equal(prefs.readPick(other), null);
+    assert.deepEqual(prefs.readPick(root), choice);
+    assert.equal((await picker({ engine: 'codex', model: 'unknown' })).ok, false);
+    assert.equal((await picker({ engine: 'composer', model: '' })).ok, false);
+    assert.equal((await read(root)).ok, true);
+    assert.deepEqual(calls(dir), ['codex', 'claude']);
+    assert.ok(calls(dir, 'args')[0].includes('project-test'));
+    assert.ok(calls(dir, 'args')[0].includes('read-only'));
+    assert.deepEqual(prefs.readPick(root), choice);
+    const absent = await prefs.createPicker(root, { ...catalog, signedIn: name => name !== 'codex' })();
+    assert.equal(prefs.activePick(root), null);
+    assert.equal(absent.selected, null);
+    assert.equal(absent.unavailable, true);
+    assert.equal((await picker({ auto: true })).ok, true);
+    assert.equal(prefs.readPick(root), null);
+  });
+});
+
+test('orb sends the selected Claude model with tools disabled', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  const prefs = require('../lib/orb-model');
+  await onPath(dir, async () => {
+    const deps = { signedIn: () => true };
+    const picker = prefs.createPicker(root, deps);
+    const selected = (await picker()).choices.find(c => c.engine === 'claude' && c.model !== 'haiku');
+    assert.ok(selected);
+    assert.equal((await picker(selected)).ok, true);
+    assert.equal((await read(root)).ok, true);
+    const [args] = calls(dir, 'args');
+    assert.equal(args[args.indexOf('--model') + 1], selected.model);
+    assert.equal(args[args.indexOf('--tools') + 1], '');
+  });
+});
