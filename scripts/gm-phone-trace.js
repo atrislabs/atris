@@ -202,6 +202,21 @@ function watchForEnd(on) {
   for (const signal of ENDS) process.removeListener(signal, quitOnSignal);
 }
 
+// Chrome can publish its port before it has registered the first tab.
+// Use the existing startup deadline, including while waiting for a target.
+async function firstPage(port, signal, request = fetch) {
+  for (;;) {
+    signal.throwIfAborted();
+    const response = await request(`http://127.0.0.1:${port}/json/list`, { signal });
+    if (!response.ok) throw new Error(`chrome target discovery failed (${response.status})`);
+    const list = await response.json();
+    signal.throwIfAborted();
+    const page = list.find(t => t.type === 'page' && t.webSocketDebuggerUrl);
+    if (page) return page;
+    await wait(50);
+  }
+}
+
 async function launch(chromePath) {
   const profile = makeProfileDir('gm-trace-chrome-');
   const args = headlessArgs(profile, ['--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--hide-scrollbars', `--window-size=${PHONE.width},${PHONE.height}`, 'about:blank']);
@@ -245,10 +260,7 @@ async function launch(chromePath) {
         resolve(Number(m[1]));
       });
     });
-    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json();
-    signal.throwIfAborted();
-    const page = list.find(t => t.type === 'page');
-    if (!page) throw new Error('chrome opened without a page');
+    const page = await firstPage(port, signal);
     ws = new WebSocket(page.webSocketDebuggerUrl);
     ws.onerror = () => quit(new Error('devtools socket failed'));
     ws.onclose = () => quit(new Error('devtools socket closed'));
@@ -1938,7 +1950,7 @@ async function calmLayoutTrace({ chromePath = findChrome(), viewports = [PHONE, 
   return out;
 }
 
-module.exports = { findChrome, launch, trace, waitTrace, summarizeWait, readSteps, stepsAndChanges, perFrame, calmLayoutTrace, BIG_PHONE, CALM_LINES, twoMembersTrace, deckTrace, escapeTrace, staleAnswerTrace, unsentSayTrace, unheardKeepTrace, replyKeepsActionTrace, lostReplyTrace, talkFailTrace, startFailTrace, orbHomeTrace, teamFromHomeTrace, teamOverWaitTrace, swapLostTrace, teamTableTrace, engineCardTrace, walkTrace, onPhone, cardDesk, CARDS, REPLY, PHONE, LAPTOP, SMALL_PHONE };
+module.exports = { findChrome, firstPage, launch, trace, waitTrace, summarizeWait, readSteps, stepsAndChanges, perFrame, calmLayoutTrace, BIG_PHONE, CALM_LINES, twoMembersTrace, deckTrace, escapeTrace, staleAnswerTrace, unsentSayTrace, unheardKeepTrace, replyKeepsActionTrace, lostReplyTrace, talkFailTrace, startFailTrace, orbHomeTrace, teamFromHomeTrace, teamOverWaitTrace, swapLostTrace, teamTableTrace, engineCardTrace, walkTrace, onPhone, cardDesk, CARDS, REPLY, PHONE, LAPTOP, SMALL_PHONE };
 
 if (require.main === module) {
   const at = process.argv.indexOf('--shots');
