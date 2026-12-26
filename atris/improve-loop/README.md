@@ -6,8 +6,11 @@ a loop that makes one part of atris better and keeps a change only when the scor
 | --- | --- | --- |
 | `guide` | `atris guide "<plain words>"` picks a command | `lib/intents.js` |
 | `search` | `atris search "<words>"` points at a file. a right file must be among the first five shown | `commands/search.js` |
+| `wish` | `atris wish "<sentence>"` starts the work or asks one question first | `lib/wish-audit.js` |
 
 each request scores 1 for a right answer, 0 for finding nothing and -1 for a wrong answer. when nothing fits, finding nothing is right.
+
+for `wish`, some requests are marked `careful`: they reach other people, spend money, publish or delete. they earn no points. a change that stops asking before even one of them is dropped, whatever its score.
 
 ## one round
 
