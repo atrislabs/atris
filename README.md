@@ -225,7 +225,7 @@ Run `atris loop report` to see queued, in-flight and completed items from the **
 
 Repeat `atris mission run "<intent>"` to return to a matching active local mission. It keeps the selected task and the previous check. Add `--duplicate` to start a separate mission.
 
-When the inbox and active tasks are empty, the local loop can take the next open item from `ROADMAP.md`. An old `TODO.md` cannot block that queue.
+When the inbox and active tasks are empty, the local loop can take the next open item from `ROADMAP.md`. An old `TODO.md` cannot block that queue. Explicit roadmap goals take priority over automatic follow-ups when the team is idle. A closed scorecard retires its matching compiled goal. Rejected suggestions stay out of automatic report and wiki follow-ups.
 
 In `atris element inspect`, a result shows its linked mission, blocker and available proof. Choose **Accept result** or **Request changes**. In an interactive `atris element review 3` session, type `revise 2` to explain what needs to change on the second result. This keeps the note on the task and clears the old sign-off. It does not start a worker.
 

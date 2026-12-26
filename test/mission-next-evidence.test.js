@@ -1,0 +1,107 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { project } = require('./helpers/feed-project');
+const { runMissionCli } = require('./helpers/mission-json');
+const moves = require('../lib/next-moves');
+const store = require('../lib/task-db');
+
+function fixture(t) {
+  const { root, db } = project(t);
+  const write = (file, text) => {
+    const target = path.join(root, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text);
+  };
+  const objective = 'Decide and start the next useful mission after: check the storefront';
+  const mission = {
+    schema: 'atris.mission.v1', id: 'mission-choice-store', owner: 'mission-lead', objective,
+    status: 'planning', runner: 'codex_goal', started_from: 'mission_run_continuation',
+    continuation_policy: 'choose_next_mission', parent_mission_id: 'mission-store',
+    native_goal_ack: { runtime: 'codex', status: 'active', objective },
+    created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+  };
+  function plan() {
+    write('.atris/state/missions.jsonl', JSON.stringify(mission) + '\n');
+    const result = runMissionCli(['mission', 'attach-task', mission.id, '--json'], { cwd: root });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout).mission;
+  }
+  return { root, db, write, plan };
+}
+
+test('a sent-back task cannot seed its old certified suggestion from a saved list', t => {
+  const { root, db, write, plan } = fixture(t);
+  const title = 'Ship customer onboarding preview';
+  const task = store.addTask(db, { workspaceRoot: root, title: 'Prepare the release', status: 'review',
+    claimedBy: 'scout', metadata: { agent_certified: true, latest_agent_next_task: title } });
+  const stale = JSON.stringify(store.taskProjection(db, { workspaceRoot: root }));
+  write('.atris/state/tasks.projection.json', stale);
+  assert.equal(plan().next_action_preview.candidate.title, title);
+  assert.ok(store.reviseTask(db, { id: task.id, actor: 'owner', note: 'Correct the counts first' }).revised);
+  write('.atris/state/tasks.projection.json', stale);
+  assert.doesNotMatch(plan().next_action, /Ship customer onboarding preview/);
+});
+
+test('a killed suggestion stays out of automatic continuations including wiki recommendations', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Ingest the customer onboarding guide';
+  write('atris/wiki/STATUS.md', '## Next ingest\n- ' + title + '\n');
+  assert.equal(plan().next_action_preview.candidate.title, title);
+  moves.recordDecision(root, { id: 'guide', source: 'wiki', title }, 'kill');
+  assert.doesNotMatch(plan().next_action, /customer onboarding guide/);
+});
+
+test('a closed scorecard retires the matching compiled horizon without hiding explicit work', t => {
+  const { root, write, plan } = fixture(t);
+  const horizon = 'Improve onboarding speed for customers';
+  write('atris/brain/state.json', JSON.stringify({ endgame: { slug: 'onboarding', horizon } }));
+  assert.equal(plan().next_action_preview.candidate.title, horizon);
+  const score = slug => require('../lib/scorecard').writeScorecard(path.join(root, 'atris'), {
+    slug, endDate: '2026-10-01', tasksShipped: 0, tasksAttempted: 3, wallClockHours: 1,
+    haltRatio: 1, totalReward: -3, lessonsGenerated: 0,
+  });
+  score('different');
+  assert.equal(plan().next_action_preview.candidate.title, horizon);
+  score('onboarding');
+  assert.doesNotMatch(plan().next_action, /Improve onboarding speed/);
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + horizon + '\n');
+  assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
+});
+
+test('the mission-only fallback respects a killed report suggestion', t => {
+  const { root, write } = fixture(t);
+  const title = 'Test customer pickup instructions';
+  write('.atris/state/missions.jsonl', JSON.stringify({ id: 'shop', status: 'active', objective: 'Improve the shop' }));
+  write('atris/reports/outcome.md', 'Suggested target: ' + title);
+  const pick = () => moves.nextMoves(root, 3).find(m => m.title === title);
+  const before = pick();
+  assert.ok(before);
+  moves.recordDecision(root, before, 'kill');
+  assert.equal(pick(), undefined);
+});
+
+test('an automatic cleanup suggestion cannot overrule a real task', t => {
+  const { root, write, plan } = fixture(t);
+  write('atris/reports/outcome.md', 'Suggested target: Reformat README headings');
+  write('atris/wiki/STATUS.md', '## Next ingest\n- archived notes\n');
+  assert.match(plan().next_action, /mission stop/);
+  write('ROADMAP.md', '## Open loop items\n- [ ] Fix customer pickup instructions\n');
+  assert.equal(plan().next_action_preview.candidate.title, 'Fix customer pickup instructions');
+  assert.equal(moves.pickRoadmapSeed(root).title, 'Fix customer pickup instructions');
+});
+
+test('an explicit roadmap goal beats automatic suggestions even without scoring keywords', t => {
+  const { write, plan } = fixture(t);
+  write('atris/reports/outcome.md', 'Suggested target: Reformat README headings');
+  write('atris/wiki/STATUS.md', '## Next ingest\n- the onboarding guide for customers\n');
+  for (const title of ['Count unfilled bakery orders', 'Reformat README headings']) {
+    write('ROADMAP.md', '## Open loop items\n- [ ] ' + title + '\n');
+    const planned = plan().next_action_preview.candidate;
+    assert.equal(planned.source, 'roadmap');
+    assert.equal(planned.title, title);
+  }
+});

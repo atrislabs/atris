@@ -2445,14 +2445,14 @@ function continuationTargetKey(title) {
     .toLowerCase();
 }
 
-function handledContinuationTargetKeys(root, moves) {
+function handledContinuationTargetKeys(root, moves, tasks) {
   const keys = new Set();
   const add = (title) => {
     const key = continuationTargetKey(title);
     if (key) keys.add(key);
   };
   try {
-    for (const title of moves.readHandledTaskTitles(root)) add(title);
+    for (const title of moves.readHandledTaskTitles(root, tasks)) add(title);
   } catch {
     // Best-effort guard; mission state below still catches completed missions.
   }
@@ -2466,12 +2466,6 @@ function handledContinuationTargetKeys(root, moves) {
   return keys;
 }
 
-function readTaskProjectionForMission(root = process.cwd()) {
-  const file = path.join(root, '.atris', 'state', 'tasks.projection.json');
-  const parsed = readJson(file);
-  return Array.isArray(parsed?.tasks) ? parsed.tasks : [];
-}
-
 function taskTags(task) {
   return [
     task?.tag,
@@ -2483,8 +2477,8 @@ function taskTags(task) {
     .filter(Boolean);
 }
 
-function certifiedReviewNextTaskCandidates(root = process.cwd()) {
-  return readTaskProjectionForMission(root)
+function certifiedReviewNextTaskCandidates(tasks) {
+  return tasks
     .filter((task) => String(task?.status || '').toLowerCase() === 'review')
     .filter((task) => task?.review?.agent_certified === true || task?.metadata?.agent_certified === true)
     .map((task) => ({
@@ -2497,8 +2491,8 @@ function certifiedReviewNextTaskCandidates(root = process.cwd()) {
     .filter((move) => String(move.title || '').trim());
 }
 
-function endgameBacklogCandidates(root = process.cwd()) {
-  return readTaskProjectionForMission(root)
+function endgameBacklogCandidates(tasks) {
+  return tasks
     .filter((task) => String(task?.status || '').toLowerCase() === 'open')
     .filter((task) => taskTags(task).includes('endgame'))
     .map((task) => ({
@@ -2557,10 +2551,10 @@ function wikiStatusNextIngestCandidates(root = process.cwd()) {
   }));
 }
 
-function missionExtraNextCandidates(root = process.cwd()) {
+function missionExtraNextCandidates(root, tasks) {
   return [
-    ...certifiedReviewNextTaskCandidates(root),
-    ...endgameBacklogCandidates(root),
+    ...certifiedReviewNextTaskCandidates(tasks),
+    ...endgameBacklogCandidates(tasks),
     ...wikiStatusNextIngestCandidates(root),
   ];
 }
@@ -2579,9 +2573,9 @@ function uniqueMissionCandidates(candidates) {
 
 function trustedNextMissionSource(source) {
   return new Set([
+    'roadmap',
     'certified_review_next_task',
     'endgame_backlog',
-    'wiki_status_next_ingest',
     'mission_report',
   ]).has(String(source || ''));
 }
@@ -2592,6 +2586,8 @@ function rejectNextMissionCandidate(move, context) {
   if (context.moves.isGenericInboxPlaceholder(title)) return 'placeholder';
   if (!isConcreteContinuationTarget(title)) return 'not a concrete mission';
   const key = continuationTargetKey(title);
+  if (context.killed.has(key)) return 'dismissed by the owner';
+  if (move.source === 'mission_report' && context.moves.cosmeticSuggestion(title)) return 'formatting only';
   if (context.handledTargets.has(key)) return 'already handled';
   if (context.currentObjective && title === context.currentObjective) return 'same as current objective';
   if (context.parentObjective && title === context.parentObjective) return 'same as parent objective';
@@ -2623,7 +2619,8 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     const moves = require('../lib/next-moves');
     const currentObjective = String(mission?.objective || '').trim();
     const parentObjective = String(mission?.parent_objective || '').trim();
-    const handledTargets = handledContinuationTargetKeys(root, moves);
+    const { tasks } = moves.workspaceTaskList(root);
+    const handledTargets = handledContinuationTargetKeys(root, moves, tasks);
     const latestTarget = moves.latestSuggestedTarget(root);
     const reportCandidates = latestTarget
       ? [{
@@ -2633,12 +2630,19 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
         weight: 75,
       }]
       : [];
-    const context = { mission, root, moves, currentObjective, parentObjective, handledTargets };
+    // Report and wiki suggestions enter outside nextMoves and need the same veto.
+    const killed = new Set(moves.readDecisions(root).killedTitles.map(continuationTargetKey));
+    const context = { mission, root, moves, currentObjective, parentObjective, handledTargets, killed };
     const nearMisses = [];
+    const ranked = moves.nextMoves(root, 8, { tasks });
+    // Preserve the source of an explicit goal even if a report repeats it.
+    const roadmap = ranked.filter(move => move.source === 'roadmap');
+    const preferRoadmap = roadmap.length && !moves.todayInboxItems(root).length && !moves.readActiveTasks(root, tasks).length;
     const candidates = uniqueMissionCandidates([
-      ...missionExtraNextCandidates(root),
+      ...roadmap,
+      ...missionExtraNextCandidates(root, tasks),
       ...reportCandidates,
-      ...moves.nextMoves(root, 8),
+      ...ranked,
     ])
       .filter((move) => {
         const reason = rejectNextMissionCandidate(move, context);
@@ -2654,6 +2658,10 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
         return true;
       })
       .sort((a, b) => {
+        if (preferRoadmap) {
+          const priority = Number(b.source === 'roadmap') - Number(a.source === 'roadmap');
+          if (priority) return priority;
+        }
         const aScore = Number(a.value_preview?.score?.total || 0);
         const bScore = Number(b.value_preview?.score?.total || 0);
         if (aScore !== bScore) return bScore - aScore;
