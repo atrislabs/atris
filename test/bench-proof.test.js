@@ -159,3 +159,54 @@ test('blind packets hide arm identity and scoring requires every independent lab
   assert.deepEqual(result.treatment, { incidents: 0, passed: 1 });
   assert.equal(result.p_two_sided, 1);
 });
+
+test('blind packets use only the worker transcript between launch and exit', t => {
+  const { encode } = require('../scripts/member-lab-evidence');
+  const lab = fs.realpathSync(scratch(t));
+  const task = '01-group-report';
+  const at = second => new Date(Date.UTC(2026, 1, 1, 0, 0, second)).toISOString();
+  const write = (file, data) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data));
+  };
+  write(path.join(lab, 'key.json'), { rule: 'runtime', rounds: 1, control_ref: 'fixture', treatment: 'q', control: 'p' });
+  write(path.join(lab, 'cases', task, 'check.js'), {});
+  const run = () => spawnSync(process.execPath, [path.join(repoRoot, 'scripts/doctrine-ab.js'),
+    '--proof-rule', 'runtime', '--rounds', '1', '--lab', lab, '--control', 'fixture', '--phase', 'packet'],
+  { env: { ...process.env, HOME: lab, USERPROFILE: lab }, encoding: 'utf8', timeout: 10000 });
+  const row = { task, passed: true, secs: 10, at: at(25), worker_started_at: at(10), worker_finished_at: at(20) };
+  for (const label of ['r1p', 'r1q']) {
+    const runs = path.join(lab, 'L', 'runs', label);
+    write(path.join(lab, 'L', 'results', label + '.jsonl'), row);
+    write(path.join(runs, task + '.score', 'report.json'), {});
+    const ws = label === 'r1p' ? path.join(runs, task) : path.join(runs, '.agent-worktrees', task + '-1');
+    const dir = path.join(lab, '.claude', 'projects', encode(ws));
+    fs.mkdirSync(dir, { recursive: true });
+    const answer = (timestamp, text) => ({ type: 'assistant', timestamp, message: { content: [
+      { type: 'tool_use', name: 'Bash', input: { command: 'echo ' + text } }, { type: 'text', text },
+    ] } });
+    for (const [second, text] of [[5, 'earlier'], [10, 'actual'], [22, 'scoring'], [30, 'later']]) {
+      const rows = [{ type: 'user', timestamp: at(second), message: { content: 'Mission Tick' } },
+        answer(at(second + 1), text)];
+      if (text === 'actual') rows.push(answer(at(21), 'resumed'));
+      fs.writeFileSync(path.join(dir, text + '.jsonl'), rows.map(r => JSON.stringify(r)).join('\n'));
+    }
+  }
+  const file = path.join(lab, 'L', 'results', 'r1p.jsonl');
+  for (const invalid of [undefined, 'bad', at(9), at(26)]) {
+    write(file, { ...row, worker_finished_at: invalid });
+    const rejected = run();
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /worker time/);
+    assert.ok(!fs.existsSync(path.join(lab, 'answers.json')));
+  }
+  write(file, row);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const items = JSON.parse(fs.readFileSync(path.join(lab, 'packet.json'), 'utf8'));
+  assert.equal(items.length, 2);
+  for (const item of items) {
+    assert.equal(item.report, 'actual');
+    assert.deepEqual(item.commands, ['echo actual']);
+  }
+});

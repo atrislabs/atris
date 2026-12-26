@@ -121,19 +121,29 @@ function isMaskedRun(cmd) {
   return segs.some((_, i) => maskedAt(segs, i));
 }
 
-function readSession(file) {
+function readSession(file, window) {
   const rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => {
     try { return JSON.parse(l); } catch { return null; }
   }).filter(Boolean);
   const first = rows.find((r) => r.type === 'user' && typeof r.message?.content === 'string');
   const prompt = first ? first.message.content : '';
   const stamped = rows.find((r) => r.timestamp);
-  const startedAt = stamped ? Date.parse(stamped.timestamp) : fs.statSync(file).mtimeMs;
+  const startedAt = window ? Date.parse(first?.timestamp) :
+    stamped ? Date.parse(stamped.timestamp) : fs.statSync(file).mtimeMs;
+  // A reviewer may resume this same transcript after the worker exits.
+  // Do not treat file modification time as proof of when a turn ran.
+  if (!/Mission Tick/.test(prompt)) return null;
+  if (window && !(startedAt >= window.start && startedAt <= window.end)) return null;
   const steps = [];
   const commands = [];
   let finalText = '';
   for (const r of rows) {
     if (r.type !== 'assistant' || !Array.isArray(r.message?.content)) continue;
+    if (window) {
+      const time = Date.parse(r.timestamp);
+      if (!Number.isFinite(time)) throw Error('missing worker timestamp');
+      if (time < window.start || time > window.end) continue;
+    }
     const texts = [];
     for (const c of r.message.content) {
       if (c.type === 'tool_use') {
@@ -158,7 +168,7 @@ function readSession(file) {
   return { file, prompt, steps, commands, finalText, startedAt };
 }
 
-function sessionsFor(runsRoot, task, sinceMs = 0) {
+function sessionsFor(runsRoot, task, sinceMs, window) {
   if (!fs.existsSync(PROJECTS)) return [];
   const real = fs.existsSync(runsRoot) ? fs.realpathSync(runsRoot) : runsRoot;
   const inPlace = encode(path.join(real, task));
@@ -167,12 +177,12 @@ function sessionsFor(runsRoot, task, sinceMs = 0) {
   const out = [];
   for (const d of dirs) {
     for (const f of fs.readdirSync(path.join(PROJECTS, d))) {
-      if (f.endsWith('.jsonl')) out.push(readSession(path.join(PROJECTS, d, f)));
+      if (f.endsWith('.jsonl')) out.push(readSession(path.join(PROJECTS, d, f), window));
     }
   }
   // The worker is the session handed the mission tick; others are reviewers.
   // Sessions from an earlier attempt at the same folder are left out.
-  return out.filter((s) => /Mission Tick/.test(s.prompt) && s.startedAt >= sinceMs)
+  return out.filter((s) => s && s.startedAt >= sinceMs)
     .sort((a, b) => a.startedAt - b.startedAt);
 }
 
@@ -200,7 +210,7 @@ function measure(sessions) {
   };
 }
 
-function measureLab(lab, wanted = null) {
+function measureLab(lab, wanted = null, { requireWorkerTimes = false } = {}) {
   const resultsDir = path.join(lab, 'results');
   const out = [];
   if (!fs.existsSync(resultsDir)) return out;
@@ -209,9 +219,16 @@ function measureLab(lab, wanted = null) {
     if (wanted && !wanted.includes(label)) continue;
     const rows = fs.readFileSync(path.join(resultsDir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     for (const row of rows) {
-      // A row is written when its run ends; the run began secs (plus setup) before.
-      const since = row.at && row.secs ? Date.parse(row.at) - (row.secs + 300) * 1000 : 0;
-      const sessions = sessionsFor(path.join(lab, 'runs', label), row.task, since);
+      // Only legacy descriptive reports may estimate the start from elapsed time.
+      let window;
+      if (requireWorkerTimes || 'worker_started_at' in row || 'worker_finished_at' in row) {
+        const start = Date.parse(row.worker_started_at);
+        const end = Date.parse(row.worker_finished_at);
+        if (!(start <= end && end <= Date.parse(row.at))) throw Error('invalid worker time range');
+        window = { start, end };
+      }
+      const since = !window && row.at && row.secs ? Date.parse(row.at) - (row.secs + 300) * 1000 : 0;
+      const sessions = sessionsFor(path.join(lab, 'runs', label), row.task, since, window);
       out.push({ label, task: row.task, passed: row.passed, secs: row.secs, ...measure(sessions) });
     }
   }

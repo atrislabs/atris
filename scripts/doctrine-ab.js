@@ -254,7 +254,7 @@ if (require.main === module) {
   if (phase === 'all' || phase === 'run') run();
   if (phase === 'all' || phase === 'judge') judge();
   if (rule && phase === 'packet') {
-    const { items, answers } = proof.packet(measureLab(RUNS_LAB), key, LAB);
+    const { items, answers } = proof.packet(measureLab(RUNS_LAB, null, { requireWorkerTimes: true }), key, LAB);
     for (const [name, data] of [['answers', answers], ['packet', items]]) {
       fs.writeFileSync(path.join(LAB, name + '.json'), JSON.stringify(data, null, 2), { flag: 'wx', mode: 0o600 });
     }
