@@ -263,3 +263,41 @@ test('atris next skip deals the following card without parking', () => {
     cleanup(root);
   }
 });
+
+test('ended missions stay out of both Element and next, even with a previous pass', t => {
+  const root = tmp();
+  t.after(() => cleanup(root));
+  writeReadyRoom(root);
+  const rows = ['cancelled', 'canceled', 'done', 'completed', ' COMPLETE ', 'Stopped'].map((status, i) => ({
+    status, id: 'm-' + i, objective: 'Past delivery ' + i,
+    verifier_result: { passed: true }, receipt_path: 'atris/runs/old.json',
+  }));
+  appendJsonl(root, '.atris/state/missions.jsonl', rows);
+  writeRoadmap(root, 'Check the remaining orders');
+  assert.deepEqual(nextMoves.nextCards(root, 10).map(c => c.title), ['Check the remaining orders']);
+  const view = runCli(['element', 'loops', '--json'], root);
+  assert.equal(view.status, 0, view.stderr || view.stdout);
+  assert.deepEqual(JSON.parse(view.stdout).missions, []);
+});
+
+test('a failed check or blocked mission cannot offer completion from an earlier pass', t => {
+  const root = tmp();
+  t.after(() => cleanup(root));
+  writeReadyRoom(root);
+  const base = { verifier_passed: true, receipt_path: 'atris/runs/old.json' };
+  appendJsonl(root, '.atris/state/missions.jsonl', [
+    { ...base, mission_id: 'new', objective: 'Count pickups', status: 'ready', verifier_result: { passed: false, status: 3, stderr: 'private output' } },
+    { ...base, id: 'stuck', objective: 'Check the ledger', status: 'blocked' },
+    { ...base, id: 'failed', objective: 'Check the receipts', status: 'failed' },
+  ]);
+  const cards = nextMoves.nextCards(root, 10).filter(c => c.source === 'mission');
+  const view = runCli(['element', 'loops', '--json'], root);
+  assert.equal(view.status, 0, view.stderr || view.stdout);
+  assert.equal(JSON.parse(view.stdout).missions.find(m => m.id === 'new').blocker, 'Verifier failed (exit 3)');
+  assert.doesNotMatch(view.stdout, /private output/);
+  assert.deepEqual(cards.map(c => c.ref).sort(), ['failed', 'new', 'stuck']);
+  for (const card of cards) {
+    assert.notEqual(card.kind, 'mission_ready');
+    assert.notEqual(card.next_action?.type, 'mission_complete');
+  }
+});
