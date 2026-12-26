@@ -1060,3 +1060,88 @@ test('a linked checkout sees task context from the main queue without taking ove
   assert.deepEqual(view().members.map(m => m.id), [local]);
   assert.deepEqual(loopSnapshot(root, env).members.filter(m => m.id === local), []);
 });
+
+test('a business switch closes sibling proposals to reads and decisions, including saved card ids', t => {
+  const { root, other, env, deps, scope, bind, db } = siblingFixture(t);
+  fs.cpSync(path.join(root, 'atris'), path.join(other, 'atris'), { recursive: true });
+  const feed = require('../lib/feed-core');
+  const { card } = feed.proposeCard(other, { as: 'scout', title: 'Count the pastries', why: 'Set the price', env });
+  const listed = () => stateSnapshot(root, { env }).cards.some(c => c.id === card.id);
+  assert.ok(listed());
+  const source = () => tasks.getTask(db, card.source.id);
+  const before = source();
+  assert.ok(before);
+  for (const binding of [{ ...scope, workspace_id: 'wholesale' }, { ...scope, business_id: 'coffee' }, null]) {
+    bind(root, binding);
+    assert.equal(listed(), false);
+    for (const action of [
+      () => feed.readCard(root, card.id, { env }),
+      () => feed.listMessages(root, card.id, { env }),
+      () => feed.decide(root, card.id, 'dismiss', { env, deps }),
+      () => feed.decide(root, card.id, 'approve', { env, deps }),
+    ]) assert.throws(action, /Card not found/);
+    assert.deepEqual(source(), before);
+  }
+  const switched = { ...scope, business_id: 'coffee' };
+  bind(root, switched);
+  bind(other, switched);
+  assert.equal(listed(), false);
+  assert.throws(() => feed.readCard(root, card.id, { env }), /Card not found/);
+  assert.throws(() => feed.decide(root, card.id, 'approve', { env, deps }), /Card not found/);
+  assert.deepEqual(source(), before);
+  bind(root, scope);
+  bind(other, scope);
+  assert.ok(listed());
+  assert.equal(feed.readCard(root, card.id, { env }).id, card.id);
+});
+
+test('a review outside the current feed points to the original checkout', t => {
+  const { root, other, scope, add, write, env } = siblingFixture(t);
+  const id = add('Check orders', 'scout', scope, 'review');
+  write('missions.jsonl', { ...scope, id: 'm', objective: 'Market day', status: 'running', current_task_id: id });
+  const local = loopSnapshot(root, env).missions[0];
+  assert.equal(local.review_next, 'Review 1 linked result');
+  const remote = stateSnapshot(other, { env });
+  assert.equal(remote.loops.missions[0].review_next, 'Review 1 linked result in the original checkout');
+  assert.equal(remote.loops.members[0].review_next, 'Review in the original checkout');
+  assert.deepEqual(remote.cards, []);
+});
+
+test('the cached feed brief forgets sibling proposals after both checkouts switch business', t => {
+  const { root, other, env, bind, scope } = siblingFixture(t);
+  fs.cpSync(path.join(root, 'atris'), path.join(other, 'atris'), { recursive: true });
+  require('../lib/feed-core').proposeCard(other, { as: 'scout', title: 'Count the pastries', why: 'Set the price', env });
+  const brief = () => require('../lib/feed-digest').projectDigest(root);
+  assert.match(brief().text, /Count the pastries/);
+  assert.equal(brief().cached, true);
+  for (const base of [root, other]) bind(base, { ...scope, business_id: 'coffee' });
+  assert.doesNotMatch(brief().text, /Count the pastries/);
+});
+
+test('a pending owner message stays in matching member briefs only', t => {
+  const { root, other, env, db, scope, bind } = siblingFixture(t);
+  fs.cpSync(path.join(root, 'atris'), path.join(other, 'atris'), { recursive: true });
+  const feed = require('../lib/feed-core');
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Count the pastries', why: 'Set the price', env });
+  const row = tasks.getTask(db, card.source.id);
+  row.metadata.feed.thread = { reply_pending: true, message_count: 1 };
+  db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run(JSON.stringify(row.metadata), row.id);
+  tasks.appendTaskEvent(db, { taskId: row.id, workspaceRoot: root, actor: 'person:owner',
+    eventType: 'message', payload: { content: 'How many rolls?', feed: { card_id: card.id, from: 'person' } } });
+  const brief = () => feed.talkBriefLines(other, 'scout', { env }).join(' ');
+  assert.match(brief(), /How many rolls/);
+  bind(other, { ...scope, business_id: 'coffee' });
+  assert.equal(brief(), '');
+});
+
+test('cached decisions from a linked checkout disappear when both businesses change', t => {
+  const { root, other, env, deps, bind, scope } = siblingFixture(t);
+  fs.cpSync(path.join(root, 'atris'), path.join(other, 'atris'), { recursive: true });
+  const feed = require('../lib/feed-core');
+  const { card } = feed.proposeCard(other, { as: 'scout', title: 'Count the pastries', why: 'Set the price', env });
+  feed.decide(other, card.id, 'dismiss', { env, deps });
+  const brief = () => require('../lib/feed-digest').projectDigest(root).text;
+  assert.match(brief(), /Count the pastries/);
+  for (const base of [root, other]) bind(base, { ...scope, business_id: 'coffee' });
+  assert.doesNotMatch(brief(), /Count the pastries/);
+});
