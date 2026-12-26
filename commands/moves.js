@@ -45,7 +45,7 @@ function renderMoves(moves) {
 // move id (m_...) or a 1-based position. The id is preferred because the list
 // can re-rank between viewing and acting, so a bare index can hit a different
 // move than the one you saw.
-function resolveSelection(moves, value) {
+function resolveSelection(moves, value, unmatched = []) {
   const tokens = String(value || '').split(/[\s,]+/).filter(Boolean);
   const byId = new Map(moves.map((m) => [m.id, m]));
   const seen = new Set();
@@ -54,17 +54,23 @@ function resolveSelection(moves, value) {
     let move = null;
     if (byId.has(tok)) move = byId.get(tok);
     else if (/^\d+$/.test(tok)) move = moves[parseInt(tok, 10) - 1];
-    if (move && !seen.has(move.id)) { seen.add(move.id); out.push(move); }
+    if (!move) { unmatched.push(tok); continue; }
+    if (!seen.has(move.id)) { seen.add(move.id); out.push(move); }
   }
   return out;
 }
 
 function saveChoices(root, moves, limit, approve, kill) {
-  const approved = resolveSelection(moves, approve);
-  const killed = resolveSelection(moves, kill);
+  const unmatched = [];
+  const approved = resolveSelection(moves, approve, unmatched);
+  const killed = resolveSelection(moves, kill, unmatched);
   if (!approved.length && !killed.length) {
     console.log('no matching move for that id or number.');
     return 0;
+  }
+  if (unmatched.length) {
+    console.log('some choices did not match the current list. nothing changed. run atris moves again.');
+    return 1;
   }
   if (approved.some(a => killed.some(k => k.id === a.id))) {
     console.log('choose either approve or kill for each move. nothing changed.');
@@ -124,6 +130,7 @@ async function movesCommand(args = [], root = process.cwd()) {
     console.log('  atris moves                  Show the 3 next moves (prompts on a terminal)');
     console.log('  atris moves --approve <id|N> Seed that move into the loop (writes the inbox)');
     console.log('  atris moves --kill <id|N>    Stop suggesting that move');
+    console.log('  for several choices, use --approve 1,2 --kill 3. check every id before saving.');
     console.log('  atris moves --json           Print the moves (with ids) as JSON, no prompt');
     console.log('  atris moves --limit N        Show N moves (default 3)');
     console.log('');
@@ -152,6 +159,19 @@ async function movesCommand(args = [], root = process.cwd()) {
   const approveVal = readArgValue(args, '--approve');
   const killVal = readArgValue(args, '--kill');
   if (approveVal !== null || killVal !== null) {
+    // Reading only the first flag or ignoring extra words can change intent.
+    const seen = new Set();
+    for (let i = 0; i < args.length; i++) {
+      const flag = args[i];
+      if (flag === '--json') continue;
+      const value = args[++i];
+      if (!['--approve', '--kill', '--limit'].includes(flag) || seen.has(flag) ||
+          !value || value.startsWith('--') || !/[^,\s]/.test(value)) {
+        console.log('unclear choices. nothing changed. use each flag once with a comma-separated list.');
+        return 1;
+      }
+      seen.add(flag);
+    }
     return saveChoices(root, moves, limit, approveVal, killVal);
   }
 

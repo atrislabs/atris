@@ -683,3 +683,34 @@ test('an empty database during setup does not claim work before the task tables 
   assert.equal(json.status, 1);
   assert.equal(JSON.parse(json.stdout).reason, 'tasks_unavailable');
 });
+
+test('move flags never apply just the recognizable part of a batch', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeRoadmap(root, ['Count orders', 'Compare prices', 'Inspect returns']);
+  const original = fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8');
+  const env = { HOME: root };
+  const { moves } = JSON.parse(runCli(['moves', '--json'], root, env).stdout);
+  for (const args of [
+    ['--approve', 'do not approve 1'],
+    ['--approve', '1,99'],
+    ['--kill', '2,m_missing'],
+    ['--approve', moves[0].id, '--kill', 'm_missing'],
+    ['--approve', 'm_missing', '--kill', '2'],
+    ['--approve', '1', '--kill'],
+    ['--approve', '1', '--approve', '2'],
+    ['--approve', '1', 'unless', '2'],
+  ]) {
+    const result = runCli(['moves', ...args], root, env);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.match(result.stdout, /nothing changed/);
+    assert.equal(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), original);
+    assert.equal(fs.existsSync(path.join(root, '.atris/state/moves.decisions.jsonl')), false);
+    assert.deepEqual(nextMoves.todayInboxItems(root), []);
+  }
+  const valid = runCli(['moves', '--approve', '1,' + moves[0].id, '--kill', '2,3'], root, env);
+  assert.equal(valid.status, 0, valid.stdout);
+  assert.deepEqual(nextMoves.readDecisions(root).approvedIds, [moves[0].id]);
+  assert.deepEqual(nextMoves.readDecisions(root).killedIds, [moves[1].id, moves[2].id]);
+  assert.equal(nextMoves.todayInboxItems(root).length, 1);
+});
