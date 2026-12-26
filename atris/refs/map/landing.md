@@ -2,6 +2,8 @@
 
 Autoland and its hourly pass, the landing contract, member worktrees and merge queues. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- The member merge queue keeps each task’s attempt event ID. Check it and current holds inside the completion transaction. A new claim, release, revision or reopening invalidates the old merge for that job. Older queues can only close first attempts. Run `node --test test/member-close-on-merge.test.js`.
+
 - For dependency seeding, `cloneInstall` in `lib/worktree-space.js` removes a stray `node_modules/node_modules` symlink only from fresh clones. Check package resolution with `node --test test/worktree-node-resolution.test.js test/worktree-space.test.js`.
 
 ## Search shortcuts: Modular commands

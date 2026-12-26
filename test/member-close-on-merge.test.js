@@ -128,18 +128,41 @@ test('queueing a member run remembers which jobs it finishes', () => {
         referee_result: { passed: true, mode: 'engine', engine: 'codex', output: 'VERDICT: PASS' },
       }] },
     }));
+    const first = job(fx);
+    const fresh = job(fx);
+    assert.ok(taskDb.reviseTask(fx.db, { id: fresh, actor: 'owner', note: 'Check totals' }).revised);
+    taskDb.readyTask(fx.db, { id: fresh, actor: 'generalist', proof: 'Checked totals' });
+    const reclaimed = job(fx, 'claimed');
+    const submitted = job(fx, 'claimed');
     const out = autolandMemberRun({
       mission: {
         id: 'm-1', objective: 'Tidy the member board so finished work reads plainly',
-        runner: 'claude', lane: 'workspace', metadata: {}, task_ids: ['job-a'],
+        runner: 'claude', lane: 'workspace', metadata: {}, task_ids: [first],
         verifier_result: { passed: true }, worktree: { branch: BRANCH },
         last_tick_at: '2000-01-01T00:00:00.000Z', last_tick_status: 'ran', last_tick_index: 1,
       },
       cwd: fx.worktree,
-      loadTask: (id) => ({ id, title: 'Tidy the member board', status: 'review', metadata: {} }),
+      closeTaskIds: [fresh, reclaimed, submitted],
     });
     assert.equal(out.auto_merge, true, out.line);
-    assert.deepEqual(readQueue(fx)[BRANCH].task_ids, ['job-a']);
+    assert.deepEqual(readQueue(fx)[BRANCH].task_ids, [first, fresh, reclaimed, submitted]);
+    assert.ok(taskDb.reviseTask(fx.db, { id: first, actor: 'owner', note: 'Count returns' }).revised);
+    taskDb.readyTask(fx.db, { id: first, actor: 'generalist', proof: 'Counted returns' });
+    assert.equal(statusOf(fx, first), 'review');
+    assert.ok(taskDb.releaseTask(fx.db, { id: reclaimed, actor: 'generalist', reason: 'next attempt' }).released);
+    taskDb.claimTask(fx.db, { id: reclaimed, claimedBy: 'generalist' });
+    assert.equal(statusOf(fx, reclaimed), 'claimed');
+    taskDb.readyTask(fx.db, { id: submitted, actor: 'generalist', proof: 'Ready for merge' });
+    assert.equal(statusOf(fx, submitted), 'review');
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
+    for (const dryRun of [true, false]) {
+      const result = requeueDroppedAutolands({ cwd: fx.main, dryRun }).results[0];
+      assert.deepEqual(result.closed, [fresh, submitted]);
+      assert.deepEqual(result.held, [first, reclaimed]);
+      assert.equal(statusOf(fx, first), 'review');
+      assert.equal(statusOf(fx, reclaimed), 'claimed');
+    }
+    assert.equal(statusOf(fx, submitted), 'done');
   });
 });
 
@@ -322,13 +345,15 @@ const ghCalls = (fx) => fs.readFileSync(fx.log, 'utf8').trim().split('\n').filte
 
 // The job's redo merges as pull request #8 while the clashing #7 still sits open.
 function redoMerges(fx, id, oldView) {
+  // The replacement run claims the reopened job before queuing its change.
+  taskDb.claimTask(fx.db, { id, claimedBy: 'generalist' });
+  const task_attempts = { [id]: taskDb.latestClaim(fx.db, id).event_id };
   fs.writeFileSync(queuePath(fx), JSON.stringify({
     schema: 'atris.autoland_queue.v1',
-    entries: { [BRANCH]: { branch: BRANCH, base: 'master', number: 8, pushed: fx.pushed, requeues: 0, task_ids: [id] } },
+    entries: { [BRANCH]: { branch: BRANCH, base: 'master', number: 8, pushed: fx.pushed, requeues: 0, task_ids: [id], task_attempts } },
   }));
   const merged = { number: 8, state: 'MERGED', mergedAt: new Date().toISOString(), headRefName: BRANCH, baseRefName: 'master', headRefOid: fx.pushed, isCrossRepository: false };
   fs.writeFileSync(fx.config, JSON.stringify({ views: { 8: merged, 7: oldView } }));
-  taskDb.claimTask(fx.db, { id, claimedBy: 'generalist' });
   return requeueDroppedAutolands({ cwd: fx.main });
 }
 
@@ -522,6 +547,38 @@ test('a merged commit only closes its job on the queued pull request and target'
       const moved = patch.baseRefName === 'preview' || patch.headRefName === 'unrelated' || patch.isCrossRepository === true;
       assert.equal(out.results[0].state, moved ? 'moved' : 'unreadable');
       assert.equal(Boolean(readQueue(fx)[BRANCH]), !moved);
+    }
+  });
+});
+
+test('an older merge cannot override changes requested while the pull request waited', () => {
+  withFixture(fx => {
+    const id = job(fx);
+    queue(fx, [id]);
+    assert.ok(taskDb.reviseTask(fx.db, { id, actor: 'owner', note: 'Count returns' }).revised);
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
+    for (const dryRun of [true, false]) {
+      const out = requeueDroppedAutolands({ cwd: fx.main, dryRun });
+      assert.equal(out.closed, 0);
+      assert.match(out.results[0].line, /left open/);
+      assert.equal(statusOf(fx, id), 'claimed');
+      assert.equal(taskDb.getTask(fx.db, id).metadata.approval_status, 'revise');
+    }
+  });
+});
+
+test('a previous attempt cannot reopen a later submission on a clash or close it with an unstamped merge', () => {
+  for (const clash of [true, false]) withFixture(fx => {
+    const id = job(fx);
+    queue(fx, [id]);
+    assert.ok(taskDb.reviseTask(fx.db, { id, actor: 'owner', note: 'Count returns' }).revised);
+    taskDb.readyTask(fx.db, { id, actor: 'generalist', proof: 'New count' });
+    if (clash) clashOnMaster(fx);
+    else setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
+    for (const dryRun of clash ? [false] : [true, false]) {
+      const result = requeueDroppedAutolands({ cwd: fx.main, dryRun }).results[0];
+      assert.deepEqual(clash ? result.sent_back : result.closed, []);
+      assert.equal(statusOf(fx, id), 'review');
     }
   });
 });
