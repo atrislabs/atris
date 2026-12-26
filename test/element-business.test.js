@@ -663,3 +663,47 @@ test('a business proposal stays on its approval card and cannot be copied into o
   fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
   assert.equal(offered(), false);
 });
+
+test('an ordinary proposal waits for its original business and workspace before approval', async t => {
+  const x = setup(t);
+  const bind = (business_id, workspace_id) => fs.writeFileSync(path.join(x.root, '.atris/business.json'),
+    JSON.stringify({ business_id, workspace_id }));
+  bind('biz1', 'shop');
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Count the rolls', why: 'Prepare the shop', env: x.env });
+  const approve = () => x.run(['approve', card.id, '--seen', card.stamp]);
+  for (const binding of [['biz2', 'shop'], ['biz1', 'office'], ['biz1', '']]) {
+    bind(...binding);
+    assert.notEqual((await approve()).code, 0);
+    assert.equal(x.spawned.length, 0);
+  }
+  bind('biz1', 'shop');
+  assert.equal((await approve()).outcome.started, true);
+});
+
+test('a queued ordinary proposal cannot start in a different business', async t => {
+  const x = setup(t);
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Count the rolls', why: 'Prepare the shop', env: x.env });
+  const answer = await x.run(['approve', card.id, '--seen', card.stamp]);
+  relink(x, 'other');
+  let calls = 0;
+  await feed.runEntry(x.root, answer.outcome.run_id, { ...x.deps,
+    spawnSync: () => { calls++; return { status: 1 }; }, memberStillWorking: () => false });
+  assert.equal(calls, 0);
+  relink(x, 'biz1');
+  const restored = feed.readCard(x.root, card.id, { env: x.env });
+  assert.equal(restored.needs_decision, true);
+  assert.match(restored.last_failure.reason, /business/);
+});
+
+test('an approval queued before linking a business stays local', async t => {
+  const x = setup(t);
+  fs.unlinkSync(path.join(x.root, '.atris/business.json'));
+  const { card } = feed.proposeCard(x.root, { as: 'scout', title: 'Count the rolls', why: 'Prepare the shop', env: x.env });
+  const answer = await x.run(['approve', card.id, '--seen', card.stamp]);
+  relink(x, 'other');
+  let calls = 0;
+  await feed.runEntry(x.root, answer.outcome.run_id, { ...x.deps,
+    spawnSync: () => { calls++; return { status: 1 }; }, memberStillWorking: () => false });
+  assert.equal(calls, 0);
+  assert.equal(feed.readCard(x.root, card.id, { env: x.env }).needs_decision, true);
+});

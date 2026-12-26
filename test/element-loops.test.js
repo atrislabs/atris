@@ -1145,3 +1145,23 @@ test('cached decisions from a linked checkout disappear when both businesses cha
   for (const base of [root, other]) bind(base, { ...scope, business_id: 'coffee' });
   assert.doesNotMatch(brief(), /Count the pastries/);
 });
+
+test('an untagged legacy proposal stays in its own checkout when a business is linked', t => {
+  const { root, other, env, deps, db, bind, scope } = siblingFixture(t);
+  fs.cpSync(path.join(root, 'atris'), path.join(other, 'atris'), { recursive: true });
+  const feed = require('../lib/feed-core');
+  const { card } = feed.proposeCard(other, { as: 'scout', title: 'Review early orders', why: 'Prepare the shop', env });
+  tasks.updateTaskMetadata(db, card.source.id, metadata => {
+    delete metadata.business_id;
+    delete metadata.workspace_id;
+    return metadata;
+  });
+  const before = tasks.getTask(db, card.source.id);
+  for (const business_id of ['bakery', 'coffee']) {
+    for (const base of [root, other]) bind(base, { ...scope, business_id });
+    assert.equal(feed.listCards(root, { env }).cards.some(c => c.id === card.id), false);
+    assert.throws(() => feed.decide(root, card.id, 'approve', { env, deps }), /Card not found/);
+    assert.deepEqual(tasks.getTask(db, card.source.id), before);
+    assert.equal(feed.readCard(other, card.id, { env }).needs_decision, true);
+  }
+});

@@ -328,6 +328,8 @@ The test check runs a single trusted Node test file. It needs a passing test and
 
 ## Run a business through Element
 
+Open older proposals without a recorded business in their original checkout. Element checks the business and workspace before it approves or starts a linked proposal. If the business changes while work waits, review the proposal again in its original business.
+
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. “You joined” refers to your own group membership. If a list is incomplete, Element shows “Groups unavailable” and leaves the network check unknown. Joining a network does not give anyone permission to run commands on the computer.
 
 Run `atris element check networks` to see how many groups you joined and how many active networks they belong to. For example, three groups in two of the business’s five active networks meet the goal of at least one network with a joined group.
