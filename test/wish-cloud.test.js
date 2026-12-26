@@ -115,3 +115,63 @@ test('withReceiptVoice adds the contract once and skips empty text', () => {
   assert.equal(withReceiptVoice(''), '');
   assert.ok(once.includes(RECEIPT_VOICE_CONTRACT));
 });
+
+async function cloudAsk(t, reply, api) {
+  const root = tempDir();
+  const previousCwd = process.cwd();
+  t.after(() => {
+    process.chdir(previousCwd);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris', 'atris.md'), '# project\n');
+  process.chdir(root);
+  const calls = [];
+  const deps = {
+    log: () => {},
+    error: () => {},
+    loadCredentials: () => ({ token: 'test-token' }),
+    apiRequestJson: async (pathname, options) => {
+      calls.push(options.body);
+      return api || { ok: true, status: 200, data: { task_id: 'task-refund', status: 'pending', lane: 'pro' } };
+    },
+  };
+  const asked = await wishCommand([
+    'refund the last three orders from the shop', '--cloud', '--lane', 'pro', '--agent', 'agent-42',
+  ], deps);
+  assert.equal(asked, 1);
+  assert.equal(calls.length, 0, 'nothing is sent before the answer');
+  await wishCommand(['answer', reply], deps);
+  return { root, calls, wish: () => require('../lib/wish-store').readWishes(root)[0] };
+}
+
+test('a cloud wish that spends money is sent only after a yes, to the same lane and agent', async (t) => {
+  const { calls, wish } = await cloudAsk(t, 'yes');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].lane, 'pro');
+  assert.equal(calls[0].agent_id, 'agent-42');
+  assert.equal(wish().status, 'delegated');
+  assert.equal(wish().task_id, 'task-refund');
+});
+
+test('a cloud wish answered no is closed and never sent', async (t) => {
+  const { calls, wish } = await cloudAsk(t, 'no');
+  assert.equal(calls.length, 0);
+  assert.equal(wish().status, 'closed');
+});
+
+test('an unclear answer to a cloud wish is asked again', async (t) => {
+  const { calls, wish } = await cloudAsk(t, 'which ones?');
+  assert.equal(calls.length, 0);
+  assert.equal(wish().status, 'needs_input');
+  assert.match(wish().questions[0], /Should I go ahead/);
+  assert.equal(wish().cloud, true);
+});
+
+test('a cloud wish the server refuses never falls back to this computer', async (t) => {
+  const { root, calls, wish } = await cloudAsk(t, 'yes', { ok: false, status: 500, error: 'down' });
+  assert.equal(calls.length, 1);
+  assert.equal(require('../lib/wish-delegate').sweepWishes(root).dispatched, 0);
+  assert.equal(wish().status, 'needs_input');
+  assert.ok(!wish().mission_id);
+});

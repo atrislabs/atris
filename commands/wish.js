@@ -42,6 +42,7 @@ const {
 } = require('../lib/wish-delegate');
 const { enqueueCloudMission, VALID_CLOUD_LANES } = require('../lib/cloud-mission');
 const { printWishStats } = require('../lib/wish-stats');
+const { confirmQuestion } = require('../lib/wish-confirm');
 const { parseVerifyCommand } = require('../lib/auto-accept-certified');
 
 const WISH_DESK_VERBS = new Set([
@@ -263,7 +264,36 @@ function cloudWishOptionError(args, options) {
   return '';
 }
 
+// A cloud wish that spends, publishes or deletes waits here for a yes. The row
+// remembers where it was headed, so the answer sends it to the cloud.
+function askBeforeCloudWish(question, text, root, options, deps = {}) {
+  const ts = deps.ts || stampIso();
+  const record = {
+    id: deps.wishId || wishId(text, ts),
+    n: nextWishNumber(root),
+    ts,
+    text,
+    status: 'needs_input',
+    questions: [question],
+    cloud: true,
+    lane: options.lane,
+    ...(options.agentId ? { agent_id: options.agentId } : {}),
+  };
+  captureWishToJournal(text, root);
+  appendWishRecord(root, record);
+  const log = deps.log || console.log;
+  if (options.asJson) {
+    log(JSON.stringify({ wish_id: record.id, status: 'needs_input', questions: record.questions }, null, 2));
+  } else {
+    log(question);
+    log('Answer with: atris wish answer "your words"');
+  }
+  return 1;
+}
+
 async function runCloudWish(text, root, options, deps = {}) {
+  const question = confirmQuestion(text);
+  if (question) return askBeforeCloudWish(question, text, root, options, deps);
   try {
     const mission = await enqueueCloudMission({
       text,
@@ -471,12 +501,20 @@ function wishCommand(args = [], deps = {}) {
       root,
       answer: options.positionals.slice(1).join(' ').trim(),
     };
+    options.sendToCloud = (answeredWish, auditText) => runCloudWishGrant(
+      answeredWish, auditText, root,
+      { ...options, lane: answeredWish.lane || options.lane, agentId: answeredWish.agent_id }, deps,
+    );
     const code = withWishAnswerAuditContext(context, () => answerWish(options.positionals, root, options));
     if (code !== 2) appendFilledAnswerSlot(root, context);
     return code;
   }
   if (first === 'grant') {
     const options = wishOptions(args);
+    options.sendToCloud = (answeredWish, auditText, root) => runCloudWishGrant(
+      answeredWish, auditText, root,
+      { ...options, lane: answeredWish.lane || options.lane, agentId: answeredWish.agent_id }, deps,
+    );
     if (options.cloud) {
       const optionError = cloudWishOptionError(args, options);
       if (optionError) {
