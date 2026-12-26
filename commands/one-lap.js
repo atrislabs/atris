@@ -338,7 +338,6 @@ function passingReadyProof(candidate, { taskId, wishId, missionId, verifier }) {
   const context = receipt.context || {};
   const readyVerifier = ready.verifier_result || {};
   const resultVerifier = receipt.result && receipt.result.verifier_result || {};
-  const validator = receipt.result && receipt.result.validator_result || {};
   return receipt.schema === 'atris.dispatch_receipt.v1'
     && receipt.review_only === true
     && context.source === 'one_lap'
@@ -356,13 +355,7 @@ function passingReadyProof(candidate, { taskId, wishId, missionId, verifier }) {
     && resultVerifier.passed === true
     && resultVerifier.status === 0
     && resultVerifier.command === verifier
-    && validator.passed === true
-    && validator.independent === true
-    && validator.worktree_unchanged === true
-    && Boolean(validator.engine)
-    && Boolean(validator.executor_engine)
-    && validator.engine !== validator.executor_engine
-    && validator.executor_engine === ready.engine
+    && require('../lib/receipt-evidence').matchingSignoff(receipt)
     && (!wishId || context.wish_id === wishId)
     && (!missionId || context.mission_id === missionId);
 }

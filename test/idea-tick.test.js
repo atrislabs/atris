@@ -134,8 +134,18 @@ test('a build that does not pass is refused with a one-line why and the next tic
 });
 
 test('a change the builder alone vouched for never lands', async () => {
+  const valid = doneLap().result.validator_result;
   for (const validator of [
     null,
+    { ...valid, engine: 'claude', executor_engine: 'codex' },
+    { ...valid, engine: ' Claude ' },
+    { ...valid, engine: ['codex'] },
+    { ...valid, engine: 'unknown-reviewer' },
+    { ...valid, worktree_unchanged: undefined },
+    { ...valid, verdict: 'reject' },
+    { ...valid, exit_code: 1 },
+    { ...valid, worktree_unchanged: false },
+    { ...valid, timed_out: true },
     { passed: true, independent: true, engine: 'claude', executor_engine: 'claude' },
     { passed: false, independent: true, engine: 'codex', executor_engine: 'claude' },
   ]) {

@@ -150,3 +150,35 @@ test('drive cannot replace missing isolated review with a passing local check', 
   assert.equal(card().blocker, null);
   assert.equal(complete().status, 0);
 }));
+
+test('isolated review checks the actual builder and rejects conflicting validator evidence', () => withTempRoot(root => {
+  const { checkIsolatedReview, receiptVerifierPassed } = require('../lib/receipt-evidence');
+  const file = path.join(root, 'atris/runs/dispatch-check.json');
+  const check = receipt => {
+    fs.writeFileSync(file, JSON.stringify(receipt));
+    return checkIsolatedReview({ id: 'inventory' }, root, file, 'CLI-TEST', 'node --test');
+  };
+  const valid = validReceipt('inventory');
+  valid.result.validator_result.verdict = 'signoff';
+  valid.result.validator_result.exit_code = 0;
+  assert.ok(check(valid));
+  assert.equal(receiptVerifierPassed(valid), true);
+  assert.equal(receiptVerifierPassed({ ...valid, review_only: false }), false);
+  for (const edit of [
+    (v, row) => { delete v.executor_engine; delete row.engine; },
+    v => { v.engine = ' CODEX '; },
+    v => { v.engine = {}; },
+    (v, row, receipt) => { receipt.validator_result = { ...v, verdict: 'reject' }; },
+    (v, row, receipt) => { receipt.ready.push({ ...row, engine: 'claude' }); },
+    v => { v.verdict = 'reject'; },
+    v => { v.exit_code = 1; },
+    (v, row) => { row.engine = 'claude'; },
+    (v, row) => { row.validator_result = { ...v, passed: false }; },
+    (v, row) => { row.validator_result = { ...v, engine: 'cursor' }; },
+  ]) {
+    const receipt = structuredClone(valid);
+    edit(receipt.result.validator_result, receipt.ready[0], receipt);
+    assert.throws(() => check(receipt), /independent validator/, String(edit));
+    assert.equal(receiptVerifierPassed(receipt), false, String(edit));
+  }
+}));

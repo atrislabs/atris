@@ -59,6 +59,8 @@ The older words still work as aliases: `dispatch` and `go` do what run does, and
 
 Every member job ends with its own check, a command that must pass. Then a second engine reviews the change, and it is never the engine that did the work.
 
+For a one-lap review, the receipt must name the engine that built the change and a different registered engine that reviewed it. The reviewer must leave the work unchanged. A rejection, a failed reviewer process or conflicting records invalidate the signoff.
+
 Work lands on its own only after you switch self-landing on, once. From then on Atris pushes the branch, opens a pull request, and turns on GitHub auto-merge, so GitHub merges it when the branch is up to date and CI passes.
 
 ```bash

@@ -21,7 +21,7 @@ function tempRepo() {
   return dir;
 }
 
-const signedOff = { passed: true, validator_result: { passed: true, independent: true, engine: 'codex', executor_engine: 'claude' } };
+const signedOff = { passed: true, validator_result: { passed: true, independent: true, worktree_unchanged: true, engine: 'codex', executor_engine: 'claude' } };
 
 function doneLap(overrides = {}) {
   return { status: 'done', task_id: 'T-7', engine: 'claude', changed: 'Faster search', worktree: '/wt/t-7', result: signedOff, ...overrides };
