@@ -4,6 +4,8 @@ Releases, version checks, publish and the balanced CI test groups. Code refs and
 
 ## Browser checks
 
+In `lib/gm-phone-page.js`, `pendingTurn` marks the current card busy and dims it while waiting for the next card. The outgoing copy starts at that brightness. `scripts/gm-phone-paths.js` records the busy frames and checks for a busy state after rest. Exercise delayed team and deck navigation with `node --test --test-name-pattern="navigation responds" test/gm-phone-motion.test.js`.
+
 In `test/gm-phone-hands.test.js`, the card can disappear while the Orb prompt is still fading in. Check for visible words within the return deadline and keep the final stability check. Run `node --test --test-name-pattern="flipping a deck the Mac" test/gm-phone-hands.test.js`.
 
 In `scripts/gm-phone-trace.js`, `launch` owns the Chrome process group and its connection.

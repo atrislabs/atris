@@ -105,6 +105,7 @@ const PATH_RECORDER = `(function () {
       line: ln.display !== 'none' && line.textContent ? { text: line.textContent, o: Number(ln.opacity) } : null,
       foot: { r: r(foot), o: Number(getComputedStyle(foot).opacity) },
       busy: document.body.hasAttribute('data-busy'),
+      pending: box.getAttribute('aria-busy') === 'true',
     });
     requestAnimationFrame(rec);
   })();
@@ -116,6 +117,7 @@ const AFTER_REST = `new Promise(function (done) {
   setTimeout(function () {
     done({
       orb_frames: o.frame - f0,
+      pending: document.getElementById('bet').getAttribute('aria-busy') === 'true',
       running: document.getAnimations().filter(function (a) { return a.playState === 'running'; }).map(function (a) { var n = a.effect && a.effect.target; return (a.animationName || a.transitionProperty || 'animation') + (n ? ' on ' + (n.id || n.className) : ''); }),
       plan: document.body.getAttribute('data-reveal-plan'),
     });
@@ -258,6 +260,7 @@ function summarizePath(frames, from) {
     // the longest frame, and how many were over the stall line and left out of the fades
     max_frame_ms: Math.round(longest),
     stall_frames: stalls,
+    pending_frames: span.filter(f => f.pending).length,
     longest_still_moving_ms: Math.round(still),
     longest_still_at_ms: stillAt,
     // the held time at the end of that still, left out of it

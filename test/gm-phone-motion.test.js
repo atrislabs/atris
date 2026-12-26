@@ -419,3 +419,24 @@ test('browser: a first look whose answer is cut off mid-read is no answer, so th
   }, PHONE, { firstCard: false, page: nonce => phonePage(nonce, null) });
   assert.deepEqual([out.has_card, out.title, out.opening], [true, CARDS.b1.title, false], show(out));
 });
+
+test('browser: navigation responds while the next team or deck card is in flight', { skip, timeout: 90000 }, async () => {
+  const only = ['team close with esc', 'deck flip'];
+  const before = `{
+    const send = window.fetch.bind(window);
+    window.fetch = async (url, options) => {
+      if (url === '/act') await new Promise(resolve => setTimeout(resolve, 315));
+      return send(url, options);
+    };
+  }`;
+  const out = await paths.pathsTrace({ chromePath: CHROME, only, before });
+  assert.deepEqual(out.paths.map(p => p.name), only);
+  for (const p of out.paths) {
+    assert.equal(p.error, undefined, show(p));
+    assert.ok(p.longest_still_moving_ms <= 200, show(p));
+    assert.ok(p.pending_frames > 0, show(p));
+    assert.equal(p.after.pending, false, show(p));
+    assert.ok(p.crossfade_min >= 0.9 && p.card_fade <= 0.15, show(p));
+    assert.deepEqual(p.after.running, [], show(p));
+  }
+});
