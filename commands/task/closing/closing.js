@@ -31,9 +31,11 @@ function cmdDone(args) {
   const proof = proofFlagValue(args);
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task done');
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   const beforeTask = taskDb.getTask(db, taskId);
+  if (!approval.current(beforeTask)) failTask('atris task done', 'not_found', 'task not found in this project');
   const hasReview = hasFlag(args, '--review') || flag(args, '--lesson') || flag(args, '--next') || flag(args, '--proof') || flag(args, '--reward');
   if (agentProofOnlyMode() && !failed) {
     failAgentProofOnly(
@@ -48,6 +50,7 @@ function cmdDone(args) {
   }
   const result = taskDb.doneTask(db, {
     id: taskId,
+    canComplete: approval.current,
     status: failed ? 'failed' : 'done',
     actor,
     action: failed ? 'failed' : 'done',
@@ -110,8 +113,10 @@ function cmdFinish(args) {
   }
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task finish');
   const currentTask = taskDb.getTask(db, taskId);
+  if (!approval.current(currentTask)) failTask('atris task finish', 'not_found', 'task not found in this project');
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   const proof = proofFlagValue(args);
   const landing = landingFlags(args);
@@ -131,6 +136,7 @@ function cmdFinish(args) {
   }
   const done = taskDb.doneTask(db, {
     id: taskId,
+    canComplete: approval.current,
     status: failed ? 'failed' : 'done',
     actor,
     action: failed ? 'failed' : 'finished',
@@ -203,10 +209,6 @@ function cmdFinish(args) {
   console.log(`finished ${taskRef(compactTaskFromProjection(projection, taskId))}`);
 }
 
-// Distinct from `done --failed`: a bulk sweep of duplicates/off-roadmap work
-// closes the task without ever claiming it did or didn't succeed. Writing
-// 'failed' here would corrupt the reward signal readers rely on (see
-// atris/reports/failed-tasks-analysis-2026-07-03.md, cluster 2, OBL-1622).
 // Even an exact task id is local to the selected project. Resolve again
 // under the write lock so retagging cannot redirect an archive or reopen.
 function changeSelectedTask(taskDb, db, approval, taskId, change) {
@@ -217,6 +219,10 @@ function changeSelectedTask(taskDb, db, approval, taskId, change) {
   });
 }
 
+// Distinct from `done --failed`: a bulk sweep of duplicates/off-roadmap work
+// closes the task without ever claiming it did or didn't succeed. Writing
+// 'failed' here would corrupt the reward signal readers rely on (see
+// atris/reports/failed-tasks-analysis-2026-07-03.md, cluster 2, OBL-1622).
 function cmdArchive(args) {
   const pos = positional(args);
   const id = pos[0];

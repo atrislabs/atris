@@ -193,9 +193,9 @@ test('task clear-done before filter drops only old completed rows from status', 
   }
 });
 
-function withBusinesses(check) {
+function withBusinesses(check, extraEnv = {}) {
   const cwd = makeWorkspace();
-  const env = { ATRIS_TASKS_DB: path.join(cwd, 'tasks.db') };
+  const env = { ATRIS_TASKS_DB: path.join(cwd, 'tasks.db'), ...extraEnv };
   try {
     fs.mkdirSync(path.join(cwd, '.atris', 'state'), { recursive: true });
     const select = business_id => fs.writeFileSync(path.join(cwd, '.atris', 'business.json'), JSON.stringify({ business_id }));
@@ -252,3 +252,23 @@ test('reaping a stopped mission preserves blockers in another business', () => {
     assert.equal(taskStore.getTask(db, id).status, 'archived');
   });
 });
+
+for (const action of ['done', 'finish']) {
+  test(action + ' keeps completion and failure in the selected business', () => {
+    withBusinesses(({ cwd, db, run, select }) => {
+      const id = taskStore.addTask(db, { title: 'Check bread totals', workspaceRoot: cwd,
+        metadata: { business_id: 'bakery' } }).id;
+      const args = [action, id, '--proof', 'node --test test/menu.test.js passed all 4 checks'];
+      for (const flags of [args, [action, id, '--failed']]) {
+        const denied = run(...flags);
+        assert.notEqual(denied.status, 0);
+        assert.equal(JSON.parse(denied.stdout).reason, 'not_found');
+        assert.equal(taskStore.getTask(db, id).status, 'open');
+      }
+      select('bakery');
+      const result = run(...args);
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+      assert.equal(taskStore.getTask(db, id).status, 'done');
+    }, { ATRIS_AGENT_PROOF_ONLY: '0' });
+  });
+}
