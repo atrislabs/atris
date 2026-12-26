@@ -288,6 +288,60 @@ test('watch waits through an empty plan and proposes when work arrives', async t
   assert.equal(x.spawned.length, 0);
 });
 
+test('an explicit empty plan holds the same day’s draft until the move returns', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const read = () => feed.readCard(x.root, proposal.id, { env: x.env });
+  const { day, moves } = x.story;
+  x.deps.waitForBusinessCheck = () => false;
+  for (const [date, list] of [[day, undefined], [day, [{}]], ['2026-12-26', []], ['invalid', []]]) {
+    Object.assign(x.story, { day: date, moves: list });
+    await x.run([...args, '--watch']);
+    assert.equal(read().stamp, proposal.stamp);
+  }
+  Object.assign(x.story, { day, moves: [] });
+  await x.run(['business', '--watch']);
+  assert.equal(read().stamp, proposal.stamp, 'a read-only watch cannot pause a draft');
+  x.deps.waitForBusinessCheck = () => {
+    const [watch] = require('../lib/element-watch').activeWatches(x.root, x.env);
+    assert.match(watch.blocker, /draft paused/i);
+    return false;
+  };
+  const empty = await x.run([...args, '--watch']);
+  assert.equal(empty.idle, true);
+  assert.equal(read().can_decide, false);
+  assert.equal(empty.draft_paused, true);
+  assert.equal((await x.run([...args, '--watch'])).draft_paused, true);
+  assert.notEqual((await x.run(['approve', proposal.id, '--seen', proposal.stamp])).code, 0);
+  assert.equal(x.spawned.length, 0);
+  x.deps.waitForBusinessCheck = () => false;
+  x.story.moves = moves;
+  const restored = (await x.run([...args, '--watch'])).proposal;
+  assert.equal(restored.id, proposal.id);
+  assert.equal(restored.created, false);
+  assert.ok(restored.stamp && read().can_decide);
+});
+
+test('an empty plan stops pending pickup without replacing an approved assignment', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  x.deps.waitForBusinessCheck = () => false;
+  const moves = x.story.moves;
+  x.story.moves = [];
+  await x.run([...args, '--watch']);
+  let starts = 0;
+  await feed.runEntry(x.root, outcome.run_id, { ...x.deps, spawnSync: () => { starts++; return { status: 0 }; } });
+  assert.equal(starts, 0);
+  x.story.moves = moves;
+  const restored = (await x.run(args)).proposal;
+  assert.equal(restored.id, proposal.id);
+  assert.ok(restored.waiting && restored.stamp);
+  assert.notEqual(restored.stamp, proposal.stamp);
+});
+
 test('a full inbox pauses the watch until there is room without discarding work', async t => {
   const x = setup(t);
   x.env.ATRIS_FEED_MAX_PENDING_PER_AUTHOR = '1';
