@@ -73,7 +73,7 @@ function run(argv) {
   if (pos[0] === 'help' || flags.help) {
     console.log(`\n  atris card, one line of text into an on-brand image\n
   atris card "Your headline" [--kind statement|quote|stat] [--theme <name>] [--size og|wide|square|story]
-  flags: --sub --kicker --by --number --label --brand --version --out <file.png> --html-only\n
+  flags: --sub --kicker --by --number --label --brand --version --out <file.png> or --html-only --out <file.html>\n
   examples:
     atris card "Design that builds itself" --kicker "Atris v3.23.0" --theme brand
     atris card "It just works." --kind quote --by "a founder" --size square
@@ -102,7 +102,8 @@ function run(argv) {
 
   const base = (flags.out ? String(flags.out).replace(/\.png$/i, '') : `card-${kind}-${card.theme}-${card.size}`);
   const outPng = path.resolve(`${base}.png`);
-  const outHtml = path.resolve(`${base}.html`);
+  const explicitHtml = flags.htmlOnly && flags.out && /\.html$/i.test(flags.out);
+  const outHtml = path.resolve(explicitHtml ? flags.out : `${base}.html`);
   fs.writeFileSync(outHtml, card.html);
 
   if (flags.htmlOnly) {

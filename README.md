@@ -64,6 +64,17 @@ That is the whole loop. Next, tell your agent something you really want, in plai
 
 **Prefer to hand over the setup?** Tell your coding agent: "Set up https://github.com/atrislabs/atris". It follows [FOR_AGENTS.md](FOR_AGENTS.md).
 
+## Make a first card without an account
+
+With Node.js 22.13 or newer, open an empty folder in your terminal. Install Atris if you haven't already, then make a local announcement for a bakery.
+
+```bash
+npm install -g atris
+atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market.html
+```
+
+Open `market.html` in a browser. Check that the bakery name, event and time are visible. You can edit the words in quotes and run the command again to replace the card. Nothing is published.
+
 ## What needs an account
 
 | Works with no Atris account | Needs `atris login` |

@@ -137,3 +137,14 @@ test('an unknown theme falls back to the default theme instead of crashing', () 
   assert.match(r.out, /theme atris/);
   assert.match(readHtml('fallback'), /<h1 class="headline">Fallback<\/h1>/);
 });
+
+test('HTML-only output preserves the exact extension even in a folder with spaces', () => {
+  const dir = path.join(tmp, 'First task');
+  fs.mkdirSync(dir);
+  const target = path.join(dir, 'Saturday Market.HTML');
+  const result = runCard(['Market', '--html-only', '--out', target]);
+  assert.strictEqual(result.code, 0);
+  assert.ok(result.out.includes(target));
+  assert.deepStrictEqual(fs.readdirSync(dir), ['Saturday Market.HTML']);
+  assert.ok(fs.readFileSync(target, 'utf8').includes('Market'));
+});

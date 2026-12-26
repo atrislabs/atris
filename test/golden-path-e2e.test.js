@@ -330,6 +330,18 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
       ...options,
     });
 
+    // Exercise the README's no-account task through the installed binary.
+    // Keep the card outside the toy repository so its first run stays clean.
+    const bakery = path.join(root, 'bakery');
+    fs.mkdirSync(bakery);
+    const card = runInstalled(['card', 'Saturday market', '--brand', 'Maple Bakery',
+      '--sub', 'Fresh bread at 9 AM', '--html-only', '--out', 'market.html'], { cwd: bakery });
+    assertGoldenPathStep(card, 'installed first card');
+    assert.deepEqual(fs.readdirSync(bakery), ['market.html']);
+    const html = fs.readFileSync(path.join(bakery, 'market.html'), 'utf8');
+    for (const text of ['Saturday market', 'Maple Bakery', 'Fresh bread at 9 AM']) assert.ok(html.includes(text), text);
+    assert.ok(card.stdout.includes(path.join(fs.realpathSync(bakery), 'market.html')));
+
     const firstRun = runInstalled([]);
     assertGoldenPathStep(firstRun, 'first run');
     assert.match(firstRun.stdout, /initial toy repo is already here\./);

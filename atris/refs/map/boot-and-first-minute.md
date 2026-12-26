@@ -175,3 +175,7 @@ rg "launchpadCommand|collectLaunchpad|chooseNextAction|renderLaunchpad|suggested
 - **Search:** `rg "shouldGatherContext|saveContextProfile|createStarterTask|startFirstTalk|starterTaskTitle|visibleWorkTitle|headCommitSubject|listDirtyWork|renderFirstTalk|buildFirstMinute|listUserVisibleWork|freshWinLine|freshNextCommand|freshMinuteJson|speakFirstMinute|speakNothingRunning|speakKeepWorkingMinute|isKeepWorkingMinute|isFreshWorkspace|isTaskNextLook|isLeftoverVerbLook|printWishReceptionist|isWishDeskVerb|cmdFirstMinute|isUninitializedTaskFolder|cmdAdd|deskNextCommand|taskNextCommand|cmdNext|cmdNextTruth|reviewAtris|logAtris|brainstormAtris|recapAtris|statusAtris|isLiveInFlightMission|pickLiveLocalMission|Context gatherer" bin/atris.js lib/context-gatherer.js lib/first-minute.js commands/task.js commands/workflow.js commands/wish.js commands/human-missions.js commands/mission.js commands/status.js commands/log.js commands/brainstorm.js commands/recap.js test
 
 ---
+
+### First card after install
+
+The README bakery announcement is exercised by `test/golden-path-e2e.test.js` through the installed public binary. `commands/card.js` preserves the requested HTML path in HTML-only mode. The full scheduled CI suite runs the packed replay on clean runners. This is automated coverage. The separate unaided recording and confirmation that the recorded steps match remain necessary.
