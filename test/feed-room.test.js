@@ -501,3 +501,40 @@ test('ideas written together: teammates who land on the same thing in different 
   assert.equal(nearCopy(a, 'Fix the shipping step before the winter rush', { sameRound: true }), false);
   assert.equal(nearCopy('Call back Acme today', 'Call back Bravo today', { sameRound: true }), false);
 });
+
+test('switching the linked business or workspace isolates threads, activity, clearing and post retries', t => {
+  const ctx = project(t);
+  const { root, env, deps } = ctx;
+  const ops = require('../lib/element-ops');
+  const file = path.join(root, '.atris/business.json');
+  const bind = (business_id, workspace_id) => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  const post = text => ops.postIdempotent(root, { idKey: 'daily', text, env, deps });
+  const original = post('Unlinked reminder');
+  bind('bread', 'west');
+  const bakery = post('Count croissants');
+  assert.equal(bakery.replayed, false);
+  room.reply(root, bakery.card_id, 'Six left', { env, deps });
+  assert.equal(post('Count croissants').replayed, true);
+  for (const [teamId, workspace] of [['bread', 'east'], ['coffee', 'west']]) {
+    bind(teamId, workspace);
+    assert.deepEqual(room.readNotes(root), []);
+    assert.deepEqual(team.readEvents(root), []);
+    assert.deepEqual(room.readSocial(root), {});
+    assert.throws(() => room.reply(root, bakery.card_id, 'Wrong team', { env, deps }), { status: 404 });
+    const other = post('Count croissants');
+    assert.notEqual(other.card_id, bakery.card_id);
+    assert.equal(room.clear(root, { env, confirmed: true }).posts, 1);
+  }
+  bind('bread', 'west');
+  assert.equal(room.readNotes(root)[0].text, 'Count croissants');
+  assert.equal(room.replies(root, bakery.card_id, { env }).replies[0].text, 'Six left');
+  assert.ok(team.readEvents(root).some(event => event.text === 'Count croissants'));
+  fs.writeFileSync(file, '{');
+  assert.deepEqual(room.readNotes(root), []);
+  assert.deepEqual(team.readEvents(root), []);
+  assert.throws(() => room.clear(root, { env, confirmed: true }), /business/);
+  assert.throws(() => post('Wrong business'), /business/);
+  fs.unlinkSync(file);
+  assert.equal(room.readNotes(root)[0].text, 'Unlinked reminder');
+  assert.equal(post('Unlinked reminder').card_id, original.card_id);
+});

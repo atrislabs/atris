@@ -260,3 +260,22 @@ test('a missing thread cannot start a replacement under a different business', t
   fs.writeFileSync(file, '{"business_id":"bread"}');
   assert.equal(schedules.listSchedules(root, start + 2 * hour).schedules[0].status, 'due');
 });
+
+test('a fired reminder stays with the business that created the thread', t => {
+  const { root, env, deps } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const bind = business_id => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id: 'west' }));
+  bind('bread');
+  const options = { id: 'stock', every: '1h', to: 'scout', message: 'Count croissants', nowMs: start };
+  schedules.addSchedule(root, options);
+  const tick = hours => schedules.tickSchedules(root, { env, deps: { ...deps, board() {} }, nowMs: start + hours * hour });
+  const first = tick(1).fired[0];
+  const view = () => JSON.stringify(require('../lib/element-inspect').stateSnapshot(root, { env }).cards);
+  assert.match(view(), /Count croissants/);
+  bind('coffee');
+  assert.equal(tick(2).count, 0);
+  assert.doesNotMatch(view(), /Count croissants/);
+  bind('bread');
+  assert.equal(tick(2).fired[0].card_id, first.card_id);
+});

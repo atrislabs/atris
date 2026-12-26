@@ -332,6 +332,8 @@ The test check runs a single trusted Node test file. It needs a passing test and
 
 Open older proposals without a recorded business in their original checkout. Switching businesses or workspaces hides linked drafts from the inbox and worker brief. Element checks the link before it dismisses, approves or starts a draft. Switch back to review it. If you switch while a teammate replies, return to the original business and ask again.
 
+Local feed posts, replies, activity and reminder threads stay with the business and workspace that recorded them. Switching back restores their history. Clearing one linked feed leaves the others alone. Older files without ownership information stay on disk and appear only in the unlinked folder.
+
 Use `atris feed notes` to see what the team learned in the current business and workspace. Linked preferences are local to this checkout. Existing notes without a business record stay in the unlinked project. Switching back restores the original list. Removing a preference leaves the original conversation and daily log on disk.
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. “You joined” refers to your own group membership. If a list is incomplete, Element shows “Groups unavailable” and leaves the network check unknown. Joining a network does not give anyone permission to run commands on the computer.
