@@ -310,7 +310,7 @@ test('each pass asks about the jobs it has not asked about yet, so a merge behin
     const link = (n) => `https://github.com/acme/widgets/pull/${n}`;
     const tasks = [];
     for (let i = 1; i <= 7; i += 1) {
-      tasks.push({ id: `job${i}`, title: `job number ${i} fixes a thing`, status: 'review', created_at: t0 + i * 1000, updated_at: t0 + i * 1000,
+      tasks.push({ workspace_root: root, id: `job${i}`, title: `job number ${i} fixes a thing`, status: 'review', created_at: t0 + i * 1000, updated_at: t0 + i * 1000,
         metadata: { approval_status: 'pending', latest_agent_proof: `Fixed. Pull request ready in 2m. ${link(i)}` } });
     }
     const closed = [];
@@ -414,5 +414,52 @@ test('the hourly pass cannot count a pull request merged before a revision reque
     assert.deepEqual(scan({ dryRun: true }).matched, []);
     assert.deepEqual(scan().closed, []);
     assert.equal(statusOf(fx, id), 'review');
+  });
+});
+
+test('a foreign review is not queried or closed until its business is selected', () => {
+  withPullScan(({ fx, id, scan }) => {
+    const file = path.join(fx.repo, '.atris', 'business.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    taskDb.updateTaskMetadata(fx.db, id, meta => ({ ...meta, business_id: 'bakery' }));
+    fs.writeFileSync(file, '{"business_id":"cafe"}');
+    let queries = 0;
+    const hidden = scan({ ask() { queries++; return {}; } });
+    assert.equal(queries, 0);
+    assert.equal(hidden.checked, 0);
+    assert.equal(statusOf(fx, id), 'review');
+    fs.writeFileSync(file, '{"business_id":"bakery"}');
+    assert.deepEqual(scan().closed.map(row => row.id), [id]);
+  });
+});
+
+test('switching workspace during a pull request check cannot close or send back a review', () => {
+  for (const state of ['merged', 'closed']) withPullScan(({ fx, id, scan, answer }) => {
+    const file = path.join(fx.repo, '.atris', 'business.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"business_id":"bakery","workspace_id":"shop"}');
+    const out = scan({ ask() {
+      fs.writeFileSync(file, '{"business_id":"bakery","workspace_id":"remote"}');
+      return { answer: { ...answer, state } };
+    } });
+    assert.equal(statusOf(fx, id), 'review', state);
+    assert.deepEqual([...out.sent_back, ...out.closed], []);
+    assert.equal(taskDb.getTask(fx.db, id).metadata.pull_request_asked_at, undefined);
+  });
+});
+
+test('a workspace switch during branch lookup hides the old merge in a preview', () => {
+  withPullScan(({ fx, scan }) => {
+    const file = path.join(fx.repo, '.atris', 'business.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{"business_id":"bakery"}');
+    let lookedUp = false;
+    const out = scan({ dryRun: true, askBranch() {
+      lookedUp = true;
+      fs.writeFileSync(file, '{"business_id":"cafe"}');
+      return { branch: 'master' };
+    } });
+    assert.ok(lookedUp);
+    assert.deepEqual(out.matched, []);
   });
 });
