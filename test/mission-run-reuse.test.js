@@ -133,3 +133,62 @@ test('a replacement claim with the same title never inherits the archived taskâ€
   assert.equal(run().id, next.id);
   assert.equal(store.getTask(db, old.id).status, 'archived');
 });
+
+test('starting a mission only finishes an active follow-up for the same business, workspace and owner', t => {
+  const cli = fixture(t);
+  const state = path.join(cli.cwd, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const binding = { business_id: 'bakery', workspace_id: 'market' };
+  fs.writeFileSync(path.join(cli.cwd, '.atris', 'business.json'), JSON.stringify({ ...binding, slug: 'bakery' }));
+  const records = [{}, { status: 'paused' }, { status: 'blocked' }, { owner: 'validator' },
+    { workspace_id: 'counter' }, { business_id: 'cafe' }, { campaign_id: 'other' }];
+  const file = path.join(state, 'missions.jsonl');
+  fs.writeFileSync(file, records.map((patch, i) => JSON.stringify({
+    id: 'follow-' + i, objective: 'Choose next order ' + i, owner: 'mission-lead', status: 'planning',
+    started_from: 'mission_run_continuation', continuation_policy: 'choose_next_mission',
+    created_at: new Date(Date.UTC(2026, 0, i + 1)).toISOString(), ...binding, ...patch,
+  })).join('\n') + '\n');
+  const run = title => cli('mission', 'run', title, '--owner', 'mission-lead', '--no-preflight', '--json');
+  const next = run(intent);
+  assert.equal(next.completed_continuation_goal?.mission.id, 'follow-0');
+  assert.equal(next.completed_continuation_goal.mission.continued_by_mission_id, next.mission.id);
+  assert.ok(!run('Check invoices').completed_continuation_goal);
+  const rows = fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse);
+  for (let i = 1; i < records.length; i++) {
+    assert.equal(rows.filter(row => row.id === 'follow-' + i).length, 1);
+  }
+});
+
+test('a follow-up keeps its parent business when project settings change during work', t => {
+  const cli = fixture(t);
+  fs.mkdirSync(path.join(cli.cwd, '.atris'), { recursive: true });
+  const bind = slug => fs.writeFileSync(path.join(cli.cwd, '.atris', 'business.json'),
+    JSON.stringify({ slug, business_id: slug, workspace_id: slug + '-shop' }));
+  bind('bakery');
+  const parent = cli('mission', 'run', intent, '--no-preflight', '--runner', 'manual', '--verify', 'node -e "process.exit(0)"', '--json').mission;
+  bind('cafe');
+  const tick = cli('mission', 'tick', parent.id, '--verify', '--complete-on-pass', '--json');
+  const follow = tick.continuation_goal.mission;
+  assert.equal(follow.business_id, 'bakery');
+  assert.equal(follow.workspace_id, 'bakery-shop');
+  assert.match(follow.next_action, /original business/);
+  const card = cli('element', 'loops', '--json').missions.find(row => row.id === follow.id);
+  assert.match(card.blocker, /original business/);
+  assert.ok(!cli('mission', 'run', 'Count cafe orders', '--no-preflight', '--json').completed_continuation_goal);
+});
+
+test('a suggested follow-up command stays in its campaign', t => {
+  const cli = fixture(t);
+  const state = path.join(cli.cwd, '.atris', 'state');
+  const reports = path.join(cli.cwd, 'atris', 'reports');
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(reports);
+  fs.writeFileSync(path.join(reports, '2099-01-01-proof.md'), '# Proof\n\nSuggested target: count unfilled bakery orders.\n');
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+    id: 'mission-order-follow-up', objective: 'Choose the next order', owner: 'mission-lead',
+    status: 'planning', runner: 'codex_goal', started_from: 'mission_run_continuation',
+    continuation_policy: 'choose_next_mission', campaign_id: 'cmp-bakery',
+  }) + '\n');
+  const attached = cli('mission', 'attach-task', 'mission-order-follow-up', '--json');
+  assert.match(attached.mission.next_action, /--campaign '?cmp-bakery'?/);
+});

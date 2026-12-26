@@ -166,7 +166,7 @@ const {
   taskRowToMissionXpBinding,
   findOpenTaskMatchingMissionObjective,
   statePaths,
-  readBusinessBinding,
+  readBusinessBinding, sameMissionWorkspace, FOLLOW_UP_SCOPE_MESSAGE,
   businessIdForAtris2Mission,
   readJsonLines,
   missionLabel,
@@ -2620,6 +2620,9 @@ function nearMissPreview(nearMisses) {
 }
 
 function chooseNextMissionAnalysis(mission, root = process.cwd()) {
+  if (!sameMissionWorkspace(mission, readBusinessBinding(root))) {
+    return { pause: { reason: 'workspace_changed', message: FOLLOW_UP_SCOPE_MESSAGE } };
+  }
   try {
     const moves = require('../lib/next-moves');
     const currentObjective = String(mission?.objective || '').trim();
@@ -3162,7 +3165,8 @@ function chooseNextMissionPlan(mission, root = process.cwd()) {
   if (target?.title) {
     return {
       target,
-      command: `atris mission run ${shellQuote(target.title)} --owner ${owner}`,
+      command: `atris mission run ${shellQuote(target.title)} --owner ${owner}`
+        + (mission?.campaign_id ? ` --campaign ${shellQuote(mission.campaign_id)}` : ''),
       preview: target.value_preview || missionValuePreview(target, mission, root),
     };
   }
@@ -3220,22 +3224,25 @@ function findActiveContinuationMission(parent, root = process.cwd()) {
   )) || null;
 }
 
-function findActiveMissionRunContinuation(root = process.cwd(), excludeId = '') {
-  const excluded = String(excludeId || '');
-  const candidates = listMissions(root)
-    .filter((mission) => (
-      mission.id !== excluded
-      && mission.started_from === 'mission_run_continuation'
-      && mission.continuation_policy === 'choose_next_mission'
-      && !TERMINAL_STATUSES.has(mission.status)
-    ));
+function findActiveMissionRunContinuation(root, nextMission) {
+  // A new run can satisfy only its own operator's open handoff. Filter
+  // before sorting so another business cannot displace the right one.
+  const candidates = listMissions(root).filter(mission => (
+    mission.id !== nextMission.id
+    && missionChoosesNextMission(mission)
+    && TWIN_ACTIVE_STATUSES.has(mission.status)
+    && sameMissionWorkspace(mission, nextMission)
+    && (mission.owner || 'mission-lead') === nextMission.owner
+    && (mission.campaign_id || '') === (nextMission.campaign_id || '')
+  ));
   candidates.sort((a, b) => missionSortTime(b) - missionSortTime(a));
   return candidates[0] || null;
 }
 
 function completeActiveContinuationForStartedMission(nextMission, root = process.cwd()) {
-  const continuation = findActiveMissionRunContinuation(root, nextMission?.id);
-  if (!continuation || !nextMission) return null;
+  if (!nextMission) return null;
+  const continuation = findActiveMissionRunContinuation(root, nextMission);
+  if (!continuation) return null;
   if (continuation.objective === nextMission.objective) return null;
 
   const proof = `Started next mission ${nextMission.id}: ${nextMission.objective}`;
@@ -3325,6 +3332,9 @@ function seedMissionRunContinuation(parent, root = process.cwd(), proof = '') {
   ]);
   const nextMission = {
     ...mission,
+    // Settings can change while a worker is running.
+    business_id: parent.business_id,
+    workspace_id: parent.workspace_id,
     started_from: 'mission_run_continuation',
     parent_mission_id: parent.id,
     ...(parent.campaign_id && campaignMissions().checkCampaignStart(root, parent.campaign_id, { reserveUsd: 0 }).ok ? { campaign_id: parent.campaign_id } : {}),
