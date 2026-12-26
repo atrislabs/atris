@@ -338,3 +338,81 @@ test('each pass asks about the jobs it has not asked about yet, so a merge behin
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+function withPullScan(run) {
+  const fx = project();
+  const previous = process.env.ATRIS_TASKS_DB;
+  process.env.ATRIS_TASKS_DB = fx.dbPath;
+  try {
+    const title = 'Count Saturday pickup orders';
+    const url = LINK('repo', 913);
+    const id = reviewJob(fx, { title, proof: ready(url) });
+    const answer = { repo: 'atrislabs/repo', number: 913, head_repo: 'atrislabs/repo', head_ref: branchFor(title),
+      base_ref: 'master', state: 'merged', merged_at: '2026-11-15T09:00:00Z', merge_commit: 'a'.repeat(40) };
+    const scan = (options = {}) => require('../lib/merged-review-close').closeMergedReviewJobs({
+      root: fx.repo, tasks: taskDb.listTasks(fx.db, { workspaceRoot: fx.repo, status: 'review' }),
+      ask: () => ({ answer }), askBranch: () => ({ branch: 'master' }), ...options,
+    });
+    run({ fx, id, scan, url, answer });
+  } finally {
+    if (previous === undefined) delete process.env.ATRIS_TASKS_DB;
+    else process.env.ATRIS_TASKS_DB = previous;
+    cleanup(fx);
+  }
+}
+
+test('a merge stays attributed after reopening and cannot close another job', () => {
+  withPullScan(({ fx, id, scan, url, answer }) => {
+    assert.deepEqual(scan().closed.map(r => r.id), [id]);
+    const event = lastEvent(fx, id, 'completed');
+    assert.equal(event.landed_at, answer.merged_at);
+    assert.equal(event.pull_request.url, url);
+    assert.ok(taskDb.reopenTask(fx.db, { id, actor: 'owner', reason: 'new work' }).reopened);
+    const next = reviewJob(fx, { title: 'Count Saturday pickup orders', proof: ready(url) });
+    assert.deepEqual(scan().closed, []);
+    assert.equal(statusOf(fx, next), 'review');
+  });
+});
+
+test('a changed hand-in with the same timestamp survives both GitHub answers', () => {
+  for (const state of ['merged', 'closed']) withPullScan(({ fx, id, scan, answer }) => {
+    const out = scan({ ask() {
+      taskDb.updateTaskMetadata(fx.db, id, meta => ({ ...meta, latest_agent_proof: ready(LINK('repo', 914)) }), { touch: false });
+      return { answer: { ...answer, state } };
+    } });
+    assert.equal(statusOf(fx, id), 'review');
+    assert.deepEqual([...out.sent_back, ...out.closed], []);
+    assert.equal(taskDb.getTask(fx.db, id).metadata.latest_agent_proof, ready(LINK('repo', 914)));
+  });
+});
+
+test('a failed merge record write rolls back both completion and its event', () => {
+  withPullScan(({ fx, id, scan }) => {
+    fx.db.exec(`CREATE TRIGGER refuse_merge BEFORE UPDATE OF metadata ON tasks
+      WHEN json_extract(NEW.metadata, '$.pull_request.state') = 'merged'
+      BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END;`);
+    assert.deepEqual(scan().closed, []);
+    assert.equal(statusOf(fx, id), 'review');
+    assert.equal(lastEvent(fx, id, 'completed'), null);
+  });
+});
+
+test('another job taking the pull request before the write prevents a second landing', () => {
+  withPullScan(({ fx, id, scan, url }) => {
+    const out = scan({ taken() {
+      reviewJob(fx, { title: 'Another job', metadata: { pull_request: { url, state: 'open' } } });
+      return null;
+    } });
+    assert.deepEqual(out.closed, []);
+    assert.equal(statusOf(fx, id), 'review');
+  });
+});
+
+test('the hourly pass cannot count a pull request merged before a revision request', () => {
+  withPullScan(({ fx, id, scan }) => {
+    taskDb.updateTaskMetadata(fx.db, id, m => ({ ...m, human_revision_count: 1, human_revision_at: '2026-11-16T00:00:00Z' }));
+    assert.deepEqual(scan({ dryRun: true }).matched, []);
+    assert.deepEqual(scan().closed, []);
+    assert.equal(statusOf(fx, id), 'review');
+  });
+});

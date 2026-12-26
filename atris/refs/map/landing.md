@@ -2,6 +2,8 @@
 
 Autoland and its hourly pass, the landing contract, member worktrees and merge queues. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- The hourly review sweep compares the current submission under the same write lock as its completion. Ignore only the lookup cursor. Save the pull request and landing time in the completion event so a reopen cannot erase the attribution. Check both Git and GitHub after a revision with `node --test test/autoland-merged-pull-request-close.test.js test/autoland-tick-merged-close.test.js`.
+
 - The member merge queue keeps each task’s attempt event ID. Check it and current holds inside the completion transaction. A new claim, release, revision or reopening invalidates the old merge for that job. Older queues can only close first attempts. Run `node --test test/member-close-on-merge.test.js`.
 
 - For dependency seeding, `cloneInstall` in `lib/worktree-space.js` removes a stray `node_modules/node_modules` symlink only from fresh clones. Check package resolution with `node --test test/worktree-node-resolution.test.js test/worktree-space.test.js`.

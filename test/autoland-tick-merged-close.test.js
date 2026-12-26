@@ -260,3 +260,18 @@ test('a Git merge cannot close work before the recorded landing time', () => {
     cleanup(fx);
   }
 });
+
+test('a reopened or revised job needs fresh work even when the old commit is still on master', () => {
+  const fx = project();
+  try {
+    const work = mergeMemberWork(fx, { file: 'test/old.test.js', branch: 'codex/old', when: '2026-10-15T03:00:00Z' });
+    for (const change of [{ reopened_at: '2026-10-16T00:00:00Z' }, { human_revision_at: '2026-10-16T00:00:00Z' },
+      { human_revision_count: 1 }, { reopened_at: 'unknown' }]) {
+      reviewJob(fx, { title: 'Check the new attempt', metadata: { work_commit: work, start_commit: fx.start, ...change } });
+    }
+    reviewJob(fx, { title: 'Needs new proof', metadata: { verify: 'node --test test/old.test.js', reopened_at: '2026-10-16T00:00:00Z' } });
+    const valid = reviewJob(fx, { title: 'After the change request', metadata: { work_commit: work, human_revision_at: '2026-10-15T01:00:00Z' } });
+    const result = closeMergedReviewJobs({ root: fx.repo, tasks: reviewRows(fx), dryRun: true });
+    assert.deepEqual(result.matched.map(row => row.id), [valid]);
+  } finally { cleanup(fx); }
+});
