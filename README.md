@@ -266,6 +266,8 @@ Suggestions in `atris moves` respect business and workspace IDs. The same filter
 
 When someone else hands in a claimed task, the approved result follows the recorded builder. If Element cannot match a task link, it flags the mission and keeps any review failure visible. If queued or claimed entries share a title, Element shows their line numbers in `ROADMAP.md`. Compare their scope before starting another copy.
 
+In `atris brief`, type `a 1` to accept the first eligible task when it appears as item 1. If the business, task or proof has changed, review the latest work before accepting. Use `atris task show <id>` to inspect it.
+
 If a task changes during verification, Atris stops acceptance. Read the new work with `atris task show <id>` and check the proof again before accepting.
 
 The local run loop checks the live task before and after review. It needs a newer hand-in and a passing receipt for the checked code. For a mission with a verifier, use its latest passing receipt. Linked tasks must be readable and belong to this project. If two tasks share a short ID, use the full ID from `atris task list --json`. If a link is missing or malformed, check `atris task list` and repair it before retrying. Element keeps the last accepted change visible while the next one awaits approval. A passing check cannot replace task acceptance, even when you link the task while the check runs. The main checkout also recognizes tasks in its linked Git worktrees.

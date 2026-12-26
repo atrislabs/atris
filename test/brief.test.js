@@ -428,3 +428,75 @@ test('brief ledger default output hides generated ids', async () => {
     cleanup(dir);
   }
 });
+
+test('the owner brief accepts only the displayed workspace task and proof through the installed CLI',
+  { skip: !require('./helpers/node-sqlite').hasNodeSqlite() }, t => {
+    const { root, dir, db, env } = require('./helpers/feed-project').project(t);
+    const tasks = require('../lib/task-db');
+    const proof = 'Compared the packing slips against all ten delivery orders with node --test.';
+    const add = (workspaceRoot, title, metadata = {}) => tasks.addTask(db, {
+      workspaceRoot, title, status: 'review', claimedBy: 'scout',
+      metadata: { latest_agent_proof: proof, ...metadata },
+    }).id;
+    const id = add(root, 'Count the orders');
+    const other = add(dir, 'Count returns');
+    const copy = taskId => tasks.taskProjection(db, { taskId }).tasks[0];
+    const state = path.join(root, '.atris');
+    const bind = business_id => fs.writeFileSync(path.join(state, 'business.json'), JSON.stringify({ business_id }));
+    const marker = path.join(root, 'local-cli-ran');
+    ensureDir(path.join(root, 'bin'));
+    fs.writeFileSync(path.join(root, 'bin/atris.js'), "require('fs').writeFileSync('local-cli-ran', 'yes')");
+    const respond = (row, change = '') => {
+      seedProjection(root, [row]);
+      bind('bakery');
+      const result = spawnSync(process.execPath, ['-e', `
+        const brief = require(${JSON.stringify(require.resolve('../commands/brief'))});
+        const data = brief.buildBriefData(process.cwd(), { owner: true });
+        if (!data.needs_you[0]?.accept_id) throw Error('missing decision');
+        ${change}
+        console.log(JSON.stringify(brief.handleBriefAnswer(process.cwd(), data, 'a 1')));
+      `], { cwd: root, encoding: 'utf8', timeout: 30000, env: {
+        ...require('./helpers/agent-env').scrubAgentEnv(env), HOME: dir, ATRIS_SKIP_UPDATE_CHECK: '1',
+      } });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.existsSync(marker), false);
+      return JSON.parse(result.stdout);
+    };
+    const old = copy(id);
+    tasks.updateTaskMetadata(db, id, meta => { meta.latest_agent_proof = 'Updated the packing count and checked it with node --test test/orders.test.js, exit 0.'; }, { touch: false });
+    assert.match(respond(old).message, /task or business changed/);
+    assert.match(respond(copy(other)).message, /task or business changed/);
+    assert.equal(respond(copy(id), "require('fs').writeFileSync('.atris/business.json', JSON.stringify({ business_id: 'cafe' }))").ok, false);
+    assert.equal(tasks.getTask(db, id).status, 'review');
+    assert.equal(tasks.getTask(db, other).status, 'review');
+    const fresh = respond(copy(id));
+    assert.equal(fresh.ok, true, fresh.message);
+    assert.equal(tasks.getTask(db, id).status, 'done');
+  });
+
+test('a brief move uses the live choice and leaves interrupted approvals retryable', t => {
+  const root = makeTempDir();
+  t.after(() => cleanup(root));
+  seedProjection(root, []);
+  seedRoadmap(root, ['Count the orders']);
+  const moves = require('../lib/next-moves');
+  const data = buildBriefData(root);
+  const choose = () => handleBriefAnswer(root, data, 'm 1');
+  seedRoadmap(root, ['Count returns']);
+  assert.equal(choose().ok, false);
+  assert.deepEqual(moves.todayInboxItems(root), []);
+  seedRoadmap(root, ['Count the orders']);
+  const lock = moves.acquireLoopSelection(root);
+  assert.ok(lock.ok);
+  try { assert.equal(choose().ok, false); } finally { lock.release(); }
+  const file = moves.todayLogFile(root).file;
+  fs.mkdirSync(file, { recursive: true });
+  assert.equal(choose().ok, false);
+  assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+  fs.rmdirSync(file);
+  assert.equal(choose().ok, true);
+  assert.deepEqual(moves.readDecisions(root).approvedIds, [data.moves[0].id]);
+  assert.match(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), /\[~\] Count the orders/);
+  assert.equal(choose().ok, false);
+  assert.equal(moves.todayInboxItems(root).length, 1);
+});

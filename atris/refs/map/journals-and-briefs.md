@@ -2,6 +2,8 @@
 
 Daily logs, status, launchpad, analytics, briefs, recaps and visualize. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+The owner prompt in `commands/brief.js` keeps the review key from `lib/brief-review.js` in memory. The installed CLI checks that key against the task and business before and after the verifier. Check changed instructions, workspace switches and interrupted move selection with `node --test test/brief.test.js`.
+
 ## Search shortcuts: Modular commands
 
 ```bash

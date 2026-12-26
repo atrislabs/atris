@@ -659,6 +659,16 @@ async function cmdAccept(args) {
   }
   const beforeProjection = enrichTaskProjection(taskDb.taskProjection(db, { taskId }));
   const beforeTask = beforeProjection.tasks[0] || null;
+  const briefKey = flag(args, '--brief-review');
+  const checkBrief = () => {
+    if (!briefKey) return;
+    const { briefReviewKey } = require('../../../lib/brief-review');
+    const root = taskDb.workspaceRoot();
+    if (taskId !== id || !taskDb.rowInWorkspace(beforeTask, root) || briefReviewKey(root, beforeTask) !== briefKey) {
+      failTask('atris task accept', 'brief_changed', 'the task or business changed. reopen the brief and review the latest work.');
+    }
+  };
+  checkBrief();
   const proofFlag = flag(args, '--proof');
   const hasExplicitProof = typeof proofFlag === 'string';
   const proof = hasExplicitProof
@@ -717,6 +727,7 @@ async function cmdAccept(args) {
     process.exit(2);
   }
   // One transaction: done and accepted land together or not at all (lib/task-db.js acceptTask).
+  checkBrief();
   const done = taskDb.acceptTask(db, {
     expectedTask: beforeTask,
     id: taskId,

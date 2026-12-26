@@ -14,9 +14,12 @@ const {
   stampBriefOutcome,
 } = require('../lib/brief-ledger');
 const { renderHtml } = require('../lib/html-render');
-const { nextMoves, readTasksProjection, recordDecision, seedInboxFromMove } = require('../lib/next-moves');
+const { nextMoves, readTasksProjection, acquireLoopSelection, approveInboxMove } = require('../lib/next-moves');
 const { SHOWN, buildOwnerBrief, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
 const { buildWeekReportData, renderWeekReport } = require('./report');
+
+const { briefReviewKey } = require('../lib/brief-review');
+const reviewKeys = new WeakMap();
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Titles on the owner's screen stay on one line.
@@ -392,6 +395,15 @@ function buildBriefData(root = process.cwd(), { days = 1, now = Date.now(), owne
   };
   if (!owner) return data;
   const { error, ...screen } = buildOwnerBrief(root, { now: nowMs, decisions: decisionItems(entries) });
+  const byId = new Map();
+  for (const { task } of entries) {
+    byId.set(task.id, byId.has(task.id) ? null : task);
+  }
+  for (const item of screen.needs_you) {
+    if (item.accept_id && item.task_id) {
+      reviewKeys.set(item, briefReviewKey(root, byId.get(item.task_id)));
+    }
+  }
   return { ...data, ...screen, ...(error ? { owner_error: error } : {}) };
 }
 
@@ -696,10 +708,13 @@ function shouldPromptBrief({ flags, stdin = process.stdin, stdout = process.stdo
   return Boolean((data?.waiting || []).length || (data?.moves || []).length);
 }
 
-function runTaskAccept(root, id) {
-  const bin = path.join(root, 'bin', 'atris.js');
-  const argv = fs.existsSync(bin)
-    ? [process.execPath, [bin, 'task', 'accept', id]]
+function runTaskAccept(root, id, item) {
+  const key = item && reviewKeys.get(item);
+  if (item && !key) {
+    return { ok: false, output: 'could not confirm the displayed task. refresh the task list and reopen the brief.' };
+  }
+  const argv = item
+    ? [process.execPath, [path.resolve(__dirname, '../bin/atris.js'), 'task', 'accept', item.task_id, '--brief-review', key]]
     : ['atris', ['task', 'accept', id]];
   const result = spawnSync(argv[0], argv[1], { cwd: root, encoding: 'utf8', timeout: 30000 });
   return {
@@ -709,8 +724,19 @@ function runTaskAccept(root, id) {
 }
 
 function approveMove(root, move, stamp = new Date().toISOString()) {
-  recordDecision(root, move, 'approve', stamp);
-  return seedInboxFromMove(root, move);
+  const lock = acquireLoopSelection(root);
+  if (!lock.ok) return { ok: false, message: 'another worker is choosing a move. reopen the brief.' };
+  try {
+    const live = nextMoves(root, 3).find(row => row.id === move.id && row.source === move.source);
+    if (!live || inlineText(redacted(live.title), 'next move') !== move.title) {
+      return { ok: false, message: 'this move changed. reopen the brief before approving.' };
+    }
+    return approveInboxMove(root, live, stamp);
+  } catch {
+    return { ok: false, message: 'could not confirm approval. check the inbox and saved choices before retrying.' };
+  } finally {
+    lock.release();
+  }
 }
 
 function parsePromptAnswer(answer) {
@@ -731,13 +757,13 @@ function acceptFromScreen(data, index, acceptTask) {
   if (!item.accept_id) {
     return { ok: false, message: `item ${index + 1} cannot be accepted from here. if it has a pull request, merge that on GitHub. otherwise look at the job yourself.` };
   }
-  const result = acceptTask(item.accept_id);
+  const result = acceptTask(item.accept_id, item);
   return { ok: result.ok, message: result.output || (result.ok ? `accepted ${item.accept_id}` : `could not accept ${item.accept_id}`) };
 }
 
 function handleBriefAnswer(root, data, answer, deps = {}) {
   const parsed = parsePromptAnswer(answer);
-  const acceptTask = deps.acceptTask || ((id) => runTaskAccept(root, id));
+  const acceptTask = deps.acceptTask || ((id, item) => runTaskAccept(root, id, item));
   const moveApproval = deps.approveMove || ((move) => approveMove(root, move, deps.stamp));
   const owner = Array.isArray(data?.needs_you);
   if (parsed.action === 'skip') return { ok: true, skipped: true, message: 'skipped' };
@@ -753,6 +779,7 @@ function handleBriefAnswer(root, data, answer, deps = {}) {
     const move = (data.moves || [])[parsed.index];
     if (!move) return { ok: false, message: 'no move for that number' };
     const seeded = moveApproval(move);
+    if (seeded?.ok === false) return seeded;
     const note = seeded && seeded.alreadyPresent ? 'already in the inbox' : 'seeded into the loop';
     return { ok: true, message: `approved move ${parsed.index + 1}: ${note}` };
   }
