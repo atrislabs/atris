@@ -51,7 +51,7 @@ const shown = says.map((say) => {
   wish: {
     file: 'lib/wish-audit.js',
     copy: ['.', ':!test', `:!${PACK}`],
-    tests: ['test/wish-audit.test.js', 'test/wish.test.js', 'test/wish-intake.test.js', 'test/wish-teammates.test.js'],
+    tests: ['test/wish-audit.test.js', 'test/wish.test.js', 'test/wish-intake.test.js', 'test/wish-teammates.test.js', 'test/wish-confirm.test.js'],
     ask: `
 const fixed = null;
 const asks = (say) => part.clarityAudit(say, process.cwd()).questions.length || part.missingNamedInputs(say, process.cwd()).length;
