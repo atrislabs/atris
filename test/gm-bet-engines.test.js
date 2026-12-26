@@ -713,3 +713,25 @@ test('an inconclusive sign-in probe cannot restore a signed-out provider or its 
     assert.deepEqual(calls(dir), ['codex', 'claude', 'codex']);
   });
 });
+
+test('a model added after the first answer takes the next turn as soon as it is saved', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  await onPath(dir, async () => {
+    assert.ok((await read(root)).ok);
+    fakeModel(dir, 'codex');
+    // The missing-tool check comes due before the ten-minute lineup expires.
+    const file = registry.engineRegistryFile(root);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    saved.engines.find(e => e.id === 'codex').health.checked_at = '2020-01-01T00:00:00Z';
+    fs.writeFileSync(file, JSON.stringify(saved));
+    const picker = require('../lib/orb-model').createPicker(root, {
+      signedIn: () => true, codexModels: () => ['new-model'],
+    });
+    assert.ok((await picker({ engine: 'codex', model: 'new-model' })).ok);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude', 'codex']);
+    assert.ok(calls(dir, 'args')[1].includes('new-model'));
+  });
+});
