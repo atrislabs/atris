@@ -26,10 +26,11 @@ function fixture(t) {
   const runCheck = (cmd, args) => {
     if (cmd === 'git') return { status: state.noCommit ? 1 : 0, stdout: state.tree.join('\n')+'\n' };
     const endpoint = args.at(-1);
-    if (endpoint.endsWith('ci.yml/runs?per_page=20')) {
+    if (endpoint.includes('ci.yml/runs?per_page=')) {
+      const limit = Number(endpoint.split('=').at(-1));
       state.reads++;
       if (state.change && state.reads === 2) runs[0].run_attempt++;
-      return { status: 0, stdout: JSON.stringify({ total_count: 20, workflow_runs: runs }) };
+      return { status: 0, stdout: JSON.stringify({ total_count: runs.length, workflow_runs: runs.slice(0,limit) }) };
     }
     const id = endpoint.match(/runs\/(\d+)\/attempts\/1\/jobs\?per_page=100$/)?.[1];
     const list = jobs[40 - Number(id)];
@@ -98,4 +99,56 @@ test('the CLI explains the first missed run without printing job details', async
   assert.equal(await x.run(false), 1);
   assert.match(x.lines[0], /3 of 20/);
   assert.equal(x.lines[1], 'Stopped at run 37 because it was retried.');
+});
+
+function start(x, status = 'in_progress') {
+  const first = x.runs[0];
+  x.runs.unshift({ ...first, id: first.id + 1, run_number: first.run_number + 1, status, conclusion: null });
+}
+
+test('pending runs preserve twenty verified results without approving the goal', async t => {
+  const x = fixture(t);
+  start(x);
+  start(x, 'queued');
+  assert.equal(await x.run(), 2);
+  assert.equal(x.reply.passed, false);
+  assert.equal(x.reply.verdict, 'pending');
+  assert.equal(x.reply.observation.value, 20);
+  assert.deepEqual(x.reply.observation.pending.map(r => r.id), [42,41]);
+  const [saved] = latest(x.root);
+  assert.equal(saved.verdict, 'pending');
+  assert.equal(saved.value, 20);
+  const { loopLines, loopSnapshot } = require('../lib/element-loops');
+  assert.match(loopLines(loopSnapshot(x.root)).join(' '), /2 runs pending.*20 of 20/);
+  assert.equal(latest(x.root, Date.parse(saved.expires_at))[0].verdict, 'stale');
+  assert.equal(await x.run(false), 2);
+  assert.match(x.lines.join(' '), /20 of 20.*2 runs pending/);
+  x.runs[0].status = 'completed';
+  x.runs[0].conclusion = 'failure';
+  assert.equal(await x.run(), 1);
+  assert.equal(x.reply.observation.value, 0);
+});
+
+test('only consecutive unfinished first attempts at the front can be set aside', async t => {
+  const x = fixture(t);
+  start(x);
+  x.runs[4].status = 'in_progress';
+  x.runs[4].conclusion = null;
+  assert.equal(await x.run(), 2);
+  assert.equal(x.reply.observation.value, 3);
+  x.runs[0].run_attempt = 2;
+  assert.equal(await x.run(), 1);
+  assert.equal(x.reply.observation.value, 0);
+});
+
+test('pending history must join the checked runs without gaps or duplicate ids', async t => {
+  const x = fixture(t);
+  start(x);
+  x.runs[0].run_number++;
+  assert.equal(await x.run(), 2);
+  assert.equal(x.reply.verdict, 'unknown');
+  x.runs[0].run_number--;
+  x.runs[0].id = x.runs[1].id;
+  assert.equal(await x.run(), 2);
+  assert.equal(x.reply.verdict, 'unknown');
 });

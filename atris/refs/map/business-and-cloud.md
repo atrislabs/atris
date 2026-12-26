@@ -316,7 +316,7 @@ Global skill destinations: `commands/sync.js:812` resolves the existing `stateHo
 ### Element checks
 
 `commands/element.js` routes `element check` to `lib/element-check.js`. `lib/adapter-block.js` exposes `ask({ adapter, query })` for GitHub CI and Atris team networks. It returns rows, their source and observation time. `test/adapter-block.test.js` covers refusal of arbitrary routes and mismatched provenance. `lib/verifier-block.js` evaluates the typed predicate, unit and age. `lib/element-inspect.js` reads local results without running checks. Verify through `node --test test/element-check.test.js test/element-inspect.test.js test/element-business.test.js`.
-- `atris element check roadmap-ci` checks the original job list and committed workflow and selector files in `lib/roadmap-ci.js`. Exercise run changes, retries and job mismatches with `node --test test/roadmap-ci.test.js`.
+- `atris element check roadmap-ci` checks the original job list and committed workflow and selector files in `lib/roadmap-ci.js`. Exercise run changes, retries and job mismatches with `node --test test/roadmap-ci.test.js`. Only unfinished first attempts at the front of the history are set aside. A pending observation cannot pass, and still expires.
 
 ### Schedule previews
 
