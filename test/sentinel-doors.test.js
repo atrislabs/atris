@@ -147,10 +147,10 @@ test('only the lines of the guard come and go in the settings of every program',
   assert.deepStrictEqual(files(h), mine);
   for (const f of ['.atris/sentinel/guard', '.copilot/hooks', '.config/opencode/plugins', '.claude/settings.json']) assert.ok(!fs.existsSync(h.at(f)), f);
   // A file with a mistake in it stays as it is, and the others go on without it.
-  const bad = newHome({ '.gemini/settings.json': '{ "theme": "x",, }' });
+  const bad = newHome({ '.gemini/settings.json': '{\n  // my colours\n  "theme": "x",\n}' });
   const st = inst.install(bad.both);
-  assert.match(inProgram(st, 'gemini').why, /~\/\.gemini\/settings\.json has a mistake in it/);
-  assert.deepStrictEqual([bad.text('.gemini/settings.json'), inProgram(st, 'gemini').on, inProgram(st, 'qwen').on], ['{ "theme": "x",, }', false, true]);
+  assert.match(inProgram(st, 'gemini').why, /~\/\.gemini\/settings\.json has a comma too many on line 3/);
+  assert.deepStrictEqual([bad.text('.gemini/settings.json'), inProgram(st, 'gemini').on, inProgram(st, 'qwen').on], ['{\n  // my colours\n  "theme": "x",\n}', false, true]);
 });
 
 test('in Codex the guard counts as on only after the person said yes to it there', () => {
