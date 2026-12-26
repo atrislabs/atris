@@ -191,3 +191,33 @@ test('a delayed roadmap claim reports the inbox entry and a retry does not seed 
     assert.deepEqual(moves.readDecisions(root).approvedIds, [id]);
   });
 });
+
+test('spelling out kill never approves the numbered move and shows fresh suggestions', async t => {
+  await withWorkspace(async ({ root, output, movesCommand }) => {
+    writeRoadmap(root);
+    const moves = require('../lib/next-moves');
+    const first = moves.nextMoves(root)[0];
+    assert.equal(await answerPrompt(t, movesCommand, root, () => 'kill 1'), 0);
+    assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+    assert.deepEqual(moves.readDecisions(root).killedIds, [first.id]);
+    assert.deepEqual(moves.todayInboxItems(root), []);
+    assert.match(output.at(-1), /Improve export[\s\S]+Add shortcuts[\s\S]+Update help/);
+    assert.doesNotMatch(output.at(-1), /Fix search/);
+  });
+});
+
+test('the prompt refuses unclear instructions without applying a partial approval', async t => {
+  await withWorkspace(async ({ root, movesCommand }) => {
+    writeRoadmap(root);
+    const moves = require('../lib/next-moves');
+    for (const answer of ['do not approve 1', 'skip 2', '1 k999', '1 and maybe 2', 'kill 1 2', 'dismiss 1, 2']) {
+      assert.equal(await answerPrompt(t, movesCommand, root, () => answer), 1, answer);
+      assert.deepEqual(moves.readDecisions(root).approvedIds, []);
+      assert.deepEqual(moves.readDecisions(root).killedIds, []);
+      assert.deepEqual(moves.todayInboxItems(root), []);
+    }
+    assert.equal(await answerPrompt(t, movesCommand, root, () => 'approve 1, dismiss 2'), 0);
+    assert.deepEqual(moves.todayInboxItems(root).map(row => row.title), ['Fix search']);
+    assert.equal(moves.readDecisions(root).killedIds.length, 1);
+  });
+});

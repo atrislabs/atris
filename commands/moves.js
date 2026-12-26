@@ -154,12 +154,48 @@ async function movesCommand(args = [], root = process.cwd()) {
   });
   if (!answer) return 0;
 
-  const kill = [], approve = [];
-  for (const token of answer.replace(/\bk\s+(?=\d)/gi, 'k').split(/[\s,]+/)) {
-    if (/^k\d+$/i.test(token)) kill.push(token.slice(1));
-    else approve.push(token);
+  const choices = promptChoices(answer, moves);
+  if (!choices) {
+    console.log('unclear choice. nothing saved. try "approve 1, dismiss 2" or "1 k2".');
+    return 1;
   }
-  return saveChoices(root, moves, limit, approve.join(' '), kill.join(' '));
+  const code = saveChoices(root, moves, limit, choices.approve.join(' '), choices.kill.join(' '));
+  if (code === 0) {
+    const remaining = currentMoves(root, limit);
+    const { redacted } = require('../lib/owner-brief');
+    console.log(remaining.length ? [
+      'next suggestions',
+      ...remaining.map(move => '  - ' + redacted(move.title)),
+      'run atris moves to choose again.',
+    ].join('\n') : 'no more suggestions right now.');
+  }
+  return code;
+}
+
+// Parse the whole reply before saving. Dropping an unfamiliar word can
+// turn "do not approve 1" into an approval.
+function promptChoices(answer, moves) {
+  const choices = { approve: [], kill: [] };
+  const tokens = answer.split(/[\s,]+/).filter(Boolean);
+  let words = false;
+  for (let i = 0; i < tokens.length; i++) {
+    let token = tokens[i];
+    let action = 'approve';
+    if (/^(approve|dismiss|kill|k)$/i.test(token)) {
+      words = true;
+      action = /^approve$/i.test(token) ? 'approve' : 'kill';
+      token = tokens[++i];
+    } else if (/^k\d+$/i.test(token)) {
+      action = 'kill';
+      token = token.slice(1);
+    } else if (words) {
+      return null;
+    }
+    const [move] = resolveSelection(moves, token);
+    if (!move) return null;
+    choices[action].push(move.id);
+  }
+  return tokens.length ? choices : null;
 }
 
 module.exports = { movesCommand, renderMoves, currentMoves, resolveSelection };
