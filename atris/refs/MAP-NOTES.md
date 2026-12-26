@@ -1,7 +1,7 @@
 # MAP notes: the deep map with rg shortcuts and code refs
 
 For release checks on a busy computer, see [release test load](map/release-and-tests.md#release-test-load).
-See [missions](map/missions.md) for folder checks before completion, offline worker history, draft visibility, saved preferences and interrupted replies after switching businesses.
+See [missions](map/missions.md) for Git and folder checks before completion, offline worker history, draft visibility, saved preferences and interrupted replies after switching businesses.
 
 For interviews in temporary projects, see [interview context](map/boot-and-first-minute.md#interview-context).
 

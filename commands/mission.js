@@ -61,7 +61,7 @@ const {
   readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence, missionReceiptHealth,
   checkIsolatedReview, hasIsolatedReview, isolatedReviewGate,
 } = require('../lib/receipt-evidence');
-const { captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
+const { dirtyMissionStamp, captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
 const {
   pruneRuns,
   runsPruneLines,
@@ -5705,6 +5705,8 @@ function writeReceipt(mission, result, root = process.cwd()) {
     tree_hash: treeHashFor(root),
     clean: codeState.clean,
     git_tree: codeState.clean ? codeState.tree : null,
+    ...(codeState.tree && !codeState.clean && receiptShowsPass({ result: finalResult })
+      ? { dirty_stamp: dirtyMissionStamp(root, codeState) } : {}),
     ...(!codeState.tree && receiptShowsPass({ result: finalResult })
       ? { folder_stamp: missionFolderStamp(root) } : {}),
     code_provenance: collectCodeProvenance(root, loadMissionWorktreeBaseline(mission.id, root)?.code),
@@ -11174,12 +11176,6 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
     }
     const reason = missionReceiptProblem(receipt, mission, effectiveMissionVerifier(mission), root);
     if (reason) return { ok: false, source: 'receipt', reason };
-    if (receipt.git_tree) {
-      const current = require('../lib/member-autoland').gitCodeState(root);
-      if (!current.clean || current.tree !== receipt.git_tree) {
-        return { ok: false, source: 'receipt', reason: 'the checkout no longer matches the verified code' };
-      }
-    }
     return { ok: true, source: 'receipt', receipt_path: useSaved ? mission.receipt_path : String(proof) };
   }
   if (failedEvidence(mission)) {

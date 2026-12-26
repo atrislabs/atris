@@ -1,5 +1,7 @@
 # Missions
 
+When a Git project already has edits, `lib/mission-code-provenance.js` records the base tree, index and local file metadata in a single stamp. A later edit, deletion or staging change calls for another check. The stamp cannot stand in for a clean Git tree during automatic landing. It covers Git-visible edits at the repository root, excluding untracked bookkeeping. Hidden index entries, unreadable state and nested project roots require a fresh check from a supported checkout. Run `node --test test/mission-complete-guard.test.js test/mission-code-provenance.test.js`.
+
 When a passing mission has no Git tree, `commands/mission.js` saves a local folder stamp in its receipt. `lib/receipt-evidence.js` compares file names, identities, modes, sizes and change times before completion, reuse and repair. A missing or changed stamp calls for a fresh check. The walk stops after 25,000 entries and skips Git metadata, node_modules, .atris and the configured task database and Atris run, log, status, TODO, team now and thinking files. It does not read file contents or follow symlinks. External data and link targets need their own checks. Run `node --test test/mission-complete-guard.test.js`.
 
 `lib/element-loops.js` uses `savedAttempt` and `savedTaskEvidence` from `lib/mission-task-gate.js` to display accepted results offline. Only a continuous sequence ending at the saved task version can supply the handoff and receipt. The mission gate still requires the live task database. Check with `node --test test/element-loops.test.js`.
