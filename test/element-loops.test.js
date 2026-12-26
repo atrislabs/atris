@@ -1753,3 +1753,41 @@ test('a reopened result in another checkout stays visible only in the same works
   accept();
   assert.deepEqual(snapshot().completion_reviews, []);
 });
+
+test('a failed link takes priority over acceptance on active and completed missions', t => {
+  const { root, env, db, write, add, cli } = fixture(t);
+  const first = add('Count orders', 'builder');
+  const second = add('Check invoices', 'helper', { pull_request: { state: 'open', number: 93 } });
+  const row = { task_ids: [first, second], current_task_id: first, objective: 'Close the books' };
+  write('missions.jsonl', ['active', 'complete'].map(status => JSON.stringify({ ...row, status, id: status })).join('\n'));
+  assert.ok(tasks.doneTask(db, { id: second, status: 'failed', actor: 'helper' }).updated);
+  const view = stateSnapshot(root, { env }).loops;
+  assert.equal(view.missions.length, 1);
+  assert.equal(view.missions[0].task_status, 'claimed');
+  for (const item of [view.missions[0], view.completion_reviews[0]]) {
+    assert.match(item.blocker, /linked task failed/i);
+    assert.match(item.blocker, /Check invoices/);
+  }
+  assert.match(view.members.find(m => m.id === second).blocker, /reopen/i);
+  assert.doesNotMatch(cli(), /Waiting for (task acceptance|merge)/);
+  assert.ok(tasks.reopenTask(db, { id: second, actor: 'helper', reason: 'retry' }).reopened);
+  assert.equal(loopSnapshot(root, env).completion_reviews[0].blocker, 'Waiting for task acceptance');
+  for (const id of [first, second]) {
+    assert.ok(tasks.acceptTask(db, { id, actor: 'reviewer', reward: 1, proof: 'Matched invoice totals' }).updated);
+  }
+  assert.deepEqual(loopSnapshot(root, env).completion_reviews, []);
+});
+
+test('failed task notices screen private titles and reasons and preserve the mission blocker', t => {
+  const { root, env, write, add, cli } = fixture(t);
+  const secret = 'password=example_secret_123456789';
+  const id = add('Fix ' + secret, 'builder', { blocked_reason: secret }, 'failed');
+  write('missions.jsonl', [
+    { id: 'm', objective: 'Check orders', status: 'complete', task_ids: [id] },
+    { id: 'n', objective: 'Fix costs', status: 'blocked', stop_reason: 'Ask the owner', task_ids: [id] },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const snapshot = loopSnapshot(root, env);
+  assert.match(snapshot.completion_reviews[0].blocker, /linked task failed/i);
+  assert.equal(snapshot.missions[0].blocker, 'Ask the owner');
+  assert.doesNotMatch(JSON.stringify(snapshot) + cli(), /example_secret/);
+});

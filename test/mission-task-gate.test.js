@@ -489,3 +489,27 @@ test('ambiguous short task links across worktrees cannot borrow approval', { ski
   assert.match(taskLinkAction(result.task_link_issue), /full task ID/);
   assert.doesNotMatch(JSON.stringify(result), /Private inventory/);
 });
+
+test('mission complete points to reopening a failed task before asking for approval', { skip: !hasNodeSqlite() }, () => {
+  const dir = makeWorkspace();
+  try {
+    const mission = startMission(dir, 'Check invoice totals', ['--xp-task']);
+    const id = mission.xp_task.task_id;
+    const fail = runCli(dir, ['task', 'fail', id, '--json']);
+    assert.equal(fail.status, 0, errorText(fail));
+    const ref = shortRefOf(dir, id);
+    const finish = () => runCli(dir, ['mission', 'complete', mission.id, '--proof', 'checked totals']);
+    const blocked = finish();
+    assert.equal(blocked.status, 2);
+    assert.ok(errorText(blocked).includes('atris task reopen ' + ref), errorText(blocked));
+    assert.doesNotMatch(errorText(blocked), /task accept|attach a receipt/i);
+    assert.equal(missionFromList(dir, mission.id).status, 'planning');
+    const retry = runCli(dir, ['task', 'reopen', ref, '--json']);
+    assert.equal(retry.status, 0, errorText(retry));
+    const pending = finish();
+    assert.equal(pending.status, 2);
+    assert.match(errorText(pending), /atris task accept/);
+  } finally {
+    cleanup(dir);
+  }
+});

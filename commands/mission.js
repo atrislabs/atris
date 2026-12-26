@@ -11097,7 +11097,8 @@ function missionCompletionGate(mission, proof, root = process.cwd()) {
     // is not accepted would refuse the next try too: say so now.
     const pending = missionLinkedTaskGate(mission, root);
     if (pending.ok) return base;
-    const how = pending.accept_command ? ` (${pending.accept_command})` : '';
+    const command = pending.reopen_command || pending.accept_command;
+    const how = command ? ` (${command})` : '';
     return { ...base, linked_task_note: `Also, ${pending.reason}${how}` };
   }
   // Done means an accepted task plus a receipt: a passing verifier is not
@@ -11111,6 +11112,7 @@ function missionCompletionGate(mission, proof, root = process.cwd()) {
       task_id: linked.task_id,
       task_ref: linked.task_ref,
       accept_command: linked.accept_command,
+      reopen_command: linked.reopen_command,
       archived_only: linked.archived_only === true,
       task_link_issue: linked.task_link_issue,
     };
@@ -11120,6 +11122,7 @@ function missionCompletionGate(mission, proof, root = process.cwd()) {
 
 function missionAcceptNextAction(mission, gate) {
   if (gate.task_link_issue) return taskLinkAction(gate.task_link_issue);
+  if (gate.reopen_command) return `${gate.reason}. To retry, run ${gate.reopen_command} and check the result again.`;
   const how = gate.accept_command || (gate.archived_only ? 'link a live task and accept it' : 'attach a receipt to it');
   return `verifier passed but ${gate.reason}; accept it (${how}), then: atris mission complete ${mission.id} --proof "<receipt>"`;
 }
@@ -11210,6 +11213,7 @@ function completeMission(args, selectedMission) {
   const gate = missionCompletionGate(mission, proof, root);
   if (!gate.ok && !force) {
     let fix = taskLinkAction(gate.task_link_issue);
+    if (gate.reopen_command) fix = `To retry, run ${gate.reopen_command} and check the result again.`;
     if (!fix && gate.source === 'linked_task') {
       fix = gate.accept_command
         ? `Accept it first: ${gate.accept_command}, then re-run mission complete.`
