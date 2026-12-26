@@ -251,3 +251,35 @@ test('watch never truncates an oversized plan into an approval and recovers afte
   assert.equal(reports[1].proposal.created, true);
   assert.equal(x.spawned.length, 0);
 });
+
+test('a partial group list never becomes a membership answer in the brief or check', async t => {
+  const x = setup(t);
+  const route = '/networks/founders/groups';
+  const group = { id: 'g1', slug: 'buyers', name: 'Buyers', you: { member: true } };
+  for (const data of [
+    { count: 2, groups: [group] },
+    { count: 2, groups: [group, { ...group, you: { member: false } }] },
+    { groups: [group, null] },
+    { groups: [group, { id: 'g2', name: 'Sellers' }] },
+  ]) {
+    x.routes[route] = data;
+    const brief = await x.run(['business']);
+    assert.equal(brief.networks[0].groups, null);
+    assert.equal((await x.run(['check', 'networks'])).verdict, 'unknown');
+  }
+  x.routes[route] = { count: 1, groups: [group] };
+  assert.equal((await x.run(['business'])).networks[0].groups[0].joined, true);
+  assert.equal((await x.run(['check', 'networks'])).verdict, 'passed');
+});
+
+test('ambiguous network placements cannot trigger a group lookup or a passing check', async t => {
+  const x = setup(t);
+  const active = x.team.networks[0];
+  for (const other of [null, { ...active, state: 'waiting' }, { slug: 'other', state: 'moved' },
+    { ...active, slug: 'other', paused: 'false' }]) {
+    x.team.networks = [active, other];
+    assert.equal((await x.run(['business'])).networks, null);
+    assert.equal((await x.run(['check', 'networks'])).verdict, 'unknown');
+  }
+  assert.equal(JSON.stringify(x.calls).includes('/groups'), false);
+});
