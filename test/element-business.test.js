@@ -395,3 +395,31 @@ test('a queued draft that left the workspace cannot launch or change the moved t
   assert.deepEqual(read(), before);
   assert.equal(feed.readRuns(x.root).find(r => r.id === run.id).status, 'failed');
 });
+
+for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassigned', 'revoked', 'unlinked']) {
+  test(`business pickup skips stale work (${status})`, async t => {
+    const x = setup(t);
+    const { proposal } = await x.run(['business', '--propose', 'scout']);
+    const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+    const run = feed.readRuns(x.root).find(r => r.id === outcome.run_id);
+    const change = {
+      reassigned: meta => { meta.assigned_to = 'writer'; },
+      revoked: meta => { delete meta.feed.decisions[run.card_id]; },
+      unlinked: meta => { delete meta.feed.business_day; },
+    }[status];
+    if (change) {
+      require('../lib/task-db').updateTaskMetadata(x.db, run.task_id, meta => { change(meta); return meta; });
+    } else {
+      x.db.prepare('UPDATE tasks SET status = ? WHERE id = ?').run(status, run.task_id);
+    }
+    const read = () => require('../lib/task-db').getTask(x.db, run.task_id);
+    const before = read();
+    let launches = 0;
+    await feed.runEntry(x.root, run.id, { ...x.deps, spawnSync: () => { launches++; return { status: 0 }; } });
+    assert.equal(launches, 0);
+    assert.deepEqual(read(), before);
+    const ended = feed.readRuns(x.root).find(r => r.id === run.id);
+    assert.equal(ended.status, 'ended');
+    assert.match(ended.reason, change ? /changed/ : new RegExp(status));
+  });
+}
