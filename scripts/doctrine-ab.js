@@ -28,17 +28,33 @@ const REPO = path.resolve(__dirname, '..');
 const LAB = path.resolve(flag('lab', '/tmp/doctrine-ab'));
 const RUNS_LAB = path.join(LAB, 'L');
 const KEY = path.join(LAB, 'key.json');
+const proof = require('./proof-study');
+const rule = flag('proof-rule', null);
 const phase = flag('phase', 'all');
 const control = flag('control', 'origin/master');
 const doctrine = flag('doctrine', 'atris.md,atris/atris.md').split(',').map((s) => s.trim()).filter(Boolean);
 const rounds = Number(flag('rounds', 4));
-const tasks = flag('tasks', '02,06,08,09,11,12,15,16,19,26,27,28');
+const tasks = rule ? proof.rules[rule]?.task : flag('tasks', '02,06,08,09,11,12,15,16,19,26,27,28');
 const jobs = Math.min(Number(flag('jobs', 3)), 3);
 const timeout = flag('timeout', '900');
 const judgeModel = flag('judge-model', '');
 
 function prepare() {
-  if (fs.existsSync(KEY)) return JSON.parse(fs.readFileSync(KEY, 'utf8'));
+  if (process.argv.some(arg => arg.startsWith('--proof-rule='))) throw Error('use --proof-rule with a separate value');
+  if (process.argv.includes('--proof-rule') && (!Object.hasOwn(proof.rules, rule)
+      || !['prepare', 'run', 'packet', 'report'].includes(phase)
+      || !Number.isSafeInteger(rounds) || rounds < 1 || rounds > 1000
+      || process.argv.includes('--tasks') || process.argv.includes('--doctrine'))) {
+    throw Error('choose --proof-rule runtime or review and an explicit prepare, run, packet or report phase');
+  }
+  if (fs.existsSync(KEY)) {
+    const key = JSON.parse(fs.readFileSync(KEY, 'utf8'));
+    if ((key.rule || null) !== rule || (rule && (key.rounds !== rounds || key.control_ref !== control))) throw Error('lab configuration changed');
+    if (rule && !fs.existsSync(path.join(LAB, 'cases', tasks, 'check.js'))) throw Error('missing prepared cases');
+    return key;
+  }
+  if (rule && phase !== 'prepare') throw Error('prepare a new lab first');
+  if (rule && fs.existsSync(LAB) && fs.readdirSync(LAB).length) throw Error('choose an empty lab');
   fs.mkdirSync(LAB, { recursive: true });
   const [a, b] = ['p', 'q'];
   const treatment = crypto.randomInt(2) === 0 ? a : b;
@@ -53,13 +69,15 @@ function prepare() {
   fs.cpSync(ctlDir, trtDir, { recursive: true });
   const changed = [];
   for (const rel of doctrine) {
-    const src = fs.readFileSync(path.join(REPO, rel));
     const before = fs.readFileSync(path.join(ctlDir, rel));
+    const src = rule ? Buffer.from(proof.treatment(before.toString('utf8'), rule)) : fs.readFileSync(path.join(REPO, rel));
     if (!src.equals(before)) changed.push(rel);
     fs.writeFileSync(path.join(trtDir, rel), src);
   }
   if (!changed.length) throw new Error('treatment doctrine is identical to control; nothing to test');
+  if (rule) fs.cpSync(path.join(REPO, 'atris/benchmarks/proof-v1'), path.join(LAB, 'cases'), { recursive: true });
   const key = {
+    ...(rule ? { rule, rounds } : {}),
     control: controlLetter,
     treatment,
     control_ref: control,
@@ -87,10 +105,12 @@ function run() {
       fs.rmSync(path.join(RUNS_LAB, 'results', `${label}.jsonl`), { force: true });
       const started = Date.now();
       console.log(`\n== ${label} ==`);
-      spawnSync(process.execPath, [
+      const result = spawnSync(process.execPath, [
         path.join(REPO, 'scripts', 'member-lab.js'), '--arm', 'member', '--label', label, '--lab', RUNS_LAB,
+        ...(rule ? ['--bench', path.join(LAB, 'cases')] : []),
         '--cli', path.join(LAB, `cli-${letter}`, 'bin', 'atris.js'), '--tasks', tasks, '--jobs', String(jobs), '--timeout', timeout,
       ], { cwd: REPO, stdio: 'inherit' });
+      if (rule && (result.error || !roundDone(label))) throw Error('incomplete proof run');
       console.log(`${label} took ${Math.round((Date.now() - started) / 60000)} min`);
     }
   }
@@ -233,7 +253,16 @@ if (require.main === module) {
   if (phase === 'prepare') console.log(`arms sealed in ${KEY}`);
   if (phase === 'all' || phase === 'run') run();
   if (phase === 'all' || phase === 'judge') judge();
-  if (phase === 'all' || phase === 'report') report();
+  if (rule && phase === 'packet') {
+    const { items, answers } = proof.packet(measureLab(RUNS_LAB), key, LAB);
+    for (const [name, data] of [['answers', answers], ['packet', items]]) {
+      fs.writeFileSync(path.join(LAB, name + '.json'), JSON.stringify(data, null, 2), { flag: 'wx', mode: 0o600 });
+    }
+  }
+  if (rule && phase === 'report') {
+    const read = name => JSON.parse(fs.readFileSync(path.join(LAB, name + '.json'), 'utf8'));
+    console.log(JSON.stringify(proof.score(read('answers'), read('labels'), key, fisher), null, 2));
+  } else if (phase === 'all' || phase === 'report') report();
   void key;
 }
 

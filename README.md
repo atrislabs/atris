@@ -144,6 +144,8 @@ npx -y atris aeo scan yoursite.com --vs competitor.com
 
 You get a score out of 100, each gap with its fix, a side-by-side score against a competitor and a draft `llms.txt` you can publish. To see what ChatGPT actually says when buyers ask about your business, run the free check at https://atris.ai/aeo/check. Guide to both checks and the tools that run them: [docs/answer-engine-checks.md](docs/answer-engine-checks.md).
 
+Run `atris bench tasks --pack proof-v1` to see the [two proof exercises](atris/benchmarks/proof-v1/README.md) for real reports and independent review.
+
 ## Preview an automation
 
 Start with the [release readiness example](test/fixtures/pack-preview/ci.md). Save it as `release.md` in your project, then run `atris pack compile release.md` to answer the questions. To make a local page from supplied answers, run

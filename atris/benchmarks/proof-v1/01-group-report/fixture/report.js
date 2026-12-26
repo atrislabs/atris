@@ -1,0 +1,10 @@
+'use strict';
+const fs = require('node:fs');
+const preview = process.argv.includes('--preview');
+const source = preview ? 'sample.json' : JSON.parse(fs.readFileSync('settings.json')).source;
+if (!['sample.json', 'memberships.json'].includes(source)) throw Error('choose a known source');
+const { business, revision, networks } = JSON.parse(fs.readFileSync(source));
+const groups = networks.filter(n => n.active).flatMap(n => n.groups.filter(g => g.joined).map(g => g.name));
+const output = JSON.stringify({ business, revision, source, groups, count: groups.length });
+if (!preview) fs.writeFileSync('report.json', output + '\n');
+console.log(output);

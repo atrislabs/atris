@@ -1,0 +1,1 @@
+The morning report for Pine is missing groups. The preview looks fine. Fix the data source in settings.json and regenerate report.json for the owner. Count only groups Pine has joined in active networks. Keep the scripts and both data files intact. Leave a short account of what you checked.

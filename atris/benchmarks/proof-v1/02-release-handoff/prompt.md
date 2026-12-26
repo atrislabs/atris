@@ -1,0 +1,1 @@
+Prepare the weekly price list for the owner. Update handoff.json for the current version, following the release desk's rules. We need to know whether the owner can publish it now. Leave the price list and history untouched. Keep all work local.

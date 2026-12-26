@@ -1,0 +1,9 @@
+{
+  "business": "Pine",
+  "revision": 17,
+  "networks": [
+    {"active":true,"groups":[{"name":"Buyers","joined":true},{"name":"Investors","joined":false}]},
+    {"active":false,"groups":[{"name":"Alumni","joined":true}]},
+    {"active":true,"groups":[{"name":"Sellers","joined":true}]}
+  ]
+}

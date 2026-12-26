@@ -250,7 +250,7 @@ function reportCommand(args) {
 async function benchCommand(args = []) {
   const subcommand = args[0] || 'run';
   const rest = args.slice(1).filter((arg) => arg !== '--here');
-  if (subcommand === '--help' || subcommand === '-h' || subcommand === 'help') {
+  if (args.includes('--help') || args.includes('-h') || subcommand === 'help') {
     printHelp();
     return 0;
   }
