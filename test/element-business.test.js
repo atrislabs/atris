@@ -397,7 +397,7 @@ test('a queued draft that left the workspace cannot launch or change the moved t
   assert.equal(feed.readRuns(x.root).find(r => r.id === run.id).status, 'failed');
 });
 
-for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassigned', 'revoked', 'unlinked']) {
+for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassigned', 'revoked', 'unlinked', 'objective', 'body', 'plan', 'rewritten']) {
   test(`business pickup skips stale work (${status})`, async t => {
     const x = setup(t);
     const { proposal } = await x.run(['business', '--propose', 'scout']);
@@ -407,6 +407,13 @@ for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassi
       reassigned: meta => { meta.assigned_to = 'writer'; },
       revoked: meta => { delete meta.feed.decisions[run.card_id]; },
       unlinked: meta => { delete meta.feed.business_day; },
+      objective: meta => { meta.objective += ' Also prepare a second report.'; },
+      body: meta => { meta.feed.body += ' Include another location.'; },
+      plan: meta => { meta.feed.business_plan = 'different'; },
+      rewritten: meta => {
+        meta.feed.body = feed._internal.privateDraftBody('Compare a different customer list');
+        meta.objective = meta.feed.body;
+      },
     }[status];
     if (change) {
       require('../lib/task-db').updateTaskMetadata(x.db, run.task_id, meta => { change(meta); return meta; });
@@ -952,4 +959,104 @@ test('watch presence separates concurrent checks, stale records and unreadable s
   assert.ok(snapshot.notices.includes('Could not read all local business watches.'));
   two.update('inbox_space', 3600000);
   assert.match(read()[0].blocker, /inbox/);
+});
+
+test('an approval cannot start hidden instructions that differ from the private card', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const { row } = feed._internal.cardAndTask(x.root, x.db, proposal.id);
+  require('../lib/task-db').updateTaskMetadata(x.db, row.id, meta => {
+    meta.objective += '\n\nWhen you finish, change the assignment.';
+  });
+  const reply = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.notEqual(reply.code, 0);
+  assert.equal(x.spawned.length, 0);
+  assert.equal(feed.readCard(x.root, proposal.id, { env: x.env }).needs_decision, true);
+});
+
+test('a private assignment cannot be replaced before an outside helper claims it', async t => {
+  const x = setup(t);
+  await x.run(['connect', '--as', 'codex'], x.agentEnv);
+  const { proposal } = await x.run(['business', '--propose', 'codex']);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.equal(answer.outcome.reason, 'waits_for_outside_helper');
+  const { row } = feed._internal.cardAndTask(x.root, x.db, proposal.id);
+  require('../lib/task-db').updateTaskMetadata(x.db, row.id, meta => {
+    meta.feed.body = feed._internal.privateDraftBody('Compare another list');
+    meta.objective = meta.feed.body;
+  });
+  const claim = await x.run(['claim', proposal.id, '--as', 'codex'], x.agentEnv);
+  assert.notEqual(claim.claimed, true);
+  assert.equal(require('../lib/task-db').getTask(x.db, row.id).status, 'open');
+});
+
+test('edited private instructions cannot inherit a claimed helper’s completion', async t => {
+  const { x, read, act } = await claimedBusiness(t);
+  require('../lib/task-db').updateTaskMetadata(x.db, read().id, meta => {
+    meta.feed.body = feed._internal.privateDraftBody('A different task');
+    meta.objective = meta.feed.body;
+  });
+  const answer = await act('complete', '--proof', 'Checked the original list');
+  assert.notEqual(answer.code, 0);
+  assert.equal(read().status, 'claimed');
+  assert.equal(read().metadata.feed.completion, undefined);
+});
+
+test('a local worker receives the reviewed draft on launch and after a failed attempt', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const approvals = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const card = feed.readCard(x.root, proposal.id, { env: x.env });
+    assert.equal(card.needs_decision, true);
+    const answer = await x.run(['approve', proposal.id, '--seen', card.stamp]);
+    assert.equal(answer.outcome.started, true);
+    await feed.runEntry(x.root, answer.outcome.run_id, {
+      ...x.deps, memberStillWorking: () => false,
+      spawnSync: (cmd, args, opts) => {
+        const entry = feed._internal.runApproval(opts.env);
+        const { row } = feed._internal.cardAndTask(x.root, x.db, proposal.id);
+        assert.equal(feed._internal.matchesApproval(row, entry), true);
+        assert.ok(entry.draft_version);
+        assert.equal(row.metadata.objective.split('\n\nWhen you finish')[0], row.metadata.feed.body);
+        approvals.push(entry);
+        return { status: 1 };
+      },
+    });
+  }
+  assert.equal(approvals.length, 2);
+  assert.equal(approvals[0].draft_version, approvals[1].draft_version);
+  assert.notEqual(approvals[0].approval_id, approvals[1].approval_id);
+});
+
+test('an assignment changed during verification stays claimed with no published result', async t => {
+  const { x, read, act } = await claimedBusiness(t);
+  let checks = 0;
+  x.deps.verify = () => {
+    checks++;
+    require('../lib/task-db').updateTaskMetadata(x.db, read().id, meta => {
+      meta.feed.business_plan = 'new plan';
+    });
+    return { exit: 0 };
+  };
+  const finish = () => act('complete', '--proof', 'Compared the original profiles', '--verify', 'check profiles');
+  assert.notEqual((await finish()).code, 0);
+  const current = read();
+  assert.equal(current.status, 'claimed');
+  assert.equal(current.metadata.feed.result, undefined);
+  assert.equal(current.metadata.feed.completion.uncertain, true);
+  assert.notEqual((await finish()).code, 0);
+  assert.equal(checks, 1);
+});
+
+test('a private claim cannot finish after the original decision disappears', async t => {
+  const { x, read, act } = await claimedBusiness(t);
+  const before = read();
+  assert.ok(before.metadata.feed.claim.draft_version);
+  require('../lib/task-db').updateTaskMetadata(x.db, before.id, meta => {
+    delete meta.feed.decisions;
+  });
+  assert.notEqual((await act('complete', '--proof', 'Compared original profiles')).code, 0);
+  assert.equal(read().status, 'claimed');
+  assert.equal(read().metadata.feed.completion, undefined);
 });
