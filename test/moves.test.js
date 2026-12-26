@@ -16,12 +16,12 @@ const cliPath = path.join(repoRoot, 'bin', 'atris.js');
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'atris-moves-'));
 }
-function runCli(args, cwd) {
+function runCli(args, cwd, env = {}) {
   return spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 20000,
-    env: { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1' },
+    env: { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1', ...env },
   });
 }
 function writeRoadmap(root, items) {
@@ -183,6 +183,19 @@ test('`atris moves --approve` seeds the move into the inbox the loop reads', () 
     const journal = fs.readFileSync(path.join(logsDir, year, file), 'utf8');
     assert.match(journal, /## Inbox/);
     assert.match(journal, /approved move/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('`atris moves` works while another process is still creating the task store', () => {
+  const root = tmp();
+  try {
+    writeRoadmap(root, ['approved move']);
+    const store = path.join(root, 'tasks.db');
+    fs.writeFileSync(store, '');
+    const res = runCli(['moves', '--approve', '1'], root, { ATRIS_TASKS_DB: store });
+    assert.equal(res.status, 0, res.stderr);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
