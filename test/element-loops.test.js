@@ -953,8 +953,9 @@ test('a legacy mission checks every linked business before suggesting the first 
   assert.match(missionLinkedTaskGate({ ...mission, task_ids: [first] }, root).accept_command, /task accept/);
 });
 
-test('Element shows sibling missions with their own proof only inside the same workspace', t => {
-  const { root, dir, cli, env, write } = fixture(t);
+function siblingFixture(t) {
+  const ctx = fixture(t);
+  const { root, dir } = ctx;
   const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
   git('init', '-q');
   git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'start', '--allow-empty');
@@ -966,6 +967,11 @@ test('Element shows sibling missions with their own proof only inside the same w
   const bind = (base, value) => fs.writeFileSync(path.join(base, '.atris/business.json'), JSON.stringify(value));
   bind(root, scope);
   bind(other, scope);
+  return { ...ctx, state, other, scope, bind };
+}
+
+test('Element shows sibling missions with their own proof only inside the same workspace', t => {
+  const { root, cli, env, write, state, other, scope, bind } = siblingFixture(t);
   write('missions.jsonl', { id: 'done', status: 'complete' });
   const mission = { ...scope, id: 'm', owner: 'scout', status: 'running', objective: 'Check orders', verifier: 'count',
     receipt_path: '.atris/state/pass.json', last_tick_index: 1 };
@@ -989,4 +995,39 @@ test('Element shows sibling missions with their own proof only inside the same w
     bind(other, binding);
     assert.deepEqual(loopSnapshot(root, env).missions, []);
   }
+});
+
+test('Element sees queued and running sibling workers without a journal and keeps decisions local', t => {
+  const { root, cli, env, other, state, bind, scope, add } = siblingFixture(t);
+  const feed = require('../lib/feed-core');
+  const id = add('Count orders', 'scout', scope);
+  const queue = entry => feed._internal.enqueue(other, entry).entry;
+  const run = queue({ member: 'scout', task_id: id });
+  const helper = queue({ member: 'writer', title: 'Update menu', status: 'running', pid: process.pid });
+  queue({ member: 'closer', status: 'running', pid: -1 });
+  queue({ member: 'private', title: 'Hidden draft', metadata: { workspace_id: 'wholesale' } });
+  const file = path.join(state, 'feed/runs.json');
+  const before = fs.readFileSync(file, 'utf8');
+  const snapshot = JSON.parse(cli('--json'));
+  assert.deepEqual(snapshot.members.map(m => [m.run_id, m.status, m.sibling_worktree]), [
+    [run.id, 'queued', true], [helper.id, 'running', true],
+  ]);
+  assert.match(snapshot.notices.join(' '), /no longer running/);
+  assert.match(cli(), /other checkout.*Update menu/);
+  assert.deepEqual(stateSnapshot(root, { env }).loops.members.map(m => m.run_id), [run.id, helper.id]);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+  assert.deepEqual(feed.readRuns(root), []);
+  bind(other, { ...scope, business_id: 'cafe' });
+  assert.equal(loopSnapshot(root, env).members.some(m => m.run_id), false);
+  bind(root, { ...scope, business_id: 'cafe' });
+  assert.equal(loopSnapshot(root, env).members.some(m => m.run_id), false);
+  bind(root, scope);
+  bind(other, scope);
+  fs.writeFileSync(file, JSON.stringify({ entries: [{ id: 'old', status: 'queued', member: 'writer' }] }));
+  assert.match(loopSnapshot(root, env).notices.join(' '), /original checkout/);
+  fs.writeFileSync(file, '{broken');
+  assert.match(loopSnapshot(root, env).notices.join(' '), /run queue/);
+  fs.renameSync(file, file + '.outside');
+  fs.symlinkSync(file + '.outside', file);
+  assert.match(loopSnapshot(root, env).notices.join(' '), /run queue/);
 });
