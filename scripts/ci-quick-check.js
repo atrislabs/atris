@@ -236,7 +236,7 @@ function main(args, root = path.resolve(__dirname, '..')) {
   delete env.NODE_TEST_CONTEXT;
   if (split) env.ATRIS_TEST_SPLIT = '1';
   else delete env.ATRIS_TEST_SPLIT;
-  const run = spawnSync(process.execPath, ['--test', ...slots(files), ...files], {
+  const run = spawnSync(process.execPath, ['--test', ...require('./ci-file-report').reporterArgs(), ...slots(files), ...files], {
     cwd: root,
     stdio: 'inherit',
     env,

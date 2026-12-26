@@ -115,7 +115,7 @@ function runFiles(files, root, { split = false } = {}) {
   // file runs only its own share here. Otherwise it runs whole.
   if (split) env.ATRIS_TEST_SPLIT = '1';
   else delete env.ATRIS_TEST_SPLIT;
-  const run = spawnSync(process.execPath, ['--test', '--', ...files], { cwd: root, stdio: 'inherit', env });
+  const run = spawnSync(process.execPath, ['--test', ...require('./ci-file-report').reporterArgs(), '--', ...files], { cwd: root, stdio: 'inherit', env });
   if (run.error) console.error(run.error.message);
   return run.status ?? 1;
 }

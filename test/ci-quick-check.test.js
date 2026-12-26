@@ -322,3 +322,43 @@ test('a pull request that touches no source prints no covering section', (t) => 
   assert.deepEqual(plain.ran, ['quick']);
   assert.doesNotMatch(plain.out, /reach the changed source/);
 });
+
+test('quick and focused Actions checks identify a failing file without copying private output', t => {
+  const { root } = fixture(t);
+  const file = 'test/order,%2C.test.js';
+  write(root, file, [
+    "const assert = require('node:assert/strict');",
+    "require('node:test')('private order title', () => {",
+    "  assert.fail('private customer details');",
+    "});",
+  ].join('\n'));
+  write(root, 'test/fast-tests.txt', file + '\n');
+  const env = { ...process.env, GITHUB_ACTIONS: 'true' };
+  delete env.NODE_TEST_CONTEXT;
+  for (const [runner, call] of [
+    ['ci-quick-check', "main(['HEAD'], process.cwd())"],
+    ['ci-impact-check', 'runFiles([process.argv[2]], process.cwd(), {split:true})'],
+  ]) {
+    const script = 'process.exitCode = require(process.argv[1]).' + call;
+    const result = spawnSync(process.execPath, ['-e', script, path.join(__dirname, '../scripts/' + runner), file],
+      { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+    assert.equal(result.status, 1, runner);
+    assert.match(result.stdout, /private order title/);
+    const lines = (result.stdout + '\n' + result.stderr).split('\n').filter(s => s.startsWith('::error '));
+    assert.deepEqual(lines, ['::error file=test/order%2C%252C.test.js,line=3::Assertion failed'], runner);
+  }
+});
+
+test('Actions annotates an early file exit even when no test case registered', t => {
+  const { root } = fixture(t);
+  write(root, 'test/quick.test.js', 'process.exit(1);');
+  const env = { ...process.env, GITHUB_ACTIONS: 'true' };
+  delete env.NODE_TEST_CONTEXT;
+  const result = spawnSync(process.execPath, ['-e',
+    "process.exitCode = require(process.argv[1]).main(['HEAD'], process.cwd())",
+    path.join(__dirname, '../scripts/ci-quick-check.js')],
+    { cwd: root, env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.stderr.split('\n').filter(line => line.startsWith('::error ')),
+    ['::error file=test/quick.test.js::Test file failed']);
+});
