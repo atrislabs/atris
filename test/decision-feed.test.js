@@ -1175,3 +1175,37 @@ test('a sixth receipt cannot hide behind five passing checks, duplicates do not 
   assert.equal(overflow.status, 'unverified');
   assert.match(overflow.checks.at(-1).name, /Too many receipts/);
 });
+
+test('a reopened Element task needs a new receipt even if the task ID stays the same', t => {
+  const ctx = project(t);
+  const id = add(ctx, { title: 'Count weekly orders', status: 'done' });
+  receipt(ctx, id, true, '2026-01-01T08-00-00-000Z', '2026-01-01T08:00:00Z');
+  const status = () => cardsOf(ctx, id)[0].proof.status;
+  assert.equal(status(), 'verified');
+  assert.ok(tasks.reopenTask(ctx.db, { id, actor: 'owner', reason: 'Recount' }).reopened);
+  assert.ok(tasks.doneTask(ctx.db, { id, status: 'done', actor: 'writer' }).updated);
+  assert.equal(status(), 'unverified');
+});
+
+test('a cited file or member check must follow both the reopening and the revision', t => {
+  const ctx = project(t);
+  const reset = { human_revision_at: '2026-01-01T07:00:00Z', reopened_at: '2026-01-01T09:00:00Z' };
+  const addReview = metadata => add(ctx, { title: 'Check weekly orders', status: 'review',
+    claimedBy: 'writer', metadata: { ...reset, ...metadata } });
+  const file = path.join(ctx.root, 'atris/runs/previous.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const cited = addReview({ latest_agent_proof: 'See atris/runs/previous.json' });
+  const status = () => cardsOf(ctx, cited)[0].proof.status;
+  const evidence = at => {
+    const id = addReview({ latest_agent_proof: 'done', feed: { result: { at, check: {
+      command: 'node --test test/orders.test.js', exit: 0, passed: true, at,
+    } } } });
+    return feed._internal.reviewEvidence(tasks.getTask(ctx.db, id), ctx.root);
+  };
+  for (const at of ['2026-01-01T08:00:00Z',reset.reopened_at,'2026-01-01T10:00:00Z']) {
+    fs.writeFileSync(file, JSON.stringify({ at, result: { passed: true } }));
+    const fresh = at > reset.reopened_at;
+    assert.equal(status(), fresh ? 'verified' : 'unverified');
+    assert.equal(evidence(at).includes('Element verifier exit 0'), fresh);
+  }
+});
