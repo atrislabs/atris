@@ -63,3 +63,32 @@ test("scorecard data counts tonight's journal and dates the end today", (t) => {
   assert.equal(data.endDate, '2026-10-22');
   assert.equal(data.lessonsGenerated, 1);
 });
+
+test('new results stay separate when the previous scorecard has no final newline', t => {
+  const dir = path.join(tempDir(t), 'atris');
+  const cards = require('../lib/scorecard');
+  cards.writeScorecard(dir, { slug: 'one' });
+  const file = cards.getScorecardsPath(dir);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').trimEnd());
+  cards.writeScorecard(dir, { slug: 'two' });
+  assert.deepEqual(cards.readScorecards(dir).map(card => card.slug), ['one', 'two']);
+});
+
+test('Windows journal and endgame headings retain rewards and review status', t => {
+  const dir = path.join(tempDir(t), 'atris');
+  fs.mkdirSync(path.join(dir, 'logs', '2026'), { recursive: true });
+  const board = path.join(dir, 'TODO.md');
+  const heading = '## Endgame\r\n\r\n**Slug:** shop\r\n\r\n## Review\r\n';
+  fs.writeFileSync(board, heading + '- **task-1:** Count orders [endgame]\r\n');
+  const cards = require('../lib/scorecard');
+  assert.deepEqual(cards.detectEndgameCompletion(dir), { complete: false, endgameSlug: 'shop' });
+  fs.writeFileSync(board, heading);
+  assert.deepEqual(cards.detectEndgameCompletion(dir), { complete: true, endgameSlug: 'shop' });
+  fs.writeFileSync(path.join(dir, 'logs', '2026', '2026-10-22.md'),
+    '## Notes\r\n- 21:45\r\n  Reward: 3\r\n## Other\r\n- 22:00\r\n  Reward: 9\r\n');
+  const out = runInLosAngelesEvening(`
+    const { buildScorecardData } = require(process.env.ROOT + '/lib/scorecard');
+    console.log(buildScorecardData(${JSON.stringify(dir)}, { slug: 'shop', pickedAt: '2026-10-22 21:00' }).totalReward);
+  `);
+  assert.equal(out, '3');
+});

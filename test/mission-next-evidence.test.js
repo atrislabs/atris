@@ -283,3 +283,23 @@ test('Element and mission status hide a stale next action during an inbox outage
   assert.equal(status().next_action_preview.candidate.title, title);
   assert.equal(blocker(), null);
 });
+
+test('a scorecard edited on Windows still stops automatic work on a closed goal', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Check the customer onboarding form';
+  const slug = 'onboarding';
+  const dir = path.join(root, 'atris');
+  const cards = require('../lib/scorecard');
+  write('atris/brain/state.json', JSON.stringify({ endgame: { slug, horizon: title } }));
+  write('atris/reports/outcome.md', 'Suggested target: ' + title);
+  assert.equal(plan().next_action_preview.candidate.title, title);
+  cards.writeScorecard(dir, { slug });
+  const file = cards.getScorecardsPath(dir);
+  const edited = fs.readFileSync(file, 'utf8').replace(/\r?\n/g, '\r\n');
+  fs.writeFileSync(file, edited);
+  assert.match(plan().next_action, /mission stop/);
+  cards.writeScorecard(dir, { slug });
+  assert.equal(fs.readFileSync(file, 'utf8'), edited);
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + title);
+  assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
+});

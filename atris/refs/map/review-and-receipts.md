@@ -107,7 +107,7 @@ rg "planChecks|validateMap|lintMap|whereFromMarkers|codeIdentity|matchReceipt|fi
 - Lines 147-184: `buildScorecardData(atrisDir, { slug, pickedAt })`: Synthesizes closeout metrics from TODO.md, journal reward blocks, and lessons.md so endgame scorecards reflect real loop output
 - Line 220: `writeScorecard(atrisDir, data)` appends an endgame result to `.atris/presidio/scorecards.md`. New format: `- **[date] slug** - shipped: X/Y - wall-clock: Nh - halt: Z% - reward: total - lessons: N`.
 - Lines 227-254: `detectEndgameCompletion(atrisDir)`: Check if all endgame-tagged tasks have been moved to Completed, return `{ complete: boolean, endgameSlug: string }`
-- Line 297: `readScorecards(atrisDir)` parses old and new separators and returns scorecard objects.
+- `readScorecards(atrisDir)` accepts both separators and both Unix and Windows line endings. Appending a result preserves the preceding entry even if its final newline was removed.
 
 **Type Inference (commands/autopilot.js:2656):**
 
