@@ -16,10 +16,12 @@ function fixture(t) {
     event: 'schedule', path: '.github/workflows/first-use.yml', created_at: new Date().toISOString(),
     repository: { full_name: 'atrislabs/atris' }, status: 'completed', conclusion: 'success' };
   const passed = { status: 'completed', conclusion: 'success' };
-  const job = { ...passed, run_id: 5, run_attempt: 1, head_sha: run.head_sha, name: 'announcement',
+  const job = { ...passed, id: 79, run_id: 5, run_attempt: 1, head_sha: run.head_sha, name: 'announcement',
     steps: ['Run actions/checkout@v6', 'Run actions/setup-node@v6', 'Install from npm and check the first announcement']
       .map(name => ({ ...passed, name })) };
   const state = { root, run, job, calls: [], output: [],
+    annotations: [{ annotation_level: 'notice', title: 'Atris first task',
+      message: 'run 5 attempt 1 npm 3.103.1 market.html sha256 ' + 'a'.repeat(64) + ' portrait ok landscape clipped' }],
     history: { total_count: 1, workflow_runs: [run] }, jobs: { total_count: 1, jobs: [job] } };
   const runCheck = (cmd, args) => {
     state.calls.push([cmd, ...args]);
@@ -31,6 +33,7 @@ function fixture(t) {
       }).join('\n');
       return { status: 0, stdout: state.changed ? stdout + 'changed' : stdout };
     }
+    if (args.at(-1).includes('/annotations?')) return { status: 0, stdout: JSON.stringify(state.annotations) };
     const history = args.at(-1).includes('/workflows/');
     if (!history && state.race) run.run_attempt++;
     return { status: 0, stdout: JSON.stringify(history ? state.history : state.jobs) };
@@ -43,12 +46,13 @@ test('weekly first task accepts only the fixed scheduled job with the reviewed b
   const f = fixture(t);
   assert.equal(await f.execute(), 0);
   assert.equal(latest(f.root)[0].verdict, 'passed');
-  assert.equal(f.calls.length, 4);
+  assert.equal(f.calls.length, 5);
   assert.deepEqual(f.calls[0], ['gh', 'api', '--hostname', 'github.com',
     'repos/atrislabs/atris/actions/workflows/first-use.yml/runs?branch=master&event=schedule&per_page=1']);
   assert.deepEqual(f.calls[1].slice(0, 5), ['git', '--no-replace-objects', 'ls-tree', f.run.head_sha, '--']);
   assert.match(f.calls[2].at(-1), /\/runs\/5\/attempts\/1\/jobs\?/);
-  assert.deepEqual(f.calls[3], f.calls[0]);
+  assert.equal(f.calls[3].at(-1), 'repos/atrislabs/atris/check-runs/79/annotations?per_page=100');
+  assert.deepEqual(f.calls[4], f.calls[0]);
   f.job.steps.at(-1).conclusion = 'skipped';
   assert.equal(await f.execute(), 1);
   assert.equal(latest(f.root)[0].verdict, 'failed');
@@ -92,4 +96,30 @@ test('rechecking a week-old run cannot renew the weekly result', async t => {
   f.run.created_at = new Date(at - 120000).toISOString();
   assert.equal(await f.execute(), 2);
   assert.equal(latest(f.root)[0].verdict, 'stale');
+});
+
+test('weekly evidence binds the package and saved HTML to one attempt without copying unrelated annotations', async t => {
+  const f = fixture(t);
+  const [note] = f.annotations;
+  f.annotations.push({ annotation_level: 'warning', message: 'private data' });
+  assert.equal(await f.execute('--json'), 0);
+  const record = JSON.parse(f.output.at(-1));
+  assert.deepEqual(record.observation.rows[0].job.receipt, {
+    run: 5, attempt: 1, version: '3.103.1', html_sha256: 'a'.repeat(64), portrait: 'ok', landscape: 'clipped',
+  });
+  assert.doesNotMatch(JSON.stringify(record), /private data/);
+  assert.match(latest(f.root)[0].detail, /npm 3\.103\.1.*landscape clipped/);
+  assert.equal(await f.execute(), 0);
+  assert.match(f.output.at(-1), /npm 3\.103\.1.*landscape clipped/);
+  for (const notes of [[], [note,note], [{ ...note, annotation_level: 'warning' }],
+    ...[['attempt 1','attempt 2'], ['run 5','run 6'], ['3.103.1','private data'], ['aaaa','xyz'],
+      ['landscape clipped','landscape unknown']].map(([from,to]) => [{ ...note, message: note.message.replace(from,to) }])]) {
+    f.annotations = notes;
+    assert.equal(await f.execute(), 1);
+    assert.match(latest(f.root)[0].detail, /announcement receipt/);
+  }
+  f.annotations = Array(100).fill({}).concat(note);
+  assert.equal(await f.execute(), 2);
+  f.job.id = '../other';
+  assert.equal(await f.execute(), 2);
 });
