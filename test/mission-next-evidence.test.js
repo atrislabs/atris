@@ -158,3 +158,51 @@ test('a commented suggestion cannot start a mission from a report or wiki', t =>
   assert.equal(moves.latestSuggestedTarget(root), '');
   assert.match(plan().next_action, /mission stop/);
 });
+
+test('a closed goal cannot come back through old reports, wiki entries or loop task creation', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Ingest the customer onboarding guide';
+  write('atris/brain/state.json', JSON.stringify({ endgame: { slug: 'guide', horizon: '**' + title + '**.' } }));
+  write('atris/reports/outcome.md', 'Suggested target: ' + title);
+  const card = () => {
+    write('.atris/state/missions.jsonl', JSON.stringify({ id: 'shop', status: 'active', objective: 'Improve the shop' }));
+    return moves.nextMoves(root, 5).find(m => m.title === title);
+  };
+  assert.equal(plan().next_action_preview.candidate.title, '**' + title + '**.');
+  require('../lib/scorecard').writeScorecard(path.join(root, 'atris'), {
+    slug: 'guide', tasksAttempted: 3, tasksShipped: 0, totalReward: -3,
+  });
+  assert.equal(card(), undefined);
+  const result = require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  assert.equal(result.reason, 'no_seed');
+  assert.match(plan().next_action, /mission stop/);
+  write('atris/reports/outcome.md', '');
+  write('atris/wiki/STATUS.md', '## Next ingest\n- the customer onboarding guide\n');
+  assert.match(plan().next_action, /mission stop/);
+  write('atris/reports/outcome.md', 'Suggested target: Check the customer onboarding form');
+  assert.equal(plan().next_action_preview.candidate.title, 'Check the customer onboarding form');
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + title);
+  assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
+});
+
+test('rejecting a stale report cannot hide an explicit matching task', t => {
+  const { root, db, write, plan } = fixture(t);
+  const title = 'Improve onboarding speed for customers';
+  write('atris/brain/state.json', JSON.stringify({ endgame: { slug: 'guide', horizon: title } }));
+  require('../lib/scorecard').writeScorecard(path.join(root, 'atris'), { slug: 'guide' });
+  store.addTask(db, { workspaceRoot: root, title, status: 'open' });
+  assert.equal(plan().next_action_preview.candidate.source, 'task');
+  write('atris/reports/outcome.md', 'Suggested target: ' + title);
+  assert.equal(plan().next_action_preview.candidate.source, 'task');
+});
+
+test('an unreadable scorecard pauses just the automatic copy of its goal', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Improve onboarding speed for customers';
+  write('atris/brain/state.json', JSON.stringify({ endgame: { slug: 'onboarding', horizon: title } }));
+  fs.mkdirSync(path.join(root, '.atris', 'presidio', 'scorecards.md'), { recursive: true });
+  write('atris/reports/outcome.md', 'Suggested target: ' + title);
+  assert.match(plan().next_action, /mission stop/);
+  write('atris/reports/outcome.md', 'Suggested target: Test the customer checkout');
+  assert.equal(plan().next_action_preview.candidate.title, 'Test the customer checkout');
+});

@@ -2586,8 +2586,10 @@ function rejectNextMissionCandidate(move, context) {
   if (!isConcreteContinuationTarget(title)) return 'not a concrete mission';
   const key = continuationTargetKey(title);
   if (context.killed.has(key)) return 'dismissed by the owner';
-  if ((move.source === 'mission_report' || move.source === 'wiki_status_next_ingest') &&
-      context.unavailable(title)) return 'already claimed or finished on the roadmap';
+  if (move.source === 'mission_report' || move.source === 'wiki_status_next_ingest') {
+    const reason = context.automaticSuggestionReason(title);
+    if (reason) return reason;
+  }
   if (move.source === 'mission_report' && context.moves.cosmeticSuggestion(title)) return 'formatting only';
   if (context.handledTargets.has(key)) return 'already handled';
   if (context.currentObjective && title === context.currentObjective) return 'same as current objective';
@@ -2634,18 +2636,20 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     // Report and wiki suggestions enter outside nextMoves and need the same veto.
     const killed = new Set(moves.readDecisions(root).killedTitles.map(continuationTargetKey));
     const context = { mission, root, moves, currentObjective, parentObjective, handledTargets, killed,
-      unavailable: moves.roadmapSuggestionVeto(root) };
+      automaticSuggestionReason: moves.automaticSuggestionReason(root) };
     const nearMisses = [];
     const ranked = moves.nextMoves(root, 8, { tasks });
     // Preserve the source of an explicit goal even if a report repeats it.
     const roadmap = ranked.filter(move => move.source === 'roadmap');
     const preferRoadmap = roadmap.length && !moves.todayInboxItems(root).length && !moves.readActiveTasks(root, tasks).length;
+    // Reject a stale automatic suggestion before deduplicating. Otherwise
+    // its title can consume the slot of a real task further down the list.
     const candidates = uniqueMissionCandidates([
       ...roadmap,
       ...missionExtraNextCandidates(root, tasks),
       ...reportCandidates,
       ...ranked,
-    ])
+    ]
       .filter((move) => {
         const reason = rejectNextMissionCandidate(move, context);
         if (reason) {
@@ -2658,7 +2662,7 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
           return false;
         }
         return true;
-      })
+      }))
       .sort((a, b) => {
         if (preferRoadmap) {
           const priority = Number(b.source === 'roadmap') - Number(a.source === 'roadmap');
