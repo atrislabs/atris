@@ -6,6 +6,7 @@
 //
 //   atris sentinel agents [path] [--home]        check an agent setup
 //   atris sentinel guard install|uninstall|status|test [--global]
+//   atris sentinel guard keep-out|let-in <folder>
 //   atris sentinel watch [path] [--fix] [--allow-major]  known attacks in dependencies
 //   atris sentinel flush                         send queued guard events
 //   atris sentinel quantum [path] [--host name]  ready for record now, read later?
@@ -284,6 +285,8 @@ function guardHelp() {
     atris sentinel guard install --global   guard every agent program on this computer
     atris sentinel guard status [--global]  is it on and what it stopped today
     atris sentinel guard test               run sample commands through the rules
+    atris sentinel guard keep-out <folder>  close a folder to all agents
+    atris sentinel guard let-in <folder>    open it to them again
     atris sentinel guard release            let stopped agents go on, after you looked
     atris sentinel guard uninstall [--global]
 
@@ -310,6 +313,10 @@ function guardHelp() {
   the words, never the words, on this computer for two days. codex and
   opencode can not ask you. there it stops the action and says what you can
   type to allow it.
+
+  closed folders: keep-out ~/Taxes closes that folder. from then on no agent
+  may read it, change it or list what is in it, whoever asks for it. only you
+  can open it again.
 
   many agents at once: all agents on this computer share one memory. what
   one agent is stopped for then protects the others. a copy of a secrets
@@ -342,6 +349,35 @@ const inProgram = ({ id, name, on, step, why }) => {
   if (on) return `the sentinel guard is on ${where}`;
   return step ? `the sentinel guard needs one more step ${where}: ${step}` : `the sentinel guard is off ${where}${why && `: ${why}`}`;
 };
+
+// Closes a folder to all agents, or opens it again. Without a name it shows
+// the closed ones.
+function closeFolder(open, word, { inst, env, root }) {
+  const home = path.resolve(env.HOME || require('os').homedir());
+  const at = (x) => path.resolve(root, x.replace(/^~(?=\/|$)/, home));
+  const name = word && tildePath(at(word), home);
+  try {
+    const had = inst.keptOut({ env });
+    if (!word) {
+      console.log(had.length ? `  closed to agents: ${had.join(', ')}` : '  no folder is closed to agents. close one with atris sentinel guard keep-out ~/Taxes');
+      return 0;
+    }
+    const same = had.filter((x) => at(x) === at(word));
+    if (open) {
+      if (!same.length) { console.error(`  ${name} was not closed`); return 1; }
+      inst.keptOut({ env, change: (list) => list.filter((x) => !same.includes(x)) });
+      console.log(`  ${name} is open to agents again`);
+      return 0;
+    }
+    if (home === at(word) || home.startsWith(at(word).replace(/\/?$/, '/'))) { console.error('  that would keep agents out of everything. name one folder in it'); return 1; }
+    if (!fs.existsSync(at(word))) { console.error(`  there is no ${name}. look at how it is written`); return 1; }
+    if (!same.length) inst.keptOut({ env, change: (list) => [...list, name] });
+    console.log(`  ${name} is closed to agents. they may not read it, change it or list what is in it`);
+    const on = [true, false].some((global) => inst.status({ global, root, env }).installed);
+    if (!on) console.log('  the guard itself is off, so this does not hold yet. turn it on with atris sentinel guard install --global');
+    return 0;
+  } catch (e) { console.error(`  ${e.message}`); return 1; }
+}
 
 async function guardCommand(argv, deps = {}) {
   const sub = argv[0] || 'status';
@@ -379,10 +415,11 @@ async function guardCommand(argv, deps = {}) {
     for (const p of left) console.log(`  its lines are still in ${tildePath(p.settings, env.HOME || undefined)}${p.why && `: ${p.why}`}`);
     return left.length ? 1 : 0;
   }
+  // The guard stops an agent that lifts what it stopped or opens a closed
+  // folder. An agent it does not watch has no terminal.
+  if (/^(?:release|let-in)$/.test(sub) && !(deps.terminal === undefined ? process.stdin.isTTY && process.stdout.isTTY : deps.terminal)) { console.error('  only a person can do this, in a terminal'); return 1; }
+  if (sub === 'keep-out' || sub === 'let-in') return closeFolder(sub === 'let-in', opts.paths.join(' '), { inst, env, root });
   if (sub === 'release') {
-    // The guard stops an agent that tries this. An agent it does not watch
-    // has no terminal.
-    if (!(deps.terminal === undefined ? process.stdin.isTTY && process.stdout.isTTY : deps.terminal)) { console.error('  only a person can do this, in a terminal'); return 1; }
     const { held, closed } = guard.standing({ env });
     guard.release({ env });
     console.log(held.length || closed.length ? '  the stopped agents may go on and the closed sites are open again' : '  nothing was stopped');
@@ -409,6 +446,9 @@ async function guardCommand(argv, deps = {}) {
     if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard does not run');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
     if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. you had not named the place, the package or the words`);
+    let shut = [];
+    try { shut = inst.keptOut({ env }); } catch (e) { console.log(`  ${e.message}. your closed folders and trusted sites do not count until then`); }
+    if (shut.length) console.log(`  closed to agents: ${shut.join(', ')}`);
     for (const g of now.held) {
       console.log('\n  a group of agents tried more than once and may only read now');
       for (const t of g.tried) console.log(`    ${new Date(t.at).toTimeString().slice(0, 5)} ${t.what}${t.sites.length ? ` (${t.sites.join(', ')})` : ''}`);
@@ -437,7 +477,7 @@ async function guardCommand(argv, deps = {}) {
     console.log('');
     return bad.length ? 1 : 0;
   }
-  console.error(`  unknown guard command: ${sub}. use install, uninstall, status, release or test`);
+  console.error(`  unknown guard command: ${sub}. use install, uninstall, status, keep-out, let-in, release or test`);
   return 2;
 }
 
