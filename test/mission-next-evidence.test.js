@@ -131,3 +131,22 @@ test('a fenced report example cannot replace the real follow-up', t => {
   write('atris/reports/outcome.md', 'Suggested target: old work\nSuggested target: [x] ' + title);
   assert.equal(moves.latestSuggestedTarget(root), '');
 });
+
+test('old reports and wiki suggestions cannot reassign a claimed or finished roadmap item', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Ingest the customer onboarding guide';
+  const roadmap = mark => write('ROADMAP.md', '## Open loop items\n- [' + mark + '] **' + title + '**.\n');
+  for (const mark of ['~', 'x']) {
+    roadmap(mark);
+    write('atris/reports/outcome.md', 'Suggested target: ' + title);
+    write('.atris/state/missions.jsonl', JSON.stringify({ id: 'shop', status: 'active', objective: 'Improve the shop' }));
+    assert.ok(!moves.nextMoves(root, 3).some(move => move.title === title));
+    assert.doesNotMatch(plan().next_action, /customer onboarding guide/);
+    write('atris/reports/outcome.md', '');
+    write('atris/wiki/STATUS.md', '## Next ingest\n- the customer onboarding guide\n');
+    assert.doesNotMatch(plan().next_action, /customer onboarding guide/);
+    write('atris/wiki/STATUS.md', '');
+  }
+  roadmap(' ');
+  assert.equal(plan().next_action_preview.candidate.source, 'roadmap');
+});
