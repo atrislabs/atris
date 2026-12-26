@@ -278,6 +278,31 @@ test('a partial group list never becomes a membership answer in the brief or che
   assert.equal((await x.run(['check', 'networks'])).verdict, 'passed');
 });
 
+test('one placement cannot identify two networks, even when only one is active', async t => {
+  const x = setup(t);
+  const active = { ...x.team.networks[0], id: 'placement-1' };
+  x.team.networks = [active, { ...active, slug: 'other', state: 'waiting' }];
+  assert.equal((await x.run(['business'])).networks, null);
+  assert.equal((await x.run(['check', 'networks'])).verdict, 'unknown');
+  assert.equal(JSON.stringify(x.calls).includes('/groups'), false);
+  x.team.networks[1].id = 'placement-2';
+  assert.equal((await x.run(['check', 'networks'])).verdict, 'passed');
+});
+
+test('contradictory group roles cannot count as membership', async t => {
+  const x = setup(t);
+  const group = x.routes['/networks/founders/groups'].groups[0];
+  for (const role of ['banned', null, '']) {
+    group.you = { role, member: true };
+    assert.equal((await x.run(['business'])).networks[0].groups, null);
+    assert.equal((await x.run(['check', 'networks'])).verdict, 'unknown');
+  }
+  group.you = { role: 'banned', member: false };
+  assert.equal((await x.run(['check', 'networks'])).verdict, 'failed');
+  group.you = { role: 'member', member: true };
+  assert.equal((await x.run(['check', 'networks'])).verdict, 'passed');
+});
+
 test('ambiguous network placements cannot trigger a group lookup or a passing check', async t => {
   const x = setup(t);
   const active = x.team.networks[0];
