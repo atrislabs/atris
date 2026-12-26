@@ -74,6 +74,7 @@ test('network membership uses only the linked team, active networks and groups j
     if(route==='/computers') return {ok:true,data:{computers:[{kind:'shared',id:'pine'},team]}};
     return groups ? {ok:true,data:{groups}} : {ok:false,status:403};
   }};
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: deps.token }));
   const run = () => check(['networks','--json'],{root,deps});
   assert.equal(await run(),0);
   assert.equal(reply.observation.value,1);
@@ -114,4 +115,41 @@ test('real Element CLI runs a focused check, reports failed and skipped suites a
   fs.symlinkSync(outside,path.join(root,'link.test.js'));
   for(const bad of ['../outside.test.js','link.test.js','--eval','missing.test.js']) assert.equal(run(bad).status,2);
   assert.equal(fs.existsSync(path.join(root,'escaped')),false);
+});
+
+test('a business folder never reuses another sign-in’s group count', async t => {
+  const { root, env } = project(t);
+  fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'pine' }));
+  const team = { kind: 'team', id: 'pine', networks: [{ slug: 'founders', state: 'in' }] };
+  const first = 'first-test-session', second = 'second-test-session';
+  const run = token => check(['networks', '--json'], { root, deps: {
+    token, log: text => assert.doesNotMatch(text, /test-session|viewer/),
+    apiRequestJson: async (route, opts) => {
+      assert.equal(opts.token, token);
+      return { ok: true, data: route === '/computers' ? { computers: [team] }
+        : { groups: [{ you: { member: token === first } }] } };
+    },
+  } });
+  function read(token) {
+    const result = spawnSync(process.execPath, [cli, 'element', 'loops', '--json'], {
+      cwd: root, env: { ...env, ATRIS_TOKEN: token }, encoding: 'utf8', timeout: 15000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const check = JSON.parse(result.stdout).checks.find(c => c.name === 'networks');
+    return [check.verdict, check.value];
+  }
+  assert.equal(await run(first), 0);
+  const file = path.join(root, '.atris/state/element-check-networks.json');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /test-session/);
+  assert.deepEqual(read(first), ['passed', 1]);
+  assert.deepEqual(read(second), ['unknown', null]);
+  assert.deepEqual(read(''), ['unknown', null]);
+  assert.equal(await run(second), 1);
+  assert.deepEqual(read(second), ['failed', 0]);
+  assert.deepEqual(read(first), ['unknown', null]);
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete old.viewer;
+  fs.writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(read(second), ['unknown', null]);
 });

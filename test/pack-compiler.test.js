@@ -160,5 +160,16 @@ test('observing a network cannot select another business or execute a test', asy
   assert.deepEqual(calls, []);
   const result = await observeAdapter(root, 'networks', 'pine', deps);
   assert.equal(result.verdict, 'passed');
+  const manifest = source.replace('ci atrislabs/atris', 'networks').replace('consecutive runs', 'networks');
+  let token = deps.token;
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token }));
+  const saved = await compile(manifest, { root, answers });
+  assert.equal(saved.receipt.verdict, 'passed');
+  token = 'another-test-session';
+  const switched = await compile(manifest, { root, answers });
+  assert.equal(switched.receipt.verdict, 'unknown');
+  assert.equal(switched.receipt.value, null);
+  assert.equal(switched.receipt.observed_at, null);
+  assert.doesNotMatch(switched.page, /target met|1 \/ 1/);
   assert.deepEqual(calls, [['/computers', 'GET'], ['/networks/founders/groups', 'GET']]);
 });

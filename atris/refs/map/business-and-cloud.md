@@ -311,7 +311,7 @@ Global skill destinations: `commands/sync.js:812` resolves the existing `stateHo
 **Search:** `rg "town_look|town_go|town_my_streets|town_request_street|world/streets|town-here" commands/town.js lib/town-door.js lib/town-view.js test/town.test.js`
 
 - Element business brief and hourly checks: `lib/element-business.js`. The business owns the computer. Its networks contain groups. The local inspector reads the linked plan and checks it again before proposing work in `lib/element-inspect.js`. Run `node --test test/element-business.test.js test/element-inspect.test.js`.
-- `lib/business-networks.js` reads placements of the team computer separately from the current person’s group memberships. Both the brief and network check use it. Partial group data stays unavailable. Run `node --test test/element-business.test.js test/element-check.test.js`.
+- `lib/business-networks.js` reads placements of the team computer separately from the current person’s group memberships. The saved check has a private tag for the sign-in used by the API. `lib/element-check.js` treats a different or missing credential and older untagged observations as unknown. Recheck networks after a credential refresh. Both the brief and network check use it. Partial group data stays unavailable. Run `node --test test/element-business.test.js test/element-check.test.js`.
 
 ### Element checks
 
