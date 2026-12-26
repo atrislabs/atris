@@ -4,6 +4,8 @@ Releases, version checks, publish and the balanced CI test groups. Code refs and
 
 ## Browser checks
 
+In `test/gm-phone-hands.test.js`, the card can disappear while the Orb prompt is still fading in. Check for visible words within the return deadline and keep the final stability check. Run `node --test --test-name-pattern="flipping a deck the Mac" test/gm-phone-hands.test.js`.
+
 In `scripts/gm-phone-trace.js`, `launch` owns the Chrome process group and its connection.
 When the browser exits or the connection breaks, `devtoolsCommands` rejects pending and future requests so `onPhone` can close its local server.
 Run `node --test test/headless-chrome-flags.test.js` to check startup, disconnects and cleanup.

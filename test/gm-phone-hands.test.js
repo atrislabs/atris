@@ -178,8 +178,17 @@ test('browser: flipping a deck the Mac has moved past turns to the Mac\'s card w
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
       // at once, not on the next look five seconds later
-      if (next) await p.until(titled(next.title), 'the Mac card', 2500).catch(() => {});
-      else await p.until("!document.body.hasAttribute('data-busy') && !document.body.classList.contains('has-card')", 'the big orb', 8000).catch(() => {});
+      if (next) await p.until(titled(next.title), 'the Mac card', 2500);
+      else {
+        // The card can be gone before the prompt finishes fading in.
+        // Check the actual handoff within the original return deadline.
+        await p.until(`(function () {
+          const line = document.getElementById('line');
+          return !document.body.hasAttribute('data-busy') && !document.body.classList.contains('has-card')
+            && line.textContent === 'tap to think' && line.getClientRects().length > 0
+            && getComputedStyle(line).visibility === 'visible' && Number(getComputedStyle(line).opacity) > 0;
+        })()`, 'the big orb and its visible prompt', 8000);
+      }
       await wait(300);
       return { next: next && next.title, did, ...(await look(p)) };
     }));
