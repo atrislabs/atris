@@ -228,6 +228,8 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 ## Choose the Orb model for a project
 
+On a project without a team, the Orb shows zero active members without scanning Git worktrees for the count.
+
 Run `atris gm phone` from your project and open **Model** on the phone page. Save a local choice or select **Automatic** to clear it. The Orb keeps your preference if the provider signs out. Reopen **Model** after switching accounts to refresh the list. Saving a choice checks the list again. If the model is gone, the previous preference stays in place. Once the picker detects a sign-out, that provider also sits out automatic fallback for this project until the picker confirms sign-in or you restart the Orb. Missing providers and timed-out checks preserve a known sign-out. Otherwise the picker labels unverified providers.
 
 ## Check a cloud mission

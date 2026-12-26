@@ -434,7 +434,7 @@ test('over http: all clear after five decisions, naming what still runs', async 
   assert.deepEqual(limit, []);
 });
 
-test('over http: an empty queue tap gets a question card at once; its answer goes to /act with the card id', async () => {
+test('over http: an empty queue tap gets a question card at once; its answer goes to /act with the card id', async t => {
   const gmBet = require('../lib/gm-bet');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-phone-ws-'));
   let ledgerFile = null;
@@ -450,9 +450,15 @@ test('over http: an empty queue tap gets a question card at once; its answer goe
   const post = (body, over = {}) => h.call('POST', '/act', { body, ...over });
   try {
     assert.equal(calls.length, 1, 'the desk warms as soon as the server makes it');
+    // No team exists here. A tap must not wait for a Git worktree scan
+    // just to display a team count of zero.
+    const scan = t.mock.method(require('../commands/worktree'), 'listWorktrees');
     const started = Date.now();
     const tap = await post({ orb: true });
     assert.ok(Date.now() - started < 1000);
+    assert.equal(scan.mock.callCount(), 0);
+    scan.mock.restore();
+    assert.equal(tap.json.team_working, 0);
     assert.equal(tap.status, 200);
     const q = tap.json.card;
     assert.equal(q.kind, 'question');

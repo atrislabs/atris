@@ -2,6 +2,8 @@
 
 The fleet that runs many members at once, the orb and zen. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+The Orb reads the team count from `statusTable` in `lib/gm-bet.js`. A project without a roster skips the worktree scan for this count. The mission poll still checks for decisions.
+
 ## Search shortcuts: Modular commands
 
 ```bash
