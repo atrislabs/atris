@@ -169,6 +169,54 @@ test('identical text for a different task, goal or kind cannot reuse the brief a
   assert.equal(x.spawned.length, 0);
 });
 
+test('a changed business move blocks the original button and a newly read approval until restored', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const move = x.story.moves[0];
+  move.task_id = 'one';
+  const { proposal } = await x.run(args);
+  const read = () => feed.readCard(x.root, proposal.id, { env: x.env });
+  move.task_id = 'two';
+  await x.run(['business']);
+  assert.equal(read().stamp, proposal.stamp, 'read-only lookups never change drafts');
+  assert.equal((await x.run(args)).proposal.changed, true);
+  const held = read();
+  assert.equal(held.can_decide, false);
+  assert.match(held.cannot_decide_reason, /business plan changed/i);
+  for (const stamp of [proposal.stamp, held.stamp]) {
+    assert.notEqual((await x.run(['approve', proposal.id, '--seen', stamp])).code, 0);
+  }
+  assert.equal(x.spawned.length, 0);
+  assert.equal(feed.readRuns(x.root).length, 0);
+  move.task_id = 'one';
+  const restored = (await x.run(args)).proposal;
+  assert.equal(restored.id, proposal.id);
+  assert.ok(restored.stamp && read().can_decide);
+  assert.notEqual(restored.stamp, held.stamp);
+  assert.equal((await x.run(['approve', proposal.id, '--seen', restored.stamp])).outcome.started, true);
+});
+
+test('a changed business move stops an approved draft before worker pickup', async t => {
+  const x = setup(t);
+  const args = ['business', '--propose', 'scout'];
+  const { proposal } = await x.run(args);
+  const { outcome } = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  const why = x.story.moves[0].why;
+  x.story.moves[0].why = 'Check something else';
+  assert.equal((await x.run(args)).proposal.changed, true);
+  let starts = 0;
+  await feed.runEntry(x.root, outcome.run_id, { ...x.deps, spawnSync: () => { starts++; return { status: 0 }; } });
+  assert.equal(starts, 0);
+  const held = feed.readCard(x.root, proposal.id, { env: x.env });
+  assert.ok(held.needs_decision && !held.can_decide);
+  x.story.moves[0].why = why;
+  const restored = (await x.run(args)).proposal;
+  assert.ok(restored.waiting && restored.stamp);
+  assert.notEqual(restored.stamp, proposal.stamp);
+  assert.notEqual((await x.run(['approve', proposal.id, '--seen', proposal.stamp])).code, 0);
+  assert.equal((await x.run(['approve', proposal.id, '--seen', restored.stamp])).outcome.started, true);
+});
+
 test('a new day does not duplicate unfinished work and a changed priority stays separate', async t => {
   const x = setup(t);
   const args = ['business', '--propose', 'scout'];
@@ -1071,6 +1119,20 @@ test('an approval cannot start hidden instructions that differ from the private 
   assert.notEqual(reply.code, 0);
   assert.equal(x.spawned.length, 0);
   assert.equal(feed.readCard(x.root, proposal.id, { env: x.env }).needs_decision, true);
+});
+
+test('outside pickup checks the latest business proposal even when the approved words match', async t => {
+  const x = setup(t);
+  await x.run(['connect', '--as', 'codex'], x.agentEnv);
+  const args = ['business', '--propose', 'codex'];
+  const { proposal } = await x.run(args);
+  const answer = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.equal(answer.outcome.reason, 'waits_for_outside_helper');
+  x.story.moves[0].goal_id = 'another';
+  assert.equal((await x.run(args)).proposal.changed, true);
+  const claim = await x.run(['claim', proposal.id, '--as', 'codex'], x.agentEnv);
+  assert.notEqual(claim.claimed, true);
+  assert.equal(feed._internal.cardAndTask(x.root, x.db, proposal.id).row.status, 'open');
 });
 
 test('a private assignment cannot be replaced before an outside helper claims it', async t => {
