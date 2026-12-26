@@ -523,6 +523,7 @@ test('cloud refresh rejects route fragments and aborts on viewer change', async 
   } }), /Session changed/);
   assert.deepEqual(calls, ['/atris2/missions/one']);
   assert.equal(fs.existsSync(path.join(state, 'element-cloud-loops.json')), false);
+  assert.equal(fs.existsSync(path.join(state, 'element-cloud-loops.json.refresh')), false);
 });
 
 test('cloud wishes keep each remote task once across grants, retries and local closure', async t => {
@@ -732,4 +733,38 @@ test('a delayed merge report cannot replace a newer landing on the member card',
   const newer = add('Checked invoices', 'scout');
   tasks.doneTask(db, { id: newer, actor: 'scout' });
   assert.equal(row().landed_task_id, newer);
+});
+
+test('overlapping cloud refreshes cannot restore a status after a newer check lost access', async t => {
+  const { root, write, env } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'fixture' }));
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  write('missions.jsonl', JSON.stringify({ cloud: true, task_id: 'abc', text: 'Price check' }));
+  let finish;
+  const earlier = cloud.refresh(root, { apiRequestJson: () => new Promise(resolve => { finish = resolve; }) });
+  await cloud.refresh(root, { apiRequestJson: async () => ({ ok: false, status: 403 }) });
+  finish({ ok: true, data: { task_id: 'abc', status: 'pending', state: 'your_turn' } });
+  await earlier;
+  const view = loopSnapshot(root, env);
+  assert.equal(view.cloud_unchecked, 1);
+  assert.deepEqual(view.cloud_missions, []);
+});
+
+test('an earlier cloud response leaves a newer refresh in progress alone', async t => {
+  const { root, write, env } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'fixture' }));
+  write('missions.jsonl', JSON.stringify({ cloud: true, task_id: 'abc' }));
+  const responses = [];
+  const deps = { apiRequestJson: () => new Promise(resolve => responses.push(resolve)) };
+  const first = cloud.refresh(root, deps);
+  const second = cloud.refresh(root, deps);
+  responses[0]({ ok: true, data: { task_id: 'abc', status: 'pending' } });
+  await first;
+  assert.equal(loopSnapshot(root, env).cloud_unchecked, 1);
+  responses[1]({ ok: true, data: { task_id: 'abc', status: 'running' } });
+  await second;
+  assert.deepEqual(loopSnapshot(root, env).cloud_missions.map(m => m.status), ['running']);
 });
