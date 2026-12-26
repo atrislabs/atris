@@ -238,17 +238,25 @@ test('one thing to deal with is one row, however many rules fired', async (t) =>
 
 test('the days and the changes tell what came and what went', async (t) => {
   const s = await setup(t, { 'invoice.pdf': PROGRAM });
-  const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
+  // A real check stamps every event with the same instant. Use local
+  // calendar days so a midnight or daylight-saving change cannot shift a bin.
+  const ago = days => new Date(2026, 2, 10 - days, 12).toISOString();
+  const read = () => page.pageData(page.state(s.deps, new Date(ago(0))));
   s.edit((h) => {
+    h.checked_at = ago(0);
     const [f] = h.findings;
     f.first_seen = ago(1);
     h.findings = [f, { ...f, id: 'again', rule: 'fake-sender', first_seen: ago(1) }, { ...f, id: 'old', rule: 'password', title: 'A password is written in a file', file: 'wifi.txt', name: 'wifi.txt', first_seen: ago(5) }];
     h.past = [{ ...f, id: 'went', rule: 'card-numbers', title: 'Full payment card numbers are saved in a file', detail: '2 numbers', file: 'cards.csv', name: 'cards.csv', first_seen: ago(5), gone_at: ago(3) }];
     h.events = [{ at: ago(5), say: 'First check. 2 things to fix now' }, { at: ago(3), say: 'Gone: Full payment card numbers are saved in a file', id: 'went' }, { at: ago(1), say: 'New: A program is dressed up as a document', id: f.id }, { at: ago(1), say: 'New: An email is not from who it says', id: 'again' }];
   });
-  const d = page.pageData(page.state(s.deps));
+  const d = read();
   assert.deepStrictEqual(d.days.map((x) => x.n), [2, 2, 1, 1, 2, 2], 'the last one is the number on top of the page');
   assert.deepStrictEqual([d.title, d.changes.map((e) => `${e.what} ${e.name}${e.says}`)], ['2 problems to fix', ['found invoice.pdf is a program, not a document', 'solved cards.csv holds 2 full card numbers', 'note First check']]);
+  // A separate check on the same file must still get its own row.
+  const later = new Date(Date.parse(ago(1)) + 1).toISOString();
+  s.edit(h => { h.events.at(-1).at = later; });
+  assert.deepStrictEqual(read().changes.map(e => e.at), [later, ago(1), ago(3), ago(5)]);
   s.edit((h) => { delete h.past; });
-  assert.strictEqual(page.pageData(page.state(s.deps)).days, null, 'no picture of days nobody kept');
+  assert.strictEqual(read().days, null, 'no picture of days nobody kept');
 });
