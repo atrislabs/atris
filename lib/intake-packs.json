@@ -1,0 +1,20 @@
+{
+  "meet": [
+    { "key": "name", "flag": "--name", "question": "who are you?\n> " },
+    { "key": "want", "flag": "--want", "question": "what do you want to make happen?\n> " },
+    { "key": "currency", "flag": "--currency", "question": "what would count as a win in your world?\n> " }
+  ],
+  "theme": [
+    { "key": "name", "question": "  1/5  name it" },
+    { "key": "mood", "question": "  2/5  what should it feel like?" },
+    { "key": "mode", "question": "  3/5  light or dark?" },
+    { "key": "accent", "question": "  4/5  your accent, the one color that is unmistakably yours:" },
+    { "key": "fonts", "question": "  5/5  type personality:" }
+  ],
+  "wish": [
+    { "key": "outcome", "flag": "--outcome", "question": "what should be different when this is done?" },
+    { "key": "audience", "flag": "--audience", "question": "who is this for?" },
+    { "key": "scope", "flag": "--scope", "question": "what is the smallest useful first step?" },
+    { "key": "evidence", "flag": "--evidence", "question": "what would show you it worked?" }
+  ]
+}

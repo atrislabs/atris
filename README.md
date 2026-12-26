@@ -78,6 +78,8 @@ To add an account, run `atris login`. It opens your browser.
 
 ## Everyday commands
 
+Try `atris wish drill "grow bookings"` to clarify a goal before starting work. It prints a draft without saving or sending it. Add `--json` to get the next question and missing flags. Supply the answers with `--outcome`, `--audience`, `--scope` and `--evidence`.
+
 | Command | What it does |
 |---|---|
 | `atris` | Shows where things stand and the one next step |

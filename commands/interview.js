@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const readline = require('readline');
+const { collect } = require('../lib/intake-block');
 const { isGenericScratchRoot } = require('../lib/scratch-root');
 const { unquote } = require('../lib/arg-parser');
 
@@ -95,36 +95,14 @@ function parseSimpleFlags(args = [], valueFlagNames = []) {
   return { values, positionals };
 }
 
-function askPlain(rl, question) {
-  return new Promise((resolve) => rl.question(question, (answer) => resolve(answer)));
-}
-
 async function runPlainInterview({ args = [], fields = [], input = process.stdin, output = process.stdout } = {}) {
-  const parsed = parseSimpleFlags(args, fields.map((field) => field.flag));
-  const answers = {};
-  for (const field of fields) {
-    const value = String(parsed.values[field.flag] || '').trim();
-    if (value) answers[field.key] = value;
-  }
-
-  const missing = fields.filter((field) => !answers[field.key]);
-  if (!missing.length) return { ok: true, answers, positionals: parsed.positionals };
-  if (!input.isTTY) return { ok: false, missing: missing.map((field) => field.flag), answers, positionals: parsed.positionals };
-
-  const rl = readline.createInterface({ input, output });
-  try {
-    for (const field of missing) {
-      // eslint-disable-next-line no-await-in-loop
-      const answer = (await askPlain(rl, field.question)).trim();
-      if (answer) answers[field.key] = answer;
-    }
-  } finally {
-    rl.close();
-  }
-
-  const stillMissing = fields.filter((field) => !answers[field.key]);
-  if (stillMissing.length) return { ok: false, missing: stillMissing.map((field) => field.flag), answers, positionals: parsed.positionals };
-  return { ok: true, answers, positionals: parsed.positionals };
+  const parsed = parseSimpleFlags(args, fields.map(field => field.flag));
+  const initial = Object.fromEntries(fields.map(f => [f.key, parsed.values[f.flag]]));
+  const result = await collect(fields, { initial, input, output });
+  const out = { ok: result.ok, answers: result.answers, positionals: parsed.positionals };
+  if (!result.ok) out.missing = result.missing.map(field => field.flag);
+  if (result.cancelled) out.cancelled = true;
+  return out;
 }
 
 function composePrompt(mode, subject, contextPaths, root) {

@@ -2,6 +2,8 @@
 
 The idea inbox, idea ticks and scores, wishes, teammate names and decisions. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+`lib/intake-packs.json` defines the questions for meet, theme create and wish drill. `lib/intake-block.js` collects answers and handles cancellation. `lib/wish-drill.js` uses the clarity audit and verification plan to skip answered questions. Run `node --test test/intake-block.test.js` to check drafts and cancellation.
+
 ## MAP notes: the deep map with rg shortcuts and file:line refs
 
 Hourly cleanup scan failures: `commands/autoland.js:878` includes a saved scan error in the plain summary, so a thrown first read or safety recheck does not look clean. Regression: `test/engine-resource.test.js:631` runs a real missing executable in both reads and confirms no agent is stopped.

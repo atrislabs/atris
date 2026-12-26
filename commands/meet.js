@@ -27,11 +27,7 @@ const VALUE_FLAGS = [
   '--window-days',
 ];
 
-const MEET_FIELDS = [
-  { key: 'name', flag: '--name', question: 'who are you?\n> ' },
-  { key: 'want', flag: '--want', question: 'what do you want to make happen?\n> ' },
-  { key: 'currency', flag: '--currency', question: 'what would count as a win in your world?\n> ' },
-];
+const { meet: MEET_FIELDS } = require('../lib/intake-packs.json');
 
 function showHelp() {
   console.log('');
@@ -171,6 +167,7 @@ async function meetCommand(args = [], root = process.cwd()) {
   }
 
   const interview = await runPlainInterview({ args, fields: MEET_FIELDS });
+  if (interview.cancelled) { console.error('cancelled, nothing written.'); return 2; }
   if (!interview.ok) {
     console.error(`meet needs ${interview.missing.join(', ')} when not running in a terminal.`);
     return 2;

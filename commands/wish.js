@@ -66,6 +66,7 @@ function showHelp() {
   console.log('Usage: atris wish "<plain sentence>" [--engine <id>] [--verify "<cmd>"] [--as builder] [--metric "<name><op><target>"] [--json] [--no-mission]');
   console.log('       atris wish "<plain sentence>" --cloud [--lane fast|pro|max] [--agent <id>]');
   console.log('         --metric example: --metric "stripe.active_subs>=10" (ops: >=, >, <=, <, ==)');
+  console.log('       atris wish drill "<idea>" [--json]   clarify a draft without starting work');
   console.log('       atris wish list [--all]');
   console.log('       atris wish show <n|id>');
   console.log('       atris wish board');
@@ -412,6 +413,10 @@ function wishCommand(args = [], deps = {}) {
     return 0;
   }
   const root = process.cwd();
+  const verb = args.findIndex(a => !a.startsWith('--'));
+  if (args[verb] === 'drill') {
+    return require('../lib/wish-drill').drill(args.filter((_, i) => i !== verb), root, parseFlagArgs, deps);
+  }
   // Empty folder talks like bare atris. A leftover sentence is not a
   // wish desk. After init, a plain sentence still files. A cloud wish
   // runs remotely and needs no local workspace, so it skips the gate.

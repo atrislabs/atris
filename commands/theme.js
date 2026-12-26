@@ -7,7 +7,7 @@
 //   atris theme list          list built-in + project themes
 //   atris theme show <name>   print a resolved theme
 
-const readline = require('readline');
+const { collect } = require('../lib/intake-block');
 const {
   mergedThemes, writeStarterTheme, loadProjectThemes, loadThemeRecipe, PROJECT_THEME_FILE,
   MOODS, MOOD_NAMES, FONT_PERSONALITIES, buildTheme, themeWarnings, upsertProjectTheme,
@@ -53,56 +53,58 @@ function printPreview(name, answers, theme) {
 }
 
 // ---------- the guided interview (tasteful vocabulary) ----------
-async function interview(defaults = {}) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q) => new Promise((res) => rl.question(q, res));
-  const ans = {};
-  try {
-    console.log('\n  let\'s make your theme. five quick choices, all changeable later.\n');
-
-    const dn = defaults.name || 'brand';
-    ans.name = (await ask(`  1/5  name it [${dn}]: `)).trim() || dn;
-
-    console.log('\n  2/5  what should it feel like?');
-    MOOD_NAMES.forEach((m, i) => console.log(`     ${i + 1}. ${m.padEnd(10)} ${MOODS[m].blurb}`));
-    const dmIdx = Math.max(0, MOOD_NAMES.indexOf(defaults.mood || 'editorial'));
-    const moodPick = (await ask(`     pick 1-${MOOD_NAMES.length} [${dmIdx + 1}]: `)).trim();
-    ans.mood = MOOD_NAMES[(parseInt(moodPick, 10) - 1)] || MOOD_NAMES[dmIdx];
-    const mood = MOODS[ans.mood];
-
-    if (mood.forceMode) {
-      ans.mode = mood.forceMode;
-      console.log(`     (${ans.mood} is ${mood.forceMode}-only)`);
-    } else {
-      const dmode = defaults.mode || mood.defaultMode;
-      const mp = (await ask(`\n  3/5  light or dark? [${dmode[0]}]: `)).trim().toLowerCase();
-      ans.mode = mp.startsWith('l') ? 'light' : mp.startsWith('d') ? 'dark' : dmode;
-    }
-
-    console.log('\n  4/5  your accent, the one color that is unmistakably yours:');
-    mood.swatches.forEach((s, i) => console.log(`     ${i + 1}. ${sw(s)} ${s}`));
-    const dac = normHex(defaults.accent) || mood.swatches[0];
-    const ap = (await ask(`     pick 1-${mood.swatches.length}, or paste a hex [${dac}]: `)).trim();
-    if (!ap) ans.accent = dac;
-    else if (/^[1-9]$/.test(ap) && mood.swatches[parseInt(ap, 10) - 1]) ans.accent = mood.swatches[parseInt(ap, 10) - 1];
-    else if (isHex(ap)) ans.accent = normHex(ap);
-    else { console.log(`     '${ap}' is not 1-${mood.swatches.length} or a hex, keeping ${dac}`); ans.accent = dac; }
-
-    console.log('\n  5/5  type personality:');
-    const fontKeys = Object.keys(FONT_PERSONALITIES);
-    fontKeys.forEach((k, i) => console.log(`     ${i + 1}. ${k.padEnd(15)} ${FONT_PERSONALITIES[k].display} / ${FONT_PERSONALITIES[k].body}`));
-    const dfIdx = fontKeys.indexOf(typeof defaults.fonts === 'string' ? defaults.fonts : mood.fonts);
-    const fp = (await ask(`     pick 1-${fontKeys.length} [${(dfIdx < 0 ? 0 : dfIdx) + 1}]: `)).trim();
-    ans.fonts = fontKeys[(parseInt(fp, 10) - 1)] || fontKeys[dfIdx < 0 ? 0 : dfIdx];
-  } finally {
-    rl.close();
+// Choices are resolved when reached, since the mood controls the mode,
+// swatches and default fonts.
+function themeField({ key, question }, answers, defaults) {
+  const mood = MOODS[answers.mood];
+  const menu = (choices, label, fallback, custom = '') => ({
+    choices, fallback,
+    note: ['\n' + question, ...choices.map((k, i) => '     ' + (i + 1) + '. ' + label(k))].join('\n'),
+    question: '     pick 1-' + choices.length + custom + ' [' +
+      (custom ? fallback : choices.indexOf(fallback) + 1) + ']: ',
+  });
+  if (key === 'name') {
+    const fallback = defaults.name || 'brand';
+    return { question: question + ' [' + fallback + ']: ', fallback };
   }
-  return ans;
+  if (key === 'mood') {
+    const pick = defaults.mood || 'editorial';
+    return menu(MOOD_NAMES, k => k.padEnd(10) + ' ' + MOODS[k].blurb,
+      MOOD_NAMES.includes(pick) ? pick : MOOD_NAMES[0]);
+  }
+  if (key === 'mode') {
+    if (mood.forceMode) return { fixed: mood.forceMode, note: '     (' + answers.mood + ' is ' + mood.forceMode + '-only)' };
+    const fallback = defaults.mode || mood.defaultMode;
+    return { question: '\n' + question + ' [' + fallback[0] + ']: ', fallback,
+      parse: s => /^l/i.test(s) ? 'light' : /^d/i.test(s) ? 'dark' : '' };
+  }
+  if (key === 'accent') {
+    const fallback = normHex(defaults.accent) || mood.swatches[0];
+    return { ...menu(mood.swatches, s => sw(s) + ' ' + s, fallback, ', or paste a hex'),
+      parse: s => {
+        if (s && isHex(s)) return normHex(s);
+        if (s) console.log("     '" + s + "' is not 1-" + mood.swatches.length + " or a hex, keeping " + fallback);
+        return fallback;
+      } };
+  }
+  const keys = Object.keys(FONT_PERSONALITIES);
+  const pick = typeof defaults.fonts === 'string' ? defaults.fonts : mood.fonts;
+  return menu(keys, k => k.padEnd(15) + ' ' + FONT_PERSONALITIES[k].display + ' / ' + FONT_PERSONALITIES[k].body,
+    keys.includes(pick) ? pick : keys[0]);
 }
 
-function confirmSync(q) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((res) => rl.question(q, (a) => { rl.close(); res(!String(a).trim().toLowerCase().startsWith('n')); }));
+async function interview(defaults = {}) {
+  console.log("\n  let's make your theme. five quick choices, all changeable later.\n");
+  const result = await collect(require('../lib/intake-packs.json').theme, {
+    describe: (field, answers) => themeField(field, answers, defaults),
+  });
+  return result.ok ? result.answers : null;
+}
+
+async function confirmSave() {
+  const result = await collect([{ key: 'save', question: '\n  save this theme? [enter = yes, n = cancel] ' }],
+    { describe: field => ({ ...field, fallback: 'yes' }) });
+  return result.ok && /^(yes|y)$/i.test(result.answers.save);
 }
 
 // shared create/edit flow. defaults seed an edit; flags override anything; interactive
@@ -121,6 +123,7 @@ async function createFlow({ name, defaults = {}, flags }) {
 
   if (interactive) {
     const r = await interview({ name: themeName, ...answers });
+    if (!r) { console.log('  cancelled, nothing written.'); return 0; }
     Object.assign(answers, r);
     themeName = r.name || themeName;
   }
@@ -139,7 +142,7 @@ async function createFlow({ name, defaults = {}, flags }) {
   if (warns.length) { console.log('\n  heads up:'); warns.forEach((w) => console.log(`   ! ${w}`)); }
 
   if (interactive) {
-    const ok = await confirmSync('\n  save this theme? [enter = yes, n = cancel] ');
+    const ok = await confirmSave();
     if (!ok) { console.log('  cancelled, nothing written.\n'); return 0; }
   }
 
