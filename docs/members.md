@@ -52,6 +52,8 @@ Run `atris element loops` to see active workers. If a worker and task name diffe
 
 You can move or remove approved work while it waits. If the assignment, business or workspace changes, refresh the queue before acting. Removing a waiting job cannot release a task someone has already claimed. Each new approval belongs to one attempt. A previous attempt cannot start work or cancel the new approval after a restart.
 
+If you hand off a task while a model is writing, Element checks the assignment and approval again before posting the answer. An old answer cannot replace a newer result or take the task back from its current owner.
+
 ```bash
 atris member result executor
 atris member tidy --dry-run

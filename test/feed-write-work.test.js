@@ -140,3 +140,53 @@ test('failed work: a summary that is only a model name is not shown as the membe
   assert.doesNotMatch(back.last_failure.reason, /Atris 2 Fast/);
   assert.match(back.last_failure.reason, /ended without a result: the check did not pass\./);
 });
+
+for (const change of ['claimed', 'same member claimed', 'revoked', 'reassigned', 'reapproved', 'review', 'relinked']) {
+  test('a late written answer leaves the current task alone after it is ' + change, async t => {
+    const ctx = project(t);
+    onCloud(t, ctx);
+    const { card, entry } = approved(ctx, 'Write a short order reminder');
+    const id = card.source.id;
+    const team = require('../lib/feed-team');
+    const read = () => tasks.getTask(ctx.db, id);
+    let expected;
+    await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, spawnSync: noRun, turn: async () => {
+      if (change === 'claimed' || change === 'same member claimed') {
+        tasks.claimTask(ctx.db, { id, claimedBy: change === 'claimed' ? 'writer' : 'scout' });
+      } else if (change === 'review') {
+        tasks.readyTask(ctx.db, { id, actor: 'writer', proof: 'Current answer', result: 'Current reminder' });
+      } else if (change === 'reapproved') {
+        team.repair(ctx.root, { env: ctx.env, deps: { ...ctx.deps, isAlive: () => false, memberStillWorking: () => false } });
+        feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+      } else if (change === 'relinked') {
+        fs.writeFileSync(path.join(ctx.root, '.atris', 'business.json'), JSON.stringify({ business_id: 'coffee' }));
+      } else {
+        tasks.updateTaskMetadata(ctx.db, id, meta => {
+          if (change === 'revoked') delete meta.feed.decisions[card.id];
+          else meta.assigned_to = 'writer';
+          return meta;
+        });
+      }
+      expected = read();
+      return { ok: true, text: 'SUMMARY: Old reminder.\nYour order is ready.' };
+    } });
+    assert.ok(expected);
+    assert.deepEqual(read(), expected);
+    assert.equal(team.readEvents(ctx.root).some(e => e.type === 'result'), false);
+    assert.equal(feed.readRuns(ctx.root).find(e => e.id === entry.id).status, 'ended');
+  });
+}
+
+test('the previous assignee cannot post progress or a result over a new claim', t => {
+  const ctx = project(t);
+  const { card } = approved(ctx, 'Draft the new order reminder');
+  tasks.claimTask(ctx.db, { id: card.source.id, claimedBy: 'writer' });
+  const before = tasks.getTask(ctx.db, card.source.id);
+  const team = require('../lib/feed-team');
+  for (const type of ['progress', 'result']) {
+    assert.throws(() => team.emit(ctx.root, {
+      type, as: 'scout', card: card.id, text: 'Old reminder', proof: 'Old reminder text', env: ctx.env,
+    }), e => e.status === 403);
+  }
+  assert.deepEqual(tasks.getTask(ctx.db, card.source.id), before);
+});
