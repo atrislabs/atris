@@ -3225,14 +3225,40 @@ function findActiveMissionRunContinuation(root, nextMission) {
   return candidates[0] || null;
 }
 
+// Starting the suggested mission fulfills a choice. Its own generated XP
+// record stays claimed for human approval. Never treat reused work as XP.
+function pendingChoiceCredit(mission, title, gate) {
+  const xp = mission.xp_task;
+  if (gate.source !== 'linked_task' || !gate.accept_command || !xp?.inserted || xp.reused
+    || gate.task_id !== xp.task_id || require('../lib/mission-task-gate').linkedTaskRefs(mission).length !== 1
+    || mission.next_action_preview?.candidate?.title !== title || effectiveMissionVerifier(mission)) return null;
+  try {
+    const store = require('../lib/task-db');
+    const task = store.getTask(store.open(), xp.task_id);
+    if (task?.status === 'claimed' && task.tag === 'agent-xp' && task.source_key === `mission-xp:${mission.id}`
+      && task.metadata?.mission_id === mission.id && task.metadata.delegate_via === 'mission_goal_loop'
+      && task.metadata.mission_objective === mission.objective && !task.metadata.verify
+      && (!task.metadata.approval_status || task.metadata.approval_status === 'none')) return task.id;
+  } catch {}
+  return null;
+}
+
 function completeActiveContinuationForStartedMission(nextMission, root = process.cwd()) {
   if (!nextMission) return null;
   const continuation = findActiveMissionRunContinuation(root, nextMission);
   if (!continuation) return null;
-  if (continuation.objective === nextMission.objective) return null;
+  const title = String(nextMission.objective || '').trim();
+  if (!isConcreteContinuationTarget(title) || require('../lib/next-moves').isGenericInboxPlaceholder(title)
+    || title === continuation.objective || title === continuation.parent_objective) return null;
 
+  // The new mission proves the choice was made. It cannot replace a required
+  // check on the handoff or approve an outstanding task for its owner.
+  const checked = missionCompletionGate(continuation, continuation.receipt_path || 'started next mission', root);
+  const credit = checked.ok ? null : pendingChoiceCredit(continuation, title, checked);
+  if (!credit && (!checked.ok || (effectiveMissionVerifier(continuation) && checked.source !== 'receipt'))) return null;
   const proof = `Started next mission ${nextMission.id}: ${nextMission.objective}`;
-  const completionGate = { ok: true, source: 'mission_run_continuation', forced: false };
+  const evidence = credit ? { ok: true, pending_credit_task_id: credit } : checked;
+  const completionGate = { ...evidence, source: 'mission_run_continuation', forced: false };
   const baseNext = {
     ...continuation,
     status: 'complete',

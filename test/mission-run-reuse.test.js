@@ -192,3 +192,91 @@ test('a suggested follow-up command stays in its campaign', t => {
   const attached = cli('mission', 'attach-task', 'mission-order-follow-up', '--json');
   assert.match(attached.mission.next_action, /--campaign '?cmp-bakery'?/);
 });
+
+for (const reason of ['pending task', 'failed check', 'pass without a receipt', 'placeholder', 'repeat of parent']) {
+  test('starting work keeps the handoff open for a ' + reason, t => {
+    const { root, db } = require('./helpers/feed-project').project(t);
+    const handoff = {
+      id: 'follow-orders', objective: 'Choose the next order check', owner: 'mission-lead', status: 'planning',
+      started_from: 'mission_run_continuation', continuation_policy: 'choose_next_mission',
+      parent_objective: 'Count orders', created_at: new Date().toISOString(),
+    };
+    if (reason === 'pending task') {
+      const task = require('../lib/task-db').addTask(db, {
+        workspaceRoot: root, title: 'Review next order check', status: 'claimed', claimedBy: handoff.owner,
+      });
+      handoff.task_ids = [task.id];
+    }
+    if (reason === 'pass without a receipt') {
+      handoff.verifier = 'test -s orders.csv';
+      handoff.verifier_result = { command: handoff.verifier, passed: true, status: 0 };
+    }
+    if (reason === 'failed check') {
+      handoff.verifier = 'test -s orders.csv';
+      handoff.verifier_result = { command: handoff.verifier, passed: false, status: 1 };
+    }
+    const file = path.join(root, '.atris/state/missions.jsonl');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(handoff) + '\n');
+    const title = reason === 'placeholder' ? '<next useful mission>'
+      : reason === 'repeat of parent' ? handoff.parent_objective : intent;
+    const start = runMissionCli(['mission', 'run', title, '--owner', handoff.owner, '--no-preflight', '--json'], { cwd: root });
+    assert.equal(start.status, 0, start.stderr || start.stdout);
+    const result = JSON.parse(start.stdout);
+    assert.ok(result.mission.id);
+    assert.ok(!result.completed_continuation_goal);
+    const saved = fs.readFileSync(file, 'utf8').trim().split('\n').map(JSON.parse).filter(m => m.id === handoff.id).at(-1);
+    assert.equal(saved.status, 'planning');
+    assert.equal(saved.continued_by_mission_id, undefined);
+  });
+}
+
+test('a concrete next mission closes a checked handoff with its receipt', t => {
+  const cli = fixture(t);
+  const dir = path.join(cli.cwd, '.atris/state');
+  fs.mkdirSync(dir, { recursive: true });
+  const choice = {
+    id: 'follow-orders', objective: 'Choose the next order check', owner: 'mission-lead',
+    status: 'planning', runner: 'manual', started_from: 'mission_run_continuation',
+    continuation_policy: 'choose_next_mission', parent_objective: 'Count orders',
+    verifier: 'test -d atris', created_at: new Date().toISOString(),
+  };
+  fs.writeFileSync(path.join(dir, 'missions.jsonl'), JSON.stringify(choice) + '\n');
+  const tick = cli('mission', 'tick', choice.id, '--verify', '--json');
+  const next = cli('mission', 'run', intent, '--owner', choice.owner, '--no-preflight', '--json');
+  const completed = next.completed_continuation_goal?.mission;
+  assert.equal(completed?.id, choice.id);
+  assert.equal(completed.status, 'complete');
+  assert.equal(completed.completion_gate.receipt_path, tick.receipt_path);
+  assert.equal(completed.continued_by_mission_id, next.mission.id);
+});
+
+test('starting the suggestion closes only the choice and leaves its generated credit unapproved', t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const store = require('../lib/task-db');
+  const choice = {
+    id: 'follow-credit', objective: 'Decide and start the next useful mission after: Count orders',
+    owner: 'mission-lead', status: 'planning', runner: 'codex_goal', started_from: 'mission_run_continuation',
+    continuation_policy: 'choose_next_mission', parent_objective: 'Count orders', created_at: new Date().toISOString(),
+  };
+  const file = path.join(root, '.atris/state/missions.jsonl');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(choice) + '\n');
+  fs.mkdirSync(path.join(root, 'atris/reports'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris/reports/next.md'), 'Suggested target: Review weekly pickup orders.\n');
+  const cli = (...args) => {
+    const r = runMissionCli(['mission', ...args, '--json'], { cwd: root });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    return JSON.parse(r.stdout);
+  };
+  const attached = cli('attach-task', choice.id).mission;
+  const id = attached.xp_task.task_id;
+  const title = attached.next_action_preview.candidate.title;
+  assert.ok(title);
+  const start = next => cli('run', next, '--owner', choice.owner, '--no-preflight').completed_continuation_goal;
+  assert.ok(!start('Check invoices'));
+  assert.equal(start(title)?.mission.completion_gate.pending_credit_task_id, id);
+  const credit = store.getTask(db, id);
+  assert.equal(credit.status, 'claimed');
+  assert.notEqual(credit.metadata.approval_status, 'accepted');
+});

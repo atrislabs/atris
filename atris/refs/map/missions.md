@@ -1,5 +1,7 @@
 # Missions
 
+`completeActiveContinuationForStartedMission` in `commands/mission.js` records a new mission as proof of a choice only for a concrete follow-up. A placeholder, the same objective or a repeat of the parent keeps the handoff open. Linked work still needs acceptance. Starting the exact suggestion can finish the choice while its own generated XP task remains claimed for human review. Reused tasks do not qualify. A configured verifier requires a current receipt, which stays on the completed handoff. Run `node --test test/mission-run-reuse.test.js`.
+
 For `mission run` and `mission tick` with `--complete-on-pass`, `automaticMissionGate` in `commands/mission.js` checks linked tasks and validates the pending step with the same receipt check used by manual completion. A successful command with unverifiable evidence stays ready for another check. Run `node --test test/mission-complete-guard.test.js test/mission-task-gate.test.js`.
 
 When a Git project already has edits, `lib/mission-code-provenance.js` records the base tree, index and local file metadata in a single stamp. A later edit, deletion or staging change calls for another check. The stamp cannot stand in for a clean Git tree during automatic landing. It covers Git-visible edits at the repository root, excluding untracked bookkeeping. Hidden index entries, unreadable state and nested project roots require a fresh check from a supported checkout. Run `node --test test/mission-complete-guard.test.js test/mission-code-provenance.test.js`.
