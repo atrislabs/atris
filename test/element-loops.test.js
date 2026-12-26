@@ -321,3 +321,27 @@ test('saved review matches retain their warning and a missing task list gives no
   assert.match(cli(), /Using a saved task list/);
   assert.match(cli(), /2 active tasks share a title in review/);
 });
+
+test('loop cards keep task links without exposing keys in repeated titles, results or blockers', t => {
+  const { root, env, add, cli, write } = fixture(t);
+  const sensitive = 'password=example_secret_123456789';
+  add('Old work', 'scout', { result: sensitive }, 'done');
+  const id = add('Review ' + sensitive, 'scout', { blocked_reason: sensitive }, 'review');
+  add('Review ' + sensitive, 'writer', {}, 'claimed');
+  write('feed/runs.json', { entries: [
+    { id: 'waiting', member: 'closer', title: sensitive, status: 'queued', reason: sensitive },
+  ] });
+  write('missions.jsonl', [
+    { id: 'm', status: 'active', objective: 'Restock', current_task_id: id },
+    { id: 'n', status: 'blocked', objective: sensitive, verifier_result: { passed: false, reason: sensitive } },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const view = JSON.parse(cli('--json'));
+  for (const text of [JSON.stringify(view), cli(), JSON.stringify(stateSnapshot(root, { env }))]) {
+    assert.doesNotMatch(text, /example_secret/);
+  }
+  assert.equal(view.missions[0].current_task_id, id);
+  assert.ok(view.reviews.repeated_titles[0].task_ids.includes(id));
+  assert.equal(view.missions[0].title, 'Restock');
+  assert.ok(view.members.every(member => member.title));
+  assert.ok(view.missions.every(mission => mission.blocker));
+});
