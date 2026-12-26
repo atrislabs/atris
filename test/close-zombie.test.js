@@ -146,3 +146,36 @@ test('sweep survives missing and corrupt task projections without closing the re
     });
   }
 });
+
+test('preview closes before parking and escalating without changing the ledger', t => {
+  const cwd = makeTempDir();
+  t.after(() => cleanupTempDir(cwd));
+  const now = new Date('2026-08-28T20:00:00Z');
+  writeJson(path.join(cwd, '.atris', 'state', 'tasks.projection.json'), {
+    tasks: [{ id: 'task0', display_id: 'CLI-0', status: 'done', metadata: { approval_status: 'accepted' } }],
+  });
+  writeLedger(cwd, Array.from({ length: 12 }, (_, i) => reviewReminder({
+    id: 'flag' + i, taskId: 'task' + i, ref: 'CLI-' + i,
+  })));
+  const before = fs.readFileSync(close.ledgerPath(cwd), 'utf8');
+  for (const options of [{ dryRun: true }, { readOnly: true }, { write: false }]) {
+    const state = close.sweepState(cwd, now, options);
+    assert.equal(state.dry_run, true);
+    assert.equal(state.would_close.length, 1);
+    assert.equal(state.would_park.length, 1);
+    assert.equal(state.would_escalate.length, 10);
+    assert.equal(fs.readFileSync(close.ledgerPath(cwd), 'utf8'), before);
+  }
+  const run = args => capture(() => close.run(args, { cwd, now }));
+  const plan = JSON.parse(run(['sweep', '--json', '--dry-run']).stdout);
+  assert.equal(run(['scan', '--dry-run']).code, 2);
+  assert.equal(run(['sweep', '--dry-run=false']).code, 2);
+  assert.equal(fs.readFileSync(close.ledgerPath(cwd), 'utf8'), before);
+  const actual = JSON.parse(run(['sweep', '--json']).stdout);
+  assert.deepEqual(actual.auto_closed, plan.would_close);
+  assert.deepEqual(actual.auto_parked, plan.would_park);
+  assert.deepEqual(actual.escalated_today, plan.would_escalate);
+  assert.equal(actual.open, plan.open);
+  assert.equal(actual.overdue, plan.overdue);
+  assert.deepEqual(close.sweepState(cwd, now, { dryRun: true }).would_escalate, []);
+});

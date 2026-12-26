@@ -366,7 +366,7 @@ function printHelp() {
   console.log('check [id] [--json]  (run live probes; failing probe = old theory still live)');
   console.log('dissolve <id> --why "..."');
   console.log('snooze <id> --days n');
-  console.log('sweep [--json]');
+  console.log('sweep [--json] [--dry-run]');
   console.log('scan [--json]');
 }
 
@@ -380,7 +380,7 @@ function appendParkedEvent(flag, cwd, now, why, options = {}) {
     why: normalizeSpaces(why || 'parked by request'),
   };
   if (options.automatic) event.automatic = true;
-  appendEvent(event, cwd);
+  if (!options.preview) appendEvent(event, cwd);
   return {
     id: flag.id,
     what: flag.what,
@@ -575,11 +575,9 @@ function compareOldestFlags(a, b) {
   return a.id.localeCompare(b.id);
 }
 
-function migrateOpenSlots(cwd = process.cwd(), now = new Date(), options = {}) {
-  const flags = openFlags(cwd, { now });
+function migrateOpenSlots(cwd, now, flags, preview) {
   const excess = flags.length - MAX_OPEN_FLAGS;
-  const shouldWrite = options.dryRun !== true && options.write !== false && options.readOnly !== true;
-  if (excess <= 0 || !shouldWrite) return [];
+  if (excess <= 0) return [];
 
   const byWhat = new Map();
   for (const flag of flags) {
@@ -603,8 +601,19 @@ function migrateOpenSlots(cwd = process.cwd(), now = new Date(), options = {}) {
   }
 
   return preferred.concat(fallback).slice(0, excess).map(({ flag, why }) => (
-    appendParkedEvent(flag, cwd, now, why, { automatic: true })
+    appendParkedEvent(flag, cwd, now, why, { automatic: true, preview })
   ));
+}
+
+// Plan the same sequence in memory for previews. A resolved reminder frees
+// its slot before overflow is parked and neither should be escalated.
+function reconcileFlags(cwd = process.cwd(), now, preview) {
+  const autoClosed = autoCloseResolvedTaskReviewFlags(cwd, now, preview);
+  const closed = new Set(autoClosed.map(item => item.flag.id));
+  const active = openFlags(cwd, { now }).filter(flag => !closed.has(flag.id));
+  const autoParked = migrateOpenSlots(cwd, now, active, preview);
+  const parked = new Set(autoParked.map(item => item.id));
+  return { autoClosed, autoParked, flags: active.filter(flag => !parked.has(flag.id)) };
 }
 
 function commandList(args, context = {}) {
@@ -613,9 +622,8 @@ function commandList(args, context = {}) {
   if (lane && !VALID_LANES.has(lane)) throw new Error('lane must be business, life, or code');
 
   const now = context.now ? new Date(context.now) : new Date();
-  const autoClosed = autoCloseResolvedTaskReviewFlags(context.cwd, now);
-  const autoParked = migrateOpenSlots(context.cwd, now);
-  let flags = openFlags(context.cwd, { now: context.now });
+  const { autoClosed, autoParked, flags: active } = reconcileFlags(context.cwd, now, false);
+  let flags = active;
   if (lane) flags = flags.filter((flag) => flag.lane === lane);
   flags.sort(compareOpenFlags);
 
@@ -758,16 +766,14 @@ function commandSnooze(args, context = {}) {
 // one escalated event per overdue flag per day, return the resulting state.
 function sweepState(cwd = process.cwd(), now = new Date(), options = {}) {
   const today = localDay(now);
-  const autoClosed = autoCloseResolvedTaskReviewFlags(cwd, now);
-  const autoParked = migrateOpenSlots(cwd, now, options);
-  let flags = openFlags(cwd, { now });
+  const preview = options.dryRun === true || options.write === false || options.readOnly === true;
+  const { autoClosed, autoParked, flags } = reconcileFlags(cwd, now, preview);
   const overdue = flags.filter((flag) => flag.overdue).sort(compareSweepFlags);
   const escalatedToday = [];
-  const shouldWrite = options.dryRun !== true && options.write !== false && options.readOnly !== true;
 
   for (const flag of overdue) {
     if (flag.escalated_days.includes(today)) continue;
-    if (shouldWrite) {
+    if (!preview) {
       appendEvent({
         kind: 'escalated',
         at: now.toISOString(),
@@ -778,7 +784,8 @@ function sweepState(cwd = process.cwd(), now = new Date(), options = {}) {
     escalatedToday.push(flag.id);
   }
 
-  flags = openFlags(cwd, { now });
+  if (preview) return { dry_run: true, open: flags.length, overdue, would_escalate: escalatedToday,
+    would_close: autoClosed.map(publicTaskReviewClosed), would_park: autoParked };
   const result = { open: flags.length, overdue, escalated_today: escalatedToday };
   if (autoClosed.length > 0) result.auto_closed = autoClosed;
   if (autoParked.length > 0) result.auto_parked = autoParked;
@@ -787,6 +794,17 @@ function sweepState(cwd = process.cwd(), now = new Date(), options = {}) {
 
 function commandSweep(args, context = {}) {
   const { options } = parseArgs(args);
+  if (args.includes('--dry-run')) {
+    const plan = sweepState(context.cwd, context.now ? new Date(context.now) : new Date(), { dryRun: true });
+    if (options.json) printJson({ ...plan, overdue: plan.overdue.length });
+    else {
+      console.log('preview only. nothing written.');
+      plan.would_close.forEach(item => console.log('would close review reminder for ' + item.task_ref));
+      plan.would_park.forEach(item => console.log('would park ' + item.what));
+      plan.would_escalate.forEach(id => console.log('would escalate ' + id));
+    }
+    return 0;
+  }
   const now = context.now ? new Date(context.now) : new Date();
   const {
     open,
@@ -1191,7 +1209,7 @@ function upsertSourceFlag(candidate, cwd = process.cwd(), options = {}) {
   return { filed: true, refreshed: Boolean(existing), event };
 }
 
-function appendClosedFromSource(flag, cwd, now, note, proof = RESOLVED_IN_SOURCE_PROOF) {
+function appendClosedFromSource(flag, cwd, now, note, proof = RESOLVED_IN_SOURCE_PROOF, preview = false) {
   const event = {
     kind: 'closed',
     at: now.toISOString(),
@@ -1199,7 +1217,7 @@ function appendClosedFromSource(flag, cwd, now, note, proof = RESOLVED_IN_SOURCE
     proof,
   };
   if (note) event.note = note;
-  appendEvent(event, cwd);
+  if (!preview) appendEvent(event, cwd);
   return event;
 }
 
@@ -1208,7 +1226,7 @@ function taskReviewFlag(flag) {
     && canonicalWhat(flag.what).includes('has waited in review too long');
 }
 
-function autoCloseResolvedTaskReviewFlags(cwd = process.cwd(), now = new Date()) {
+function autoCloseResolvedTaskReviewFlags(cwd, now, preview) {
   const tasksById = latestById(readTaskProjection(cwd));
   if (tasksById.size === 0) return [];
 
@@ -1222,7 +1240,7 @@ function autoCloseResolvedTaskReviewFlags(cwd = process.cwd(), now = new Date())
     if (!task || !taskResolved(task)) continue;
     const ref = taskRef(task) || watchedTaskId;
     const proof = `task ${ref.toLowerCase()} is closed in task projection`;
-    const event = appendClosedFromSource(flag, cwd, now, null, proof);
+    const event = appendClosedFromSource(flag, cwd, now, null, proof, preview);
     closed.push({ flag, event, task_ref: ref });
   }
   return closed;
@@ -1526,6 +1544,9 @@ function run(args = [], context = {}) {
     if (rest.includes('--help') || rest.includes('-h')) {
       printHelp();
       return 0;
+    }
+    if (rest.some(arg => arg.startsWith('--dry-run=') || (arg === '--dry-run' && subcommand !== 'sweep'))) {
+      throw Error('use atris close sweep --dry-run to preview changes');
     }
     if (subcommand === 'add') return commandAdd(rest, context);
     if (subcommand === 'list') return commandList(rest, context);
