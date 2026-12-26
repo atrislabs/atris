@@ -103,7 +103,7 @@ Try `atris wish drill "grow bookings"` to clarify a goal before starting work. I
 | `atris task list` | Lists open work |
 | `atris element shipped` | Review local commits, completed tasks and pending decisions. The JSON field `landed` records activity without verifying autonomous delivery. |
 | `atris element loops` | See running missions, members, blockers and checks. Mission changes require a pass under the active verifier. Approved work shows its title while queued. Linked missions show the task status and any blocker. Requested changes stay visible on the task and mission until resubmission, even when nobody has claimed the correction. Notes that look like credentials are hidden. For older logs, Element only restores a link when a single task ID matches the project. Add `--json` for task and run IDs, including `landed_task_id` for a member’s last recorded change. If the roadmap is missing, empty or unclear, `remaining` is `null` and `roadmap_source` explains why. A zero counts checkbox states only. Independent acceptance still needs proof. |
-| `atris element schedule tick --dry-run` | Shows which scheduled posts are due and when each will run next. Add `--ttl 24h` to `schedule add` to stop after a day. |
+| `atris element schedule tick --dry-run` | Shows which scheduled posts are due and when each will run next. Add `--ttl 24h` to `schedule add` to stop after a day. Overlapping ticks take turns and retries skip reminders already saved. |
 | `atris task new "<title>" --verify "npm test"` | Adds a job with the check that proves it |
 | `atris task accept <id>` | Your yes on finished work |
 | `atris task revise <id> --note "<what to change>"` | Sends it back |

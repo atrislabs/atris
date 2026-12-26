@@ -79,3 +79,89 @@ test('real CLI preview is write-free, missed posts collapse and the lifetime cut
   assert.equal(tick(5).count, 0);
   assert.equal(tick(500).count, 0);
 });
+
+test('a later post failure does not replay a completed reminder on retry', t => {
+  const { root } = project(t);
+  const add = (id, nowMs) => schedules.addSchedule(root, { id, every: '1h', to: 'scout', message: id, nowMs });
+  const tick = hours => schedules.tickSchedules(root, { nowMs: start + hours * hour });
+  const ops = require('../lib/element-ops');
+  let blocked = false;
+  t.mock.method(ops, 'postIdempotent', () => {
+    if (blocked) throw Error('unavailable');
+    return { card_id: 'local' };
+  });
+  const reply = t.mock.method(require('../lib/feed-room'), 'reply', () => {});
+  add('first', start);
+  tick(1);
+  add('second', start + hour);
+  blocked = true;
+  assert.throws(() => tick(2), /unavailable/);
+  blocked = false;
+  const retry = tick(2);
+  assert.equal(reply.mock.callCount(), 1);
+  assert.deepEqual(retry.fired.map(row => row.id), ['second']);
+});
+
+test('overlapping schedule ticks append a single reply to an existing thread', async t => {
+  const { root } = project(t);
+  schedules.addSchedule(root, { id: 'report', every: '1h', to: 'scout', message: 'Review', nowMs: start });
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => ({ card_id: 'thread' }));
+  schedules.tickSchedules(root, { nowMs: start + hour });
+  const worker = `
+    const schedules = require(process.argv[1]);
+    require(process.argv[2]).reply = () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400);
+    };
+    console.log(schedules.tickSchedules(process.argv[3], { nowMs: Number(process.argv[4]) }).count);
+  `;
+  const run = require('node:util').promisify(require('node:child_process').execFile);
+  const tick = () => run(process.execPath, ['-e', worker, require.resolve('../lib/element-schedules'),
+    require.resolve('../lib/feed-room'), root, String(start + 2 * hour)], { timeout: 15000 });
+  const results = await Promise.all([tick(), tick()]);
+  assert.deepEqual(results.map(r => Number(r.stdout)).sort(), [0, 1]);
+});
+
+test('retrying a saved reply after a lost schedule write keeps the original thread', t => {
+  const { root, env, deps } = project(t);
+  schedules.addSchedule(root, { id: 'report', every: '1h', to: 'scout', message: 'Review', nowMs: start });
+  const tick = hours => schedules.tickSchedules(root, { env, deps, nowMs: start + hours * hour }).fired[0];
+  const first = tick(1);
+  const file = path.join(root, '.atris/state/feed/schedules.json');
+  const before = fs.readFileSync(file);
+  assert.equal(tick(2).card_id, first.card_id);
+  fs.writeFileSync(file, before);
+  const retry = tick(2.2);
+  assert.equal(retry.card_id, first.card_id);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.run_count, 2);
+  assert.equal(tick(2), undefined);
+});
+
+test('a refused reply cannot become a new post, but a deleted thread can be replaced', t => {
+  const { root } = project(t);
+  schedules.addSchedule(root, { every: '1h', to: 'scout', message: 'Review', nowMs: start });
+  const tick = hours => schedules.tickSchedules(root, { nowMs: start + hours * hour });
+  let posts = 0;
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => ({ card_id: 'thread' + ++posts }));
+  tick(1);
+  let status = 403;
+  t.mock.method(require('../lib/feed-room'), 'reply', () => {
+    throw new (require('../lib/feed-core').FeedError)(status, 'cannot reply');
+  });
+  assert.throws(() => tick(2), /cannot reply/);
+  assert.equal(posts, 1);
+  status = 404;
+  assert.equal(tick(2).fired[0].card_id, 'thread2');
+});
+
+test('a late 11:15 reminder at 12:10 leaves the 12:15 slot available', t => {
+  const { root, env, deps } = project(t);
+  schedules.addSchedule(root, { every: '1h', to: 'scout', message: 'Review', nowMs: start });
+  const tick = (minutes, dryRun = false) => schedules.tickSchedules(root,
+    { env, deps, nowMs: start + minutes * 60000, dryRun });
+  assert.equal(tick(115).count, 1);
+  assert.equal(schedules.listSchedules(root, start + 2 * hour).schedules[0].status, 'due');
+  assert.equal(tick(120, true).count, 1);
+  assert.equal(tick(120).fired[0].run_count, 2);
+  assert.equal(tick(120).count, 0);
+});
