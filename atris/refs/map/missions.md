@@ -10,6 +10,8 @@ Use `readReceiptText` in `lib/receipt-evidence.js` for receipt reads. The resolv
 
 `commands/drive.js` requests the full step output and compares it with the saved mission receipt before recording a repair. A successful process exit alone can still leave a mission blocked. See `test/drive-command.test.js`.
 
+`markMissionReviewReady` records the reviewed task, path and SHA-256 of the dispatch receipt. Use `isolatedReviewGate` for doctor, Element and completion. A missing or changed receipt raises `isolated_review_required` so drive cannot substitute a check from another checkout. Test in `test/one-lap-mission-ready.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

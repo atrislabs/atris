@@ -56,7 +56,10 @@ const {
   renderEmailLine,
   renderMorningCardRow,
 } = require('../lib/receipt-block');
-const { readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence } = require('../lib/receipt-evidence');
+const {
+  readReceiptText, findCachedMissionStepReceipt, failedCheck, failedEvidence,
+  checkIsolatedReview, hasIsolatedReview, isolatedReviewGate,
+} = require('../lib/receipt-evidence');
 const { captureCodeBaseline, collectCodeProvenance } = require('../lib/mission-code-provenance');
 const {
   pruneRuns,
@@ -466,53 +469,8 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
   if (frozenVerifier && frozenVerifier !== verifier) {
     throw new Error('review-ready verifier does not match the frozen mission verifier');
   }
-  const receiptPath = path.isAbsolute(receiptInput) ? path.resolve(receiptInput) : path.resolve(root, receiptInput);
-  const runsRoot = path.resolve(root, 'atris', 'runs');
-  if (receiptPath !== runsRoot && !receiptPath.startsWith(`${runsRoot}${path.sep}`)) {
-    throw new Error('review-ready receipt must be under atris/runs');
-  }
-  let receipt;
-  try { receipt = JSON.parse(readReceiptText(root, receiptPath)); } catch {
-    throw new Error('review-ready receipt is missing or invalid');
-  }
   const taskId = String(options.taskId || '').trim();
-  if (receipt?.schema !== 'atris.dispatch_receipt.v1'
-      || receipt?.review_only !== true
-      || receipt?.context?.source !== 'one_lap'
-      || receipt?.context?.mission_id !== mission.id
-      || receipt?.result?.kind !== 'dispatch_review_ready'
-      || !taskId
-      || !Array.isArray(receipt.tasks)
-      || !receipt.tasks.includes(taskId)) {
-    throw new Error('review-ready receipt does not belong to this one-lap mission and task');
-  }
-  const readyRow = Array.isArray(receipt.ready)
-    ? receipt.ready.find((row) => row && row.task === taskId)
-    : null;
-  const receiptVerifier = receipt && receipt.result && receipt.result.verifier_result;
-  if (receipt?.result?.passed !== true
-      || failedEvidence(receipt.result)
-      || receiptVerifier?.passed !== true
-      || receiptVerifier.command !== verifier
-      || !readyRow
-      || failedEvidence(readyRow)
-      || readyRow.review_recorded !== true
-      || readyRow.verifier_result?.passed !== true
-      || readyRow.verifier_result?.command !== verifier) {
-    throw new Error('review-ready receipt does not contain the passing mission verifier');
-  }
-  if (receipt.result.master_boundary_enforced !== true || receipt.result.master_unchanged !== true) {
-    throw new Error('review-ready receipt does not prove the master boundary');
-  }
-  const validation = receipt?.result?.validator_result;
-  if (validation?.passed !== true || failedCheck(validation)
-      || validation?.independent !== true
-      || validation?.worktree_unchanged !== true
-      || !validation?.engine
-      || validation.engine === validation.executor_engine
-      || validation.executor_engine !== readyRow.engine) {
-    throw new Error('review-ready one-lap receipt does not contain an independent validator pass');
-  }
+  const { receiptPath, receiptVerifier, digest } = checkIsolatedReview(mission, root, receiptInput, taskId, verifier);
   const relativeReceipt = path.relative(root, receiptPath);
   const next = {
     ...mission,
@@ -521,6 +479,9 @@ function markMissionReviewReady(missionId, options = {}, root = process.cwd()) {
     verifier_result: { ...receiptVerifier, scope: 'isolated_worktree' },
     receipt_path: relativeReceipt,
     review_ready_at: stampIso(),
+    review_task_id: taskId,
+    review_receipt_sha256: digest,
+    review_receipt_path: relativeReceipt,
     next_action: String(options.nextAction || '').trim() || `review proof at ${relativeReceipt}`,
   };
   return saveMission(next, root, 'mission_review_ready', {
@@ -5579,6 +5540,11 @@ function collectMissionDoctorFindings(root = process.cwd(), options = {}) {
     }
     if (status === 'ready') {
       const receiptRoot = mission.worktree_root || root;
+      if (hasIsolatedReview(mission)) {
+        const review = isolatedReviewGate(mission, receiptRoot);
+        if (!review.ok) add(mission, 'isolated_review_required', review.reason, 'high', { next: review.reason });
+        continue;
+      }
       const health = missionReceiptHealth(mission, receiptRoot);
       if (!health.ok) {
         add(
@@ -11252,6 +11218,14 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
       source: 'budget_contract',
       reason: `full-budget mission still has ${durationLabel(remainingSeconds)} left; keep picking the next useful move or use --force if blocked/unsafe`,
     };
+  }
+  if (hasIsolatedReview(mission)) {
+    const review = isolatedReviewGate(mission, root);
+    if (review.ok && /\.json$/i.test(String(proof).trim())
+      && path.resolve(root, proof) !== path.resolve(root, review.receipt_path)) {
+      return { ok: false, source: 'receipt', reason: 'use the original isolated review receipt' };
+    }
+    return review;
   }
   const supplied = readReceiptProof(proof, root);
   const namedReceipt = /^\S+\.json$/i.test(String(proof).trim()) ||

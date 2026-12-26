@@ -104,3 +104,49 @@ test('mission Review gate accepts only the matching fully proven one-lap receipt
   assert.equal(ready.verifier, 'node --test');
   assert.equal(ready.receipt_path, 'atris/runs/dispatch-valid.json');
 }));
+
+test('drive cannot replace missing isolated review with a passing local check', () => withTempRoot(root => {
+  const verifier = 'node check.cjs';
+  fs.writeFileSync('check.cjs', "require('fs').writeFileSync('local-check-ran', 'yes')");
+  const { mission } = startMission(['Isolated inventory change', '--owner', 'mission-lead', '--runner', 'manual',
+    '--verify', verifier, '--json'], { silent: true });
+  const receiptPath = path.join(root, 'atris', 'runs', 'dispatch-count.json');
+  const receipt = validReceipt(mission.id);
+  receipt.result.verifier_result.command = verifier;
+  const save = value => fs.writeFileSync(receiptPath, JSON.stringify(value));
+  save(receipt);
+  markMissionReviewReady(mission.id, { verifier, receiptPath, taskId: 'CLI-TEST' }, root);
+  const run = (...args) => require('node:child_process').spawnSync(process.execPath,
+    [path.resolve(__dirname, '../bin/atris.js'), ...args, '--json'], {
+      cwd: root, encoding: 'utf8', timeout: 15000, env: {
+        HOME: root, USER: 'owner', PATH: process.env.PATH, ATRIS_TASKS_DB: path.join(root, 'tasks.db'), ATRIS_SKIP_UPDATE_CHECK: '1',
+      },
+    });
+  const card = () => JSON.parse(run('element', 'loops').stdout).missions.find(row => row.id === mission.id);
+  const findings = () => JSON.parse(run('mission', 'doctor', '--local').stdout).findings;
+  assert.deepEqual(findings(), []);
+  fs.unlinkSync(receiptPath);
+  assert.match(card().blocker, /independent review/);
+  const drive = JSON.parse(run('drive').stdout);
+  assert.equal(drive.fixed, 0);
+  assert.equal(drive.disengagement_detail[0].reason, 'isolated_review_required');
+  assert.equal(fs.existsSync('local-check-ran'), false);
+  const complete = () => run('mission', 'complete', mission.id, '--proof', 'checked inventory');
+  assert.equal(complete().status, 2);
+  for (const invalid of [
+    { ...receipt, note: 'replacement with otherwise valid checks' },
+    { ...receipt, context: { ...receipt.context, mission_id: 'other' } },
+    validReceipt(mission.id, 'OTHER'),
+    { ...receipt, result: { ...receipt.result, master_unchanged: false } },
+    { ...receipt, result: { ...receipt.result, validator_result: { ...receipt.result.validator_result, independent: false } } },
+  ]) {
+    invalid.result.verifier_result.command = verifier;
+    save(invalid);
+    assert.equal(findings()[0].code, 'isolated_review_required');
+    assert.equal(complete().status, 2);
+  }
+  save(receipt);
+  assert.deepEqual(findings(), []);
+  assert.equal(card().blocker, null);
+  assert.equal(complete().status, 0);
+}));
