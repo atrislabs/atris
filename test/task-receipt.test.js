@@ -287,10 +287,11 @@ test('task ready --verify writes a receipt and the proof cites the receipt path'
     assert.equal(add.status, 0, add.stderr);
     const ref = JSON.parse(add.stdout).task.display_id;
 
-    const ready = runCli(['task', 'ready', ref, '--verify', 'true', '--no-falsify-check', '--json'], { cwd: dir, env });
+    fs.writeFileSync(path.join(dir, 'stock.js'), "module.exports = (stock, sold) => stock - sold;");
+    const ready = runCli(['task', 'ready', ref, '--verify', 'node --check stock.js', '--json'], { cwd: dir, env });
     assert.equal(ready.status, 0, ready.stderr);
     const task = JSON.parse(ready.stdout).task;
-    assert.match(task.review.proof, /\[verified\] `true` passed \(exit 0\)/);
+    assert.match(task.review.proof, /\[verified\] `node --check stock\.js` passed \(exit 0\)/);
     const receiptMatch = task.review.proof.match(/Receipt: (atris\/runs\/\S+\.json)/);
     assert.ok(receiptMatch, `proof should cite a receipt path: ${task.review.proof}`);
     const receiptRel = receiptMatch[1];
@@ -304,6 +305,25 @@ test('task ready --verify writes a receipt and the proof cites the receipt path'
   } finally {
     cleanupTempDir(dir);
   }
+});
+
+test('a manual override records the command result without authorizing automatic approval', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_AGENT_ID: 'codex' };
+  fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+  const add = runCli(['task', 'add', 'Review the stock check', '--json'], { cwd: dir, env });
+  assert.equal(add.status, 0, add.stderr);
+  const ref = JSON.parse(add.stdout).task.display_id;
+  const ready = runCli(['task', 'ready', ref, '--verify', 'true', '--no-falsify-check', '--json'], { cwd: dir, env });
+  assert.equal(ready.status, 0, ready.stderr);
+  const task = JSON.parse(ready.stdout).task;
+  assert.match(task.review.proof, /\[verified\] `true` passed \(exit 0\)/);
+  const evidence = extractReceiptEvidence(task.review.proof, dir, { task });
+  assert.equal(evidence.all_passing, false);
+  const recorded = JSON.parse(fs.readFileSync(path.join(dir, evidence.receipts[0].path), 'utf8'));
+  assert.equal(recorded.result.passed, true);
+  assert.equal(recorded.result.exit, 0);
 });
 
 test('task ready --verify failure blocks ready but still writes a failing receipt', () => {
@@ -330,5 +350,30 @@ test('task ready --verify failure blocks ready but still writes a failing receip
     assert.notEqual(task.status, 'review');
   } finally {
     cleanupTempDir(dir);
+  }
+});
+
+test('ready JSON exposes the saved receipt path even when test output fills the preview', t => {
+  const dir = makeTempDir();
+  t.after(() => cleanupTempDir(dir));
+  const env = { ATRIS_TASKS_DB: path.join(dir, 'tasks.db'), ATRIS_AGENT_ID: 'codex' };
+  fs.mkdirSync(path.join(dir, 'atris'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'stock.test.js'), "require('node:test')('stock', () => { console.log('count '.repeat(80)); require('node:assert/strict').equal(12 - 5, 7); });");
+  for (const flags of [[], ['--full']]) {
+    const add = runCli(['task', 'add', 'Review stock count ' + flags.length, '--json'], { cwd: dir, env });
+    assert.equal(add.status, 0, add.stderr);
+    const ref = JSON.parse(add.stdout).task.display_id;
+    // The usual CLI helper always adds --full.
+    const ready = spawnSync(process.execPath, [CLI, 'task', 'ready', ref, '--verify', 'node --test stock.test.js',
+      '--result', 'The bakery can count the stock left after sales.', '--json', ...flags], {
+      cwd: dir, env: { ...scrubAgentEnv(), ...env, ATRIS_SKIP_UPDATE_CHECK: '1', NODE_NO_WARNINGS: '1' }, encoding: 'utf8',
+    });
+    assert.equal(ready.status, 0, ready.stderr);
+    const out = JSON.parse(ready.stdout);
+    assert.match(out.receipt_path, /^atris\/runs\/[^/]+\.json$/);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, out.receipt_path), 'utf8'));
+    assert.equal(saved.task_id, out.task_id);
+    assert.ok(saved.result.output.length > 180);
+    assert.equal(extractReceiptEvidence(out.receipt_path, dir).all_passing, true);
   }
 });

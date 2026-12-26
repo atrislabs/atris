@@ -471,3 +471,20 @@ test('a cited hand-in must still match the saved check and submitted commit', t 
   assert.equal(check({ ...original, commit: null }), 'receipt_changed');
   assert.equal(check(original), null);
 });
+
+test('a passing task summary cannot hide a broken control or a check that always succeeds', () => {
+  const task = { schema: 'atris.task_receipt.v1', command: 'node --test stock.test.js',
+    result: { passed: true, exit: 0 } };
+  for (const patch of [
+    { control: { passed: false } },
+    { control: { passed: true, exit: 0 } },
+    { absent_work: { probed: true, can_fail: false, exit: 0 } },
+    { absent_work: { probed: true, can_fail: true, exit: 0 } },
+    { command: 'echo ok' },
+    { command: 'git diff --check' },
+  ]) assert.equal(receiptVerifierPassed({ ...task, ...patch }), false, JSON.stringify(patch));
+  assert.equal(receiptVerifierPassed(task), true);
+  assert.equal(receiptVerifierPassed({ ...task, absent_work: { probed: false, can_fail: null, exit: null } }), true);
+  assert.equal(receiptVerifierPassed({ ...task, control: { passed: true, exit: 1 },
+    absent_work: { probed: true, can_fail: true, exit: 1 } }), true);
+});

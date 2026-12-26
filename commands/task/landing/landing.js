@@ -540,10 +540,12 @@ function cmdReady(args) {
       || (agentCertified
         ? `atris task accept ${taskRef(taskCard || result.row || taskId)}`
         : `atris task reviews`);
+    const savedCheck = checked?.handInReceipt ? { receipt_path: checked.handInReceipt.path } : {};
     const fullReady = {
       ok: true,
       action: 'ready',
       task_id: taskId,
+      ...savedCheck,
       version: result.event.version,
       approval_status: 'pending',
       review_pass_count: result.event.payload.review_pass_count,
@@ -563,6 +565,7 @@ function cmdReady(args) {
         action: 'ready',
         ids: {
           task_id: taskId,
+          ...savedCheck,
           selected_ref: taskRef(taskCard || result.row || taskId),
           version: result.event.version,
           agent_certified: agentCertified,

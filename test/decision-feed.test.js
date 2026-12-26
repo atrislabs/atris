@@ -1234,3 +1234,19 @@ test('a one-lap review belongs to its named task, including after a display ID i
   assert.equal(status(ref, 'other-id'), 'unverified');
   assert.equal(status(id), 'verified');
 });
+
+test('a passing task summary cannot hide a rejected control in the Element receipt index', t => {
+  const ctx = project(t);
+  const id = add(ctx, { title: 'Check weekly stock', status: 'done' });
+  receipt(ctx, id, true, '2026-01-01T08-00-00-000Z', '2026-01-01T08:00:00Z');
+  const dir = path.join(ctx.root, 'atris', 'runs');
+  const file = path.join(dir, fs.readdirSync(dir).find(name => name.includes('-task-')));
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const status = () => cardsOf(ctx, id)[0].proof.status;
+  assert.equal(status(), 'verified');
+  for (const patch of [{ control: { passed: false } }, { absent_work: { probed: true, can_fail: false, exit: 0 } },
+    { result: { ...saved.result, signal: 'SIGTERM' } }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...saved, ...patch }));
+    assert.equal(status(), 'unverified', JSON.stringify(patch));
+  }
+});

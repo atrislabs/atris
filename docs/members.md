@@ -67,6 +67,10 @@ Automatic acceptance checks up to five distinct receipt files. Every cited recei
 
 After someone asks for changes or reopens a task, run the checks again. Each cited receipt must show a time later than the last revision or reopening. An undated result or a matching timestamp leaves the task waiting for review. The saved check must match the one submitted for review. If the work has a recorded commit, each task receipt must also name that commit. When automatic acceptance runs without strict verification and there is no runnable check, unprotected work with missing, changed or stale evidence goes back to the builder.
 
+A passing task check must be able to fail. If the builder tested a broken copy, the same test must have failed its assertion there. If the check passed with all the work missing, Element holds the result for review.
+
+When `atris task ready --verify <command> --json` saves a check, read `receipt_path` for the complete file name. This works with or without `--full`, even when long test output fills the review preview.
+
 Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
 
 For an imported one-lap build, the idea loop checks the retained commit against the landing target. It stops if the proof reference, commit or tree differs from the review.
