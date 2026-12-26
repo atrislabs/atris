@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { engineVerifierLineup, runEngineVerifier } = require('../commands/mission');
+const { engineVerifierLineup, runEngineVerifier, engineVerifierResultFromRun } = require('../commands/mission');
 const { setEngineHealth } = require('../lib/engine-registry');
 
 test('review uses the independent roster pins, times out the lead, and runs the backup on the same diff', async (t) => {
@@ -39,6 +39,7 @@ test('review uses the independent roster pins, times out the lead, and runs the 
   const review = await runEngineVerifier(mission, { cwd: root, doneLooksLike: '', diff: '+const greeting = "hello";' });
   assert.equal(review.passed, true, JSON.stringify(review));
   assert.equal(review.engine, 'muse');
+  assert.equal(review.requested_model, 'muse-wonder-1.0');
   const seen = fs.readFileSync(path.join(root, 'seen'), 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(seen.length, 2);
   for (const attempt of seen) assert.match(attempt.prompt, /const greeting/);
@@ -49,6 +50,19 @@ test('review uses the independent roster pins, times out the lead, and runs the 
   assert.equal(rejected.passed, false);
   assert.equal(rejected.engine, 'muse');
   assert.equal(fs.readFileSync(path.join(root, 'seen'), 'utf8').trim().split('\n').length, 3);
+  const changedWorker = await runEngineVerifier({ ...mission, runner: 'opencode', model: 'claude-opus-5-5' },
+    { cwd: root, workerModelRan: 'muse-wonder-1.0', refereeEngine: 'muse', doneLooksLike: '', diff: '+unexpected' });
+  assert.equal(changedWorker.passed, false);
+  assert.match(changedWorker.reason, /independent model family/);
   const proxyBuilder = engineVerifierLineup({ runner: 'opencode', model: 'opencode/claude-opus-5-5' }, root, 'haiku');
   assert.ok(proxyBuilder.length && proxyBuilder.every(r => !['haiku', 'fable', 'claude'].includes(r.engine)));
+});
+
+test('a reviewer reporting the worker model invalidates a passing verdict', () => {
+  const result = { ok: true, result: 'VERDICT: PASS', model_ran: 'claude-opus-5-5' };
+  const options = { worker: { runner: 'fable' }, reviewerModel: 'gemini-3-pro' };
+  const switched = engineVerifierResultFromRun(result, 'opencode', options);
+  assert.equal(switched.passed, false);
+  assert.match(switched.output, /VERDICT: FAIL; independent model family/);
+  assert.equal(engineVerifierResultFromRun({ ...result, model_ran: 'google/gemini-3-pro' }, 'opencode', options).passed, true);
 });

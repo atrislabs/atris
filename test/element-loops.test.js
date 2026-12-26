@@ -568,3 +568,30 @@ test('a completed cloud job with nonpassing proof needs review and cannot show a
   assert.ok(view.cloud_missions.every(row => !row.landed));
   assert.doesNotMatch(fs.readFileSync(path.join(state, 'element-cloud-loops.json'), 'utf8'), /private details/);
 });
+
+test('a failed independent review is visible even when the command passed', t => {
+  const { root, env, write, cli } = fixture(t);
+  const review = { mode: 'engine', passed: false, output: 'private output',
+    reason: 'independent model family could not be confirmed' };
+  const checks = [
+    { passed: false, status: 0, referee: review },
+    review,
+    { ...review, reason: 'private reason' },
+    { ...review, mode: 'engine-unavailable', reason: 'no reviewer' },
+    { ...review, timed_out: true, reason: 'private timeout' },
+    { ...review, reason: 'code changed during review' },
+  ];
+  write('missions.jsonl', checks.map((verifier_result, id) => JSON.stringify({
+    id: 'review-' + id, status: id ? 'blocked' : 'active', objective: 'Verify inventory', verifier_result,
+  })).join('\n'));
+  const rows = stateSnapshot(root, { env }).loops.missions;
+  assert.deepEqual(rows.map(m => m.blocker), [
+    'unconfirmed reviewer independence. Choose a different model family.',
+    'unconfirmed reviewer independence. Choose a different model family.',
+    'a failed review', 'an unavailable reviewer', 'a review timeout',
+    'changes made during review. Review the updated code.',
+  ]);
+  const text = cli();
+  assert.match(text, /Choose a different model family/);
+  assert.doesNotMatch(text, /private|exit 0/);
+});

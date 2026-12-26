@@ -9163,6 +9163,16 @@ function engineVerifierResultFromRun(engineResult, engine = 'codex', options = {
       output: /VERDICT:\s*FAIL/i.test(finalLine) ? output : `${output.trim()}\n${failLine}`.trim(),
     };
   }
+  if (finalLine === 'VERDICT: PASS' && options.worker) {
+    const { reviewFamily } = require('../lib/model-names');
+    const { runner, model } = options.worker;
+    const builder = reviewFamily(runner === 'manual' ? 'claude' : runner || 'claude', model, options.workerModelRan);
+    const reviewer = reviewFamily(engine, options.reviewerModel, engineResult.model_ran);
+    if (!builder || !reviewer || builder === reviewer) {
+      const reason = 'independent model family could not be confirmed';
+      return { passed: false, mode: 'engine', engine, reason, output: 'VERDICT: FAIL; ' + reason };
+    }
+  }
   return {
     passed: finalLine === 'VERDICT: PASS',
     mode: 'engine',
@@ -9268,6 +9278,9 @@ async function runEngineVerifier(mission, options = {}) {
     }
     const engineResult = await Promise.resolve(pendingReview).catch(error => ({ ok: false, error: error.message }));
     verdict = engineVerifierResultFromRun(engineResult, engine, {
+      worker: mission,
+      workerModelRan: options.workerModelRan,
+      reviewerModel: model,
       doneLooksLike,
       cwd,
       diff: options.diff,
@@ -9279,6 +9292,8 @@ async function runEngineVerifier(mission, options = {}) {
       try { setEngineHealth(engine, 'ready', reviewerHealthRoot(engine)); } catch {}
     }
     verdict.model = engineResult?.model_ran || model || '';
+    if (model) verdict.requested_model = model;
+    if (engineResult?.model_ran) verdict.model_ran = engineResult.model_ran;
     verdict.effort = effort;
     verdict.timeout_ms = timeoutMs;
     if (verdict.mode !== 'engine-unavailable' || engineResult?.aborted) return verdict;
@@ -10576,6 +10591,7 @@ async function verifyMissionRunTickPhase(context) {
         signal: controller.signal,
         tickIndex: currentTick.tickIdx,
         refereeEngine: context.refereeEngine,
+        workerModelRan: result.claude?.model_ran,
         checkPassed: verifierResult?.passed ? currentTick.frozen.verifier : '',
         testOutput: [verifierResult?.stdout, verifierResult?.stderr].filter(Boolean).join('\n'),
       });

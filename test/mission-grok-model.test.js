@@ -169,6 +169,7 @@ test('mission run hands grok its own model and never a claude one', () => {
     const binDir = path.join(dir, 'bin');
     const argsLog = path.join(dir, 'grok-args.log');
     writeBin(binDir, 'grok', `printf '%s\\n' "$@" | grep -v '^You are' > "${argsLog}"\necho grok tick`);
+    require('./helpers/fixture-shell')(binDir);
     const env = { PATH: `${binDir}${path.delimiter}/usr/bin${path.delimiter}/bin` };
 
     for (const [model, expected] of [['claude-opus-5-5', null], ['grok-4.7', 'grok-4.7']]) {

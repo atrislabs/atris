@@ -240,6 +240,38 @@ test('no review verdict: branch stays, gh is never called', () => {
   });
 });
 
+test('automatic merging checks the model family against every worker on the run', () => {
+  const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
+  const reviewed = (engine_id, model, engine, reviewerModel, observed) => passingTick({
+    engine_id, model, claude: { model_ran: observed },
+    referee_result: { passed: true, mode: 'engine', engine, model: reviewerModel },
+  });
+  withFakeGh(fx, () => {
+    for (const ticks of [
+      [reviewed('claude', '', 'fable', '')],
+      [passingTick({ referee_result: { passed: true, mode: 'engine', engine: 'opencode',
+        requested_model: 'claude-opus-5-5', model: 'gpt-6', model_ran: 'gpt-6' } })],
+      [reviewed('codex', '', 'opencode', 'openai/gpt-6.2-sol')],
+      [reviewed('cursor', 'claude-opus-5-5', 'haiku', '')],
+      [reviewed('claude', '', 'cursor', '')],
+      [reviewed('opencode', '', 'codex', '')],
+      [reviewed('cursor', 'gemini-3-pro', 'codex', '', 'openai/gpt-6')],
+      [reviewed('claude', '', 'codex', 'anthropic/claude-sonnet-5')],
+      [reviewed('opencode', '', 'codex', '', 'gemini-3-pro'),
+        { ...reviewed('claude', '', 'agy', 'gemini-3-flash'), tick_index: 2 }],
+    ]) {
+      fs.rmSync(path.join(fx.worktree, 'atris', 'runs'), { recursive: true, force: true });
+      writeRunReceipt(fx, { ticks });
+      const last = ticks.at(-1);
+      const out = autolandMemberRun({ mission: mission({ runner: last.engine_id, last_tick_index: last.tick_index }),
+        workerEngine: last.engine_id, cwd: fx.worktree, loadTask: () => null });
+      assert.equal(out.gate, 'review', JSON.stringify(ticks));
+      assert.match(out.line, /model family/);
+      assert.deepEqual(ghCalls(fx), []);
+    }
+  });
+});
+
 test('a referee from another engine opens the review gate when the run names its worker engine', () => {
   const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
   withFakeGh(fx, () => {
