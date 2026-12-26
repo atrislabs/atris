@@ -14,7 +14,7 @@ const {
   stampBriefOutcome,
 } = require('../lib/brief-ledger');
 const { renderHtml } = require('../lib/html-render');
-const { nextMoves, recordDecision, seedInboxFromMove } = require('../lib/next-moves');
+const { nextMoves, readTasksProjection, recordDecision, seedInboxFromMove } = require('../lib/next-moves');
 const { SHOWN, buildOwnerBrief, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
 const { buildWeekReportData, renderWeekReport } = require('./report');
 
@@ -357,7 +357,9 @@ function decisionItems(entries) {
 // A move names a job in flight and whoever holds it, so its words are cleaned like any
 // other title or name (see redacted in lib/owner-brief.js).
 function buildMoves(root) {
-  return nextMoves(root, 3).map((move) => ({
+  // Keep these suggestions on the same saved snapshot as the legacy lists.
+  // The owner section separately reports an unavailable live task store.
+  return nextMoves(root, 3, { tasks: readTasksProjection(root) }).map((move) => ({
     id: move.id,
     title: inlineText(redacted(move.title), 'next move'),
     why: inlineText(redacted(move.why || move.source), 'workspace signal'),
