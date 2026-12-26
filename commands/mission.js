@@ -2656,7 +2656,7 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     // its title can consume the slot of a real task further down the list.
     const candidates = uniqueMissionCandidates([
       ...roadmap,
-      ...missionExtraNextCandidates(root, tasks),
+      ...missionExtraNextCandidates(root, tasks.filter(task => !moves.needsDecisionCard(task))),
       ...reportCandidates,
       ...ranked,
     ]
@@ -3724,12 +3724,12 @@ function startMission(args, options = {}) {
 function attachMatchingLiveClaim(mission) {
   if (mission.task_ids?.length || mission.current_task_id || mission.mission_run_preflight?.selected_target) return;
   const root = process.cwd();
-  const { workspaceTaskList } = require('../lib/next-moves');
+  const { workspaceTaskList, needsDecisionCard } = require('../lib/next-moves');
   const { tasks, source } = workspaceTaskList(root);
   if (source !== 'live') return;
   const matches = tasks.filter(task => {
     const meta = task.metadata || {};
-    return task.workspace_root === root && task.status === 'claimed' && task.title === mission.objective && task.claimed_by === mission.owner
+    return !needsDecisionCard(task) && task.workspace_root === root && task.status === 'claimed' && task.title === mission.objective && task.claimed_by === mission.owner
       && (!meta.assigned_to || meta.assigned_to === mission.owner)
       && !meta.mission_id && !meta.goal_id && !meta.campaign_id
       && (meta.business_id || null) === (mission.business_id || null)

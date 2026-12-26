@@ -535,3 +535,20 @@ test('a saved move ID and a decision cannot follow a title into another business
   assert.equal(current().id, original.id);
   assert.equal(nextMoves.nextCards(root)[0].id, original.id);
 });
+
+test('a held decision cannot become an ordinary move through a duplicate roadmap title', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rows = [
+    { title: 'Pick a venue', metadata: { tags: ['needs-human'] } },
+    { title: 'Confirm a deposit', tag: 'decision' },
+    { title: 'Select a logo', metadata: { stage: 'plan' } },
+    { title: 'Review a supplier', metadata: { feed: { gate: 'before_start' } } },
+  ].map((row, i) => ({ id: 'task-' + i, status: 'open', ...row }));
+  writeTaskProjection(root, rows);
+  writeRoadmap(root, [...rows.map(row => row.title), 'Compare event dates']);
+  assert.deepEqual(nextMoves.nextMoves(root, 10).map(row => row.title), ['Compare event dates']);
+  assert.deepEqual(nextMoves.nextCards(root, 10).map(row => row.title), ['Compare event dates']);
+  assert.equal(nextMoves.pickRoadmapSeed(root).title, 'Compare event dates');
+  assert.equal(nextMoves.readActiveTasks(root, rows).length, rows.length);
+});

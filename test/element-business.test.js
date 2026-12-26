@@ -647,3 +647,19 @@ test('a business watch cannot save into a missing store after loading a plan', a
   assert.equal(fs.existsSync(missing), false);
   assert.deepEqual(feed.listCards(x.root, { env: x.env }).cards, []);
 });
+
+test('a business proposal stays on its approval card and cannot be copied into ordinary moves', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  assert.ok(proposal.waiting);
+  const cli = path.resolve(__dirname, '../bin/atris.js');
+  const moves = () => JSON.parse(execFileSync(process.execPath, [cli, 'moves', '--json'],
+    { cwd: x.root, env: x.env, encoding: 'utf8' })).moves;
+  const offered = () => moves().some(m => m.title === proposal.title);
+  assert.equal(offered(), false);
+  const result = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.ok(result.outcome.started);
+  assert.equal(x.spawned.length, 1);
+  fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
+  assert.equal(offered(), false);
+});
