@@ -792,3 +792,103 @@ test('a silent model turn rechecks the workspace before saving a preference', as
     error => error.code === 'business_changed');
   assert.deepEqual(require('../lib/feed-digest').listNotes(x.root), []);
 });
+
+test('an hourly watch stays in the starting workspace even when the team ID is unchanged', async t => {
+  const x = setup(t);
+  const bind = workspace_id => fs.writeFileSync(path.join(x.root, '.atris/business.json'),
+    JSON.stringify({ business_id: 'biz1', workspace_id }));
+  bind('west');
+  const cwd = path.join(x.root, 'orders');
+  fs.mkdirSync(cwd);
+  const reports = [];
+  x.deps.log = text => reports.push(JSON.parse(text));
+  let waits = 0;
+  x.deps.waitForBusinessCheck = () => {
+    bind('east');
+    x.story.moves[0].title = 'Count the new orders';
+    return ++waits === 1;
+  };
+  const code = await element.run(['business', '--watch', '--propose', 'scout', '--json'], { cwd, env: x.env, deps: x.deps });
+  assert.equal(reports[0].proposal.created, true);
+  assert.equal(reports[1].status, 409);
+  assert.notEqual(code, 0);
+  assert.equal(waits, 1);
+  assert.equal(x.calls.length, 3);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+  bind('west');
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 1);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('a workspace change during a business read or inside the proposal lock stops the CLI', async t => {
+  const x = setup(t);
+  const change = () => fs.writeFileSync(path.join(x.root, '.atris/business.json'),
+    JSON.stringify({ business_id: 'biz1', workspace_id: 'new' }));
+  const request = x.deps.apiRequestJson;
+  x.deps.apiRequestJson = async (url, opts) => {
+    if (url.endsWith('/story')) change();
+    return request(url, opts);
+  };
+  const result = await x.run(['business']);
+  assert.equal(result.status, 409);
+  assert.equal(result.move, undefined);
+  x.deps.apiRequestJson = request;
+  relink(x, 'biz1');
+  const lock = feed._internal.withQueueLock;
+  t.mock.method(feed._internal, 'withQueueLock', (root, action, options) => lock(root, () => {
+    change();
+    return action();
+  }, options));
+  assert.equal((await x.run(['business', 'pine', '--propose', 'scout'])).status, 409);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+});
+
+test('workspace changes during credential renewal stop before any team or network read', async t => {
+  const x = setup(t);
+  delete x.deps.token;
+  x.deps.ensureCredentials = async () => {
+    fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1', workspace_id: 'east' }));
+    return { credentials: { token: 'test-renewal' } };
+  };
+  const result = await x.run(['business', '--propose', 'scout']);
+  assert.equal(result.status, 409);
+  assert.deepEqual(x.calls, []);
+});
+
+test('an outage retry cannot move a watch to another workspace', async t => {
+  const x = setup(t);
+  const reports = [];
+  const waits = [];
+  let reads = 0;
+  x.deps.log = text => reports.push(JSON.parse(text));
+  x.deps.apiRequestJson = async () => { reads++; return { ok: false, status: 503 }; };
+  x.deps.waitForBusinessCheck = ms => {
+    waits.push(ms);
+    fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1', workspace_id: 'other' }));
+    return waits.length === 1;
+  };
+  const code = await element.run(['business', '--watch', '--json'], { cwd: x.root, env: x.env, deps: x.deps });
+  assert.notEqual(code, 0);
+  assert.deepEqual(reports.map(r => r.status), [503, 409]);
+  assert.deepEqual(waits, [60000]);
+  assert.equal(reads, 1);
+});
+
+test('an optional network lookup cannot hide a workspace switch while the story is loading', async t => {
+  const x = setup(t);
+  const request = x.deps.apiRequestJson;
+  x.deps.apiRequestJson = async (url, opts) => {
+    if (url.endsWith('/groups')) {
+      fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'biz1', workspace_id: 'other' }));
+    }
+    if (url.endsWith('/story')) {
+      await new Promise(resolve => setImmediate(resolve));
+      relink(x, 'biz1');
+    }
+    return request(url, opts);
+  };
+  const result = await x.run(['business', '--propose', 'scout']);
+  assert.equal(result.status, 409);
+  assert.equal(result.networks, undefined);
+  assert.deepEqual(feed.listCards(x.root, { env: x.env }).cards, []);
+});
