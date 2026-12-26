@@ -2989,3 +2989,54 @@ test('the owner brief keeps reviews, deliveries and ratings with their business 
     }
   });
 });
+
+test('the owner brief checks current decisions before suggesting work', { skip: !HAS_SQLITE }, async t => {
+  const scn = makeWorkspace('brief-current-moves-');
+  t.after(() => fs.rmSync(scn.root, { recursive: true, force: true }));
+  const store = openStore(scn.dbPath, scn.ws);
+  store.task({ id: 'price', title: 'Choose a price', createdAt: NOW, metadata: { feed: { gate: 'before_start' } } });
+  store.task({ id: 'new', title: 'Count cups', createdAt: NOW });
+  store.task({ id: 'old', title: 'Check receipts', createdAt: NOW, status: 'review' });
+  store.task({ id: 'foreign', title: 'Private orders', createdAt: NOW, metadata: { business_id: 'bakery' } });
+  store.close();
+  const saved = [
+    { id: 'price', status: 'open', title: 'Choose a price' },
+    { id: 'earlier', status: 'open', title: 'Choose  a PRICE' },
+    { id: 'old', status: 'open', title: 'Check receipts' },
+    { id: 'foreign', status: 'open', title: 'Private orders' },
+  ];
+  writeProjection(scn.ws, saved);
+  fs.writeFileSync(path.join(scn.ws, 'ROADMAP.md'), '# Roadmap\n\n## Open loop items\n\n- [ ] Choose a price\n');
+  const data = await briefDataOf(scn);
+  assert.deepEqual(data.moves.map(move => move.title), ['Count cups']);
+  assert.doesNotMatch(JSON.stringify(data), /Private orders/);
+  const file = path.join(scn.ws, '.atris/state/tasks.projection.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).tasks, saved);
+});
+
+test('the owner brief withholds next moves if it cannot read the approvals', { skip: !HAS_SQLITE }, async t => {
+  const scn = makeWorkspace('brief-unavailable-moves-');
+  t.after(() => fs.rmSync(scn.root, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(scn.ws, 'ROADMAP.md'), '# Roadmap\n\n## Open loop items\n\n- [ ] Choose a price\n');
+  writeProjection(scn.ws, [{ id: 'price', title: 'Choose a price', status: 'open' }]);
+  fs.mkdirSync(path.dirname(scn.dbPath), { recursive: true });
+  fs.writeFileSync(scn.dbPath, 'broken');
+  assert.deepEqual((await briefDataOf(scn)).moves, []);
+  fs.unlinkSync(scn.dbPath);
+  assert.equal((await briefDataOf(scn)).moves.length, 1);
+  fs.writeFileSync(path.join(scn.ws, '.atris/state/tasks.projection.json'), '{"tasks":');
+  assert.deepEqual((await briefDataOf(scn)).moves, []);
+});
+
+test('a result needing a proof decision cannot be started again from the same brief', { skip: !HAS_SQLITE }, async t => {
+  const scn = makeWorkspace('brief-proof-moves-');
+  t.after(() => fs.rmSync(scn.root, { recursive: true, force: true }));
+  const store = openStore(scn.dbPath, scn.ws);
+  proofNotSaved(store, { id: 'proof', title: 'Count cups', member: 'scout', at: ago(1),
+    pullRequest: { state: 'open', number: 52, url: pullUrl(52) } });
+  store.close();
+  fs.writeFileSync(path.join(scn.ws, 'ROADMAP.md'), '# Roadmap\n\n## Open loop items\n\n- [ ] Count cups\n- [ ] Check stock\n');
+  const data = await briefDataOf(scn);
+  assert.ok(data.needs_you.some(item => item.task_id === 'proof'));
+  assert.deepEqual(data.moves.map(move => move.title), ['Check stock']);
+});

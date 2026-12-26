@@ -14,7 +14,7 @@ const {
   stampBriefOutcome,
 } = require('../lib/brief-ledger');
 const { renderHtml } = require('../lib/html-render');
-const { nextMoves, recommendationScope, acquireLoopSelection, approveInboxMove } = require('../lib/next-moves');
+const { nextMoves, withWorkspaceTasks, recommendationScope, acquireLoopSelection, approveInboxMove } = require('../lib/next-moves');
 const { SHOWN, ownerBriefSnapshot, cutAtSpace, ownerBlocks, printableLink, redacted, renderOwnerText } = require('../lib/owner-brief');
 const { buildWeekReportData, renderWeekReport } = require('./report');
 
@@ -357,12 +357,38 @@ function decisionItems(entries) {
     }));
 }
 
+function ownerMoveInputs(root, savedTasks, needsYou) {
+  // The compatibility lists retain saved history. Rank work against this
+  // checkout only, just like the owner's review and delivery lists.
+  const store = require('../lib/task-db');
+  const workspace = store.workspaceRoot(root);
+  try {
+    return withWorkspaceTasks(root, process.env, (snapshot, db) => {
+      const heldTaskIds = new Set(needsYou.map(item => item.task_id).filter(Boolean));
+      const savedOpen = new Set(savedTasks.filter(t => t.status === 'open').map(t => t.id));
+      // An old assignment may have been reopened for a different purpose.
+      // Wait for its new open record before offering it from the brief.
+      const previous = db?.prepare(`SELECT 1 FROM task_events WHERE task_id = ?
+        AND event_type IN ('archived', 'completed', 'reopened') LIMIT 1`);
+      for (const task of snapshot.tasks) {
+        if (isWaitingTask(task) ||
+            (task.status === 'open' && !savedOpen.has(task.id) && previous?.get(task.id))) {
+          heldTaskIds.add(task.id);
+        }
+      }
+      return { ...snapshot, savedTasks, heldTaskIds };
+    }, { readRows: db => store.listCheckoutTasks(db, [workspace]) });
+  } catch {
+    return { tasks: [], source: 'unreadable' };
+  }
+}
+
 // A move names a job in flight and whoever holds it, so its words are cleaned like any
 // other title or name (see redacted in lib/owner-brief.js).
-function buildMoves(root, tasks) {
-  // Keep these suggestions on the same saved snapshot as the legacy lists.
-  // The owner section separately reports an unavailable live task store.
-  return nextMoves(root, 3, { tasks }).map((move) => ({
+function buildMoves(root, tasks, ownerSnapshot) {
+  if (ownerSnapshot?.screen?.error) return [];
+  const inputs = ownerSnapshot ? ownerMoveInputs(root, tasks, ownerSnapshot.screen.needs_you) : { tasks };
+  return nextMoves(root, 3, inputs).map((move) => ({
     id: move.id,
     title: inlineText(redacted(move.title), 'next move'),
     why: inlineText(redacted(move.why || move.source), 'workspace signal'),
@@ -393,7 +419,7 @@ function buildBriefData(root = process.cwd(), { days = 1, now = Date.now(), owne
     days: windowDays,
     landed: buildLanded(tasks, cutoffMs, nowMs),
     waiting: entries.map((entry) => entry.item),
-    moves: buildMoves(root, tasks),
+    moves: buildMoves(root, tasks, snapshot),
     week: buildWeekLine(root, nowMs, tasks),
   };
   if (!owner) return data;

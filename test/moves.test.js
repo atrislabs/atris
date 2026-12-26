@@ -714,3 +714,17 @@ test('move flags never apply just the recognizable part of a batch', t => {
   assert.deepEqual(nextMoves.readDecisions(root).killedIds, [moves[1].id, moves[2].id]);
   assert.equal(nextMoves.todayInboxItems(root).length, 1);
 });
+
+test('an ordinary copy cannot bypass a held decision in the same business', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const hold = { id: 'draft', title: 'Choose a price', status: 'open', tag: 'decision' };
+  const copy = { id: 'copy', title: 'CHOOSE  a price', status: 'claimed' };
+  const other = { id: 'other', title: 'Count cups', status: 'open' };
+  writeTaskProjection(root, [hold, copy, other]);
+  for (const read of [nextMoves.nextCards, nextMoves.nextMoves]) {
+    assert.deepEqual(read(root, 10).map(item => item.task_id), ['other']);
+  }
+  writeTaskProjection(root, [{ ...hold, metadata: { business_id: 'different' } }, copy, other]);
+  assert.deepEqual(nextMoves.nextMoves(root, 10).map(item => item.task_id), ['copy', 'other']);
+});

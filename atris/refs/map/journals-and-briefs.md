@@ -109,7 +109,7 @@ rg "ensureNowFile|nowJsonPayload|nowAtris|renderDefaultNow|renderPortfolioNow|fo
 
 - **Entry point:** `commands/brief.js` (`buildBriefData`, `renderBrief`, `renderBriefHtml`, `briefCommand`)
 - **Routing:** `bin/atris.js` (`command === 'brief'` branch, `knownCommands` list, Context & tracking help line)
-- **Data sources:** `.atris/state/tasks.projection.json`, `lib/next-moves.js`, and `commands/report.js`
+- **Data sources:** Saved history comes from `.atris/state/tasks.projection.json` and `commands/report.js`. Owner suggestions in `lib/next-moves.js` prefer current checkout tasks by ID or title. Unreadable task records pause suggestions. Verify with `node --test test/brief-owner.test.js test/moves.test.js`.
 - **Regression:** `test/brief.test.js` (empty state, landed proof, review waits, JSON, HTML panel, no em dash, non-TTY prompt)
 
 **Search:** `rg "buildBriefData|renderBrief|briefCommand|command === 'brief'" commands/brief.js bin/atris.js test/brief.test.js`
