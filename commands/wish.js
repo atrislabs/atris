@@ -286,7 +286,7 @@ function askBeforeCloudWish(question, text, root, options, deps = {}) {
     log(JSON.stringify({ wish_id: record.id, status: 'needs_input', questions: record.questions }, null, 2));
   } else {
     log(question);
-    log('Answer with: atris wish answer "your words"');
+    log(`Answer with: atris wish answer '#${record.n}' "your answer"`);
   }
   return 1;
 }

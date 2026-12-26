@@ -109,3 +109,41 @@ test('numbered grant returns the original question in JSON for a conditional rep
   assert.match(pending.notice, /nothing started/);
   assert.deepStrictEqual(only(), before);
 });
+
+test('a second pending approval needs a stable target, including after a list row disappears', t => {
+  const { project, wish } = workspace(t);
+  const first = wish(REFUND);
+  assert.match(first.stdout, /atris wish answer '#1'/);
+  wish('Delete the old customer records from the live database, anything before 2022');
+  const before = readWishes(project);
+  assert.strictEqual(before.length, 2);
+  for (const args of [['answer', 'yes'], ['answer', 'no'], ['answer', 'wish-', 'yes'], ['grant', '1', 'yes']]) {
+    const reply = wish(...args, '--json');
+    assert.strictEqual(reply.status, 2, reply.stdout + reply.stderr);
+    const data = JSON.parse(reply.stdout);
+    assert.strictEqual(data.action, 'choose_wish');
+    assert.deepStrictEqual(data.choices.map(c => c.wish_id), before.map(row => row.id));
+    assert.deepStrictEqual(readWishes(project), before);
+  }
+  const prompt = wish('answer', 'yes');
+  assert.match(prompt.stderr, /atris wish answer '#2'/);
+  assert.strictEqual(wish('answer', '#1', 'no').status, 0);
+  assert.strictEqual(wish('grant', '1', 'yes').status, 2);
+  assert.strictEqual(readWishes(project)[1].status, 'needs_input');
+  assert.strictEqual(wish('answer', '#2', 'yes').status, 0);
+  assert.deepStrictEqual(readWishes(project).map(w => w.status), ['closed','delegated']);
+});
+
+test('a reused wish number cannot redirect a reply even when the original is closed', t => {
+  const { project, wish, only } = workspace(t);
+  wish(REFUND);
+  const original = only();
+  const append = require('../lib/wish-store').appendWishRecord;
+  append(project, { ...original, status: 'closed' });
+  append(project, { ...original, id: 'wish-another-refund' });
+  const result = wish('answer', '#1', 'yes', '--json');
+  assert.strictEqual(result.status, 2);
+  assert.strictEqual(JSON.parse(result.stdout).choices[0].ref, 'wish-another-refund');
+  assert.strictEqual(wish('answer', 'wish-another-refund', 'no').status, 0);
+  assert.deepStrictEqual(readWishes(project).map(w => w.status), ['closed','closed']);
+});

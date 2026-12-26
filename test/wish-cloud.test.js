@@ -188,3 +188,15 @@ test('cloud approval cannot forward a condition or added action into a later dis
   assert.equal(calls[0].agent_id, 'agent-42');
   assert.doesNotMatch(JSON.stringify(calls[0]), /owner agrees|publish the receipts/);
 });
+
+test('a cloud approval goes to the selected wish even when another agent asks later', async t => {
+  const { calls, wish, deps, root } = await cloudAsk(t, 'which ones?');
+  const original = wish().id;
+  await wishCommand(['delete all customer records from production', '--cloud', '--agent', 'agent-99'], deps);
+  assert.equal(await wishCommand(['answer', 'yes'], deps), 2);
+  assert.equal(calls.length, 0);
+  await wishCommand(['answer', original, 'yes'], deps);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].agent_id, 'agent-42');
+  assert.equal(require('../lib/wish-store').readWishes(root)[1].status, 'needs_input');
+});
