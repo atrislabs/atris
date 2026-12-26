@@ -70,10 +70,10 @@ With Node.js 22.13 or newer, open an empty folder in your terminal. Install Atri
 
 ```bash
 npm install -g atris
-atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market.html
+atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
 ```
 
-Open `market.html` in a browser. Check that the bakery name, event and time are visible. You can edit the words in quotes and run the command again to replace the card. Nothing is published.
+Atris adds the `.html` extension. Open `market.html` in a browser. Check that the bakery name, event and time are visible on the 1200 × 630 card. You can edit the words in quotes and run the command again to replace the card. Nothing is published.
 
 ## What needs an account
 

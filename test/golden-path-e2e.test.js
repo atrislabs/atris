@@ -260,7 +260,7 @@ test('golden path e2e runs init delegate ready autoland status without human inp
   }
 });
 
-test('packed golden path follows printed talk do ready and autoland handoffs', () => {
+test('packed golden path follows printed talk do ready and autoland handoffs', async t => {
   assert.ok(hasNodeSqlite(), 'packed golden path requires a Node runtime with node:sqlite');
 
   const root = makeTempDir();
@@ -334,13 +334,37 @@ test('packed golden path follows printed talk do ready and autoland handoffs', (
     // Keep the card outside the toy repository so its first run stays clean.
     const bakery = path.join(root, 'bakery');
     fs.mkdirSync(bakery);
-    const card = runInstalled(['card', 'Saturday market', '--brand', 'Maple Bakery',
-      '--sub', 'Fresh bread at 9 AM', '--html-only', '--out', 'market.html'], { cwd: bakery });
+    const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+    const example = readme.split(/\r?\n/).find(line => line.startsWith('atris card "Saturday market"'));
+    assert.ok(example, 'missing bakery example in the README');
+    const args = parseShellWords(example);
+    assert.deepEqual(args, ['atris', 'card', 'Saturday market', '--brand', 'Maple Bakery',
+      '--sub', 'Fresh bread at 9 AM', '--html-only', '--out', 'market']);
+    const card = runInstalled(args.slice(1), { cwd: bakery });
     assertGoldenPathStep(card, 'installed first card');
     assert.deepEqual(fs.readdirSync(bakery), ['market.html']);
     const html = fs.readFileSync(path.join(bakery, 'market.html'), 'utf8');
     for (const text of ['Saturday market', 'Maple Bakery', 'Fresh bread at 9 AM']) assert.ok(html.includes(text), text);
     assert.ok(card.stdout.includes(path.join(fs.realpathSync(bakery), 'market.html')));
+    await t.test('installed announcement shows the event, time and bakery offline', async browser => {
+      const chrome = require('../scripts/gm-phone-trace').findChrome();
+      if (!chrome && !process.env.GITHUB_ACTIONS && !process.env.ATRIS_LONG_SESSION) {
+        return browser.skip('Chrome or Chromium is needed for the visual check');
+      }
+      assert.ok(chrome, 'CI needs Chrome or Chromium for the installed announcement');
+      const { checkFirstCard } = require('./helpers/first-card');
+      await checkFirstCard(chrome, html);
+      // The words still appear in the HTML when the time is hidden.
+      const hidden = html.replace('</head>', '<style>.sub{visibility:hidden}</style></head>');
+      await assert.rejects(checkFirstCard(chrome, hidden), /must all be visible/);
+    });
+
+    // Also keep the explicit extension regression covered in the installed build.
+    fs.unlinkSync(path.join(bakery, 'market.html'));
+    const explicit = runInstalled([...args.slice(1, -1), 'market.html'], { cwd: bakery });
+    assertGoldenPathStep(explicit, 'explicit HTML filename');
+    assert.deepEqual(fs.readdirSync(bakery), ['market.html']);
+    assert.equal(fs.readFileSync(path.join(bakery, 'market.html'), 'utf8'), html);
 
     const firstRun = runInstalled([]);
     assertGoldenPathStep(firstRun, 'first run');
