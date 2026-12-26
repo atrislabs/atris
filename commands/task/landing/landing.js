@@ -279,6 +279,10 @@ function cmdReady(args) {
     );
   }
   const usedVerify = typeof verifyFlag === 'string' ? verifyFlag.trim() : '';
+  const controlRoot = flag(args, '--control-root');
+  if (args.some(arg => /^--control-root(?:=|$)/.test(arg)) && (!controlRoot || !usedVerify)) {
+    failTask('atris task ready', 'invalid_control', 'Use --control-root <broken copy> with --verify "node --test <file>".');
+  }
   const resultSentence = requireResultSentence('atris task ready', textFlag(args, ['--result']), {
     ready: true,
     allowCommandMention: Boolean(usedVerify),
@@ -364,12 +368,15 @@ function cmdReady(args) {
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({
       taskId: id, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
-      checkCanFail: !hasFlag(args, '--no-falsify-check'),
+      controlRoot: controlRoot || undefined, checkCanFail: !hasFlag(args, '--no-falsify-check'),
     });
     checked = { ...receipt.checked, command: receipt.cmd };
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
         receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
+    }
+    if (receipt.reason === 'invalid_control' || receipt.reason === 'control_failed') {
+      rejectCheck(receipt.reason, receipt.error, receipt, 'atris task ready: ' + receipt.error);
     }
     if (receipt.reason === 'non_falsifying_verify') {
       rejectCheck(receipt.reason, receipt.error, receipt,

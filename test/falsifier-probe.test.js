@@ -182,3 +182,11 @@ test('claim never hands back a saved check that ready refuses', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a signal or missing exit status is inconclusive, not evidence against missing work', () => {
+  for (const result of [{status: null, signal: 'SIGTERM'}, {}, {status: 127}, {status: 126}]) {
+    const probe = probeVerifierCanFail({command: 'npm test', runner: () => result});
+    assert.equal(probe.probed, false);
+    assert.equal(probe.canFail, null);
+  }
+});

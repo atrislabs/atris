@@ -188,6 +188,17 @@ Run `atris loop report` to see queued, in-flight and completed items from the **
 
 Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. Mark an item `[x]` only after its own acceptance criteria have been met.
 
+### Check whether a test catches a known defect
+
+For a focused Node regression test, put the same test file in your working copy and a trusted second copy that still has the bug. The following example runs code in both folders.
+
+```sh
+atris task ready T-1 --verify "node --test test/price.test.js" \
+  --control-root ../shop-before --result "Invoices now include the correct total."
+```
+
+The test must pass here and fail with an assertion on the broken copy. Both files must match byte for byte and contain one named test. A test that passes on both versions, fails to load or skips the assertion leaves the task unsubmitted. The receipt records the comparison under `control`. The comparison is optional and only covers the defect you chose.
+
 ## Run a business through Element
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. Joining a network does not give anyone permission to run commands on the computer.

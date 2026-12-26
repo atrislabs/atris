@@ -1116,3 +1116,18 @@ test('CLI-1528: job with recorded commit touching a skill file IS held by skill 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a reviewer declining the work cannot make the builder’s self-grade eligible', () => {
+  const grade = (reward, actor = 'observer') => ({ event_type:'reviewed', actor, payload:{reward} });
+  const check = (...votes) => evaluateAutoAccept(reviewTask({events:[
+    {event_type:'proof_ready', actor:'builder', payload:{handed_in_by:'builder', built_with:['pair']}},
+    grade(1, 'Builder'), grade(1, 'PAIR'), ...votes,
+  ]}), {executeVerify:false});
+  for (const reward of [0,-1,null,'invalid']) {
+    const result = check(grade(reward));
+    assert.equal(result.eligible, false, JSON.stringify(result));
+    assert.equal(result.reason, 'probation_needs_review');
+  }
+  assert.equal(check(grade(1), grade(0, 'OBSERVER')).eligible, false);
+  assert.equal(check(grade(0), grade(1)).eligible, true);
+});

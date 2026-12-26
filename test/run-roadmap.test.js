@@ -319,7 +319,7 @@ test('a review needs the built task, explicit approval marker, and newer hand-in
   const ready = {...claimed, status:'review', current_version:2, metadata:{verify:command, latest_agent_proof:'Receipt: atris/runs/check.json'}};
   const startedAt = Date.now();
   const save = patch => fs.writeFileSync(path.join(root,'atris/runs/check.json'), JSON.stringify({
-    schema:'atris.task_receipt.v1',task_id:'abc',at:new Date().toISOString(),command,result:{passed:true,exit:0}, ...patch
+    schema:'atris.task_receipt.v1',absent_work:{probed:true,can_fail:true,exit:1},task_id:'abc',at:new Date().toISOString(),command,result:{passed:true,exit:0}, ...patch
   }));
   const verdict = (output, task = ready) => run.reviewVerdict(output, built, [task], startedAt, root);
   for (const output of ['', 'looks good', '[REVIEW_COMPLETE] another', '[REVIEW_FAILED]\n[REVIEW_COMPLETE] abc']) {
@@ -327,7 +327,7 @@ test('a review needs the built task, explicit approval marker, and newer hand-in
   }
   const ok = '[REVIEW_COMPLETE] abc';
   assert.equal(verdict(ok), 'fail');
-  for (const patch of [{at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
+  for (const patch of [{absent_work:null}, {absent_work:{probed:false}}, {at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
     save(patch);
     assert.equal(verdict(ok), 'fail');
   }
@@ -348,4 +348,31 @@ test('seeding a journal that ends in a bare Inbox heading preserves the work', (
     assert.equal(run.hasInboxOrBacklogWork(path.join(root, 'atris')), true);
     assert.match(fs.readFileSync(file, 'utf8'), /Try the first task/);
   } finally { fs.rmSync(root, {recursive:true, force:true}); }
+});
+
+test('verified work must still match the tested commit and checkout before it can land', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const git = (...args) => require('node:child_process').execFileSync('git', args, {cwd: root, encoding:'utf8'}).trim();
+  git('init','-q');
+  const commit = () => {
+    git('add','result.js');
+    git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','fixture');
+  };
+  fs.writeFileSync(path.join(root, 'result.js'), 'module.exports = 42;');
+  commit();
+  const before = {id:'abc', status:'claimed', current_version:1};
+  const command = 'node --check result.js';
+  const start = Date.now();
+  const out = require('../lib/task-receipt').writeTaskReceipt({taskId:'abc', root, command, checkCanFail:true});
+  assert.equal(out.passed,true);
+  const ready = {...before, status:'review', current_version:2, metadata:{
+    verify:command, work_commit:git('rev-parse','HEAD'), latest_agent_proof:'Receipt: '+out.receiptPath,
+  }};
+  const verdict = () => run.reviewVerdict('[REVIEW_COMPLETE] abc', before, [ready], start, root);
+  assert.equal(verdict(), 'pass');
+  fs.writeFileSync(path.join(root, 'result.js'), 'module.exports = ;');
+  assert.equal(verdict(), 'fail', 'uncommitted edits invalidate the review');
+  commit();
+  assert.equal(verdict(), 'fail', 'a newer commit must get its own review');
 });

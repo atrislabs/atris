@@ -217,11 +217,13 @@ function executePhase(phase, context, options = {}) {
   const { verbose = false, timeout = PHASE_TIMEOUT, priorCycleReview } = options;
 
   const prompt = buildRunPrompt(phase, context, priorCycleReview);
-  const tmpFile = path.join(process.cwd(), '.run-prompt.tmp');
-  fs.writeFileSync(tmpFile, prompt);
+  // Keep temporary prompts out of the checkout measured by the verifier.
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'atris-phase-'));
+  const tmpFile = path.join(dir, 'prompt');
   let endResource = () => null;
 
   try {
+    fs.writeFileSync(tmpFile, prompt, { mode: 0o600 });
     const cmd = buildRunnerCommand({ promptFile: tmpFile, allowedTools: 'Bash,Read,Write,Edit,Glob,Grep' });
     // Strip CLAUDECODE env var to allow spawning from within a Claude Code session
     const env = { ...process.env };
@@ -239,12 +241,10 @@ function executePhase(phase, context, options = {}) {
       env
     });
 
-    try { fs.unlinkSync(tmpFile); } catch {}
     endResource();
     if (verbose && output) process.stdout.write(output);
     return output || '';
   } catch (err) {
-    try { fs.unlinkSync(tmpFile); } catch {}
     const resourceEnd = endResource(err);
     if (isPhaseTimeoutError(err)) {
       throw new Error(`${phase} timed out after ${timeout / 1000}s`);
@@ -257,6 +257,8 @@ function executePhase(phase, context, options = {}) {
     // printed first. Its last line is usually the reason ("Not logged in").
     const said = String(err.stdout || '').trim().split('\n').pop();
     throw said ? new Error(`${phase} did not run: ${said}`) : err;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -309,7 +311,17 @@ function reviewVerdict(output, before, tasks, startedAt, root = process.cwd()) {
     if (receipt.schema !== 'atris.task_receipt.v1' || !(at >= startedAt && at <= Date.now())) return 'fail';
     if (!receipt.task_id || ![before.id, before.display_id].includes(receipt.task_id)) return 'fail';
     if (!receipt.command || receipt.command !== after.metadata.verify) return 'fail';
-    if (after.metadata.work_commit && receipt.commit !== after.metadata.work_commit) return 'fail';
+    const absent = receipt.absent_work;
+    if (absent?.probed !== true || absent.can_fail !== true || !Number.isInteger(absent.exit) || absent.exit <= 0) return 'fail';
+    const current = require('../lib/task-receipt').submittedCheckout(root);
+    if (current || after.metadata.work_commit || receipt.commit || receipt.checkout?.before?.head) {
+      if (!current?.head || current.dirty || after.metadata.work_dirty || current.head !== receipt.commit
+          || current.head !== after.metadata.work_commit || receipt.checkout?.scope !== 'same') return 'fail';
+      for (const sample of [receipt.checkout.before, receipt.checkout.after]) {
+        if (sample?.dirty !== false || sample.head !== current.head || sample.top !== current.top
+            || sample.common !== current.common || sample.branch !== current.branch) return 'fail';
+      }
+    }
     if (require('../lib/accept-verify-gate').nonFalsifyingIssue(receipt.command)) return 'fail';
     return receipt.result?.passed === true && receipt.result.exit === 0 ? 'pass' : 'fail';
   } catch { return 'fail'; }
@@ -576,7 +588,8 @@ async function runAtris(options = {}) {
       lastReviewOutput = reviewOutput;
 
       // Persist the verdict durably so the brain can see the review actually ran.
-      const verdict = reviewVerdict(reviewOutput, built, readTasksProjection(process.cwd()), phaseStart);
+      const reviewed = readTasksProjection(process.cwd());
+      const verdict = reviewVerdict(reviewOutput, built, reviewed, phaseStart);
       appendMasterLoopReceipt({ runStamp, cycle, verdict, timing, reviewOutput });
 
       if (verdict === 'fail') {
@@ -595,23 +608,29 @@ async function runAtris(options = {}) {
       cycleTimings.push(timing);
       completedCycles++;
 
-      // Self-heal MAP.md refs after each cycle
+      // Inspect map drift without changing the reviewed checkout.
       console.log(verbose
-        ? '\n[+] CLEAN - healing MAP.md refs...'
-        : 'cleaning up drifted MAP.md refs.');
+        ? '\n[+] CLEAN - checking MAP.md refs...'
+        : 'checking for drifted MAP.md refs.');
       try {
-        cleanAtris({ dryRun: false });
+        cleanAtris({ dryRun: true });
       } catch (cleanErr) {
         console.log(`${verbose ? '⚠ Clean failed: ' : 'clean failed: '}${cleanErr.message}`);
       }
 
       // Auto-push if not disabled
       if (push) {
+        const revision = reviewed.find(t => t.id === built.id)?.metadata?.work_commit;
+        const current = require('../lib/task-receipt').submittedCheckout(process.cwd());
+        if (!revision || current?.head !== revision || current.dirty) {
+          throw new Error('the checkout no longer matches the review. run a fresh check before pushing.');
+        }
         console.log(verbose ? '\n[+] PUSH - pushing to remote...' : 'pushing to remote.');
         try {
           execSync('git push', { cwd: process.cwd(), encoding: 'utf8', stdio: 'pipe' });
           console.log(verbose ? '✓ Pushed to remote' : 'pushed.');
         } catch (pushErr) {
+          failed = true;
           console.log(`${verbose ? '⚠ Push failed: ' : 'push failed: '}${pushErr.message.split('\n')[0]}`);
         }
       }
