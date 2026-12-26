@@ -108,3 +108,37 @@ test('the terminal and inspector share the latest check, including an unavailabl
   assert.match(cli(), /demo\/shop · unknown · Source unavailable/);
   assert.equal(JSON.parse(cli('--json')).checks[0].value, null);
 });
+
+test('mission history keeps prior successes only under the active verifier', t => {
+  const { root, env, write, cli } = fixture(t);
+  const first = { id: 'm', status: 'running', objective: 'Check orders', verifier: 'old',
+    receipt_path: '.atris/state/pass.json', last_tick_index: 1 };
+  const changed = { ...first, verifier: 'new', verifier_changed_at: '2026-01-02T00:00:00Z' };
+  const receipt = { mission_id: 'm', at: '2026-01-01T00:00:00Z', verifier: 'old',
+    result: { passed: true, tick: { tick_index: 1 }, landing: { changed: 'Counted orders' } } };
+  const log = (...rows) => write('missions.jsonl', rows.map(row => JSON.stringify(row)).join('\n'));
+  const last = () => loopSnapshot(root, env).missions[0].landed;
+  write('pass.json', receipt);
+  log(first);
+  assert.equal(last(), 'Counted orders');
+  log(first, changed);
+  assert.equal(JSON.parse(cli('--json')).missions[0].landed, null);
+  log(first, changed, { ...changed, verifier: 'old' });
+  assert.equal(last(), null, 'switching back cannot revive the retired pass');
+  const fresh = { ...changed, receipt_path: '.atris/state/new.json', last_tick_index: 2 };
+  log(first, changed, fresh);
+  const result = { passed: true, tick: { tick_index: 2 }, landing: { changed: 'Checked totals' } };
+  const next = { ...receipt, at: '2026-01-03T00:00:00Z', verifier: 'new', result };
+  for (const patch of [
+    { verifier_result: { passed: false } }, { verifier_result: { passed: true, status: 2 } },
+    { tick: { verifier_passed: false } }, { tick: { tick_index: 1 } }, { frozen: { verifier: 'old' } },
+  ]) {
+    write('new.json', { ...next, result: { ...result, ...patch } });
+    assert.equal(last(), null, JSON.stringify(patch));
+  }
+  write('new.json', next);
+  assert.match(cli(), /Checked totals/);
+  log(first, changed, fresh, { ...fresh, status: 'failed', receipt_path: '.atris/state/retry.json',
+    verifier_result: { passed: false, status: 1 } });
+  assert.equal(last(), 'Checked totals');
+});

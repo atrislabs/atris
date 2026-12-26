@@ -11029,15 +11029,6 @@ function readReceiptProof(proof, root = process.cwd()) {
   return parsed?.schema === 'atris.mission_receipt.v1' ? parsed : null;
 }
 
-function receiptShowsPass(receipt) {
-  const result = receipt?.result;
-  const status = result?.verifier_result?.status;
-  return (status == null || status === 0)
-    && !receipt?.completion_gate?.forced && !receipt?.mission?.completion_gate?.forced
-    && result?.verifier_result?.passed !== false && result?.tick?.verifier_passed !== false
-    && require('../lib/receipt-evidence').receiptVerifierPassed(receipt) === true;
-}
-
 // Terminal gate: a verifier mission may only complete on real evidence, a
 // passing receipt belonging to this mission, or durable state showing the
 // verifier passed. Mirrors the task plane's proof-only accept guard so the
@@ -11103,21 +11094,8 @@ function missionVerifierCompletionGate(mission, proof, root = process.cwd()) {
     if (supplied && mission.receipt_path && path.resolve(root, mission.receipt_path) !== path.resolve(root, String(proof))) {
       return { ok: false, source: 'receipt', reason: 'use the latest mission receipt' };
     }
-    const expected = effectiveMissionVerifier(mission);
-    const commands = [receipt.verifier, receipt.result?.frozen?.verifier, receipt.result?.verifier_result?.command];
-    if (expected && (!commands.includes(expected) || commands.some(command => command && command !== expected))) {
-      return { ok: false, source: 'receipt', reason: 'proof receipt used a different verifier' };
-    }
-    const tick = receipt.result?.tick?.tick_index;
-    if (tick != null && mission.last_tick_index != null && tick !== mission.last_tick_index) {
-      return { ok: false, source: 'receipt', reason: 'the receipt does not match the latest mission step' };
-    }
-    if (mission.verifier_changed_at && !(Date.parse(receipt.at) >= Date.parse(mission.verifier_changed_at))) {
-      return { ok: false, source: 'receipt', reason: 'proof receipt predates the verifier change' };
-    }
-    if (mission.verifier_result?.passed === false || !receiptShowsPass(receipt)) {
-      return { ok: false, source: 'receipt', reason: 'proof receipt does not show a passing verifier' };
-    }
+    const reason = require('../lib/receipt-evidence').missionReceiptProblem(receipt, mission, effectiveMissionVerifier(mission));
+    if (reason) return { ok: false, source: 'receipt', reason };
     if (receipt.git_tree) {
       const current = require('../lib/member-autoland').gitCodeState(root);
       if (!current.clean || current.tree !== receipt.git_tree) {

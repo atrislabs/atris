@@ -98,7 +98,7 @@ Try `atris wish drill "grow bookings"` to clarify a goal before starting work. I
 | `atris log "<note>"` | Adds a note to today's journal |
 | `atris task list` | Lists open work |
 | `atris element shipped` | Review local commits, completed tasks and pending decisions. The JSON field `landed` records activity without verifying autonomous delivery. |
-| `atris element loops` | See running missions, members, blockers, last changes and checks. Add `--json` for task and run IDs. |
+| `atris element loops` | See running missions, members, blockers and checks. Mission changes require a pass under the active verifier. Add `--json` for task and run IDs. |
 | `atris element schedule tick --dry-run` | Shows which scheduled posts are due and when each will run next. Add `--ttl 24h` to `schedule add` to stop after a day. |
 | `atris task new "<title>" --verify "npm test"` | Adds a job with the check that proves it |
 | `atris task accept <id>` | Your yes on finished work |
