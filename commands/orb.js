@@ -393,8 +393,21 @@ async function runOrb(args = []) {
         await refresh();
       } else if (input.toLowerCase() === 'o') {
         await openReady();
-      } else if (/^[1-9]$/.test(input) && visibleSuggestions[Number(input) - 1]) {
-        await dispatch(visibleSuggestions[Number(input) - 1]);
+      } else if (/^[1-9]$/.test(input)) {
+        // An approval or a business switch can invalidate a displayed move.
+        // Never turn a missing number into a freeform engine request.
+        const index = Number(input) - 1;
+        const shown = visibleSuggestions[index];
+        context = await collectOrbContext(root, { threads: [] });
+        const current = context.suggestions[index];
+        if (!shown || !current || current.id !== shown.id || current.prompt !== shown.prompt ||
+            current.label !== shown.label || current.kind !== shown.kind) {
+          console.log('that choice changed. pick again from the current list.');
+          visibleSuggestions = renderContext(context);
+          renderHint();
+        } else {
+          await dispatch(current);
+        }
       } else {
         await dispatch({ label: input, kind: 'freeform', prompt: input });
       }
