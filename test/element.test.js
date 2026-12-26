@@ -721,3 +721,30 @@ test('Element review reports an incomplete page at the feed cursor limit', async
   assert.match(interactive.stdout, /more cards remain/i);
   assert.doesNotMatch(interactive.stdout, /Review finished|No more cards/);
 });
+
+test('review explains decisions set aside and waiting chats instead of declaring an empty queue', async t => {
+  const { root, env } = project(t);
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Review inventory', why: 'Count returns', env });
+  assert.equal(feed.passCards(root, [card.id], { env, now: Date.now() + 60000 }).passed, 1);
+  const inspect = require('../lib/element-inspect');
+  const opts = { cwd: root, env };
+  for (const filter of ['needs_decision', 'all']) {
+    const view = inspect.stateSnapshot(root, { env, filter });
+    assert.equal(view.counts.needs_decision, 1);
+    assert.equal(view.cards.length, 0);
+    assert.equal(view.held_decisions, 1);
+    const later = feed.listCards(root, { env, filter, now: Date.now() + 6 * 60000 });
+    assert.equal(later.cards[0].id, card.id);
+    assert.equal(later.held_decisions || 0, 0);
+  }
+  feed.setWaiting(root, { session: 'waiting', ask: 'Which plan?', title: 'Plan review chat' });
+  const args = ['review', '--filter', 'needs_decision'];
+  const out = JSON.parse((await captureRun([...args, '--json'], opts)).stdout);
+  assert.equal(out.held_decisions, 1);
+  assert.equal(out.waiting_chats, 1);
+  assert.deepEqual(out.cards, []);
+  const plain = await captureRun(args, opts);
+  assert.match(plain.stdout, /1 decision set aside/);
+  assert.match(plain.stdout, /1 chat waiting/);
+  assert.doesNotMatch(plain.stdout, /No more cards|Review finished/);
+});
