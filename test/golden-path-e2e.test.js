@@ -383,6 +383,13 @@ test('packed golden path follows printed talk do ready and autoland handoffs', a
       await assert.rejects(checkFirstCard(chrome, hidden), /must all be visible/);
     });
 
+    // A missed value during a retry must leave the previous announcement intact.
+    const incomplete = runInstalled(args.slice(1).filter(word => word !== 'Maple Bakery'), { cwd: bakery });
+    assert.equal(incomplete.status, 2);
+    assert.match(incomplete.stderr, /--brand "Maple Bakery"/);
+    assert.deepEqual(fs.readdirSync(bakery), ['market.html']);
+    assert.equal(fs.readFileSync(path.join(bakery, 'market.html'), 'utf8'), html);
+
     // Also keep the explicit extension regression covered in the installed build.
     fs.unlinkSync(path.join(bakery, 'market.html'));
     const explicit = runInstalled([...args.slice(1, -1), 'market.html'], { cwd: bakery });

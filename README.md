@@ -15,7 +15,7 @@ npm install -g atris
 atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
 ```
 
-Atris adds the `.html` extension. Open `market.html` in a browser. Check the bakery name, event and time. If anything is cut off, enlarge the browser window or zoom out until the full 1200 × 630 card fits. You can edit the words in quotes and run the command again to replace the card. Nothing is published. If you also request a PNG and Chrome fails, open the new HTML. Any previous PNG stays in place. For more card options, run `atris help card`.
+Atris adds the `.html` extension. Open `market.html` in a browser. Check the bakery name, event and time. If anything is cut off, enlarge the browser window or zoom out until the full 1200 × 630 card fits. You can edit the words in quotes and run the command again to replace the card. Keep each option with its value, such as `--brand "Maple Bakery"` and `--out market`. Nothing is published. If you also request a PNG and Chrome fails, open the new HTML. Any previous PNG stays in place. For more card options, run `atris help card`.
 
 ## Start here
 

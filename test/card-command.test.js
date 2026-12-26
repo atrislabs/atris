@@ -183,3 +183,35 @@ test('a missing or incomplete screenshot cannot replace an older card or claim a
   assert.deepStrictEqual(fs.readFileSync(png), sample);
   assert.deepStrictEqual(fs.readdirSync(tmp).filter(f => f.startsWith('.atris-card-')), []);
 });
+
+test('an incomplete or mistyped card option cannot overwrite a finished announcement', () => {
+  const file = outBase('market.html');
+  fs.writeFileSync(file, 'previous announcement');
+  const before = fs.readdirSync(tmp);
+  for (const [args, option] of [
+    [['--brand', '--out', file], '--brand'],
+    [['--sub', '   ', '--out', file], '--sub'],
+    [['--out'], '--out'],
+    [['--out='], '--out'],
+    [['--brnad', 'Maple Bakery', '--out', file], '--brnad'],
+    [['--html-only=false', '--out', file], '--html-only'],
+    [['--size', 'constructor', '--out', file], '--size'],
+  ]) {
+    const result = runCard(['Saturday market', '--html-only', ...args]);
+    assert.strictEqual(result.code, 2, option);
+    assert.ok(result.err.includes(option), result.err);
+    assert.strictEqual(result.out, '');
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), 'previous announcement');
+    assert.deepStrictEqual(fs.readdirSync(tmp), before);
+  }
+});
+
+test('equals options preserve spaces, punctuation and the requested HTML filename', () => {
+  const file = outBase('Maple = Bakery.html');
+  const result = runCard(['Saturday market', '--html-only', '--brand=Maple Bakery', '--sub=Fresh bread = 9 AM', '--out=' + file]);
+  assert.strictEqual(result.code, 0);
+  assert.ok(result.out.includes(file));
+  const html = fs.readFileSync(file, 'utf8');
+  assert.match(html, /Maple Bakery/);
+  assert.match(html, /Fresh bread = 9 AM/);
+});

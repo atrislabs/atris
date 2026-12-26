@@ -13,18 +13,29 @@ const { execFileSync, spawnSync } = require('child_process');
 const { buildCard, SIZES, KINDS } = require('../lib/card');
 const { makeProfileDir, removeProfileDir, headlessArgs } = require('../lib/headless-chrome');
 
+const valueFlags = new Set(['kind', 'theme', 'size', 'sub', 'kicker', 'by', 'number', 'label', 'brand', 'version', 'out']);
+
 function parseFlags(argv) {
   const flags = {}; const pos = [];
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--html-only') { flags.htmlOnly = true; continue; }
-    if (a.startsWith('--')) {
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next != null && !next.startsWith('--')) { flags[key] = next; i++; } else flags[key] = true;
-      continue;
+    const arg = argv[i];
+    if (arg === '--') { pos.push(...argv.slice(i + 1)); break; }
+    if (!arg.startsWith('--')) { pos.push(arg); continue; }
+    if (arg === '--html-only') { flags.htmlOnly = true; continue; }
+    if (arg === '--help') { flags.help = true; continue; }
+
+    const equal = arg.indexOf('=');
+    const key = arg.slice(2, equal < 0 ? undefined : equal);
+    if (!valueFlags.has(key)) {
+      const label = /^[a-z][a-z0-9-]{0,39}$/i.test(key) ? ' --' + key : '';
+      return { error: 'unknown card option' + label + '. run atris help card for the available options.' };
     }
-    pos.push(a);
+    const value = equal < 0 ? argv[++i] : arg.slice(equal + 1);
+    if (!value?.trim() || (equal < 0 && value.startsWith('--'))) {
+      const example = key === 'out' ? ' --out market' : key === 'brand' ? ' --brand "Maple Bakery"' : '';
+      return { error: 'give --' + key + ' a value.' + (example ? ' try' + example : ' run atris help card for examples.') };
+    }
+    flags[key] = value;
   }
   return { flags, pos };
 }
@@ -79,7 +90,8 @@ function renderPng(chrome, html, width, height, outPng) {
 }
 
 function run(argv) {
-  const { flags, pos } = parseFlags(argv);
+  const { flags, pos, error } = parseFlags(argv);
+  if (error) { console.error('  ' + error); return 2; }
 
   if (pos[0] === 'help' || flags.help) {
     console.log(`\n  atris card, one line of text into an on-brand image\n
@@ -99,7 +111,7 @@ function run(argv) {
   const text = pos.join(' ').trim();
   const kind = flags.kind || 'statement';
   if (!KINDS.includes(kind)) { console.error(`  unknown kind "${kind}". try: ${KINDS.join(', ')}`); return 2; }
-  if (flags.size && !SIZES[flags.size]) { console.error(`  unknown size "${flags.size}". try: ${Object.keys(SIZES).join(', ')}`); return 2; }
+  if (flags.size && !Object.hasOwn(SIZES, flags.size)) { console.error(`  unknown size "${flags.size}". try --size with ${Object.keys(SIZES).join(', ')}`); return 2; }
   if (kind === 'stat' && !flags.number && !text) { console.error('  stat cards need --number (e.g. --number "10x")'); return 2; }
   if (kind !== 'stat' && !text) { console.error('  give the card some text: atris card "Your headline"'); return 2; }
 
