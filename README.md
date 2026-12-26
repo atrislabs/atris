@@ -318,6 +318,8 @@ The test check runs a single trusted Node test file. It needs a passing test and
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. “You joined” refers to your own group membership. If a list is incomplete, Element shows “Groups unavailable” and leaves the network check unknown. Joining a network does not give anyone permission to run commands on the computer.
 
+Run `atris element check networks` to see how many groups you joined and how many active networks they belong to. For example, three groups in two of the business’s five active networks meet the goal of at least one network with a joined group.
+
 In the linked business folder, run `atris element inspect` and select **Read business brief**. Pick an available teammate and select **Create proposal**. Review the card under **Needs you** before approving it. Follow progress under **Working**. When a result needs review, check its evidence under **Needs you** before accepting it. A reported result can lack passing checks. If the evidence changes during an interactive review, Element asks you to read the card again before approving it.
 
 For hourly checks, choose a member from `atris element members`. For example, if you have a member named scout, run:

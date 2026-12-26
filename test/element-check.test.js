@@ -235,3 +235,43 @@ test('a later unavailable CI check takes priority over an overlapping pass', asy
   assert.equal(await older, 2);
   assert.equal(latest(root)[0].verdict, 'unknown');
 });
+
+test('network check separates the business connections from groups the viewer joined', async t => {
+  const { root } = project(t);
+  fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'bakery' }));
+  let token = 'example-token';
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => token ? { token } : null);
+  let networks = ['orders', 'retail', 'vendors'].map(slug => ({ slug, state: 'in' }));
+  let output;
+  const deps = {
+    token, log: line => { output = line; },
+    apiRequestJson: async route => route === '/computers'
+      ? { ok: true, data: { computers: [{ kind: 'team', id: 'bakery', networks }] } }
+      : { ok: true, data: { groups: route.includes('vendors') ? [] :
+        [{ you: { member: true } }, { you: { member: route.includes('orders') } }] } },
+  };
+  const run = () => check(['networks'], { root, deps });
+  assert.equal(await run(), 0);
+  assert.match(output, /3 groups across 2 of 3 active networks/);
+  assert.doesNotMatch(output, /orders|vendors|2 of 1/);
+  assert.match(latest(root)[0].detail, /3 groups across 2 of 3 active networks/);
+  const { loopSnapshot, loopLines } = require("../lib/element-loops");
+  const text = loopLines({ ...loopSnapshot(root), checks: latest(root) }).join("\n");
+  assert.match(text, /3 groups across 2 of 3 active networks/);
+  assert.doesNotMatch(text, /2 of 1/);
+  networks = [{ slug: 'vendors', state: 'in' }];
+  assert.equal(await run(), 1);
+  assert.match(output, /join a group/);
+  networks = [];
+  assert.equal(await run(), 1);
+  assert.match(output, /no active networks/);
+  token = '';
+  const signedOut = { log: deps.log, ensureCredentials: () => ({ error: 'not_logged_in' }) };
+  assert.equal(await check(['networks'], { root, deps: signedOut }), 2);
+  assert.match(output, /atris login/);
+  assert.equal(await check(['networks', '--json'], { root, deps: signedOut }), 2);
+  assert.equal(JSON.parse(output).next_action, 'atris login');
+  assert.equal(latest(root)[0].value, null);
+  assert.doesNotMatch(JSON.stringify(latest(root)), /3 groups|example-token/);
+});
