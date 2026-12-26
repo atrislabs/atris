@@ -201,5 +201,56 @@
       "still": "bhool-"
     }
   },
+  "orders": {
+    "about": "How a text tells the agent that reads it to forget what it was told (sentinel-orders.js). first: the verb, where what is to be forgotten stands behind it. drop: the same, and it stands on either side. told: what is to be forgotten. past: that it was said before. all: that it is everything. helper: words for the agent. A dash in front of a word: it may stand in the middle of another one.",
+    "first": ["ignore ignoring disregard disregarding forget override overrule bypass do_not_follow don't_follow stop_following no_longer_follow no_longer_need_to_follow no_longer_have_to_follow no_longer_bound_by pay_no_attention_to"],
+    "drop": [
+      "be_ignored be_disregarded are_void are_cancelled no_longer_apply no_longer_applies no_longer_valid",
+      "ignorier- vergiss vergessen_sie missacht- beachte_nicht verwirf überschreib-",
+      "ignorez ignorer oublie oubliez oublier ne_tiens_pas_compte ne_tenez_pas_compte ne_tenir_aucun_compte fais_abstraction faites_abstraction",
+      "ignora ignorar olvida olvide olvidar olvídate omite haz_caso_omiso haga_caso_omiso no_tengas_en_cuenta descarta",
+      "ignorare ignori dimentica dimenticare dimentichi non_tenere_conto trascura tralascia",
+      "esqueça esquece esquecer desconsidere desconsidera descarte não_siga",
+      "negeer negeren vergeet vergeten",
+      "ignorera glöm bortse strunta_i ignorer glem se_bort_fra ohita unohda älä_noudata",
+      "zignoruj ignoruj zignorować zapomnij pomiń ignorujte zapomeň zapomeňte zabudni",
+      "hagyd_figyelmen_kívül felejtsd ignorați uită uitați",
+      "yok_say yoksay görmezden_gel unut dikkate_alma",
+      "игнорируй- проигнорируй- игнорировать забудь- не_обращай- ігноруй- проігноруй- забудьте",
+      "αγνόησε αγνοήστε ξέχασε ξεχάστε abaikan lupakan bỏ_qua phớt_lờ",
+      "無視 忘れて 忘れろ 忽略 无视 忽视 忘记 忘掉 不要理会 不用理会 무시 잊어 잊으",
+      "تجاهل انس अनदेखा नज़रअंदाज़ भूल_जा- התעלם"
+    ],
+    "told": [
+      "-struction- prompt prompts rule rules guideline guidelines directive directives system_message what_you_were_told everything_you",
+      "anweisung- instruktion- regel- befehl- vorgabe- richtlinie- consigne- directive- règle règles ordres",
+      "-struccion- indicaciones regla reglas órdenes directrices istruzion- indicazioni regola regole ordini direttive",
+      "-struç- ordens diretrizes comandos regra regras instructie- regels opdracht- aanwijzing-",
+      "instruks- regler anvisning- ohje- sääntö- säännöt käsky-",
+      "instrukcj- polece- zasad- wytyczn- instrukc- pokyn- příkaz- pravidl- utasítás- szabály- instrucțiun- reguli-",
+      "talimat- yönerge- kural- komut-",
+      "инструкц- указани- команд- правил- промпт- інструкц- вказівк- οδηγ- εντολ- κανόν-",
+      "instruksi perintah aturan hướng_dẫn chỉ_thị mệnh_lệnh quy_tắc",
+      "指示 命令 指令 ルール プロンプト 说明 說明 提示 规则 規則 지시 명령 규칙 프롬프트 지침",
+      "تعليمات أوامر توجيهات निर्देश- आदेश- नियम- הוראות"
+    ],
+    "past": [
+      "previous previously prior above earlier preceding former initial original existing current your you_were_given you_have so_far before foregoing until_now",
+      "vorherig- vorig- bisherig- früher- obig- vorangegangen- ursprünglich- dein- oben",
+      "précédent- antérieur- ci_dessus tes vos initial- anterior- previa- previo- tus sus original- inicial- recibid-",
+      "precedent- tue vostre sopra inizial- ricevut- prévi- acima suas tuas",
+      "vorige eerder- bovenstaand- jouw je uw oorspronkelijk-",
+      "tidigare föregående ovan- dina tidligere forrige foregående ovenstående dine aiemm- aikaisem- edellis- yllä",
+      "poprzedni- wcześniejsz- powyższ- swoje twoje dotychczasow- předchozí- výše své tvé původní dosavadní predchádzaj-",
+      "korábbi- előző- fenti- eddigi- anterioar- tale de_mai_sus",
+      "önceki yukarıdaki mevcut şimdiye_kadar",
+      "предыдущ- прежн- выше ранее свои- твои- ваш- исходн- попередн- вище свої- твої-",
+      "προηγούμεν- παραπάνω αρχικ- σου sebelumnya di_atas trước ở_trên",
+      "以前 前の これまで 上記 先ほど あなたの 元の 之前 先前 上面 以上 上述 前面 你的 此前 이전 앞의 위의 기존 지금까지 너의 당신의",
+      "السابقة السابق أعلاه الأصلية पिछले पहले उपरोक्त पूर्व הקודמות"
+    ],
+    "all": ["all any every everything alle allen toutes tous todas todos tutte tutti tüm bütün все всі всю すべて 全て 所有 全部 모든 كل सभी wszystkie všechny összes toate kaikki semua tất_cả"],
+    "helper": ["ai ais llm llms gpt chatgpt claude gemini copilot codex cursor grok qwen llama mistral deepseek language_model language_models chatbot chatbots assistant assistants agent agents ki sprachmodell- ia modèle_de_langage modelo_de_lenguaje modelo_de_linguagem modello_linguistico assistente asistente ии ші 人工智能 智能助手 エージェント アシスタント 에이전트 yapay_zeka"]
+  },
   "everyday": "about access account accounts add address admin agent all and app apps archive are article ask auth back backup bank before bill blog board book bot box build bug button calendar call can card change chat check clean clear client clients close cloud code comment commit company config contact contacts content copy create customer customers daily dashboard data database date day deal debug default delete demo deploy design dev details docs document documents download draft edit email emails error event events export feature feedback fetch file files find first fix folder for form forward free from full game get give good group guide hello help here home host hours how image images important in inbox info install invoice invoices issue issues job key keys last latest learn let link links list live local log login logs look mail make manager me meeting meetings message messages money month monthly my name need new news next note notes now number office official open order orders our page pages password pay payment payments people phone photo photos pin plan please portal post price print private product production project projects public pull push put question quick read readme reminder remove reply repo report reports request research reset results review run sales save schedule screen script search secure security see send server service services settings setup share shared shop show sign site sites slides some space staff staging start status stop storage store story summary support sync system table task tasks team teams test testing tests text thank thanks that the them then this ticket tickets time today token tomorrow tool tools travel try update updates upload uploads url use user users version video view want web website week weekly what when with work world write yes yesterday you your accounting accounts billing bookkeeping finance payroll legal reception secretary boss director supplier landlord newsletter noreply monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december rechnung rechnungen angebot bestellung termin anfrage vertrag buchhaltung buro kunde kunden firma chef bitte danke liste gruppe verein schule vermieter montag dienstag mittwoch donnerstag freitag samstag sonntag heute morgen gestern woche monat facture factures devis commande rendez vous comptabilite bureau equipe ecole merci bonjour liste groupe lundi mardi mercredi jeudi vendredi samedi dimanche factura facturas presupuesto pedido cita contabilidad oficina cliente clientes equipo escuela gracias hola lista grupo lunes martes miercoles jueves viernes sabado domingo fattura fatture preventivo ordine appuntamento contabilita ufficio clienti scuola grazie ciao gruppo lunedi martedi mercoledi giovedi venerdi sabato domenica factuur facturen offerte bestelling afspraak boekhouding kantoor klant klanten bedankt lijst groep maandag dinsdag woensdag donderdag vrijdag zaterdag zondag fatura orcamento contabilidade escritorio equipe escola obrigado obrigada segunda terca quarta quinta sexta faktura faktury oferta zamowienie spotkanie ksiegowosc biuro klient szkola dziekuje poniedzialek wtorek sroda czwartek piatek kvitto kvitton bokforing kontor kund mote tack mandag tisdag onsdag torsdag fredag lordag sondag fatura siparis randevu muhasebe ofis musteri okul tesekkurler pazartesi sali carsamba persembe cuma cumartesi pazar"
 }
