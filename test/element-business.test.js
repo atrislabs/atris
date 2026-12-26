@@ -288,3 +288,53 @@ test('ambiguous network placements cannot trigger a group lookup or a passing ch
   }
   assert.equal(JSON.stringify(x.calls).includes('/groups'), false);
 });
+
+test('a linked business ID cannot fall through to a different team with that slug', async t => {
+  const x = setup(t);
+  x.team.id = 'elsewhere';
+  x.team.slug = 'biz1';
+  x.routes['/business/elsewhere/story'] = x.story;
+  assert.notEqual((await x.run(['business'])).code, 0);
+  assert.deepEqual(x.calls, ['/computers']);
+  assert.equal((await x.run(['business', 'biz1'])).business.id, 'elsewhere');
+});
+
+test('duplicate team IDs stop the brief and proposal before reading either plan', async t => {
+  const x = setup(t);
+  x.routes['/computers'].computers.push({ ...x.team, name: 'Second business' });
+  const out = await x.run(['business', '--propose', 'scout']);
+  assert.notEqual(out.code, 0);
+  assert.deepEqual(x.calls, ['/computers']);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+});
+
+test('relinking the project while the plan loads stops the watch without drafting', async t => {
+  const x = setup(t);
+  const request = x.deps.apiRequestJson;
+  x.deps.apiRequestJson = async (route, opts) => {
+    const response = await request(route, opts);
+    if (route.endsWith('/story')) {
+      fs.writeFileSync(path.join(x.root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
+    }
+    return response;
+  };
+  let waits = 0;
+  x.deps.waitForBusinessCheck = () => { waits++; return false; };
+  const outcome = await x.run(['business', '--propose', 'scout', '--watch']);
+  assert.equal(outcome.status, 409);
+  assert.equal(waits, 0);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('a link change while waiting for the proposal lock leaves the inbox empty', async t => {
+  const x = setup(t);
+  const lock = feed._internal.withQueueLock;
+  t.mock.method(feed._internal, 'withQueueLock', (root, action, options) => lock(root, () => {
+    fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
+    return action();
+  }, options));
+  const result = await x.run(['business', 'pine', '--propose', 'scout']);
+  assert.equal(result.status, 409);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
+});
