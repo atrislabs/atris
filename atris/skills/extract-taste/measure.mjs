@@ -17,9 +17,10 @@
 // not render. The grid and shot commands are gone: image writes the grid and no step used shot.
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { findChrome } from './chrome-path.mjs'
 
 // Every warning this tool prints is also kept. site writes them to warnings.json beside the digest,
 // so a program reads them as data and never out of the printed text.
@@ -28,31 +29,6 @@ const say = console.log
 console.log = (...parts) => {
   for (const line of parts.join(' ').split('\n')) if (line.includes('⚠')) warned.push(line.replace(/^[\s-]*⚠\s*/, ''))
   say(...parts)
-}
-
-// Any Chromium works: CHROME_PATH, then the usual installs on macOS, Linux and Windows, then
-// the copies Playwright and Puppeteer download.
-function findChrome() {
-  const home = homedir()
-  const win = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
-  const cached = (dir, match, tail) => {
-    try {
-      return readdirSync(dir).filter((d) => match.test(d)).sort().reverse().map((d) => join(dir, d, ...tail))
-    } catch {
-      return []
-    }
-  }
-  const candidates = [
-    process.env.CHROME_PATH,
-    ...['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave Browser', 'Google Chrome Canary'].flatMap((n) => [`/Applications/${n}.app/Contents/MacOS/${n}`, `${home}/Applications/${n}.app/Contents/MacOS/${n}`]),
-    ...['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser'].flatMap((n) => [`/usr/bin/${n}`, `/snap/bin/${n}`, `/usr/local/bin/${n}`]),
-    ...win.flatMap((d) => [join(d, 'Google/Chrome/Application/chrome.exe'), join(d, 'Microsoft/Edge/Application/msedge.exe'), join(d, 'BraveSoftware/Brave-Browser/Application/brave.exe')]),
-    ...cached(join(home, 'Library/Caches/ms-playwright'), /^chromium-\d/, ['chrome-mac/Chromium.app/Contents/MacOS/Chromium']),
-    ...cached(join(home, 'Library/Caches/ms-playwright'), /^chromium-\d/, ['chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium']),
-    ...cached(join(home, '.cache/ms-playwright'), /^chromium-\d/, ['chrome-linux/chrome']),
-    ...cached(join(process.env.LOCALAPPDATA ?? home, 'ms-playwright'), /^chromium-\d/, ['chrome-win/chrome.exe']),
-  ]
-  return candidates.find((p) => p && existsSync(p)) ?? null
 }
 
 async function withPage(fn) {
