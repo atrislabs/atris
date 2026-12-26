@@ -11,6 +11,14 @@ const tree = [
   '100644 blob e2446b12812fb60b14bff7a2de2ec4fd94b5edf5\tscripts/ci-test-plan.js',
   '100644 blob 0b81cef688e0bb160270b3037a660a614edc7357\tscripts/ci-test-shard.js',
 ];
+function steps(name) {
+  const action = name === 'decks' ? 'Lint shipped deck specs' : 'Run selected tests';
+  const labels = name === 'plan' ? [] : name === 'test' ? ['All checks passed'] :
+    ['Run actions/checkout@v6', 'Check preinstalled Node', 'Run actions/setup-node@v6', action];
+  return labels.map((name, i) => ({ name, number: i+2, status: 'completed',
+    conclusion: name === 'Run actions/setup-node@v6' ? 'skipped' : 'success' }));
+}
+
 function fixture(t) {
   const { root } = project(t);
   const runs = Array.from({ length: 20 }, (_, i) => ({ id: 40 - i, run_number: 80 - i, run_attempt: 1, status: 'completed',
@@ -19,7 +27,7 @@ function fixture(t) {
   const jobs = runs.map(r => {
     const n = r.event === 'pull_request' ? 12 : 30;
     return ['plan', 'decks', 'test', ...Array.from({length:n}, (_,i) => 'unit (' + (i+1) + '/' + n + ')')]
-      .map(name => ({ name, head_sha: r.head_sha, run_attempt: 1, run_id: r.id, status: 'completed',
+      .map(name => ({ name, steps: steps(name), head_sha: r.head_sha, run_attempt: 1, run_id: r.id, status: 'completed',
         conclusion: name === 'plan' ? 'skipped' : 'success' }));
   });
   const state = { runs, jobs, root, reads: 0, tree: [...tree] };
@@ -151,4 +159,34 @@ test('pending history must join the checked runs without gaps or duplicate ids',
   x.runs[0].id = x.runs[1].id;
   assert.equal(await x.run(), 2);
   assert.equal(x.reply.verdict, 'unknown');
+});
+
+test('a green job must have run the required steps once and in order', async t => {
+  for (const change of [
+    jobs => { jobs[3].steps.at(-1).conclusion = 'skipped'; },
+    jobs => { jobs[1].steps.pop(); },
+    jobs => { jobs[2].steps[0].status = 'in_progress'; },
+    jobs => { jobs[3].steps.push(jobs[3].steps.at(-1)); },
+    jobs => { jobs[1].steps.reverse(); },
+    jobs => { jobs[3].steps.at(-1).number = 1; },
+    jobs => { jobs[1].steps[0].conclusion = 'failure'; },
+  ]) {
+    const x = fixture(t);
+    change(x.jobs[1]);
+    assert.equal(await x.run(), 1);
+    assert.equal(x.reply.observation.value, 1);
+  }
+});
+
+test('missing step evidence retires a saved pass and the optional Node setup may run', async t => {
+  const x = fixture(t);
+  x.jobs[0][3].steps[2].conclusion = 'success';
+  assert.equal(await x.run(), 0);
+  const record = x.reply;
+  delete record.observation.rows[0].jobs[3].steps;
+  fs.writeFileSync(path.join(x.root,'.atris/state/element-check-roadmap-ci.json'), JSON.stringify(record));
+  assert.deepEqual(latest(x.root), []);
+  delete x.jobs[0][3].steps;
+  assert.equal(await x.run(), 2);
+  assert.equal(latest(x.root)[0].verdict, 'unknown');
 });
