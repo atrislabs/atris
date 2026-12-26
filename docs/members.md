@@ -50,6 +50,8 @@ When a member finishes, ask for its result: what it changed, its receipt, and on
 
 Run `atris element loops` to see active workers. If a worker and task name different businesses or workspaces, the worker appears separately. Check the assignment before changing either record. The task keeps its original owner and any pending merge stays visible.
 
+You can move or remove approved work while it waits. If the assignment, business or workspace changes, refresh the queue before acting. Removing a waiting job cannot release a task someone has already claimed.
+
 ```bash
 atris member result executor
 atris member tidy --dry-run

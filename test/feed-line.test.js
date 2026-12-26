@@ -47,3 +47,52 @@ test('only a person changes the line', (t) => {
   assert.throws(() => feed.unqueueCard(ctx.root, ids[0], { env: agent }), /Only a person/);
   assert.throws(() => feed.moveCard(ctx.root, ids[0], { to: 'first', env: agent }), /Only a person/);
 });
+
+test('queue controls refuse stale business links and conflicting task identities without writing', t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { ctx, ids } = lineUp(t, ['Count loaves', 'Order flour']);
+  const file = feed._internal.runsFile(ctx.root);
+  const binding = path.join(ctx.root, '.atris', 'business.json');
+  const original = fs.readFileSync(file, 'utf8');
+  const check = (change, label) => {
+    const queue = JSON.parse(original);
+    change(queue.entries[1], queue.entries);
+    const before = JSON.stringify(queue);
+    fs.writeFileSync(file, before);
+    for (const action of [feed.moveCard, feed.unqueueCard]) {
+      assert.throws(() => action(ctx.root, ids[1], { to: 'first', env: ctx.env }), /changed|match|waiting in line/i, label);
+      assert.equal(fs.readFileSync(file, 'utf8'), before, label);
+    }
+  };
+  fs.writeFileSync(binding, JSON.stringify({ business_id: 'coffee' }));
+  check(() => {}, 'the project was relinked');
+  fs.unlinkSync(binding);
+  check(run => { run.business_id = 'coffee'; }, 'different business');
+  check(run => { run.workspace_id = 'east'; }, 'different workspace');
+  check(run => { run.member = 'scout'; }, 'different assignee');
+  check(run => { run.business_day = 'bread/2026-12-01'; }, 'different day');
+  check((run, entries) => { run.task_id = entries[0].task_id; }, 'different task');
+  check(run => { run.card_id = ids[0]; }, 'different card');
+  check(run => { run.kind = 'ping'; }, 'not an approved task');
+  check((run, entries) => { entries.push({ ...run, id: 'duplicate' }); }, 'two waiting runs');
+  fs.writeFileSync(file, original);
+  assert.equal(feed.moveCard(ctx.root, ids[1], { to: 'first', env: ctx.env }).position, 1);
+  assert.equal(feed.unqueueCard(ctx.root, ids[1], { env: ctx.env }).card.state, 'pending');
+});
+
+test('a stale queue button cannot release someone who already started the work', t => {
+  const { ctx, ids } = lineUp(t, ['Count loaves', 'Order flour']);
+  const tasks = require('../lib/task-db');
+  const id = feed.readCard(ctx.root, ids[1], { env: ctx.env }).source.id;
+  tasks.claimTask(ctx.db, { id, claimedBy: 'writer' });
+  const before = tasks.getTask(ctx.db, id);
+  assert.equal(before.status, 'claimed');
+  const fs = require('node:fs');
+  const file = feed._internal.runsFile(ctx.root);
+  const queue = fs.readFileSync(file, 'utf8');
+  assert.throws(() => feed.unqueueCard(ctx.root, ids[1], { env: ctx.env }), /changed/);
+  assert.throws(() => feed.moveCard(ctx.root, ids[1], { to: 'first', env: ctx.env }), /changed/);
+  assert.deepEqual(tasks.getTask(ctx.db, id), before);
+  assert.equal(fs.readFileSync(file, 'utf8'), queue);
+});
