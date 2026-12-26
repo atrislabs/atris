@@ -13,6 +13,7 @@ const {
   verifyOutcomeText,
   withWishAnswerAuditContext,
 } = require('../lib/wish-audit');
+const { checkoutScope, sameCheckoutScope } = require('../lib/workspace-root');
 const {
   appendWishRecord,
   improveWishes,
@@ -267,7 +268,7 @@ function cloudWishOptionError(args, options) {
 
 // A cloud wish that spends, publishes or deletes waits here for a yes. The row
 // remembers where it was headed, so the answer sends it to the cloud.
-function askBeforeCloudWish(question, text, root, options, deps = {}) {
+function askBeforeCloudWish(question, text, root, options, scope, deps = {}) {
   const ts = deps.ts || stampIso();
   const record = {
     id: deps.wishId || wishId(text, ts),
@@ -277,6 +278,7 @@ function askBeforeCloudWish(question, text, root, options, deps = {}) {
     status: 'needs_input',
     questions: [question],
     cloud: true,
+    cloud_scope: scope,
     lane: options.lane,
     ...(options.agentId ? { agent_id: options.agentId } : {}),
   };
@@ -292,12 +294,62 @@ function askBeforeCloudWish(question, text, root, options, deps = {}) {
   return 1;
 }
 
+function cloudDestination(root, wish) {
+  const scope = checkoutScope(root);
+  if (!scope || ((scope.workspace_id || scope.slug) && !scope.business_id)
+      || (scope.business_id && scope.business_id.trim() !== scope.business_id)
+      || (wish && !require('../lib/element-loop-scope').loopScope(root, scope).visible(wish))) {
+    throw Object.assign(new Error('Check the project business link before sending this wish.'), { exitCode: 2 });
+  }
+  return scope;
+}
+
+// The mission service routes by agent, even when given a business ID.
+// Look up the team without sending the wish. Never guess between agents.
+async function enqueueWish(root, scope, request, deps, wish) {
+  if (!scope.business_id) return enqueueCloudMission(request, deps);
+  const load = deps.loadCredentials || require('../utils/auth').loadCredentials;
+  const token = load()?.token?.trim();
+  if (!token) throw new Error('not logged in. run: atris login');
+  const api = deps.apiRequestJson || require('../utils/api').apiRequestJson;
+  const response = await api('/agents', { method: 'GET', token });
+  const agents = response?.data?.agents;
+  if (!response?.ok || !Array.isArray(agents) || agents.length !== response.data.count) {
+    throw new Error('Could not verify the cloud agent for this business. Check your login.');
+  }
+  const matches = agents.filter(row => row?.team?.id === scope.business_id
+    && typeof row.id === 'string' && row.id.trim() && row.id === row.id.trim()
+    && (!request.agentId || row.id === request.agentId));
+  if (matches.length !== 1 || agents.filter(row => row?.id === matches[0].id).length !== 1) {
+    throw Object.assign(new Error('Choose one agent from this business with --agent when filing the wish.'), { exitCode: 2 });
+  }
+  if (!sameCheckoutScope(scope, checkoutScope(root)) || load()?.token?.trim() !== token) {
+    throw Object.assign(new Error('The business or login changed. Nothing was sent.'), { exitCode: 2 });
+  }
+  const agentId = matches[0].id;
+  // The backend deduplicates per agent. Save the choice before a response
+  // can be lost so a later retry cannot move to a new default.
+  if (wish && !wish.agent_id) {
+    appendWishRecord(root, { id: wish.id, ts: stampIso(), status: 'needs_input',
+      cloud: true, cloud_scope: scope, agent_id: agentId });
+  }
+  return enqueueCloudMission({ ...request, agentId }, { ...deps, loadCredentials: () => ({ token }) });
+}
+
+function receiptAfterSwitch(log, asJson) {
+  const notice = 'The cloud accepted this wish. Open the original business to see its receipt.';
+  log(asJson ? JSON.stringify({ ok: true, action: 'wish_workspace_changed', notice }) : notice);
+  return 0;
+}
+
 async function runCloudWish(text, root, options, deps = {}) {
-  const question = confirmQuestion(text);
-  if (question) return askBeforeCloudWish(question, text, root, options, deps);
   try {
-    const mission = await enqueueCloudMission({
+    const scope = cloudDestination(root);
+    const question = confirmQuestion(text);
+    if (question) return askBeforeCloudWish(question, text, root, options, scope, deps);
+    const mission = await enqueueWish(root, scope, {
       text,
+      businessId: scope.business_id,
       lane: options.lane,
       ...(options.agentId ? { agentId: options.agentId } : {}),
     }, deps);
@@ -310,12 +362,14 @@ async function runCloudWish(text, root, options, deps = {}) {
       status: 'delegated',
       dispatched_at: ts,
       cloud: true,
+      cloud_scope: scope,
       task_id: mission.task_id,
       lane: mission.lane || options.lane,
     };
-    captureWishToJournal(text, root);
     appendWishRecord(root, record);
     const log = deps.log || console.log;
+    if (!sameCheckoutScope(scope, checkoutScope(root))) return receiptAfterSwitch(log, options.asJson);
+    captureWishToJournal(text, root);
     const subject = String(text || '').trim().replace(/[.!?]+/g, '').replace(/\s+/g, ' ').toLowerCase();
     log(`i sent ${JSON.stringify(subject)} to cloud work, and we know it is queued because the cloud accepted it.`);
     log(`task_id: ${record.task_id}`);
@@ -331,11 +385,12 @@ async function runCloudWish(text, root, options, deps = {}) {
 // that row instead of opening a second one.
 async function runCloudWishGrant(wish, text, root, options, deps = {}) {
   try {
+    const scope = cloudDestination(root, wish);
     // A local question may be granted with --cloud. Record that choice
     // before the request so a timeout cannot send it to a local worker.
     if (wish.cloud !== true) {
       appendWishRecord(root, {
-        id: wish.id, ts: stampIso(), status: 'needs_input', cloud: true,
+        id: wish.id, ts: stampIso(), status: 'needs_input', cloud: true, cloud_scope: scope,
         lane: options.lane, agent_id: options.agentId || null,
       });
     }
@@ -343,12 +398,13 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
     // approval words, but a newly captured wish gets a different identity.
     const identity = JSON.stringify([wish.id, wish.first_ts || '', wish.text]);
     const idempotencyKey = 'wish-' + createHash('sha256').update(identity).digest('hex');
-    const mission = await enqueueCloudMission({
+    const mission = await enqueueWish(root, scope, {
       text,
+      businessId: scope.business_id,
       idempotencyKey,
       lane: options.lane,
       ...(options.agentId ? { agentId: options.agentId } : {}),
-    }, deps);
+    }, deps, wish);
     const ts = deps.ts || stampIso();
     const record = {
       id: wish.id,
@@ -358,6 +414,7 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
       status: 'delegated',
       dispatched_at: ts,
       cloud: true,
+      cloud_scope: scope,
       task_id: mission.task_id,
       lane: mission.lane || options.lane,
       // The answer event already contains the reply. Do not append it twice.
@@ -366,6 +423,7 @@ async function runCloudWishGrant(wish, text, root, options, deps = {}) {
     };
     appendWishRecord(root, record);
     const log = deps.log || console.log;
+    if (!sameCheckoutScope(scope, checkoutScope(root))) return receiptAfterSwitch(log, options.asJson);
     if (options.asJson) {
       log(JSON.stringify({ ok: true, action: 'cloud_wish_granted', mission, wish: { ...record, answers: wish.answers } }, null, 2));
       return 0;
@@ -531,6 +589,10 @@ function wishCommand(args = [], deps = {}) {
       { ...options, lane: answeredWish.lane || options.lane, agentId: answeredWish.agent_id }, deps,
     );
     if (options.cloud) {
+      try { cloudDestination(process.cwd()); } catch (error) {
+        (deps.error || console.error)(error.message);
+        return 2;
+      }
       const optionError = cloudWishOptionError(args, options);
       if (optionError) {
         (deps.error || console.error)(optionError);

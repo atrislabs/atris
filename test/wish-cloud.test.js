@@ -67,6 +67,7 @@ test('wish cloud enqueues the text and records the cloud receipt', async () => {
         status: 'delegated',
         dispatched_at: '2026-07-11T12:00:00.000Z',
         cloud: true,
+        cloud_scope: {},
         task_id: 'task-cloud-wish-1',
         lane: 'pro',
       }],
@@ -341,4 +342,145 @@ test('grant cannot redirect an existing cloud approval or record a conflicting y
   assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud', '--agent=agent-42', '--lane=pro'], deps), 0);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].agent_id, 'agent-42');
+});
+
+function cloudProject(t) {
+  const root = tempDir();
+  const cwd = process.cwd();
+  t.after(() => { process.chdir(cwd); fs.rmSync(root, { recursive: true, force: true }); });
+  process.chdir(root);
+  fs.mkdirSync('atris');
+  fs.writeFileSync('atris/atris.md', '# project\n');
+  fs.mkdirSync('.atris');
+  const file = path.join(root, '.atris', 'business.json');
+  const bind = (business_id, workspace_id = 'shop') =>
+    fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  const calls = [];
+  const deps = {
+    log() {}, error() {}, loadCredentials: () => ({ token: 'fixture' }),
+    apiRequestJson: async (route, { body }) => {
+      if (route === '/agents') return { ok: true, data: { agents: [
+        { id: 'wrong', team: { id: 'cafe' } }, { id: 'baker', team: { id: 'bakery' } },
+      ], count: 2 } };
+      assert.equal(route, '/atris2/missions');
+      calls.push(body);
+      return { ok: true, data: { task_id: 'cloud-job', status: 'pending' } };
+    },
+  };
+  const snapshot = () => require('../lib/element-cloud-loops').snapshot(root, [], text => text);
+  return { root, file, bind, calls, deps, snapshot };
+}
+
+test('a cloud approval stays with the business and workspace that asked', async t => {
+  const { root, file, bind, calls, deps, snapshot } = cloudProject(t);
+  const store = require('../lib/wish-store');
+  bind('bakery');
+  assert.equal(await wishCommand(['refund the last three orders', '--cloud'], deps), 1);
+  assert.equal(snapshot().cloud_wishes.length, 1);
+  for (const switchAway of [() => bind('cafe'), () => bind('bakery', 'office'), () => fs.unlinkSync(file)]) {
+    switchAway();
+    assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+    assert.equal(await wishCommand(['grant', '1', 'yes', '--cloud'], deps), 2);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(store.readWishes(root), []);
+    assert.deepEqual(snapshot().cloud_wishes, []);
+  }
+  bind('bakery');
+  assert.equal(store.readWishes(root)[0].answers.length, 0);
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].business_id, 'bakery');
+  assert.equal(calls[0].agent_id, 'baker');
+  assert.equal(snapshot().cloud_unchecked, 1);
+  bind('cafe');
+  assert.equal(snapshot().cloud_unchecked, 0);
+  assert.deepEqual(store.readWishes(root), []);
+});
+
+test('a cloud receipt arriving during a switch belongs to the original business', async t => {
+  const { root, bind, calls, deps, snapshot } = cloudProject(t);
+  bind('bakery');
+  const output = [];
+  deps.log = line => output.push(line);
+  const send = deps.apiRequestJson;
+  deps.apiRequestJson = (...args) => { if (args[0] === '/atris2/missions') bind('cafe'); return send(...args); };
+  assert.equal(await wishCommand(['count last week orders', '--cloud'], deps), 0);
+  assert.match(output.join(' '), /original business/);
+  assert.doesNotMatch(output.join(' '), /orders|cloud-job/);
+  assert.equal(calls[0].business_id, 'bakery');
+  assert.equal(calls[0].agent_id, 'baker');
+  assert.equal(snapshot().cloud_unchecked, 0);
+  assert.deepEqual(require('../lib/wish-store').readWishes(root), []);
+  bind('bakery');
+  assert.equal(snapshot().cloud_unchecked, 1);
+});
+
+test('a damaged business link stops a cloud wish before any request', async t => {
+  const { file, calls, deps } = cloudProject(t);
+  fs.writeFileSync(file, '{');
+  assert.equal(await wishCommand(['count orders', '--cloud'], deps), 2);
+  assert.equal(await wishCommand(['refund the last three orders', '--cloud'], deps), 2);
+  assert.equal(calls.length, 0);
+});
+
+test('cloud wishes refuse a different team, ambiguity and a switch during agent lookup', async t => {
+  const { bind, calls, deps } = cloudProject(t);
+  bind('bakery');
+  const args = ['count orders', '--cloud'];
+  assert.equal(await wishCommand([...args, '--agent', 'wrong'], deps), 2);
+  const send = deps.apiRequestJson;
+  const agents = ['first', 'second'].map(id => ({ id, team: { id: 'bakery' } }));
+  deps.apiRequestJson = async (route, options) => {
+    if (route !== '/agents') return send(route, options);
+    assert.equal(options.method, 'GET');
+    assert.equal(options.body, undefined);
+    return { ok: true, data: { agents, count: 2 } };
+  };
+  assert.equal(await wishCommand(args, deps), 2);
+  deps.apiRequestJson = (...params) => { bind('cafe'); return send(...params); };
+  assert.equal(await wishCommand(args, deps), 2);
+  assert.deepEqual(calls, []);
+});
+
+test('a retry cannot silently change the agent chosen from the business directory', async t => {
+  const { bind, calls, deps } = cloudProject(t);
+  bind('bakery');
+  const send = deps.apiRequestJson;
+  let agent = 'original';
+  deps.apiRequestJson = async (route, options) => {
+    if (route === '/agents') return { ok: true, data: { agents: [{ id: agent, team: { id: 'bakery' } }], count: 1 } };
+    await send(route, options);
+    throw Error('lost response');
+  };
+  assert.equal(await wishCommand(['refund the last three orders', '--cloud'], deps), 1);
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 1);
+  agent = 'replacement';
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  assert.deepEqual(calls.map(c => c.agent_id), ['original']);
+});
+
+test('linking a business cannot inherit a cloud approval from an unlinked folder', async t => {
+  const { bind, deps, calls, snapshot } = cloudProject(t);
+  assert.equal(await wishCommand(['refund the last three orders', '--cloud'], deps), 1);
+  bind('bakery');
+  assert.deepEqual(snapshot().cloud_wishes, []);
+  assert.equal(await wishCommand(['answer', '#1', 'yes'], deps), 2);
+  assert.deepEqual(calls, []);
+});
+
+test('cloud wishes stop if the agent directory is incomplete or the login changes', async t => {
+  const { bind, calls, deps } = cloudProject(t);
+  bind('bakery');
+  const send = deps.apiRequestJson;
+  let token = 'first';
+  deps.loadCredentials = () => ({ token });
+  deps.apiRequestJson = async (...args) => {
+    const result = await send(...args);
+    if (args[0] === '/agents') result.data.count++;
+    return result;
+  };
+  assert.equal(await wishCommand(['count orders', '--cloud'], deps), 1);
+  deps.apiRequestJson = (...args) => { token = 'second'; return send(...args); };
+  assert.equal(await wishCommand(['count orders', '--cloud'], deps), 2);
+  assert.deepEqual(calls, []);
 });
