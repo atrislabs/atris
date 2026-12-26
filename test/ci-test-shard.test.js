@@ -169,3 +169,20 @@ test('a failing real test returns failure and an empty group runs nothing', (t) 
   assert.equal(runGroup(root, '1/0').status, 1);
   assert.equal(runGroup(root, '1/8', 'extra').status, 1);
 });
+
+test('Actions identifies the failed file even without access to runner logs', t => {
+  const root = fixture(t);
+  write(root, 'test/bad,%2C.test.js', "require('node:test')('private title', () => { throw Error('private value'); });");
+  write(root, 'test/good.test.js', "require('node:test')('passes', () => {});");
+  const actions = process.env.GITHUB_ACTIONS;
+  process.env.GITHUB_ACTIONS = 'true';
+  t.after(() => {
+    if (actions === undefined) delete process.env.GITHUB_ACTIONS;
+    else process.env.GITHUB_ACTIONS = actions;
+  });
+  const result = runGroup(root, '1/1');
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.stdout.split('\n').filter(line => line.startsWith('::error ')), [
+    '::error file=test/bad%2C%252C.test.js::Test file failed',
+  ]);
+});

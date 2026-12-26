@@ -35,6 +35,7 @@ function runCli(args, { cwd, env = {}, timeout = 30000 } = {}) {
 function writeFakeCursorAgent(dir) {
   const binDir = path.join(dir, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
+  require('./helpers/fixture-shell')(binDir);
   const scriptPath = path.join(binDir, 'cursor-agent');
   fs.writeFileSync(scriptPath, `#!/bin/sh
 if [ "$1" = "--help" ]; then

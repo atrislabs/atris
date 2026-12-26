@@ -19,6 +19,7 @@ test('member run names the failing referee, not the passing diff check', () => {
   try {
     fs.mkdirSync(path.join(root, 'atris', 'team', 'executor'), { recursive: true });
     fs.mkdirSync(binDir, { recursive: true });
+    require('./helpers/fixture-shell')(binDir);
     fs.writeFileSync(path.join(root, 'atris', 'team', 'executor', 'MEMBER.md'), '---\nname: executor\nrole: Test Member\n---\n\n# executor\n', 'utf8');
     // The builder makes a clean commit; a different engine reviews and fails it.
     const fakeClaude = path.join(binDir, 'claude');
@@ -55,6 +56,7 @@ test('member run names the failing referee, not the passing diff check', () => {
       timeout: 60000,
       env: {
         ...scrubAgentEnv(),
+        HOME: base,
         ATRIS_SKIP_UPDATE_CHECK: '1',
         PATH: `${binDir}${path.delimiter}${process.env.PATH || ''}`,
       },

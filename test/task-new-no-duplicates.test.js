@@ -8,18 +8,10 @@ const { spawnSync } = require('node:child_process');
 const repoRoot = path.resolve(__dirname, '..');
 const cliPath = path.join(repoRoot, 'bin', 'atris.js');
 
-const AGENT_MARKERS = [
-  'CLAUDECODE',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CODEX_SANDBOX',
-  'CURSOR_AGENT',
-  'DEVIN_SESSION_ID',
-];
+const { scrubAgentEnv } = require('./helpers/agent-env');
 
 function runCli(args, { cwd, input } = {}) {
-  const env = { ...process.env, HOME: cwd, ATRIS_SKIP_UPDATE_CHECK: '1' };
-  for (const marker of AGENT_MARKERS) delete env[marker];
-  delete env.ATRIS_AGENT_PROOF_ONLY;
+  const env = { ...scrubAgentEnv(), HOME: cwd, ATRIS_SKIP_UPDATE_CHECK: '1' };
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd, input, encoding: 'utf8', timeout: 20000, env,
   });

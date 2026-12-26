@@ -9,7 +9,13 @@ const files = process.argv.slice(2).map(file => path.resolve(file));
 const tests = run({ files, concurrency: true });
 function recordTiming(file, durationMs, success) {
   if (process.env.GITHUB_ACTIONS && file) {
-    console.log('ci-file-timing', JSON.stringify([path.relative(process.cwd(), file), durationMs, success]));
+    const relative = path.relative(process.cwd(), file);
+    console.log('ci-file-timing', JSON.stringify([relative, durationMs, success]));
+    if (!success) {
+      // Keep test output and titles out of annotations. Escape Actions properties.
+      const property = relative.replace(/[%\r\n:,]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+      console.log(`::error file=${property}::Test file failed`);
+    }
   }
 }
 tests.on('test:summary', ({ success, entryFile, file, duration_ms: durationMs }) => {

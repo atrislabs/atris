@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { pathToFileURL } = require('node:url');
+const http = require('node:http');
 const { findChrome } = require('../scripts/gm-phone-trace');
 const { headlessArgs } = require('../lib/headless-chrome');
 
@@ -104,7 +104,7 @@ async function inPage(cdp, fn, arg = null) {
 }
 
 // Page-side helpers. Each one runs inside the fixture page.
-const pageState = () => ({ protocol: location.protocol, ready: document.readyState });
+const pageState = () => ({ href: location.href, ready: document.readyState });
 const pageSnapshot = () => window.AgentPage.createAgent({}).snapshot();
 const pageQuery = (q) => window.AgentPage.createAgent({}).query(q);
 const pageSettings = () => window.__settings;
@@ -217,11 +217,31 @@ async function closeChrome(port, child) {
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
 }
 
+// Serve only the four test pages and their script. Managed browsers can
+// disable file URLs, and the page should run on a normal web origin.
+function fixtureServer() {
+  const files = new Map([FIXTURE, EDGE, SANDBOX, DROPDOWNS].map(file =>
+    ['/' + path.basename(file), ['text/html', fs.readFileSync(file)]]));
+  files.set('/lib/agent-page.js', ['text/javascript', fs.readFileSync(path.join(__dirname, '../lib/agent-page.js'))]);
+  return http.createServer((req, res) => {
+    const entry = files.get(req.url.split('?')[0]);
+    if (!entry || req.method !== 'GET') return res.writeHead(404).end();
+    res.writeHead(200, { 'Content-Type': entry[0] + '; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(entry[1]);
+  });
+}
+
 async function openSession() {
   const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-agent-page-chrome-'));
   const chrome = await launchChrome(profileDir);
   const session = { profileDir, chrome, cdp: null };
   try {
+    session.server = fixtureServer();
+    await new Promise((resolve, reject) => {
+      session.server.once('error', reject);
+      session.server.listen(0, '127.0.0.1', resolve);
+    });
+    session.origin = 'http://127.0.0.1:' + session.server.address().port;
     const pageUrl = await waitFor(async () => {
       const tabs = await (await fetch(`http://127.0.0.1:${chrome.port}/json/list`)).json();
       const tab = tabs.find((entry) => entry.type === 'page');
@@ -233,10 +253,10 @@ async function openSession() {
     // Headless Chrome has no focused window, so focus() would never fire focus events.
     // Emulate a focused page, the way a person's browser is, so focus handlers run.
     await session.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await session.cdp.send('Page.navigate', { url: pathToFileURL(FIXTURE).href });
+    await session.cdp.send('Page.navigate', { url: session.origin + '/' + path.basename(FIXTURE) });
     await waitFor(async () => {
       const state = await inPage(session.cdp, pageState);
-      return state.protocol === 'file:' && state.ready === 'complete';
+      return state.href === session.origin + '/' + path.basename(FIXTURE) && state.ready === 'complete';
     }, 20000, 'the fixture page to load');
     return session;
   } catch (error) {
@@ -246,6 +266,7 @@ async function openSession() {
 }
 
 async function closeSession(session) {
+  session.server?.close();
   if (session.cdp) session.cdp.close();
   await closeChrome(session.chrome.port, session.chrome.child);
   fs.rmSync(session.profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -515,7 +536,7 @@ let edgeLoads = 0;
 async function loadFixture(file, what) {
   const cdp = await browserPage();
   for (let attempt = 1; ; attempt++) {
-    const url = `${pathToFileURL(file).href}?load=${++edgeLoads}`;
+    const url = `${(await opening).origin}/${path.basename(file)}?load=${++edgeLoads}`;
     let seen = null;
     try {
       await cdp.send('Page.navigate', { url });
