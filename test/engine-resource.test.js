@@ -2165,6 +2165,7 @@ test('mission runners record paired readings on success, SIGKILL and startup fai
   try {
     fs.mkdirSync(home, { recursive: true });
     fs.mkdirSync(bin, { recursive: true });
+    require('./helpers/fixture-shell')(bin);
     for (const name of ['codex', 'claude']) {
       // The claude runner reads --help for the flags it needs before a tick.
       fs.writeFileSync(path.join(bin, name), `#!/bin/sh\nif [ "$1" = --help ]; then echo '--output-format --permission-mode --resume --session-id --include-partial-messages --verbose --model --effort'; exit 0; fi\necho ${name} tick\n`);

@@ -37,3 +37,17 @@ test('a stalled catalog or repeated cursor releases the provider and permits fal
     assert.ok(fake.child.killed);
   }
 });
+
+test('catalog launches leave paired project records without model names', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'orb-record-'));
+  t.after(() => fs.rmSync(root, {recursive:true,force:true}));
+  const fake = provider(() => ({data:[{id:'private-choice'}]}));
+  assert.deepEqual(await listCodexModels({...fake,root}), ['private-choice']);
+  const text = fs.readFileSync(path.join(root,'.atris','state','engine-resource.jsonl'),'utf8');
+  assert.doesNotMatch(text, /private-choice/);
+  const events = text.trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(events.map(e=>e.phase), ['start','end']);
+  assert.equal(events[0].run_id, events[1].run_id);
+});
