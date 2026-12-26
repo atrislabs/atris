@@ -1634,3 +1634,77 @@ test('another workspace cannot push local results out of the 300 most recent fin
   assert.ok(rows.some(row => row.id === active));
   assert.equal(rows.filter(row => row.id.startsWith('local-')).length, 300);
 });
+
+test('cloud approvals on the loop card progress from a question to a single receipt without phantom missions', async t => {
+  const { root, write, env, cli } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'test-viewer' }));
+  const question = require('../lib/wish-confirm').confirmQuestion('refund the last three orders');
+  const id = 'wish-private';
+  const start = { id, n: 7, text: 'private refund', cloud: true, status: 'needs_input', questions: [question] };
+  const accepted = { id, answer: 'private answer', status: 'needs_input', confirmed: true };
+  const receipt = { id, n: 7, cloud: true, task_id: 'cloud-7', status: 'delegated', text: 'Check orders' };
+  const rows = (...items) => write('wishes.jsonl', items.map(row => JSON.stringify(row)).join('\n'));
+  rows(start);
+  const view = loopSnapshot(root, env);
+  assert.equal(view.cloud_unchecked, 0);
+  assert.deepEqual(view.cloud_wishes.map(w => w.status), ['awaiting approval']);
+  assert.doesNotMatch(JSON.stringify(view), /private refund|wish-private/);
+  assert.match(cli(), /Wish #7 · awaiting approval/);
+  assert.doesNotMatch(cli(), /No active loops|Cloud status unavailable/);
+  const calls = [];
+  const apiRequestJson = async url => {
+    calls.push(url);
+    return { ok: true, data: { task_id: 'cloud-7', status: 'running' } };
+  };
+  await cloud.refresh(root, { apiRequestJson });
+  assert.deepEqual(calls, []);
+  rows(start, accepted);
+  assert.match(cli(), /cloud receipt pending/);
+  assert.doesNotMatch(cli(), /private answer|awaiting approval/);
+  rows(start, accepted, receipt);
+  assert.equal(loopSnapshot(root, env).cloud_unchecked, 1);
+  await cloud.refresh(root, { apiRequestJson });
+  assert.equal(calls.length, 1);
+  const synced = loopSnapshot(root, env);
+  assert.equal(synced.cloud_unchecked, 0);
+  assert.deepEqual(synced.cloud_wishes, []);
+  assert.deepEqual(synced.cloud_missions.map(w => w.status), ['running']);
+  rows(start, { id, status: 'closed' });
+  assert.match(cli(), /No active loops/);
+});
+
+test('pending cloud wishes respect workspace scope and never mask invalid task IDs', t => {
+  const { root, write, env } = fixture(t);
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'bakery', workspace_id: 'shop' }));
+  const start = { id: 'wish-local', n: 3, cloud: true, status: 'needs_input', questions: ['private'] };
+  write('wishes.jsonl', [
+    { ...start, id: 'wish-other', business_id: 'cafe' },
+    { ...start, id: 'wish-bad', task_id: 'by-key' },
+    { ...start, id: 'wish-missing', status: 'delegated' },
+    { ...start, id: 'wish-moved', workspace_id: 'office' },
+    { id: 'wish-moved', confirmed: true, status: 'needs_input' },
+    { ...start, id: 'wish-local', cloud: false, confirmed: true },
+    { id: 'wish-local', status: 'needs_input', cloud: true },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const view = loopSnapshot(root, env);
+  assert.equal(view.cloud_unchecked, 2);
+  assert.deepEqual(view.cloud_wishes.map(w => w.status), ['cloud receipt pending']);
+  assert.doesNotMatch(JSON.stringify(view.cloud_wishes), /private|office|cafe/);
+});
+
+test('a receipt without a business cannot revive a wish from a different business', async t => {
+  const { root, write, env } = fixture(t);
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'bakery' }));
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'test-viewer' }));
+  write('wishes.jsonl', [
+    { id: 'wish-shop', cloud: true, status: 'needs_input', business_id: 'shop', n: 2 },
+    { id: 'wish-shop', cloud: true, status: 'delegated', task_id: 'private', text: 'private' },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const calls = [];
+  await require('../lib/element-cloud-loops').refresh(root, { apiRequestJson: async url => calls.push(url) });
+  assert.deepEqual(calls, []);
+  const view = loopSnapshot(root, env);
+  assert.equal(view.cloud_unchecked, 0);
+  assert.deepEqual(view.cloud_wishes, []);
+});
