@@ -8679,7 +8679,9 @@ function spawnGenericRunnerTick(mission, opts) {
     // codex, which would take the marker out of the process list.
     const markerSuffix = runToken ? '; exit $?' : '';
     const guardedCommand = `${markerPrefix}PATH=${shellQuote(gitGuard.pathPrefix)}:$PATH; export PATH; ${cmd}${markerSuffix}`;
-    const proc = spawn('sh', ['-lc', guardedCommand], {
+    // A login profile can replace PATH after the engine probe. Run the
+    // selected engine in the same environment, with the Git guard first.
+    const proc = spawn('sh', ['-c', guardedCommand], {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,

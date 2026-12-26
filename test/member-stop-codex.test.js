@@ -56,15 +56,7 @@ test('member stop ends a live codex mission run started by the real runner', asy
   const pidFile = path.join(dir, 'codex.pid');
   const progress = path.join(dir, 'progress');
   fs.mkdirSync(binDir, { recursive: true });
-  // Stop checks the real sh -lc prefix and run marker in ps. Restore the
-  // fixture PATH immediately after that marker, even if /etc/profile reset it.
-  fs.writeFileSync(path.join(binDir, 'sh'), [
-    '#!/bin/sh',
-    'if [ "$1" != -lc ]; then exec /bin/sh "$@"; fi',
-    'case "$2" in ": atris-run "*"; "*) ;; *) exit 1 ;; esac',
-    'export FIXTURE_PATH="$PATH"',
-    'exec /bin/sh -lc "${2%%;*}; PATH=\\$FIXTURE_PATH; export PATH; ${2#*;}"',
-  ].join('\n'), { mode: 0o755 });
+  require('./helpers/fixture-shell')(binDir);
   // A codex that takes the event flags, then works until it is stopped.
   fs.writeFileSync(path.join(binDir, 'codex'), [
     '#!/bin/sh',
@@ -116,7 +108,7 @@ test('member stop ends a live codex mission run started by the real runner', asy
 
 // A detached shell standing in for a run, checked against the real process list.
 async function shellRun(script) {
-  const child = spawn('sh', ['-lc', script], { detached: true, stdio: 'ignore' });
+  const child = spawn('/bin/sh', ['-lc', script], { detached: true, stdio: 'ignore' });
   // ps reports start times to the second; let the clock pass the spawn.
   await new Promise((r) => setTimeout(r, 200));
   return child;
@@ -145,5 +137,18 @@ test('member stop leaves a shell alone unless the codex marker opens its script'
       killGroup(child.pid);
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  }
+});
+
+test('member stop still recognizes an older login shell with the opening run marker', async () => {
+  const child = await shellRun(`: atris-run builder ${TOKEN}; sleep 60; exit $?`);
+  const dir = logDir('builder', `started: [pid ${child.pid} engine codex run ${TOKEN}] x`);
+  try {
+    const result = await stopMember('builder', { dir, graceMs: 500 });
+    assert.equal(result.ok, true, result.message);
+    assert.ok(await waitFor(() => !isAlive(child.pid)));
+  } finally {
+    killGroup(child.pid);
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -421,3 +421,87 @@ test('local worker claims its approved task once and respects a human hold', asy
   assert.equal(pick(), null);
   assert.equal(tasks.getTask(ctx.db, id).claimed_by, 'scout');
 });
+
+test('reports from the assigned Git worktree follow the original switch, claim and business', async t => {
+  const ctx = project(t);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: ctx.root, stdio: 'pipe' });
+  git('init');
+  git('add', 'atris/team');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-m', 'Team');
+  const tree = path.join(path.dirname(ctx.root), 'worker');
+  git('worktree', 'add', '--detach', tree);
+  const { card, entry } = approved(ctx);
+  let env;
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => true,
+    spawnSync: (_cmd, _args, opts) => { env = opts.env; return { status: 0 }; },
+  });
+  const id = card.source.id;
+  const claim = tasks.claimTask(ctx.db, { id, claimedBy: 'scout' });
+  const switches = require('../lib/member-switches');
+  const post = (type, extra = {}) => team.emit(tree, {
+    as: 'scout', type, card: card.id, text: 'Called three buyers', proof: 'Two want to talk',
+    env: { ...env, ATRIS_FEED_WORKTREE: tree, ATRIS_CLAIM: claim.event.event_id, ...extra },
+  });
+  post('progress');
+  const before = tasks.getTask(ctx.db, id);
+  const count = team.readEvents(ctx.root).length;
+  assert.throws(() => post('result', { ATRIS_CLAIM: 'old' }));
+  assert.throws(() => post('result', { ATRIS_FEED_WORKTREE: ctx.root }));
+  switches.setMemberAwake('scout', false, ctx.root);
+  assert.throws(() => post('result'), /off/);
+  switches.setMemberAwake('scout', true, ctx.root);
+  fs.mkdirSync(path.join(tree, '.atris'), { recursive: true });
+  const link = path.join(tree, '.atris', 'business.json');
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'other' }));
+  assert.throws(() => post('result'));
+  fs.unlinkSync(link);
+  assert.deepEqual(tasks.getTask(ctx.db, id), before);
+  assert.equal(team.readEvents(ctx.root).length, count);
+  post('result');
+  assert.equal(tasks.getTask(ctx.db, id).status, 'review');
+  assert.equal(team.readEvents(ctx.root).length, count + 1);
+});
+
+test('approved worker runs the selected engine in its checkout and posts proof to the owner', async t => {
+  const ctx = project(t);
+  const { dir, root } = ctx;
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  const env = {
+    HOME: home, USER: 'fixture', ATRIS_SKIP_UPDATE_CHECK: '1', ATRIS_TASKS_DB: ctx.env.ATRIS_TASKS_DB,
+    PATH: [dir, path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
+  };
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root, env, stdio: 'pipe' });
+  fs.writeFileSync(path.join(root, 'atris/team/scout/MISSION.md'), '# Scout\nCount bread on trays.\n');
+  git('init');
+  git('add', 'atris/team');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-m', 'Bakery team');
+  fs.writeFileSync(path.join(dir, 'sh'), '#!/bin/sh\nif [ "$1" = -lc ]; then exit 91; fi\nexec /bin/sh "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'codex'), `#!/bin/sh
+if [ "$1" != exec ] || [ "$2" = --help ]; then exit 0; fi
+set -eu
+test -n "$ATRIS_CLAIM"
+test "$PWD" = "$ATRIS_FEED_WORKTREE"
+test "$PWD" != "$OWNER_ROOT"
+card=$(node -p 'JSON.parse(process.env.ATRIS_FEED_APPROVAL).card_id')
+atris feed emit --as scout progress --card "$card" --text "Checked the first tray"
+atris feed emit --as scout result --card "$card" --text "Counted two rolls" --proof "Two rolls on the tray"
+echo 'Counted two rolls'
+`, { mode: 0o755 });
+  const { card, entry } = approved(ctx, { title: 'Count rolls' });
+  await feed.runEntry(root, entry.id, { ...ctx.deps,
+    spawnSync: (cmd, args, opts) => {
+      const worker = require('node:child_process').spawnSync(cmd, args, {
+        cwd: root, timeout: 30000, encoding: 'utf8',
+        env: { ...env, OWNER_ROOT: root, ATRIS_FEED_APPROVAL: opts.env.ATRIS_FEED_APPROVAL,
+          PATH: opts.env.PATH.split(path.delimiter)[0] + path.delimiter + env.PATH },
+      });
+      assert.equal(worker.status, 0, worker.stderr || worker.stdout);
+      return worker;
+    },
+  });
+  const row = tasks.getTask(ctx.db, card.source.id);
+  assert.equal(row.status, 'review');
+  assert.match(row.metadata.latest_agent_proof, /Two rolls on the tray/);
+  assert.equal(feed.readRuns(root)[0].status, 'ended');
+});

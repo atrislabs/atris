@@ -169,7 +169,10 @@ test('mission run hands codex its own model and never a claude one', () => {
     // A capability probe alone must never count as launching a tick.
     writeBin(binDir, 'codex', `if [ "$1" = exec ] && [ "$2" = --help ]; then exit 0; fi
 printf '%s\\n' "$@" | grep -v '^You are' > "${argsLog}"\necho codex tick`);
-    require('./helpers/fixture-shell')(binDir);
+    // Simulate a login profile that replaces the selected executable path.
+    // Never let a failed regression reach a host provider.
+    writeBin(binDir, 'sh', `if [ "$1" = -lc ]; then exit 91; fi
+exec /bin/sh "$@"`);
     fs.symlinkSync(process.execPath, path.join(binDir, 'node'));
     const env = { PATH: `${binDir}${path.delimiter}/usr/bin${path.delimiter}/bin` };
 

@@ -521,6 +521,8 @@ function memberRunCli(args, cwd, { live = false, missionId = '' } = {}) {
     cwd,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
+    ...(missionId && process.env.ATRIS_FEED_APPROVAL
+      ? { env: { ...process.env, ATRIS_FEED_WORKTREE: cwd } } : {}),
     stdio: live ? 'inherit' : ['ignore', 'pipe', 'pipe'],
   });
   if (result.error) throw result.error;
