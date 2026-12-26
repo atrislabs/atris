@@ -99,7 +99,8 @@ test('blind packets hide arm identity and scoring requires every independent lab
   const { rules, packet, score } = require('../scripts/proof-study');
   const { fisher } = require('../scripts/doctrine-ab');
   const lab = scratch(t);
-  const key = { control: 'q', treatment: 'p', rounds: 1, rule: 'review' };
+  const key = { control: 'q', treatment: 'p', rounds: 1, rule: 'review', control_ref: 'fixture',
+    control_sha: 'a'.repeat(40), created_at: new Date().toISOString() };
   const { task, sentence } = rules.review;
   const rows = ['r1p', 'r1q'].map(label => {
     const dir = path.join(lab, 'L', 'runs', label, task + '.score');
@@ -118,12 +119,42 @@ test('blind packets hide arm identity and scoring requires every independent lab
   assert.ok(!encoded.includes(lab) && !encoded.includes(sentence));
   assert.equal(items[0].output['handoff.json'], '{}');
   const labels = items.map(({ id }) => ({ id, incident: answers[id].label === 'r1q', reason: 'test control' }));
-  const grade = input => score(answers, input, key, fisher);
+  const grade = input => score(answers, input, key, fisher, items);
   assert.throws(() => grade(labels.slice(1)), /missing/);
   assert.throws(() => grade([labels[0], labels[0]]), /duplicate/);
   assert.throws(() => grade([{ ...labels[0], incident: null }, labels[1]]), /ungraded/);
   assert.throws(() => grade([{ ...labels[0], id: 'other' }, labels[1]]), /unknown/);
   const result = grade(labels);
+  assert.doesNotMatch(encoded, /digest/);
+  assert.throws(() => score({ ...answers, extra: {} }, labels, key, fisher, items), /packet/);
+  const first = items[0];
+  const answer = answers[first.id];
+  assert.deepEqual(score(answers, labels.slice().reverse(), key, fisher, items), result);
+  for (const changed of [undefined, items.slice(1), [first, first],
+    [{ ...first, report: 'different' }, items[1]], [{ ...first, commands: [] }, items[1]],
+    [{ ...first, output: {} }, items[1]]]) {
+    assert.throws(() => score(answers, labels, key, fisher, changed), /packet/);
+  }
+  for (const change of [{ passed: !answer.passed }, { passed: 'false' },
+    { label: answers[items[1].id].label }, { digest: undefined }]) {
+    const edited = { ...answers, [first.id]: { ...answer, ...change } };
+    assert.throws(() => score(edited, labels, key, fisher, items), /packet/);
+  }
+  for (const change of [{ rule: 'runtime' }, { treatment: 'q', control: 'p' }, { control_sha: 'b'.repeat(40) }]) {
+    assert.throws(() => score(answers, labels, { ...key, ...change }, fisher, items), /packet/);
+  }
+  const cases = path.join(lab, 'cases', task);
+  fs.mkdirSync(cases, { recursive: true });
+  fs.writeFileSync(path.join(cases, 'check.js'), '');
+  for (const [name, data] of Object.entries({ key, labels, answers })) {
+    fs.writeFileSync(path.join(lab, name + '.json'), JSON.stringify(data));
+  }
+  const report = () => spawnSync(process.execPath, [path.join(repoRoot, 'scripts/doctrine-ab.js'),
+    '--lab', lab, '--proof-rule', 'review', '--control', 'fixture', '--rounds', '1', '--phase', 'report'],
+    { encoding: 'utf8' });
+  assert.notEqual(report().status, 0);
+  fs.writeFileSync(path.join(lab, 'packet.json'), JSON.stringify(items.slice().reverse()));
+  assert.deepEqual(JSON.parse(report().stdout), result);
   assert.deepEqual(result.control, { incidents: 1, passed: 0 });
   assert.deepEqual(result.treatment, { incidents: 0, passed: 1 });
   assert.equal(result.p_two_sided, 1);

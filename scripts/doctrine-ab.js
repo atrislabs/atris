@@ -261,7 +261,7 @@ if (require.main === module) {
   }
   if (rule && phase === 'report') {
     const read = name => JSON.parse(fs.readFileSync(path.join(LAB, name + '.json'), 'utf8'));
-    console.log(JSON.stringify(proof.score(read('answers'), read('labels'), key, fisher), null, 2));
+    console.log(JSON.stringify(proof.score(read('answers'), read('labels'), key, fisher, read('packet')), null, 2));
   } else if (phase === 'all' || phase === 'report') report();
   void key;
 }

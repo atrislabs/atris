@@ -59,7 +59,7 @@ every one of these files; `atris doc-health --fix-refs` pins old line refs.
 | atris done command | `commands/done.js` | land what a coding agent built: check, accept, sign |
 | review proof command parsing | `commands/task/review-evidence/review-evidence.js`, `test/task-review-evidence.test.js`, `test/commands-5.test.js` | direct proof parsing cases and real CLI checks for the review handoff |
 | working values | `atris.md`, `lib/values.js`, `lib/opening-lines.js` | the four values (acceleration, accuracy, ambition, agency) shown at boot |
-| Proof experiments | `atris/benchmarks/proof-v1/README.md`, `scripts/proof-study.js`, `scripts/doctrine-ab.js`, `test/bench-proof.test.js` | Offline controls and separate blind comparisons for runtime checks and independent approval |
+| Proof experiments | `atris/benchmarks/proof-v1/README.md`, `scripts/proof-study.js`, `scripts/doctrine-ab.js`, `test/bench-proof.test.js` | Offline controls, blind comparisons and packet validation for runtime checks and independent approval |
 | boot files an agent starts with | `commands/init.js`, `scripts/member-lab.js`, `scripts/boot-tokens.js`, `scripts/boot-usage.js` | lean agent instructions, member benchmark lab, and boot token measurements |
 | workspace protocol and voice | `atris/atris.md`, `atris/PERSONA.md`, `atris/skills/atris/SKILL.md` | operating protocol, communication style, and workspace skill |
 | brain compile command | `commands/brain.js` | brain artifacts compiled and verified here |

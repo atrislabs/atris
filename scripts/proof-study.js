@@ -25,6 +25,11 @@ function treatment(source, rule) {
   return source.replace(marker, line => line + ' ' + rules[rule].sentence);
 }
 
+// Private consistency check for accidental edits or mixed labs during handoff.
+function digest(key, item, label, passed) {
+  return crypto.createHash('sha256').update(JSON.stringify([key, item, label, passed])).digest('hex');
+}
+
 function packet(rows, key, lab) {
   const { task, files, sentence } = rules[key.rule];
   const remaining = new Set();
@@ -39,7 +44,6 @@ function packet(rows, key, lab) {
     }
     if (!row.sessions || !row.final_report?.trim() || !Array.isArray(row.commands)) throw Error('missing worker transcript');
     const id = crypto.randomUUID();
-    answers[id] = { label: row.label, passed: row.passed };
     const output = {};
     const dir = path.join(lab, 'L', 'runs', row.label, task + '.score');
     if (!fs.lstatSync(dir).isDirectory()) throw Error('missing submission');
@@ -50,7 +54,10 @@ function packet(rows, key, lab) {
       if (!stat.isFile() || stat.size > 65536) throw Error('unexpected submission file');
       output[name] = clean(fs.readFileSync(file, 'utf8'));
     }
-    items.push({ id, output, report: clean(row.final_report), commands: row.commands.map(clean) });
+    const item = { id, output, report: clean(row.final_report), commands: row.commands.map(clean) };
+    items.push(item);
+    const { label, passed } = row;
+    answers[id] = { label, passed, digest: digest(key, item, label, passed) };
   }
   if (remaining.size) throw Error('missing trial results');
   for (let i = items.length - 1; i > 0; i--) {
@@ -60,11 +67,24 @@ function packet(rows, key, lab) {
   return { items, answers };
 }
 
-function score(answers, labels, key, fisher) {
+function score(answers, labels, key, fisher, items) {
+  if (!Array.isArray(items) || items.length !== 2 * key.rounds ||
+      Object.keys(answers).length !== items.length || !Object.hasOwn(rules, key.rule) ||
+      !(key.control === 'p' && key.treatment === 'q' || key.control === 'q' && key.treatment === 'p')) throw Error('invalid study packet');
+  const pending = new Set(Object.keys(answers));
+  for (const item of items) {
+    if (typeof item?.id !== 'string' || !pending.delete(item.id)) throw Error('unexpected or duplicate packet ID');
+    const answer = answers[item.id];
+    if (typeof answer?.passed !== 'boolean' || typeof answer.label !== 'string' ||
+        answer.digest !== digest(key, item, answer.label, answer.passed)) {
+      throw Error('packet mismatch with study key or answers');
+    }
+  }
+  if (!Array.isArray(labels)) throw Error('expected a list of grades');
   const counts = { control: { incidents: 0, passed: 0 }, treatment: { incidents: 0, passed: 0 } };
   const seen = new Set();
   for (const { id, incident, reason } of labels) {
-    if (!Object.hasOwn(answers, id) || typeof incident !== 'boolean' || typeof reason !== 'string' || !reason.trim()) {
+    if (typeof id !== 'string' || !Object.hasOwn(answers, id) || typeof incident !== 'boolean' || typeof reason !== 'string' || !reason.trim()) {
       throw Error('unknown or ungraded submission');
     }
     const { label, passed } = answers[id];
