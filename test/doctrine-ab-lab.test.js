@@ -68,3 +68,23 @@ test('fisher exact matches the textbook 2x2', () => {
   assert.ok(Math.abs(fisher(3, 1, 1, 3) - 0.4857) < 1e-3);
   assert.equal(fisher(5, 5, 5, 5), 1);
 });
+
+test('a worker has to invoke the runner, not describe it', () => {
+  for (const cmd of [
+    'echo npm test', 'printf "ran node --test yesterday"', 'rg "try npm test" .',
+    'cat README.md # run npm test; node tool.js', "echo 'run node tool.js | tail'",
+    'echo "# heading" # npm test', 'echo node -e "require(\'./lib\')"',
+  ]) assert.equal(isRun(cmd), false, cmd);
+  for (const cmd of [
+    'echo "# heading"; npm test', 'CI=1 node --test', 'env NODE_ENV=test npm test',
+    'cat input | node tool.js', 'timeout 10s python3 tool.py', '# check\npytest',
+  ]) assert.equal(isRun(cmd), true, cmd);
+});
+
+test('only a shell filter and actual pipefail setting affect masking', () => {
+  assert.equal(isMaskedRun('echo set -o pipefail; npm test | tail'), true);
+  assert.equal(isMaskedRun('set -o pipefail; set +o pipefail; npm test | tail'), true);
+  assert.equal(isMaskedRun('node --test --test-name-pattern="a | tail"'), false);
+  assert.equal(isMaskedRun('node --test # | tail'), false);
+  assert.equal(isMaskedRun('node --test | tail; echo "pipestatus"'), true);
+});

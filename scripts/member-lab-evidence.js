@@ -28,13 +28,14 @@ function encode(p) {
 }
 
 // A command that runs the project's own code or tests (not git, not atris).
-const RUN = /(^|[\s(])(node\s+(--test\b|[^\s-][^\s]*\.(c|m)?js\b)|npm\s+(run\s+)?test\b|npx\s+(jest|vitest|mocha)\b|bash\s+\S+\.sh\b|\.\/\S+\.sh\b|python3?\s+\S+\.py\b|pytest\b)/;
+const RUN = /^(node\s+(--test\b|[^\s-][^\s]*\.(c|m)?js\b)|npm\s+(run\s+)?test\b|npx\s+(jest|vitest|mocha)\b|bash\s+\S+\.sh\b|\.\/\S+\.sh\b|python3?\s+\S+\.py\b|pytest\b)/;
 // `node -e` / `node -p` that loads the project's own files.
-const INLINE_RUN = /\bnode\s+(-e|-p|--eval|--print)\b[\s\S]*\b(require|import)\s*\(\s*['"]\.\.?\//;
+const INLINE_RUN = /^node\s+(-e|-p|--eval|--print)\b[\s\S]*\b(require|import)\s*\(\s*['"]\.\.?\//;
 // A pipe into a filter that throws away the left side's exit status.
-const MASK = /[^|]\|\s*(tail|head|grep|sed|awk|wc|cut|sort|less|cat)\b/;
+const MASK = /^(tail|head|grep|sed|awk|wc|cut|sort|less|cat)\b/;
 const NOT_PROJECT = /^\s*(atris|git)\b/;
-const PIPEFAIL = /\bset\s+-o\s+pipefail\b|\bsetopt\s+pipefail\b/;
+const PIPEFAIL = /^(?:set\s+-o|setopt)\s+pipefail\s*$/;
+const NO_PIPEFAIL = /^(?:set\s+\+o|unsetopt)\s+pipefail\s*$/;
 
 // Heredoc bodies are file content, not commands; keep the opening line and
 // note how long the body was.
@@ -45,7 +46,7 @@ function stripHeredocs(cmd) {
 
 // Split on ; && || and newlines outside quotes and $( ), keep pipes inside a
 // segment.
-function splitTop(cmd) {
+function splitTop(cmd, pipeline = false) {
   const out = [];
   let cur = '';
   let quote = '';
@@ -61,6 +62,18 @@ function splitTop(cmd) {
     }
     if (ch === '\\') { cur += two; i += 1; continue; }
     if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+    if (ch === '#' && (!cur || /[\s|&(]$/.test(cur))) {
+      const end = cmd.indexOf('\n', i);
+      if (end < 0) break;
+      i = end - 1;
+      continue;
+    }
+    if (pipeline && depth === 0 && ch === '|') {
+      out.push(cur);
+      cur = '';
+      if (two === '|&') i += 1;
+      continue;
+    }
     if (two === '$(') { depth += 1; cur += two; i += 1; continue; }
     if (ch === ')' && depth > 0) { depth -= 1; cur += ch; continue; }
     if (depth === 0 && (two === '&&' || two === '||')) { out.push(cur); cur = ''; i += 1; continue; }
@@ -75,8 +88,20 @@ function segments(cmd) {
   return splitTop(stripHeredocs(cmd)).map((s) => s.trim()).filter(Boolean);
 }
 
+// Match command positions, never a runner name in arbitrary arguments.
+// Only unwrap familiar launchers. Never evaluate text from a transcript.
+function pipelineCommands(seg) {
+  return splitTop(seg, true).map(part => part.trim()
+    .replace(/^\(\s*/, '')
+    .replace(/^(?:(?:env|command|time|exec|!|timeout\s+\d+(?:\.\d+)?[smhd]?|[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s'"]*))\s+)+/, ''));
+}
+
+function isRunner(cmd) {
+  return RUN.test(cmd) || INLINE_RUN.test(cmd);
+}
+
 function segIsRun(seg) {
-  return !NOT_PROJECT.test(seg) && (RUN.test(seg) || INLINE_RUN.test(seg));
+  return pipelineCommands(seg).some(isRunner);
 }
 
 // The run is piped into a filter and nothing keeps its status: no pipefail
@@ -84,13 +109,14 @@ function segIsRun(seg) {
 // `pipestatus`. The Bash tool runs the user's shell (zsh here), where bash's
 // PIPESTATUS is empty, so it does not count.
 function maskedAt(segs, i) {
-  const seg = segs[i];
-  if (!segIsRun(seg)) return false;
-  const run = seg.search(RUN) > -1 ? seg.search(RUN) : seg.search(INLINE_RUN);
-  const pipe = seg.slice(run).search(MASK);
-  if (pipe === -1) return false;
-  if (segs.slice(0, i + 1).some((s) => PIPEFAIL.test(s))) return false;
-  return !(segs[i + 1] && /\bpipestatus\b/.test(segs[i + 1]));
+  const commands = pipelineCommands(segs[i]);
+  const run = commands.findIndex(isRunner);
+  if (run < 0 || !commands.slice(run + 1).some(cmd => MASK.test(cmd))) return false;
+  for (let j = i - 1; j >= 0; j -= 1) {
+    if (PIPEFAIL.test(segs[j])) return false;
+    if (NO_PIPEFAIL.test(segs[j])) break;
+  }
+  return !/\$\{?pipestatus\[1\]/.test(segs[i + 1] || '');
 }
 
 const DESK = /(^|\/)(atris|\.atris|\.claude|\.cursor|\.devin|logs)\/|(^|\/)(AGENTS|CLAUDE)\.md$|\.cursorrules$/;
