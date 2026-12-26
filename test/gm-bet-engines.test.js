@@ -775,3 +775,39 @@ test('a failed pin falls back to the provider default without changing the saved
     assert.deepEqual(prefs.activePick(root), choice);
   });
 });
+
+test('signing out while listing models refuses a stale save and routes the next read to another provider', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  await onPath(dir, async () => {
+    let signed = true, signOutDuringLookup = false;
+    const picker = prefs.createPicker(root, {
+      signedIn: id => id !== 'codex' || signed,
+      codexModels: async () => {
+        if (signOutDuringLookup) signed = false;
+        return ['original', 'second'];
+      },
+    });
+    const original = { engine: 'codex', model: 'original' };
+    assert.ok((await picker(original)).ok);
+    signOutDuringLookup = true;
+    assert.deepEqual(await picker({ engine: 'codex', model: 'second' }), { ok: false, reason: 'unavailable' });
+    assert.deepEqual(prefs.readPick(root), original);
+    assert.equal(prefs.activePick(root), null);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude']);
+    signed = true;
+    const refreshed = await picker();
+    assert.ok(!refreshed.choices.some(c => c.engine === 'codex'));
+    assert.equal(refreshed.unavailable, true);
+    signOutDuringLookup = false;
+    signed = true;
+    assert.equal((await picker()).selected.model, 'original');
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude', 'codex']);
+    await picker({ auto: true });
+  });
+});
