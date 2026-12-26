@@ -1583,3 +1583,27 @@ test('a legacy cloud ID cannot carry cached or in-flight results between workspa
   assert.equal(loopSnapshot(root, env).cloud_unchecked, 0);
   assert.match(JSON.stringify(loopSnapshot(root, env).notices), /ownership/);
 });
+
+test('the inspector feed, decisions and finished cards agree with the linked loop card after a switch', t => {
+  const { root, env, add, db } = fixture(t);
+  const feed = require('../lib/feed-core');
+  const bind = business_id => fs.writeFileSync(path.join(root, '.atris/business.json'),
+    JSON.stringify({ business_id, workspace_id: 'shop' }));
+  bind('cafe');
+  add('Count cups', 'scout', { business_id: 'bakery' }, 'review');
+  add('Private orders', 'buyer', { business_id: 'cafe' }, 'review');
+  add('Private prices', 'buyer', { business_id: 'bakery', workspace_id: 'office' }, 'done');
+  const bad = add('Private draft', 'buyer', {}, 'review');
+  db.prepare("UPDATE tasks SET metadata = '[' WHERE id = ?").run(bad);
+  const order = stateSnapshot(root, { env }).cards.find(card => card.title === 'Private orders');
+  assert.ok(order);
+  bind('bakery');
+  const snapshot = stateSnapshot(root, { env });
+  assert.deepEqual(snapshot.cards.map(c => c.title), ['Count cups']);
+  assert.equal(snapshot.counts.needs_decision, snapshot.loops.reviews.count);
+  assert.equal(snapshot.counts.done_today, 0);
+  assert.deepEqual(stateSnapshot(root, { env, filter: 'done' }).cards, []);
+  assert.throws(() => feed.readCard(root, order.id, { env }), /Card not found/);
+  bind('cafe');
+  assert.equal(feed.readCard(root, order.id, { env }).title, 'Private orders');
+});
