@@ -1498,3 +1498,88 @@ test('saved matches use original titles, screen secrets and keep the stale list 
   assert.match(cli(), /Using a saved task list/);
   assert.doesNotMatch(JSON.stringify(view) + cli(), /example_secret/);
 });
+
+test('a linked business sees its own local workers, decisions and missions on live and saved boards', t => {
+  const { root, env, add, write, db, state, cli } = fixture(t);
+  const scope = { business_id: 'bakery', workspace_id: 'shop' };
+  const link = path.join(root, '.atris/business.json');
+  fs.writeFileSync(link, JSON.stringify(scope));
+  const own = add('Count cups', 'scout', scope, 'review');
+  const foreign = add('Private orders', 'private-buyer', { business_id: 'cafe' }, 'review');
+  add('Private prices', 'private-team', { ...scope, workspace_id: 'office', pull_request: { number: 47, state: 'open' } }, 'done');
+  const damaged = add('Private draft', 'private-drafter');
+  db.prepare("UPDATE tasks SET metadata = '[' WHERE id = ?").run(damaged);
+  write('feed/runs.json', { entries: [
+    { id: 'private-run', member: 'private-helper', status: 'queued', task_id: foreign },
+    { id: 'private-unlinked', member: 'private-member', status: 'queued', business_id: 'cafe' },
+  ] });
+  const rows = [
+    { id: 'local', objective: 'Prepare stock', current_task_id: own, ...scope },
+    { id: 'private-mission', objective: 'Private billing', current_task_id: foreign },
+    { id: 'reused', objective: 'Earlier goal', ...scope },
+    { id: 'reused', objective: 'Private invoices', business_id: 'cafe' },
+  ];
+  write('missions.jsonl', rows.map(row => JSON.stringify({ status: 'running', ...row })).join('\n'));
+  write('tasks.projection.json', tasks.taskProjection(db, { workspaceRoot: root, limit: null }));
+  for (const view of [JSON.parse(cli('--json')), stateSnapshot(root, { env }).loops,
+    loopSnapshot(root, { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') })]) {
+    assert.deepEqual(view.members.map(row => row.id), [own]);
+    assert.equal(view.reviews.count, 1);
+    assert.deepEqual(view.pending_merges, []);
+    assert.deepEqual(view.missions.map(row => row.title), ['Prepare stock']);
+    assert.doesNotMatch(JSON.stringify(view), /private|Earlier goal/i);
+    assert.ok(view.notices.some(note => /ownership/i.test(note)));
+  }
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'cafe' }));
+  assert.match(cli(), /Private orders/);
+  assert.doesNotMatch(cli(), /Count cups|Prepare stock|Private draft/);
+});
+
+test('cloud refresh checks only the linked business and never reuses the previous workspace result', async t => {
+  const { root, env, write } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'test-viewer' }));
+  const bind = workspace_id => fs.writeFileSync(path.join(root, '.atris/business.json'),
+    JSON.stringify({ business_id: 'bakery', workspace_id }));
+  bind('shop');
+  write('missions.jsonl', [
+    { task_id: 'bread', text: 'Count bread', business_id: 'bakery', workspace_id: 'shop' },
+    { task_id: 'coffee', text: 'Private beans', business_id: 'cafe' },
+    { task_id: 'invoice', text: 'Private invoices', metadata: { workspace_id: 'office' } },
+  ].map(row => JSON.stringify({ cloud: true, ...row })).join('\n'));
+  const requests = [];
+  await cloud.refresh(root, { apiRequestJson: async url => {
+    const task_id = url.split('/').pop();
+    requests.push(task_id);
+    return { ok: true, data: { task_id, status: 'running' } };
+  } });
+  assert.deepEqual(requests, ['bread']);
+  assert.deepEqual(loopSnapshot(root, env).cloud_missions.map(row => row.title), ['Count bread']);
+  bind('office');
+  assert.deepEqual(loopSnapshot(root, env).cloud_missions, []);
+  assert.equal(loopSnapshot(root, env).cloud_unchecked, 1);
+});
+
+test('a legacy cloud ID cannot carry cached or in-flight results between workspaces', async t => {
+  const { root, env, write } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token: 'test-viewer' }));
+  const file = path.join(root, '.atris/business.json');
+  const bind = workspace_id => fs.writeFileSync(file, JSON.stringify({ business_id: 'bakery', workspace_id }));
+  bind('shop');
+  write('missions.jsonl', JSON.stringify({ cloud: true, task_id: 'shared', text: 'Check stock' }));
+  const reply = { ok: true, data: { task_id: 'shared', status: 'running' } };
+  await cloud.refresh(root, { apiRequestJson: async () => reply });
+  assert.equal(loopSnapshot(root, env).cloud_missions.length, 1);
+  bind('office');
+  assert.equal(loopSnapshot(root, env).cloud_unchecked, 1);
+  await assert.rejects(cloud.refresh(root, { apiRequestJson: async () => {
+    bind('warehouse');
+    return reply;
+  } }), /Workspace changed/);
+  bind('office');
+  assert.deepEqual(loopSnapshot(root, env).cloud_missions, []);
+  fs.writeFileSync(file, '[');
+  assert.equal(loopSnapshot(root, env).cloud_unchecked, 0);
+  assert.match(JSON.stringify(loopSnapshot(root, env).notices), /ownership/);
+});
