@@ -202,3 +202,39 @@ test('older mission records recover a single linked task without guessing betwee
   assert.deepEqual(missions.map(m => m.task_status), ['review','review','review',undefined,undefined,'claimed',undefined,undefined]);
   assert.deepEqual(missions.map(m => m.blocker), ['Need hours','Need hours','Need hours',null,null,null,null,null]);
 });
+
+test('a requested change follows the linked task until the next hand-in', t => {
+  const { db, add, write, cli } = fixture(t);
+  const id = add('Check orders', 'scout', {}, 'review');
+  const note = 'Exclude cancelled orders';
+  write('missions.jsonl', JSON.stringify({ id: 'm', status: 'blocked', stop_reason: 'Waiting for stock',
+    objective: 'Count pickups', current_task_id: id }));
+  assert.ok(tasks.reviseTask(db, { id, actor: 'owner', note }).revised);
+  const before = JSON.parse(cli('--json'));
+  assert.equal(before.members[0].revision_request, note);
+  assert.equal(before.missions[0].revision_request, note);
+  assert.equal(before.missions[0].blocker, 'Waiting for stock');
+  assert.match(cli(), /Changes requested · Exclude cancelled orders/);
+  tasks.readyTask(db, { id, actor: 'scout', proof: 'Compared the pickup list to the order ledger' });
+  assert.equal(tasks.getTask(db, id).status, 'review');
+  const after = JSON.parse(cli('--json'));
+  assert.equal(after.members[0].revision_request, undefined);
+  assert.equal(after.missions[0].revision_request, undefined);
+  assert.doesNotMatch(cli(), /Exclude cancelled orders/);
+});
+
+test('returned work without a claimant remains visible once and screens sensitive notes', t => {
+  const { db, add, write, cli } = fixture(t);
+  const id = add('Check login', null, {}, 'review');
+  add('Unrelated backlog', null, {}, 'open');
+  assert.ok(tasks.reviseTask(db, { id, actor: 'owner', note: 'password=example_secret_123456789' }).revised);
+  const before = JSON.parse(cli('--json'));
+  assert.deepEqual(before.members.map(row => [row.id, row.status]), [[id, 'open']]);
+  assert.ok(before.members[0].revision_request);
+  assert.doesNotMatch(JSON.stringify(before), /example_secret/);
+  write('feed/runs.json', { entries: [{ id: 'r', task_id: id, member: 'scout', status: 'queued' }] });
+  const after = JSON.parse(cli('--json'));
+  assert.equal(after.members.length, 1);
+  assert.equal(after.members[0].run_id, 'r');
+  assert.equal(after.members[0].revision_request, before.members[0].revision_request);
+});
