@@ -182,6 +182,12 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 `atris computer card` shows the card for this folder. Cloud computers need `atris login`.
 
+## Follow a roadmap in Element
+
+Run `atris loop report` to see queued, in-flight and completed items from the **Open loop items** section of `ROADMAP.md`. Use `atris loop add "your goal"` to queue work. When the task list is clear, `atris loop create-next` can claim the next available roadmap item. A claim counts as unfinished work.
+
+Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. Mark an item `[x]` only after its own acceptance criteria have been met.
+
 ## Run a business through Element
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. Joining a network does not give anyone permission to run commands on the computer.

@@ -13,8 +13,7 @@ const { getRunLogDir, getRunLogPath, writePhaseToRunLog, appendMasterLoopReceipt
 const RUN_SRC = fs.readFileSync(path.join(__dirname, '..', 'commands', 'run.js'), 'utf8');
 
 test('run.js captures stdout in non-verbose mode for run log persistence', () => {
-  // In non-verbose mode, stdout must be piped for capture
-  assert.match(RUN_SRC, /stdio:\s*verbose\s*\?\s*'inherit'\s*:\s*\['pipe',\s*'pipe',\s*'inherit'\]/);
+  assert.match(RUN_SRC, /stdio:\s*\['pipe',\s*'pipe',\s*'inherit'\]/);
 });
 
 test('run.js captures DO phase output (was previously discarded)', () => {
@@ -789,7 +788,7 @@ test('run.js carries lastReviewOutput across cycles in the loop', () => {
 
 test('run.js persists each cycle review verdict after carrying it forward', () => {
   assert.match(RUN_SRC, /appendMasterLoopReceipt\(\{ runStamp, cycle, verdict, timing, reviewOutput \}\)/);
-  assert.match(RUN_SRC, /const verdict = reviewOutput\.includes\('\[REVIEW_FAILED\]'\) \? 'fail' : 'pass'/);
+  assert.match(RUN_SRC, /const verdict = reviewVerdict\(reviewOutput, built,/);
 });
 
 test('appendMasterLoopReceipt writes a durable jsonl row the brain can read', () => {

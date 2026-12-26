@@ -64,22 +64,15 @@ interviews them, their folder appears, and the loop starts on what they asked fo
 
 Each item has a done check that someone other than the worker runs.
 
-1. **A newcomer gets a useful answer alone.** Someone who is not an engineer goes
-   from install to one finished task without help. Done: a recording under 15
-   minutes, plus a weekly run of the same steps on a clean machine.
-2. **Pick the orb's model.** The orb page lists every model signed in on this
-   computer, saved per project, and falls back if the pick fails.
-3. **See every loop.** One card shows every mission and member running, what each
-   landed last and what each is stuck on. Done: it matches the mission log and task
-   list line for line.
-4. **Finish the proof rule.** Test the parts on mocks and self-grading, and keep
-   each part only if blind runs show it cuts the bad behavior.
-5. **Green on the first try.** 20 CI runs in a row pass, with checks as strict as
-   today.
-6. **One clean queue.** Each theme is filed once, and every change older than 7 days
-   is merged or closed with a reason.
-7. **A night with no revisions.** Overnight work lands itself and holds up. Done:
-   at least 10 landings in one night, each with proof, checked by a second model.
+## Open loop items
+
+- [ ] A newcomer gets a useful answer alone. Someone who is not an engineer goes from install to one finished task without help. Done: a recording under 15 minutes, plus a weekly run of the same steps on a clean machine.
+- [ ] Pick the orb's model. The orb page lists every model signed in on this computer, saved per project, and falls back if the pick fails.
+- [ ] See every loop. One card shows every mission and member running, what each landed last and what each is stuck on. Done: it matches the mission log and task list line for line.
+- [ ] Finish the proof rule. Test the parts on mocks and self-grading, and keep each part only if blind runs show it cuts the bad behavior.
+- [ ] Green on the first try. 20 CI runs in a row pass, with checks as strict as today.
+- [ ] One clean queue. Each theme is filed once, and every change older than 7 days is merged or closed with a reason.
+- [ ] A night with no revisions. Overnight work lands itself and holds up. Done: at least 10 landings in one night, each with proof, checked by a second model.
 
 Later: the same loop on a cloud computer, multiplayer, and voice on the orb.
 

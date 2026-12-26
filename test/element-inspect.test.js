@@ -169,3 +169,33 @@ test('inspect requires a current approval, shows live work and separates review 
   assert.equal(done[0].kind, 'result');
   assert.equal(done[0].proof.status, 'unverified');
 });
+
+test('loop card reconciles current missions, accepted changes, blockers and unfinished goals', t => {
+  const ctx = project(t);
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const state = path.join(ctx.root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(ctx.root, 'ROADMAP.md'), '## Open loop items\n- [~] Check onboarding\n- [x] Released\n');
+  const write = (name, text) => fs.writeFileSync(path.join(state, name), text);
+  write('receipt.json', JSON.stringify({ mission_id: 'm', result: {landing: {changed: 'Fixed setup'}} }));
+  write('missions.jsonl', [
+    {id:'m',status:'active',objective:'Old'},
+    {id:'ended',status:'complete',objective:'Finished'},
+    {id:'m',status:'blocked',owner:'scout',objective:'Help newcomers',stop_reason:'Sign in',receipt_path:'.atris/state/receipt.json'},
+  ].map(m => JSON.stringify(m)).join('\n'));
+  write('tasks.projection.json', JSON.stringify({tasks:[
+    {id:'t1',title:'First step',status:'done',claimed_by:'writer',result:'Added help',done_at:2},
+    {id:'t2',title:'Older',status:'done',claimed_by:'writer',done_at:1},
+    {id:'t3',title:'Check help',status:'claimed',claimed_by:'writer'},
+    {id:'t4',title:'Review copy',status:'review',claimed_by:'scout'},
+  ]}));
+  const read = () => inspect.stateSnapshot(ctx.root, ctx).loops;
+  const loops = read();
+  assert.equal(loops.remaining, 1);
+  assert.deepEqual(loops.missions, [{id:'m',owner:'scout',title:'Help newcomers',status:'blocked',blocker:'Sign in',landed:'Fixed setup'}]);
+  assert.deepEqual(loops.members.map(m => m.id), ['t3','t4']);
+  assert.equal(loops.members[0].landed, 'Added help');
+  write('receipt.json', JSON.stringify({mission_id:'other',result:{landing:{changed:'Unrelated'}}}));
+  assert.equal(read().missions[0].landed, null);
+});

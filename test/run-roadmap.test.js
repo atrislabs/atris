@@ -279,3 +279,73 @@ test('pickRoadmapSeed is case-insensitive against the inbox (no case-variant dup
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('work gate reads the root supplied, prefers task state and skips review duplicates', () => {
+  const root = tmp();
+  try {
+    const dir = path.join(root, 'atris');
+    const state = path.join(root, '.atris', 'state');
+    fs.mkdirSync(dir);
+    fs.mkdirSync(state, {recursive:true});
+    const save = tasks => fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({tasks}));
+    writeRoadmap(root, ['- [ ] Check welcome', '- [ ] Try offline']);
+    save([{id:'one', title:'Check welcome', status:'claimed'}]);
+    assert.equal(run.hasInboxOrBacklogWork(dir), true);
+    fs.writeFileSync(path.join(dir, 'TODO.md'), '## Backlog\n\n- **T1:** Stale work [execute]\n');
+    save([{id:'one', title:'Check welcome', status:'review'}]);
+    assert.equal(run.hasInboxOrBacklogWork(dir), false);
+    assert.equal(pickRoadmapSeed(root).title, 'Try offline');
+    seedInboxFromMove(root, {title:'Try offline',source:'roadmap'});
+    assert.equal(run.hasInboxOrBacklogWork(dir), true);
+  } finally { fs.rmSync(root, {recursive:true, force:true}); }
+});
+
+test('the validator preserves review records and never grades a worker report alone', () => {
+  const review = run.buildRunPrompt('review', {});
+  assert.match(review, /Independently run/);
+  assert.match(review, /atris task ready/);
+  assert.doesNotMatch(review, /Delete the task|atris task accept/);
+});
+
+test('a review needs the built task, explicit approval marker, and newer hand-in with proof', t => {
+  const claimed = {id:'abc', display_id:'T-1', status:'claimed', current_version:1};
+  const built = run.builtTask('built\n[DO_COMPLETE] T-1', [claimed]);
+  assert.equal(built, claimed);
+  assert.equal(run.builtTask('', [claimed]), null);
+  const root = tmp();
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  fs.mkdirSync(path.join(root,'atris/runs'), {recursive:true});
+  const command = 'node --test test/example.test.js';
+  const ready = {...claimed, status:'review', current_version:2, metadata:{verify:command, latest_agent_proof:'Receipt: atris/runs/check.json'}};
+  const startedAt = Date.now();
+  const save = patch => fs.writeFileSync(path.join(root,'atris/runs/check.json'), JSON.stringify({
+    schema:'atris.task_receipt.v1',task_id:'abc',at:new Date().toISOString(),command,result:{passed:true,exit:0}, ...patch
+  }));
+  const verdict = (output, task = ready) => run.reviewVerdict(output, built, [task], startedAt, root);
+  for (const output of ['', 'looks good', '[REVIEW_COMPLETE] another', '[REVIEW_FAILED]\n[REVIEW_COMPLETE] abc']) {
+    assert.equal(verdict(output), 'fail');
+  }
+  const ok = '[REVIEW_COMPLETE] abc';
+  assert.equal(verdict(ok), 'fail');
+  for (const patch of [{at:new Date(0).toISOString()}, {task_id:'other'}, {command:'true'}, {result:{passed:false,exit:1}}]) {
+    save(patch);
+    assert.equal(verdict(ok), 'fail');
+  }
+  save({});
+  assert.equal(verdict(ok, {...ready, current_version:1}), 'fail');
+  assert.equal(verdict(ok, {...ready, metadata:{}}), 'fail');
+  assert.equal(verdict(ok, {...ready, id:'other'}), 'fail');
+  assert.equal(verdict(ok), 'pass');
+});
+
+test('seeding a journal that ends in a bare Inbox heading preserves the work', () => {
+  const root = tmp();
+  try {
+    const {file} = todayLogFile(root);
+    fs.mkdirSync(path.dirname(file), {recursive:true});
+    fs.writeFileSync(file, '# Notes\n\n## Inbox');
+    seedInboxFromMove(root, {title:'Try the first task', source:'roadmap'});
+    assert.equal(run.hasInboxOrBacklogWork(path.join(root, 'atris')), true);
+    assert.match(fs.readFileSync(file, 'utf8'), /Try the first task/);
+  } finally { fs.rmSync(root, {recursive:true, force:true}); }
+});

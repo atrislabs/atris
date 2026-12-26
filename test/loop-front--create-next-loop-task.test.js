@@ -123,3 +123,29 @@ test('a failing task delegate reports create_next_failed', () => {
     process.env.ATRIS_TASKS_DB = previous;
   }
 });
+
+test('create-next takes a roadmap item once and leaves it in flight for proof', () => {
+  const root = makeRoot();
+  const file = path.join(root, 'ROADMAP.md');
+  fs.writeFileSync(file, '## Open loop items\n\n- [ ] Check the first launch\n- [ ] Review the next step\n');
+  const first = createNextLoopTask(['--as', 'tester-bot'], root, { print: false });
+  assert.strictEqual(first.ok, true, JSON.stringify(first));
+  assert.strictEqual(first.task.title, 'Check the first launch');
+  assert.match(fs.readFileSync(file, 'utf8'), /- \[~\] Check the first launch/);
+  const next = createNextLoopTask([], root, { print: false });
+  assert.strictEqual(next.reason, 'active_task');
+});
+
+test('many higher ranked roadmap items cannot hide an existing task', () => {
+  const root = makeRoot();
+  const ideas = Array.from({length: 9}, (_, i) => '- [ ] Item ' + i);
+  fs.writeFileSync(path.join(root, 'ROADMAP.md'), '## Open loop items\n\n' + ideas.join('\n'));
+  const dir = path.join(root, '.atris', 'state');
+  fs.mkdirSync(dir, {recursive: true});
+  fs.writeFileSync(path.join(dir, 'tasks.projection.json'), JSON.stringify({
+    tasks: [{id: 'taken', title: 'Item 8', status: 'claimed'}],
+  }));
+  const res = createNextLoopTask([], root, {print: false});
+  assert.strictEqual(res.reason, 'active_task');
+  assert.strictEqual(res.move.title, 'Item 8');
+});

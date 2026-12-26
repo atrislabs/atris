@@ -192,16 +192,15 @@ function loopStatusJson(root = process.cwd()) {
 }
 
 function loopSeedMove(root = process.cwd()) {
-  const moves = require('../lib/next-moves').nextMoves(root, 5);
-  const activeTask = moves.find((move) => move && move.source === 'task');
+  const nm = require('../lib/next-moves');
+  // Ranking and title deduplication can hide a task behind its own roadmap entry.
+  const activeTask = nm.readActiveTasks(root)[0];
+  const moves = nm.nextMoves(root, 5);
   if (activeTask) return { ok: false, reason: 'active_task', move: activeTask, moves };
-  const seed = moves.find((move) => (
-    move
-    && move.source === 'mission'
-    && (
-      move.why === 'active mission has no concrete task queued'
-      || move.why === 'latest proof timeline suggested this self-improvement target'
-    )
+  const roadmap = nm.pickRoadmapSeed(root);
+  const seed = roadmap || moves.find(move => move.source === 'mission' && (
+    move.why === 'active mission has no concrete task queued'
+    || move.why === 'latest proof timeline suggested this self-improvement target'
   ));
   if (!seed) return { ok: false, reason: 'no_seed', moves };
   return { ok: true, move: seed, moves };
@@ -253,6 +252,9 @@ function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
   let delegated = null;
   try { delegated = JSON.parse(child.stdout); } catch { delegated = null; }
   const task = delegated && delegated.task ? delegated.task : null;
+  if (seed.move.source === 'roadmap' && task?.id) {
+    require('../lib/next-moves').claimRoadmapItem(root, seed.move.title);
+  }
   const payload = { ok: true, action: 'created_next', owner: String(owner), move: seed.move, task, delegated };
   if (shouldPrint) {
     if (json) {

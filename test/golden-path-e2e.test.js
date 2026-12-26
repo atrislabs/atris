@@ -195,7 +195,12 @@ test('golden path e2e runs init delegate ready autoland status without human inp
     assert.equal(claimed.task?.status, 'claimed');
     assert.equal(claimed.task?.claimed_by, 'demo');
 
+    const { builtTask, reviewVerdict } = require('../commands/run');
+    const tasks = () => require('../lib/next-moves').readTasksProjection(workspace);
+    const built = builtTask('[DO_COMPLETE] ' + taskRef, tasks());
+    assert.ok(built, 'loop sees the actual claimed task');
     fs.writeFileSync(path.join(workspace, 'demo-fix.js'), "'use strict';\n", 'utf8');
+    const startedAt = Date.now();
     const ready = parseJson(runCli([
       'task',
       'ready',
@@ -210,6 +215,7 @@ test('golden path e2e runs init delegate ready autoland status without human inp
       '--full',
     ], { cwd: workspace, env }), 'task ready');
 
+    assert.equal(reviewVerdict('[REVIEW_COMPLETE] ' + taskRef, built, tasks(), startedAt, workspace), 'pass');
     assert.equal(ready.action, 'ready');
     assert.equal(ready.task?.status, 'review');
     assert.equal(ready.approval_status, 'pending');
