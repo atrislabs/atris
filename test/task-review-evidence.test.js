@@ -291,3 +291,23 @@ test('revised work cannot publish the previous result under the new proof', t =>
   assert.doesNotMatch(JSON.stringify(events.at(-1).payload), /Monday/);
   assert.doesNotMatch(JSON.stringify(tasks.getTask(db, id).metadata), /Monday/);
 });
+
+test('a builder cannot certify a revision by submitting twice after an earlier independent pass', t => {
+  const { db, root } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { title: 'Check orders', status: 'claimed', claimedBy: 'scout', workspaceRoot: root });
+  function pass(actor) {
+    const out = tasks.readyTask(db, { id, actor, proof: 'Checked orders with node --test.' });
+    assert.ok(out.ready, out.reason);
+    return tasks.getTask(db, id).metadata;
+  }
+  pass('scout');
+  assert.equal(pass('validator').agent_certified, true);
+  assert.ok(tasks.reviseTask(db, { id, actor: 'owner', note: 'Also count returns' }).revised);
+  pass('scout');
+  const repeated = pass('scout');
+  assert.ok(!repeated.agent_certified);
+  assert.ok(!repeated.independent_review_by);
+  assert.deepEqual(repeated.agent_review_actors, ['scout']);
+  assert.equal(pass('validator').agent_certified, true);
+});

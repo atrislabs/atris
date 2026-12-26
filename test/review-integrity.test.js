@@ -216,3 +216,21 @@ test('roster validation is off by default and warns or enforces when asked', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('independent passes expire on reset while past authors stay excluded', () => {
+  for (const reset of ['reopened', 'revision_requested', 'claim_released', 'claim_expired', 'claimed']) {
+    const task = { metadata: { built_by: 'builder' }, events: [
+      { event_type: 'claimed', actor: 'old-builder', payload: { claimed_by: 'old-builder' } },
+      { event_type: 'reviewed', actor: 'validator', payload: { reward: 1 } },
+      { event_type: reset, actor: 'builder' },
+      { event_type: 'proof_ready', actor: 'builder' },
+      { event_type: 'reviewed', actor: 'old-builder' },
+    ] };
+    assert.equal(hasIndependentReview(task), false, reset);
+    task.events.push({ event_type: 'reviewed', actor: 'validator', payload: { reward: 0 } });
+    assert.equal(hasIndependentReview(task), true);
+    task.events.push({ event_type: 'reviewed', actor: 'Validator', payload: { reward: -1 } });
+    task.events = task.events.map((event, version) => ({ ...event, version })).reverse();
+    assert.equal(hasIndependentReview(task), false, reset);
+  }
+});

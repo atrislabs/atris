@@ -1131,3 +1131,14 @@ test('a reviewer declining the work cannot make the builder’s self-grade eligi
   assert.equal(check(grade(1), grade(-1, 'OBSERVER')).eligible, false);
   assert.equal(check(grade(-1), grade(0)).eligible, true);
 });
+
+test('a certified row cannot reuse an independent review after a revision', () => {
+  const task = reviewTask();
+  task.events.push({ event_type: 'revision_requested', actor: 'owner' },
+    { event_type: 'proof_ready', actor: 'codex' });
+  const held = evaluateAutoAccept(task);
+  assert.equal(held.eligible, false);
+  assert.equal(held.reason, 'probation_needs_review');
+  task.events.push({ event_type: 'reviewed', actor: 'validator' });
+  assert.equal(evaluateAutoAccept(task).eligible, true);
+});
