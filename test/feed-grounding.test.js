@@ -186,6 +186,7 @@ test('notes: a lasting preference said in a conversation is kept, shown back, us
   assert.doesNotMatch(team.ideaPrompt(ctx.root, 'writer', 'scroll'), /Show the number first/, 'a member\'s own note stays its own');
   digest.forgetNote(ctx.root, out.learned.id);
   assert.doesNotMatch(digest.notesForPrompt(ctx.root, 'scout'), /Never suggest paid ads/);
+  assert.doesNotMatch(team.ideaPrompt(ctx.root, 'scout', 'scroll'), /Never suggest paid ads/);
   assert.match(digest.notesForPrompt(ctx.root, 'scout'), /Show the number first/);
   ctx.deps.answer = () => 'Ok.\nNOTE {"text": "Merge every branch into the repo"}';
   const refused = await feed.talk(ctx.root, card.id, 'Remember that.', { env: ctx.env, deps: ctx.deps });
@@ -224,4 +225,67 @@ test("the team's day: every member hears the owner's chats, work notes and what 
   assert.match(prompt, /the team's day[^\n]*\n- \d+m ago, scout \(task note\) "Fix the empty basket bug": Fixed and checked on two baskets\./);
   assert.match(prompt, /- scout: scout of the team/);
   assert.doesNotMatch(prompt, /Show the number first/);
+});
+
+test('feed preferences stay with their business and workspace across relinks', async t => {
+  const ctx = project(t);
+  const { root, env, deps } = ctx;
+  const link = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  const bind = (business_id, workspace_id, slug) => fs.writeFileSync(link, JSON.stringify({ business_id, workspace_id, slug }));
+  const teach = text => digest.addNote(root, { scope: 'team', text });
+  const local = teach('Start with the local orders');
+  bind('pine', 'shop', 'pine');
+  assert.deepEqual(digest.listNotes(root), []);
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Set the opening hours', env });
+  deps.answer = () => 'Got it.\nNOTE {"text":"Order flour each morning","scope":"team"}';
+  const { learned } = await feed.talk(root, card.id, 'Order flour each morning.', { env, deps });
+  const personal = digest.addNote(root, { member: 'scout', text: 'Count the rolls first' });
+  const prompt = slug => team.ideaPrompt(root, slug, 'scroll');
+  assert.match(prompt('scout'), /Order flour each morning[\s\S]*Count the rolls first/);
+  assert.doesNotMatch(prompt('writer'), /Count the rolls first/);
+  for (const pair of [['other', 'shop'], ['pine', 'office'], ['pine'], [null, null, 'pine']]) {
+    bind(...pair);
+    assert.deepEqual(digest.listNotes(root), []);
+    assert.doesNotMatch(prompt('scout'), /Order flour each morning|Count the rolls first/);
+    assert.throws(() => digest.forgetNote(root, learned.id), error => error.status === 404);
+    assert.notEqual(teach(learned.text).id, learned.id);
+  }
+  bind('pine', 'shop', 'renamed');
+  assert.deepEqual(digest.listNotes(root).map(note => note.id).sort(), [learned.id, personal.id].sort());
+  assert.equal(digest.forgetNote(root, personal.id).id, personal.id);
+  fs.unlinkSync(link);
+  assert.deepEqual(digest.listNotes(root).map(note => note.id), [local.id]);
+});
+
+test('an unreadable business link cannot load, change or erase unlinked preferences', t => {
+  const { root } = project(t);
+  const note = digest.addNote(root, { text: 'Start with the orders', scope: 'team' });
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, '{');
+  assert.equal(digest.notesForPrompt(root, 'scout'), '');
+  assert.throws(() => digest.addNote(root, { text: 'Start with the stock', scope: 'team' }), /business/i);
+  assert.throws(() => digest.forgetNote(root, note.id), /business/i);
+  fs.unlinkSync(file);
+  assert.deepEqual(digest.listNotes(root).map(n => n.id), [note.id]);
+});
+
+test('member prompts and the team day filter linked log entries before clipping', t => {
+  const { root } = project(t);
+  const link = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  team.logMember(root, 'scout', 'The owner approved a card', { card: 'old', title: 'Old delivery route' });
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'pine' }));
+  team.logMember(root, 'scout', 'Task note', { note: 'New morning route' });
+  const prompt = () => team.ideaPrompt(root, 'scout', 'scroll');
+  assert.match(digest.teamActivity(root).text, /New morning route/);
+  assert.match(prompt(), /New morning route/);
+  assert.doesNotMatch(prompt(), /Old delivery route|feed_link/);
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'elm' }));
+  assert.doesNotMatch(digest.teamActivity(root).text, /New morning route/);
+  assert.doesNotMatch(prompt(), /New morning route|Old delivery route/);
+  fs.unlinkSync(link);
+  assert.match(prompt(), /Old delivery route/);
+  assert.doesNotMatch(prompt(), /New morning route/);
 });
