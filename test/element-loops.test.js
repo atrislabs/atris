@@ -82,9 +82,10 @@ test('show concurrent helpers, preserve the owner and keep pending merges out of
 
 test('offline and incomplete sources are visible without leaking damaged rows', t => {
   const { root, env, write, cli } = fixture(t);
-  write('tasks.projection.json', { tasks: [{ id: 'p', title: 'Check offline', status: 'claimed' }] });
+  write('tasks.projection.json', { tasks: [{ id: 'p', title: 'Check offline', status: 'claimed', workspace_root: '/previous/machine' }] });
   assert.equal(loopSnapshot(root, env).task_source, 'saved');
   assert.match(cli(), /saved task list/);
+  assert.doesNotMatch(cli(), /other checkout/);
   write('tasks.projection.json', '{private');
   write('feed/runs.json', '{private');
   write('missions.jsonl', '{"id":"m","status":"active","objective":"Count orders"}\n{private');
@@ -1030,4 +1031,32 @@ test('Element sees queued and running sibling workers without a journal and keep
   fs.renameSync(file, file + '.outside');
   fs.symlinkSync(file + '.outside', file);
   assert.match(loopSnapshot(root, env).notices.join(' '), /run queue/);
+});
+
+test('a linked checkout sees task context from the main queue without taking over its decisions', t => {
+  const { root, other, scope, env, db, add, write, bind } = siblingFixture(t);
+  const id = add('Count orders', 'scout', { ...scope, blocked_reason: 'Waiting on pickup' });
+  const foreign = add('Private wholesale work', 'scout', { ...scope, workspace_id: 'wholesale' });
+  const { entry } = require('../lib/feed-core')._internal.enqueue(root, { kind: 'task', member: 'scout', task_id: id });
+  write('missions.jsonl', { ...scope, id: 'm', objective: 'Check orders', current_task_id: id, status: 'running' });
+  const view = () => loopSnapshot(other, env);
+  const before = view();
+  assert.equal(before.task_source, 'live');
+  assert.deepEqual(before.members.map(m => [m.id, m.run_id, m.title, m.blocker]), [
+    [id, entry.id, 'Count orders', 'Waiting on pickup'],
+  ]);
+  assert.equal(before.missions[0].task_status, 'claimed');
+  assert.equal(before.missions[0].blocker, 'Waiting on pickup');
+  assert.equal(before.members.some(m => m.id === foreign), false);
+  assert.deepEqual(tasks.listTasks(db, { workspaceRoot: other }), []);
+  assert.deepEqual(require('../lib/next-moves').workspaceTaskList(other, env).tasks, []);
+  assert.deepEqual(stateSnapshot(other, { env }).cards, []);
+  assert.deepEqual(tasks.listCheckoutTasks(db, []), []);
+  const local = add('Prepare labels', 'writer', scope, 'claimed', other);
+  assert.deepEqual(new Set(view().members.map(m => m.id)), new Set([local, id]));
+  const remote = loopSnapshot(root, env).members.find(m => m.id === local);
+  assert.equal(remote.sibling_worktree, true);
+  bind(root, { ...scope, business_id: 'cafe' });
+  assert.deepEqual(view().members.map(m => m.id), [local]);
+  assert.deepEqual(loopSnapshot(root, env).members.filter(m => m.id === local), []);
 });
