@@ -581,3 +581,66 @@ test('atris autopilot --legacy --dry-run picks a task without executing, all wri
     cleanup(dir);
   }
 });
+
+test('blocked endgame work holds the scorecard even after another task ships', t => {
+  const dir = makeWorkspace();
+  t.after(() => cleanup(dir));
+  const cards = require('../lib/scorecard');
+  const { maybeWriteCompletedEndgameScorecard } = require('../commands/autopilot');
+  const base = '## Endgame\n\n**Slug:** orders\n\n## Completed\n- **T1:** Print labels [endgame]\n';
+  const task = '- **T2:** Count deliveries [endgame]\n';
+  writeTodo(dir, base + '\n## Review\n' + task);
+  const start = readEndgameState(dir);
+  writeTodo(dir, base + '\n## Blocked\n' + task);
+  const folder = path.join(dir, 'atris');
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), false);
+  assert.equal(readEndgameState(dir).remaining, 1);
+  assert.equal(cards.buildScorecardData(folder, start).tasksAttempted, 2);
+  assert.deepEqual(cards.readScorecards(folder), []);
+  writeTodo(dir, base);
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), false);
+  writeTodo(dir, base + '- **T9:** Count deliveries [endgame]\n');
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), false);
+  writeTodo(dir, base + task + '\n## Blocked\n- **T3:** Unrelated\n');
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), true);
+  assert.equal(cards.readScorecards(folder)[0].tasksShipped, 2);
+});
+
+test('failed SQLite tasks stay out of shipped endgame totals', t => {
+  const dir = makeWorkspace();
+  t.after(() => cleanup(dir));
+  writeTodo(dir, '## Endgame\n\n**Slug:** orders\n');
+  const run = execFileSync(process.execPath, ['-e', `
+    const tasks = require('./lib/task-db');
+    const db = tasks.open();
+    const workspaceRoot = process.env.HOME;
+    for (const status of ['failed', 'done', 'review']) {
+      tasks.addTask(db, { workspaceRoot, title: 'Order ' + status, status, tag: 'endgame' });
+    }
+    // A long unrelated queue must not crowd out a tagged failure.
+    const insert = db.prepare("INSERT INTO tasks(id,title,workspace_root,created_at,updated_at) VALUES(?,?,?,1,1)");
+    db.exec('BEGIN');
+    for (let n = 0; n < 500; n++) insert.run('other-' + n, 'Unrelated ' + n, workspaceRoot);
+    db.exec('COMMIT');
+    const state = require('./commands/autopilot').readEndgameState(workspaceRoot);
+    const cards = require('./lib/scorecard');
+    const metrics = cards.buildScorecardData(workspaceRoot + '/atris', state);
+    console.log(JSON.stringify([state.remaining, state.completed, metrics.tasksShipped, metrics.tasksAttempted]));
+    tasks.close();
+  `], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, HOME: dir,
+    ATRIS_TASK_DB: '1', ATRIS_TASKS_DB: path.join(dir, 'tasks.db') } });
+  assert.deepEqual(JSON.parse(run), [2, 1, 1, 3]);
+});
+
+test('an old completion cannot replace a task without an ID on a Markdown board', t => {
+  const dir = makeWorkspace();
+  t.after(() => cleanup(dir));
+  const { maybeWriteCompletedEndgameScorecard } = require('../commands/autopilot');
+  const base = '## Endgame\n\n**Slug:** orders\n\n## Completed\n- [x] Check receipts [endgame]\n';
+  writeTodo(dir, base + '\n## Backlog\n- [ ] Check receipts [endgame]\n');
+  const start = readEndgameState(dir);
+  writeTodo(dir, base);
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), false);
+  writeTodo(dir, base + '- [x] Check receipts [endgame]\n');
+  assert.equal(maybeWriteCompletedEndgameScorecard(dir, start), true);
+});

@@ -21,6 +21,7 @@ const { findStalePages, findStaleTasks, healBrokenMapRefs } = require('./clean')
 const { compactWrappedText } = require('./status');
 const { mapNotesPath } = require('../lib/map-refs');
 const {
+  endgameProgress,
   buildScorecardData,
   readScorecards,
   writeScorecard,
@@ -2384,7 +2385,6 @@ function readEndgameState(cwd) {
       return { slug: 'unset', pickedAt: null, horizon: '', remaining: 0, completed: 0 };
     }
 
-    const todo = parseTodo(todoPath);
     const content = fs.readFileSync(todoPath, 'utf8');
     const endgameMatch = content.match(/##\s+Endgame\s*\n([\s\S]*?)(?=\n##|$)/);
     const section = endgameMatch ? endgameMatch[1] : '';
@@ -2396,10 +2396,7 @@ function readEndgameState(cwd) {
       slug: slugMatch ? slugMatch[1].trim() : 'unset',
       pickedAt: pickedMatch ? pickedMatch[1].trim() : null,
       horizon: horizonMatch ? horizonMatch[1].trim() : '',
-      remaining: todo.backlog.filter(t => t.tag === 'endgame').length
-        + todo.inProgress.filter(t => t.tag === 'endgame').length
-        + (todo.review || []).filter(t => t.tag === 'endgame').length,
-      completed: todo.completed.filter(t => t.tag === 'endgame').length,
+      ...endgameProgress(todoPath),
     };
   } catch {
     return { slug: 'unset', pickedAt: null, horizon: '', remaining: 0, completed: 0 };
@@ -2418,7 +2415,7 @@ function maybeWriteCompletedEndgameScorecard(cwd, startingEndgame) {
   const atrisDir = path.join(cwd, 'atris');
   if (!fs.existsSync(atrisDir)) return false;
 
-  const { complete, endgameSlug } = detectEndgameCompletion(atrisDir);
+  const { complete, endgameSlug } = detectEndgameCompletion(atrisDir, startingEndgame);
   if (!complete || endgameSlug !== startingEndgame.slug) return false;
 
   const alreadyWritten = readScorecards(atrisDir).some(sc => sc.slug === endgameSlug);

@@ -98,7 +98,7 @@ rg "planChecks|validateMap|lintMap|whereFromMarkers|codeIdentity|matchReceipt|fi
 
 - `lib/reward-config.js`: Frozen reward constants + judge checksum (immutable by loop, guarded by `scripts/pre-commit`)
 - `scripts/pre-commit`: Git pre-commit hook: blocks staged changes to `lib/reward-config.js` unless `ATRIS_REWARD_EDIT=1`
-- `lib/scorecard.js` (284 lines): Scorecard writing, parsing, and endgame closeout metric synthesis
+- `lib/scorecard.js` tracks tagged work through `lib/todo.js` and `lib/todo-fallback.js`. Autopilot counts blocked and review tasks as outstanding. It compares task IDs (titles for rows without IDs) against new completions before recording a closed goal.
 - `.atris/presidio/scorecards.md` (generated, local-only): Append-only endgame results log
 - `atris/wiki/concepts/horizon-types.md`: Horizon type categorization guide for slug prefixes and historical reward weighting
 
