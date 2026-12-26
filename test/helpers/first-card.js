@@ -4,9 +4,9 @@ const assert = require('node:assert/strict');
 const { launch } = require('../../scripts/gm-phone-trace');
 
 // Runs in Chromium. Measure the text itself, not its flex container.
-async function visibleLines() {
+async function visibleLines(selectors) {
   await document.fonts.ready;
-  return ['.headline', '.sub', '.mark'].map(selector => {
+  return selectors.map(selector => {
     const el = document.querySelector(selector);
     if (!el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
     const range = document.createRange();
@@ -19,7 +19,9 @@ async function visibleLines() {
   });
 }
 
-async function checkFirstCard(chromePath, html) {
+async function checkFirstCard(chromePath, html, expected = {
+  '.headline': 'Saturday market', '.sub': 'Fresh bread at 9 AM', '.mark': 'Maple Bakery',
+}) {
   const chrome = await launch(chromePath);
   const { send } = chrome;
   const timer = setTimeout(() => chrome.close(), 20000);
@@ -27,19 +29,23 @@ async function checkFirstCard(chromePath, html) {
     // Load only the bytes the installed CLI wrote. No external fonts or server.
     await send('Network.enable');
     await send('Network.setBlockedURLs', { urls: ['*'] });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 630, deviceScaleFactor: 1, mobile: false });
     const { frameTree } = await send('Page.getFrameTree');
     await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
-    const { result, exceptionDetails } = await send('Runtime.evaluate', {
-      expression: '(' + visibleLines.toString() + ')()', awaitPromise: true, returnByValue: true,
-    });
-    assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
-    const lines = result.value;
-    assert.deepEqual(lines.map(line => line?.text), ['Saturday market', 'Fresh bread at 9 AM', 'Maple Bakery'],
-      'The event, time and bakery must all be visible inside the announcement');
-    assert.ok(lines[0].bottom <= lines[1].top && lines[1].bottom <= lines[2].top,
-      'The event, time and bakery must not overlap');
-    return lines;
+    let original;
+    for (const [width, height] of [[1200, 630], [390, 844], [844, 390]]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1200 });
+      const { result, exceptionDetails } = await send('Runtime.evaluate', {
+        expression: '(' + visibleLines.toString() + ')(' + JSON.stringify(Object.keys(expected)) + ')', awaitPromise: true, returnByValue: true,
+      });
+      assert.ok(!exceptionDetails, exceptionDetails?.exception?.description);
+      const lines = result.value;
+      assert.deepEqual(lines.map(line => line?.text), Object.values(expected),
+        `Card details must all be visible at ${width} × ${height}`);
+      assert.ok(lines.every((line, i) => !i || lines[i-1].bottom <= line.top),
+        `Card details must not overlap at ${width} × ${height}`);
+      original ||= lines;
+    }
+    return original;
   } finally {
     clearTimeout(timer);
     chrome.close();

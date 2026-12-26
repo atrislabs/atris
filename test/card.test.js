@@ -71,3 +71,17 @@ test('KINDS and a long headline still produce valid output', () => {
   const card = buildCard({ headline: long });
   assert.match(card.html, /font-size:\d+px/);
 });
+
+test('statistic, label and footer remain distinct on desktop and phone screens', async t => {
+  const chrome = require('../scripts/gm-phone-trace').findChrome();
+  if (!chrome && !process.env.GITHUB_ACTIONS && !process.env.ATRIS_LONG_SESSION) {
+    return t.skip('Chrome or Chromium is needed for the visual check');
+  }
+  assert.ok(chrome, 'CI needs Chrome or Chromium for card layout checks');
+  const { checkFirstCard } = require('./helpers/first-card');
+  const { html } = buildCard({ kind: 'stat', number: '10', label: 'Loaves sold',
+    sub: 'Fresh bread at 9 AM', brand: 'Maple Bakery' });
+  await checkFirstCard(chrome, html, {
+    '.big': '10', '.statlabel': 'Loaves sold', '.sub': 'Fresh bread at 9 AM', '.mark': 'Maple Bakery',
+  });
+});
