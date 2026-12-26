@@ -18,7 +18,7 @@ function fixture(t) {
   const passed = { status: 'completed', conclusion: 'success' };
   const job = { ...passed, id: 79, run_id: 5, run_attempt: 1, head_sha: run.head_sha, name: 'announcement',
     steps: ['Run actions/checkout@v6', 'Run actions/setup-node@v6', 'Install from npm and check the first announcement']
-      .map(name => ({ ...passed, name })) };
+      .map((name, i) => ({ ...passed, name, number: i + 2 })) };
   const state = { root, run, job, calls: [], output: [],
     annotations: [{ annotation_level: 'notice', title: 'Atris first task',
       message: 'run 5 attempt 1 npm 3.103.1 market.html sha256 ' + 'a'.repeat(64) + ' portrait ok landscape clipped' }],
@@ -122,4 +122,36 @@ test('weekly evidence binds the package and saved HTML to one attempt without co
   assert.equal(await f.execute(), 2);
   f.job.id = '../other';
   assert.equal(await f.execute(), 2);
+});
+
+test('weekly checks require one ordered checkout, setup and install in the recorded job', async t => {
+  const f = fixture(t);
+  const [checkout, setup, install] = f.job.steps;
+  for (const invalid of [
+    [install, setup, checkout],
+    [checkout, install],
+    [checkout, setup, setup, install],
+    [checkout, setup, { ...install, number: setup.number }],
+    [checkout, { ...setup, number: 9 }, install],
+    [checkout, setup, { ...install, number: null }],
+  ]) {
+    f.job.steps = invalid;
+    assert.equal(await f.execute(), 1);
+    assert.equal(latest(f.root)[0].verdict, 'failed');
+    assert.match(latest(f.root)[0].detail, /steps/);
+  }
+});
+
+test('weekly receipts retain required step numbers and omit unrelated job text', async t => {
+  const f = fixture(t);
+  const extra = { status: 'completed', conclusion: 'success', name: 'private runner detail', number: 1 };
+  f.job.steps[2].number = 6;
+  f.job.steps.unshift(extra);
+  f.job.steps.push({ ...extra, number: 7 });
+  assert.equal(await f.execute('--json'), 0);
+  const receipt = f.output.at(-1);
+  assert.doesNotMatch(receipt, /private runner detail/);
+  const row = JSON.parse(receipt).observation.rows[0];
+  assert.deepEqual(row.job.steps.map(step => step.number), [2, 3, 6]);
+  assert.equal(latest(f.root)[0].verdict, 'passed');
 });
