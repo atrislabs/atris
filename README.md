@@ -233,7 +233,7 @@ Run `atris gm phone` from your project and open **Model** on the phone page. Sav
 
 Run `atris loop report` to see queued, in-flight and completed items from the **Open loop items** section of `ROADMAP.md`. Use `atris loop add "your goal"` to queue work. When the task list is clear, `atris loop create-next` can claim the next available roadmap item. A claim counts as unfinished work.
 
-Repeat `atris mission run "<intent>"` to return to a matching active local mission. It keeps the selected task and the previous check. Add `--duplicate` to start a separate mission.
+Repeat `atris mission run "<intent>"` to return to a matching active local mission. It keeps the selected task and the previous check. A new local mission can link to one live claim with the exact title, owner and business context. The task still needs acceptance. Add `--duplicate` to start a separate mission.
 
 Run `atris improve doctor --check reward_flatline` to check whether work has earned a positive score in the last week. After a repair is filed, the score must come later. Repair credits cannot clear the warning.
 

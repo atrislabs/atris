@@ -3685,6 +3685,27 @@ function startMission(args, options = {}) {
   return payload;
 }
 
+// Context only. Never claim, create or award a task on an inferred match.
+function attachMatchingLiveClaim(mission) {
+  if (mission.task_ids?.length || mission.current_task_id || mission.mission_run_preflight?.selected_target) return;
+  const root = process.cwd();
+  const { tasks, source } = require('../lib/next-moves').workspaceTaskList(root);
+  if (source !== 'live') return;
+  const matches = tasks.filter(task => {
+    const meta = task.metadata || {};
+    return task.workspace_root === root && task.status === 'claimed' && task.title === mission.objective && task.claimed_by === mission.owner
+      && (!meta.assigned_to || meta.assigned_to === mission.owner)
+      && !meta.mission_id && !meta.goal_id && !meta.campaign_id
+      && (meta.business_id || null) === (mission.business_id || null)
+      && (meta.workspace_id || null) === (mission.workspace_id || null);
+  });
+  if (matches.length !== 1) return;
+  const [task] = matches;
+  mission.task_ids = [task.id];
+  mission.current_task_id = task.id;
+  mission.task_ref = missionTaskRef(task) || task.id;
+}
+
 // Only reuse local, active runs with the same request and execution contract.
 // Comparing the original text exactly keeps case-sensitive paths distinct.
 function matchingMissionRun(wanted) {
@@ -3863,6 +3884,8 @@ async function startMissionFromRunObjective(objective, args) {
     mission.task_ids = Array.from(new Set([...(mission.task_ids || []), xpTask.task_id]));
     mission.current_task_id = xpTask.task_id;
     mission.task_ref = xpTask.ref;
+  } else if (!landRun && !mission.campaign_id && !hasFlag(args, '--duplicate')) {
+    attachMatchingLiveClaim(mission);
   }
   if (landRun) {
     const repoPath = path.resolve(readFlag(args, '--repo', process.cwd()));

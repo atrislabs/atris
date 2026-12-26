@@ -70,3 +70,37 @@ test('the same request stays separate across businesses, workspaces and owners',
   assert.equal(new Set([first.id, second.id, third.id, fourth.id]).size, 4);
   assert.equal(run('bakery', 'market').id, first.id);
 });
+
+test('a plain mission run keeps one matching live claim without creating another task', t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const store = require('../lib/task-db');
+  const add = (title, owner) => store.addTask(db, { workspaceRoot: root, title, status: 'claimed', claimedBy: owner });
+  const claimed = add(intent, 'mission-lead');
+  const other = 'Check pickup instructions';
+  add(other, 'scout');
+  add('Read ORDERS.csv', 'mission-lead');
+  fs.mkdirSync(path.join(root, '.atris/state'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/state/tasks.projection.json'), '{"tasks":[]}');
+  const run = title => {
+    const result = runMissionCli(['mission', 'run', title, '--owner', 'mission-lead', '--json'], { cwd: root });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).mission;
+  };
+  const first = run(intent);
+  assert.deepEqual(first.task_ids, [claimed.id]);
+  assert.equal(first.current_task_id, claimed.id);
+  assert.equal(first.xp_task_enabled, false);
+  assert.equal(run(intent).id, first.id);
+  for (const title of [other, 'Read orders.csv', 'Count unfilled bakery orders']) {
+    assert.deepEqual(run(title).task_ids, []);
+  }
+  assert.equal(store.listTasks(db, { workspaceRoot: root }).length, 3);
+  for (const sourceKey of ['first', 'second']) {
+    store.addTask(db, { workspaceRoot: root, title: 'Review pickup times', status: 'claimed',
+      claimedBy: 'mission-lead', sourceKey });
+  }
+  assert.equal(store.listTasks(db, { workspaceRoot: root }).length, 5);
+  assert.deepEqual(run('Review pickup times').task_ids, []);
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'other' }));
+  assert.deepEqual(run(intent).task_ids, []);
+});
