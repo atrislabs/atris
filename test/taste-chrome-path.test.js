@@ -38,7 +38,7 @@ test('the taste measure chrome picker uses an executable chrome on PATH', (t) =>
   const envDir = path.join(root, 'env-bin');
   fs.mkdirSync(path.join(directoryDir, 'google-chrome'), { recursive: true });
   writeExecutable(path.join(plainDir, 'google-chrome'), 0o644);
-  const pathChrome = path.join(pathDir, 'chromium');
+  const pathChrome = path.join(pathDir, 'chrome');
   const envChrome = path.join(envDir, 'google-chrome');
   writeExecutable(pathChrome);
   writeExecutable(envChrome);

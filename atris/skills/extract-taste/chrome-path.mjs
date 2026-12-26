@@ -4,7 +4,9 @@ import { accessSync, constants, readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 
-const PATH_CHROMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser']
+const POSIX_CHROMES = ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'brave-browser', 'chrome']
+const WINDOWS_CHROMES = ['chrome.exe', 'chromium.exe', 'msedge.exe', 'brave.exe']
+const PATH_CHROMES = process.platform === 'win32' ? WINDOWS_CHROMES : POSIX_CHROMES
 
 function executableFile(file) {
   if (!file) return false
