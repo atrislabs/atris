@@ -1,7 +1,6 @@
 test/agent-next.test.js
 test/agent-next-cli.test.js
 test/agent-next-prompt.test.js
-test/agent-spawn.test.js
 test/agent-always-on.test.js
 test/analytics-productivity.test.js
 test/api-stream.test.js
@@ -9,7 +8,6 @@ test/apps.test.js
 test/auto-improver-scan-coverage.test.js
 test/auth-agent-token.test.js
 test/auth-profile-refresh.test.js
-test/attempted-ledger.test.js
 test/auto-accept-certified.test.js
 test/autopilot-glass-logging.test.js
 test/autopilot-plan-review.test.js
@@ -17,14 +15,12 @@ test/autopilot-runner-model.test.js
 test/autopilot-timeout-typing.test.js
 test/autopilot-verify-falsifiability.test.js
 test/autopilot-verify-vocabulary.test.js
-test/ax-backend-api-tool.test.js
 test/ax.test.js
 test/bench-agents-harness.test.js
 test/bench-report.test.js
 test/bench-tasks.test.js
 test/boot-impression.test.js
 test/brainstorm-headless.test.js
-test/brain-consistency.test.js
 test/brief.test.js
 test/builder-pick-fleet.test.js
 test/builder-pick.test.js
@@ -41,19 +37,9 @@ test/compile.test.js
 test/computer-core.test.js
 test/confidence-gate.test.js
 test/config-guard.test.js
-test/console-packet-shape.test.js
 test/context-gatherer.test.js
-test/coverage.fast.test.js
-test/deck-build.test.js
-test/deck-compose.test.js
-test/deck-from-md.test.js
-test/deck-history.test.js
 test/det.test.js
-test/deck-integration.test.js
-test/deck-layout.test.js
 test/deck-review.test.js
-test/deck-schema.test.js
-test/deck-video.test.js
 test/design.test.js
 test/dogfood-hours-lingo.test.js
 test/element-complete-replay.test.js
@@ -69,7 +55,6 @@ test/gm-season.test.js
 test/gm-target.test.js
 test/golden-path-help.test.js
 test/help-pipe-drain.test.js
-test/html-render.test.js
 test/host.test.js
 test/import-integrity.test.js
 test/improve.test.js
@@ -78,13 +63,11 @@ test/init.test.js
 test/landing-check.test.js
 test/learnings.test.js
 test/lesson-gate.test.js
-test/lesson-sweep.test.js
 test/lessons-burndown.test.js
 test/loops.test.js
 test/member-alive.test.js
 test/member-fleet.test.js
 test/member-history.test.js
-test/memory-view.test.js
 test/mcp.test.js
 test/mission-atris2-runner.test.js
 test/mission-budget-tier.test.js
@@ -103,7 +86,6 @@ test/outbound-artifact-gate.test.js
 test/outbound-send-gate.test.js
 test/permission-grants.test.js
 test/policy-lessons.test.js
-test/probe.test.js
 test/pack-craft.test.js
 test/pack-safety.test.js
 test/pack-run.test.js
@@ -112,7 +94,6 @@ test/publish-release.test.js
 test/pulse.test.js
 test/radar.test.js
 test/recap.test.js
-test/reel.test.js
 test/repo-hygiene.test.js
 test/repo-shape.test.js
 test/report.test.js
@@ -120,7 +101,6 @@ test/review-integrity.test.js
 test/run-glass-logs.test.js
 test/run-roadmap.test.js
 test/runner-command.test.js
-test/self-heal.test.js
 test/serve.test.js
 test/sessionstart-plant.test.js
 test/signup.test.js
@@ -163,7 +143,6 @@ test/idea-tick.test.js
 test/idea-timer.test.js
 test/idea-ledger.test.js
 test/task-lease.test.js
-test/ready-merge-credit.test.js
 test/release-reason.test.js
 test/held-for-review.test.js
 test/task-not-needed.test.js
