@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { refreshNowFile } = require('./now');
-const { buildActivationSummary } = require('./activate');
+const { buildActivationSummary, activationMoveLines } = require('./activate');
 const { ownerIdentity } = require('../utils/owner-identity');
 const escapeRegExp = require('../lib/escape-regexp');
 const { hasRenderedSections, isOpenSection, isDoneSection } = require('../lib/todo-sections');
@@ -860,7 +860,7 @@ function buildActivationCard(state, options = {}) {
   const summary = buildActivationSummary(state.root);
   const contextLine = line => line && line.replace('atris task reviews', taskCommand(state.root, 'atris task reviews'));
   if (!requested) {
-    const lines = [`${shownName(state)} is ready.`, '', ...summary.lines.map(contextLine), ...(summary.today ? [contextLine(summary.today)] : [])];
+    const lines = [`${shownName(state)} is ready.`, '', ...summary.lines.map(contextLine), ...activationMoveLines(summary, taskCommand(state.root, 'atris moves'))];
     if (readFirst.length) lines.push('', 'read these first:', ...readFirst.map(file => `  ${file}`));
     if (remembered) lines.push('', `last role used here: ${remembered}. for its next step: atris brain activate --member ${remembered}${rootArg}`);
     if (notes.status === 'missing') lines.push('', `start-up notes are not saved yet. save them: atris brain compile --root ${rootArg ? shellQuote(state.root) : '.'} --yes`);

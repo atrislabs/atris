@@ -258,6 +258,8 @@ In `atris element inspect`, use **Next** and **Previous** to browse 50 cards at 
 
 Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity.
 
+Run `atris activate` to see up to three current moves. Open `atris moves` and check the list there before choosing. Type `1` to approve the first move, `k2` to dismiss the second, or press Enter to skip. Approving a roadmap item claims it and adds it to today’s inbox.
+
 Suggestions in `atris moves` respect business and workspace IDs. A saved ID for a claimed task expires when someone replaces, reassigns or reclaims the task. Get a fresh ID from `atris moves --json`. At the prompt, a number refers to the list you saw. If the selected work changed, Atris asks you to refresh before saving. With `--approve` or `--kill`, a number uses the current list. Approve a business proposal on its original Element card so the assigned person receives the full instructions. After switching businesses, refresh the list before approving by ID. Older records without either ID remain visible in the project. If you switch businesses during a run, the mission card tells you to switch back before choosing a follow-up.
 
 When someone else hands in a claimed task, the approved result follows the recorded builder. If Element cannot match a task link, it flags the mission and keeps any review failure visible. If queued or claimed entries share a title, Element shows their line numbers in `ROADMAP.md`. Compare their scope before starting another copy.

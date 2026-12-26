@@ -251,17 +251,31 @@ function buildActivationSummary(workspaceDir) {
       statusLines.push(`waiting on you: ${countWord(approvalCount)} ${approvalLabel}. see them: atris task reviews`);
     }
   }
-  const nextMove = moves[0] || briefData?.moves?.[0];
-  const nextMoveTitle = focusFragment(plainTitle(nextMove?.title), 100);
-  const today = nextMoveTitle ? humanSentence(`today's move: ${closeSentence(nextMoveTitle)}`) : null;
+  // The brief includes an older projection. An empty live ranking must
+  // stay empty when a task has already been handled.
+  const { redacted } = require('../lib/owner-brief');
+  const choices = moves.map(move => {
+    const title = focusFragment(plainTitle(redacted(move.title)), 100);
+    return humanSentence(title) || 'review the full move';
+  });
+  const today = choices.length ? `today's move: ${closeSentence(choices[0])}` : null;
   return {
     lines: statusLines,
     note: statusLines.find(line => line.startsWith('last session left a note:')) || null,
     landed: statusLines.find(line => line.startsWith('since last time:')) || null,
     right_now: statusLines.find(line => line.startsWith('right now:')) || null,
     waiting: statusLines.find(line => line.startsWith('waiting on you:') || line === 'nothing is waiting on you.') || null,
-    today, clarityLine,
+    today, choices, clarityLine,
   };
+}
+
+function activationMoveLines(summary, command = 'atris moves') {
+  if (summary.choices.length < 2) return summary.today ? [summary.today] : [];
+  return [
+    'next moves',
+    ...summary.choices.map((title, index) => `  ${index + 1}. ${title}`),
+    `run ${command} to approve, dismiss or skip a move.`,
+  ];
 }
 
 function activateAtris() {
@@ -289,8 +303,8 @@ function activateAtris() {
   console.log(summary.clarityLine || 'tip: run atris clarity once so agents learn how you work.');
   if (summary.today) {
     console.log('');
-    console.log(summary.today);
+    activationMoveLines(summary).forEach(line => console.log(line));
   }
 }
 
-module.exports = { activateAtris, wikiHealthSentence, buildActivationSummary };
+module.exports = { activateAtris, activationMoveLines, wikiHealthSentence, buildActivationSummary };

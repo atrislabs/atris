@@ -4,6 +4,8 @@ What runs when a session starts: activate, brain, setup, the first-minute view a
 
 - Guide updates use `syncGuide` for init and sync. `refreshInstalledGuide` also runs after npm upgrades and at packaged startup. Both live in `lib/project-guide.js`. When changing the root guide, run `node --test test/project-guide.test.js` and add the printed fingerprint to `lib/guide-history.json`. Keep past entries so older guides can update directly.
 
+- Both `atris activate` and the default `atris brain activate` show up to three live choices from `nextMoves`. Check approval, dismissal and stale saved tasks with `node --test test/activate.test.js`.
+
 ## Interview context
 
 `findWorkspaceRoot` in `commands/interview.js` looks for the nearest `atris/` directory before launching the interview.
