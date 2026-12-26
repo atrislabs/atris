@@ -435,3 +435,28 @@ test('a dirty Git checkout cannot reuse a pass after another edit, staging or de
   assert.notEqual(third, fresh);
   assert.equal(completeMission(dir, mission.id, fresh).status, 0);
 });
+
+for (const verb of ['tick', 'run']) {
+  test('automatic ' + verb + ' holds an unverifiable checkout until a new check passes', t => {
+    const dir = makeTempDir();
+    t.after(() => cleanupTempDir(dir));
+    initWorkspace(dir);
+    const mission = startMission(dir, 'Check the local order count', ['--verify', PASSING_VERIFIER]);
+    const flags = verb === 'run' ? ['--no-claude', '--no-drain', '--max-ticks', '1'] : ['--verify'];
+    const auto = () => {
+      const result = runCli(['mission', verb, mission.id, ...flags, '--complete-on-pass', '--json'], { cwd: dir });
+      assert.equal(result.status, 0, result.stderr || result.stdout);
+      return missionById(dir, mission.id);
+    };
+    runGit(['update-index', '--assume-unchanged', 'base.txt'], dir);
+    const held = auto();
+    assert.equal(held.verifier_result.passed, true);
+    assert.equal(held.status, 'ready');
+    assert.match(held.next_action, /check again/i);
+    assert.equal(completeMission(dir, mission.id, held.receipt_path).status, 2);
+    const panel = JSON.parse(runCli(['element', 'loops', '--json'], { cwd: dir }).stdout).missions[0];
+    assert.match(panel.blocker, /check again/);
+    runGit(['update-index', '--no-assume-unchanged', 'base.txt'], dir);
+    assert.equal(auto().status, 'complete');
+  });
+}

@@ -10189,7 +10189,7 @@ async function executeMissionRunTicksPhase(context) {
       // A passing verifier alone never completes a mission whose linked task
       // is not accepted: park it ready and name the accept command instead.
       const acceptGate = (verifierResult?.passed && completeOnPass && !fullBudgetMode && !latestOnDisk.always_on && !xpReadyAction)
-        ? missionLinkedTaskGate(latestOnDisk, cwd)
+        ? automaticMissionGate(latestOnDisk, cwd, receiptPath, tickIdx, verifierResult)
         : { ok: true };
       let newStatus = (verifierResult?.passed && latestOnDisk.always_on) ? 'ready' :
                         (verifierResult?.passed && xpReadyAction) ? 'ready' :
@@ -10956,7 +10956,7 @@ function tickMission(args, selectedMission) {
       const budgetRemainingSeconds = missionFullBudgetRemainingSeconds(mission);
       const budgetOpen = budgetRemainingSeconds > 0;
       const acceptGate = (completeOnPass && !mission.always_on && !xpReadyAction && !budgetOpen)
-        ? missionLinkedTaskGate(mission, process.cwd())
+        ? automaticMissionGate(mission, cwd, receiptPath, tickIdx, verifierResult)
         : { ok: true };
       taskLinkIssue = acceptGate.task_link_issue || null;
       status = (completeOnPass && !mission.always_on && !xpReadyAction && !budgetOpen && acceptGate.ok) ? 'complete'
@@ -11130,7 +11130,20 @@ function missionCompletionGate(mission, proof, root = process.cwd()) {
   return linked.tasks.length ? { ...base, linked_tasks: linked.tasks } : base;
 }
 
+// Only the receipt for the step about to be saved can finish this mission.
+// Keep the linked-task instructions when a human decision is still pending.
+function automaticMissionGate(mission, root, receiptPath, tickIndex, verifierResult) {
+  const linked = missionLinkedTaskGate(mission, root);
+  if (!linked.ok) return linked;
+  const ready = { ...mission, status: 'ready', receipt_path: receiptPath,
+    last_tick_index: tickIndex, verifier_result: verifierResult };
+  const proof = missionVerifierCompletionGate(ready, receiptPath, root);
+  if (proof.ok && proof.source === 'receipt' && proof.receipt_path === receiptPath) return linked;
+  return { ok: false, check_again: true };
+}
+
 function missionAcceptNextAction(mission, gate) {
+  if (gate.check_again) return 'The saved result could not be confirmed. Check again before finishing.';
   if (gate.task_link_issue) return taskLinkAction(gate.task_link_issue);
   if (gate.reopen_command) return `${gate.reason}. To retry, run ${gate.reopen_command} and check the result again.`;
   const how = gate.accept_command || (gate.archived_only ? 'link a live task and accept it' : 'attach a receipt to it');
