@@ -137,6 +137,8 @@ test('--json emits goal, metrics, today, and next', () => {
       goal: 'first customer pays',
       goal_text: 'first customer pays',
       metrics: [{ name: 'paying customers', value: '0' }],
+      daily_goal: null,
+      weekly_goal: null,
       today: '1 task landed, 1 waiting for your ok, 1 mission completed',
       next: 'atris task reviews',
     });
