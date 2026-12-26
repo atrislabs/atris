@@ -952,3 +952,41 @@ test('a legacy mission checks every linked business before suggesting the first 
   assert.equal(snapshot.members.length, 2);
   assert.match(missionLinkedTaskGate({ ...mission, task_ids: [first] }, root).accept_command, /task accept/);
 });
+
+test('Element shows sibling missions with their own proof only inside the same workspace', t => {
+  const { root, dir, cli, env, write } = fixture(t);
+  const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: root });
+  git('init', '-q');
+  git('-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-qm', 'start', '--allow-empty');
+  const other = path.join(dir, 'order desk');
+  git('worktree', 'add', '-q', '--detach', other);
+  const state = path.join(other, '.atris/state');
+  fs.mkdirSync(state, { recursive: true });
+  const scope = { business_id: 'bakery', workspace_id: 'retail' };
+  const bind = (base, value) => fs.writeFileSync(path.join(base, '.atris/business.json'), JSON.stringify(value));
+  bind(root, scope);
+  bind(other, scope);
+  write('missions.jsonl', { id: 'done', status: 'complete' });
+  const mission = { ...scope, id: 'm', owner: 'scout', status: 'running', objective: 'Check orders', verifier: 'count',
+    receipt_path: '.atris/state/pass.json', last_tick_index: 1 };
+  const receipt = changed => ({ mission_id: 'm', verifier: 'count', at: '2026-01-01T00:00:00Z',
+    result: { passed: true, tick: { tick_index: 1 }, landing: { changed } } });
+  write('pass.json', receipt('Unrelated proof'));
+  fs.writeFileSync(path.join(state, 'pass.json'), JSON.stringify(receipt('Counted orders')));
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), [
+    { ...mission, id: 'done' }, { ...mission, id: 'private', workspace_id: 'wholesale' },
+    { ...mission, id: 'cloud', cloud: true }, mission,
+  ].map(row => JSON.stringify(row)).join('\n'));
+  const rows = JSON.parse(cli('--json')).missions;
+  assert.deepEqual(rows.map(m => m.id), ['m']);
+  assert.equal(rows[0].landed, 'Counted orders');
+  assert.equal(rows[0].sibling_worktree, true);
+  assert.match(cli(), /other checkout.*Check orders/);
+  assert.deepEqual(stateSnapshot(root, { env }).loops.missions, rows);
+  fs.unlinkSync(path.join(state, 'pass.json'));
+  assert.equal(loopSnapshot(root, env).missions[0].landed, null);
+  for (const binding of [{ ...scope, business_id: 'another' }, { ...scope, workspace_id: 'wholesale' }]) {
+    bind(other, binding);
+    assert.deepEqual(loopSnapshot(root, env).missions, []);
+  }
+});

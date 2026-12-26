@@ -1,5 +1,7 @@
 # Missions
 
+`lib/element-loops.js` reads active sibling missions in matching business and workspace scopes. Local journal IDs take precedence even for ended missions. Each receipt is checked in the owning checkout. Cloud observations stay local to the viewer. Run `node --test test/element-loops.test.js` to check both the CLI and inspector.
+
 The mission runtime: rooms, runners, ledgers, protected lanes and late pings. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
 The completion check in `commands/mission.js` compares the current verifier with the latest receipt. Failed checks, damaged records and evidence from an earlier verifier stay unverified. The operator can still explicitly override a refusal. `test/mission-complete-guard.test.js` covers these paths through the CLI.
