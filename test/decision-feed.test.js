@@ -1132,3 +1132,46 @@ test('a running card says how many minutes it may take: run.limit_minutes, from 
   assert.equal(running.run.status, 'running');
   assert.equal(running.run.limit_minutes, 20);
 });
+
+test('contradictory, skipped, stale or unrelated receipts cannot verify an Element result', t => {
+  const ctx = project(t);
+  const review = metadata => add(ctx, { title: 'Check the latest orders', status: 'review', claimedBy: 'writer', metadata });
+  const stamp = '2026-11-14T08-00-00-000Z';
+  const at = '2026-11-14T08:00:00.000Z';
+  const cited = review({ latest_agent_proof: 'See atris/runs/other.json' });
+  receipt(ctx, cited, false, stamp, at);
+  const other = path.join(ctx.root, 'atris/runs/other.json');
+  fs.writeFileSync(other, JSON.stringify({ result: { passed: true } }));
+  const status = id => cardsOf(ctx, id)[0].proof.status;
+  assert.equal(status(cited), 'unverified');
+  const skipped = review({});
+  receipt(ctx, skipped, true, stamp, at, 75);
+  assert.equal(status(skipped), 'unverified');
+  const stale = review({ human_revision_at: at });
+  receipt(ctx, stale, true, stamp, at);
+  assert.equal(status(stale), 'unverified');
+  const wrong = review({ latest_agent_proof: 'See atris/runs/other.json' });
+  fs.writeFileSync(other, JSON.stringify({ schema: 'atris.task_receipt.v1', task_id: cited,
+    command: 'npm test', at, result: { passed: true, exit: 0 } }));
+  assert.equal(status(wrong), 'unverified');
+  const missing = review({ latest_agent_proof: 'See atris/runs/missing.json' });
+  receipt(ctx, missing, true, stamp, at);
+  assert.equal(status(missing), 'unverified');
+});
+
+test('a sixth receipt cannot hide behind five passing checks, duplicates do not use the limit', t => {
+  const ctx = project(t);
+  const dir = path.join(ctx.root, 'atris/runs');
+  fs.mkdirSync(dir, { recursive: true });
+  const files = Array.from({ length: 6 }, (_, i) => {
+    const file = 'check-' + i + '.json';
+    fs.writeFileSync(path.join(dir, file), JSON.stringify({ result: { passed: i < 5 } }));
+    return 'atris/runs/' + file;
+  });
+  const proof = names => cardsOf(ctx, add(ctx, { title: 'Check the daily total', status: 'review',
+    claimedBy: 'writer', metadata: { latest_agent_proof: names.join(' ') } }))[0].proof;
+  assert.equal(proof([...files.slice(0, 5), files[0]]).status, 'verified');
+  const overflow = proof(files);
+  assert.equal(overflow.status, 'unverified');
+  assert.match(overflow.checks.at(-1).name, /Too many receipts/);
+});

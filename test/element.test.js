@@ -640,3 +640,28 @@ test('element: an outside helper card, once the owner said yes, is not asked aga
   assert.equal(/earlier yes never started/.test(card.last_failure?.reason || ''), false);
   assert.equal((await captureRun(['claim', idea.card.id, '--as', 'codex', '--json'], o)).code, 0, 'and the helper can still take it');
 });
+
+test('interactive Element review stops when the same check has a different result', async t => {
+  const { root, db, env } = project(t);
+  const id = require('../lib/task-db').addTask(db, { workspaceRoot: root, status: 'review',
+    title: 'Check the receipt list', claimedBy: 'writer' }).id;
+  const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40);
+  const dir = path.join(root, 'atris/runs');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = hour => path.join(dir, '2026-11-14-task-' + slug + '-2026-11-14T' + hour + '-00-00-000Z.json');
+  fs.writeFileSync(file('08'), JSON.stringify({ schema: 'atris.task_receipt.v1', task_id: id,
+    command: 'npm test', result: { passed: true, exit: 0 } }));
+  const read = () => feed.listCards(root, { env }).cards.find(card => card.source.id === id);
+  assert.equal(read().proof.status, 'verified');
+  const result = await captureRun(['review'], { cwd: root, env, deps: {
+    reviewAsk() { fs.unlinkSync(file('08')); return 'yes'; },
+    accept: () => assert.fail('receipt disappeared'),
+  } });
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /card changed/);
+  assert.equal(read().needs_decision, true);
+  fs.writeFileSync(file('08'), JSON.stringify({ schema: 'atris.task_receipt.v1', task_id: id,
+    command: 'npm test', result: { passed: true, exit: 0 } }));
+  fs.writeFileSync(file('09'), '{');
+  assert.equal(read().proof.status, 'unverified');
+});

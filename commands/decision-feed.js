@@ -539,7 +539,7 @@ async function run(args = [], context = {}) {
         : await require('../lib/person-grant').redeem(grant, { cardId: card, action: choice, root, deps });
       out = !personGrant && campaigns.isCardId(card) && choice === 'approve' && flags.note
         ? await campaigns.answerAskSynced(root, card, flags.note, { env, deps })
-        : feed.decide(root, card, choice, { note: flags.note, seen: flags.seen, env, deps, personGrant });
+        : feed.decide(root, card, choice, { note: flags.note, seen: flags.seen, seenProof: context.seenProof, env, deps, personGrant });
     } else if (sub === 'pass') {
       // --cards '[{"id": "...", "seen": false}]' lets the screen say which cards were never on screen.
       let items = positional.slice(1);

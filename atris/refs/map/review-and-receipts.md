@@ -2,6 +2,8 @@
 
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+Element checks the newest task receipt alongside any cited receipts. In `lib/feed-core.js`, `finishCard` fingerprints their contents and review metadata. The inspector and interactive terminal review compare this version again at approval. A changed result requires a fresh review. The version only detects changes. The task acceptance gate still checks the evidence.
+
 `buildVerifiedProof` in `lib/task-proof.js` and `writeTaskReceipt` in `lib/task-receipt.js` run checks with the worker's tools. A login profile can change which Git runs during review. Keep the mission guard first when selecting Node. The two paths share a regression test in `test/task-receipt.test.js`.
 
 Before a project's first commit, `readyTask` in `lib/task-db.js` lets a local check in the project folder go to a person. `submittedCheckout` in `lib/task-receipt.js` confirms the initial branch and absence of Git refs. It records uncommitted work so automatic approval stays blocked. A named copy, pull request or known starting commit still needs a revision. See `test/falsifier-probe.test.js`.

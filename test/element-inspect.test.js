@@ -226,3 +226,38 @@ test('loop card reconciles current missions, accepted changes, blockers and unfi
   append({ ...retry, receipt_path: '.atris/state/receipt.json', ...forced });
   assert.equal(read().missions[0].landed, null);
 });
+
+test('an approval cannot follow a replaced or removed receipt even with unchanged words', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const ctx = project(t);
+  const { root, env, deps } = ctx;
+  const id = require('../lib/task-db').addTask(ctx.db, { workspaceRoot: root, status: 'review',
+    title: 'Review the order list', claimedBy: 'writer', metadata: { latest_agent_proof: 'Checked atris/runs/orders.json' } }).id;
+  const file = path.join(root, 'atris/runs/orders.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const write = count => fs.writeFileSync(file, JSON.stringify({ result: { passed: true, count } }));
+  write(2);
+  let calls = 0;
+  deps.accept = () => { calls++; return { ok: true }; };
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const read = async () => (await (await fetch(srv.url + '/api/state')).json()).cards.find(c => c.source.id === id);
+  const approve = card => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'yes', card_id: card.id, review_key: card.review_key }),
+  });
+  const before = await read();
+  assert.equal(before.proof.status, 'verified');
+  write(3);
+  assert.equal((await approve(before)).status, 409);
+  const after = await read();
+  assert.equal(after.proof.status, 'verified');
+  assert.notEqual(before.review_key, after.review_key);
+  assert.throws(() => feed.decide(root, after.id, 'approve', { env, deps, seen: after.stamp,
+    seenProof: before.proof_version }), e => e.code === 'card_changed');
+  fs.unlinkSync(file);
+  assert.equal((await approve(after)).status, 409);
+  assert.equal(calls, 0);
+  assert.equal((await read()).proof.status, 'unverified');
+});
