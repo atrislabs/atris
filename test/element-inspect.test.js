@@ -55,7 +55,7 @@ test('element inspect serves local HTML UI, live JSON state, actions, workflows 
   const runRes = await fetch(`${srv.url}/api/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: srv.url },
-    body: JSON.stringify({ name: 'curve', card_id: posted.card_id }),
+    body: JSON.stringify({ room_key: state.room_key, name: 'curve', card_id: posted.card_id }),
   });
   assert.equal(runRes.status, 200);
   const ran = await runRes.json();
@@ -102,8 +102,9 @@ test('inspect scopes reads to the linked team and requires a current brief for p
   };
   const srv = await inspect.startInspector(ctx.root, { port: 0, env: ctx.env, deps });
   t.after(() => srv.close());
+  const { room_key } = await (await fetch(srv.url + '/api/state')).json();
   const read = origin => fetch(srv.url + '/api/brief', {
-    method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ team: 'another', propose: 'scout' }),
+    method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ room_key, team: 'another', propose: 'scout' }),
   });
   assert.equal((await read('http://127.0.0.1:1')).status, 403);
   const brief = await (await read(srv.url)).json();
@@ -113,7 +114,7 @@ test('inspect scopes reads to the linked team and requires a current brief for p
   assert.equal(inspect.stateSnapshot(ctx.root, ctx).cards.length, 0);
   const propose = (plan_key, member = 'scout') => fetch(srv.url + '/api/propose', {
     method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ plan_key, member }),
+    body: JSON.stringify({ room_key, plan_key, member }),
   });
   assert.equal((await propose(brief.plan_key, 'unknown')).status, 400);
   why = 'Check addresses';
@@ -564,4 +565,82 @@ test('approval, dismissal and pass require the room that displayed the card', as
   bind('bread', 'west');
   assert.equal(spawned.length, 0);
   assert.equal((await decide('no', original.room_key)).status, 200);
+});
+
+test('an old team view cannot read a brief, propose, run a workflow or undo a change after relinking', async t => {
+  const { root, env } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  const bind = workspace_id => fs.writeFileSync(file, JSON.stringify({ business_id: 'bread', workspace_id }));
+  bind('west');
+  const calls = [];
+  let switchDuringStory = false;
+  const deps = {
+    token: 'fixture',
+    apiRequestJson: async (url, options) => {
+      assert.equal(options.method, 'GET');
+      calls.push(url);
+      if (url === '/computers') return { ok: true, data: { computers: [{ id: 'bread', kind: 'team', name: 'Bakery' }] } };
+      assert.equal(url, '/business/bread/story');
+      if (switchDuringStory) bind('east');
+      return { ok: true, data: { day: '2026-12-25', moves: [{ title: 'Count orders', why: 'Plan deliveries' }] } };
+    },
+  };
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const state = async () => (await fetch(srv.url + '/api/state')).json();
+  const { room_key } = await state();
+  const post = (route, args = {}) => fetch(srv.url + '/api/' + route, {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room_key, ...args }),
+  });
+  const { plan_key } = await (await post('brief')).json();
+  const proposal = { member: 'scout', plan_key };
+  t.mock.method(require('../lib/element-commands'), 'runSlashCommand', () => { calls.push('run'); return { passed: true }; });
+  t.mock.method(require('../lib/shipped-brief'), 'undoShippedItem', () => { calls.push('undo'); return { ok: true }; });
+  bind('east');
+  for (const [route, args] of [['brief', {}], ['propose', proposal], ['run', { name: 'curve' }], ['undo', { target: 'fixture' }]]) {
+    assert.equal((await post(route, args)).status, 409, route);
+  }
+  assert.deepEqual(calls, ['/computers', '/business/bread/story']);
+  switchDuringStory = true;
+  for (const route of ['brief', 'propose']) {
+    bind('west');
+    const response = await post(route, proposal);
+    assert.equal(response.status, 409);
+    assert.doesNotMatch(await response.text(), /Count orders/);
+    assert.deepEqual((await state()).cards, []);
+  }
+  switchDuringStory = false;
+  bind('west');
+  assert.equal((await post('propose', proposal)).status, 200);
+  assert.equal((await post('undo', { target: 'fixture' })).status, 200);
+  assert.equal(calls.at(-1), 'undo');
+});
+
+test('a workflow finishing after a team switch reports its outcome without posting private output', async t => {
+  const { root, env, deps } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  const bind = workspace_id => fs.writeFileSync(file, JSON.stringify({ business_id: 'bread', workspace_id }));
+  const sent = [];
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', () => { sent.push('post'); return {}; });
+  t.mock.method(require('../lib/feed-room'), 'reply', () => { sent.push('reply'); });
+  let runs = 0;
+  t.mock.method(require('../lib/feed-team'), 'doctor', async () => {
+    runs++;
+    bind('east');
+    return { checks: [{ name: 'private order count', ok: runs === 1 }] };
+  });
+  const commands = require('../lib/element-commands');
+  for (const cardId of [null, 'note:old']) {
+    bind('west');
+    const out = await commands.runSlashCommand(root, 'doctor', { env, deps, cardId });
+    assert.deepEqual(sent, []);
+    assert.equal(out.passed, cardId === null);
+    assert.equal(out.room_changed, true);
+    assert.equal(out.card_id, null);
+    assert.doesNotMatch(JSON.stringify(out), /private order count/);
+  }
+  fs.writeFileSync(file, '{');
+  await assert.rejects(commands.runSlashCommand(root, 'doctor', { env, deps }), { status: 409 });
+  assert.equal(runs, 2);
 });

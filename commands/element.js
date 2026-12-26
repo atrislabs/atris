@@ -497,7 +497,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       const cardId = positional[2] || null;
       const out = await cmds.runSlashCommand(root, name, { cardId, as: flags.as || null, env, deps });
       if (json) console.log(JSON.stringify(out, null, 2));
-      else console.log(`${out.receipt} (${out.card_id})`);
+      else console.log(out.room_changed ? out.receipt : `${out.receipt} (${out.card_id})`);
       return out.passed ? 0 : 1;
     }
 
