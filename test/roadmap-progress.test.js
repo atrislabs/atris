@@ -132,3 +132,55 @@ test('a malformed section boundary cannot turn unfinished work into zero remaini
   assert.equal(view().remaining,1);
   assert.equal(moves.pickRoadmapSeed(root).title,'Unverified');
 });
+
+test('an incomplete roadmap stays visible but cannot supply or claim work', t => {
+  const { root, file, save, view } = setup(t);
+  for (const tail of ['- [?] Needs review', '##Later', '<!-- unfinished note', '~~~']) {
+    const source = '## Open loop items\n- [ ] Ship orders\n' + tail;
+    save(source);
+    assert.equal(view().roadmap_source, 'incomplete');
+    assert.deepEqual(view().roadmap.open, ['Ship orders']);
+    assert.deepEqual(moves.readRoadmapOpenItems(root), []);
+    assert.equal(moves.pickRoadmapSeed(root), null);
+    assert.equal(moves.claimRoadmapItem(root, 'Ship orders'), false);
+    assert.equal(fs.readFileSync(file, 'utf8'), source);
+  }
+});
+
+test('a linked roadmap cannot supply goals or redirect add and claim into another project', t => {
+  const { root, file, view } = setup(t);
+  const other = setup(t);
+  const source = '## Open loop items\n- [ ] Other project\n';
+  other.save(source);
+  fs.symlinkSync(other.file, file);
+  assert.equal(view().remaining, null);
+  assert.deepEqual(view().roadmap.open, []);
+  assert.equal(moves.pickRoadmapSeed(root), null);
+  assert.equal(moves.claimRoadmapItem(root, 'Other project'), false);
+  assert.equal(moves.addRoadmapItem(root, 'New task').added, false);
+  assert.equal(fs.readFileSync(other.file, 'utf8'), source);
+  fs.unlinkSync(other.file);
+  assert.equal(moves.addRoadmapItem(root, 'New task').added, false);
+  assert.equal(fs.existsSync(other.file), false);
+});
+
+test('roadmap edits leave competing claims, newer content and hard links alone', t => {
+  const { root, file, save } = setup(t);
+  const source = '## Open loop items\n- [ ] Ship orders\n';
+  save(source);
+  const lock = require('../lib/file-lock').acquireFileLock(file + '.lock');
+  try {
+    assert.equal(moves.claimRoadmapItem(root, 'Ship orders'), false);
+    assert.equal(moves.addRoadmapItem(root, 'Other work').added, false);
+    assert.equal(fs.readFileSync(file, 'utf8'), source);
+  } finally { lock.release(); }
+  const queue = require('../lib/roadmap-queue');
+  const newer = source + '- [ ] Check returns\n';
+  save(newer);
+  assert.equal(queue.save(file, source, 'obsolete'), false);
+  assert.equal(queue.save(file, undefined, 'new file'), false);
+  assert.equal(fs.readFileSync(file, 'utf8'), newer);
+  fs.linkSync(file, file + '.copy');
+  assert.equal(moves.claimRoadmapItem(root, 'Ship orders'), false);
+  assert.equal(fs.readFileSync(file + '.copy', 'utf8'), newer);
+});
