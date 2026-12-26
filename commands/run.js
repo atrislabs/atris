@@ -287,10 +287,32 @@ function hasInboxOrBacklogWork(atrisDir) {
 }
 
 // A phase ending successfully is not evidence that the task passed review.
-function builtTask(output, tasks) {
+function liveReviewTask(root, ref, env = process.env) {
+  if (!ref) return null;
+  // Read the claim and event version together. The saved board is useful for
+  // planning offline, but it cannot establish a hand-in during this review.
+  const db = require('../lib/feed-core')._internal.openReadOnly(env);
+  if (!db) return null;
+  try {
+    db.exec('BEGIN');
+    const { listTasks, withTaskDisplayRefs } = require('../lib/task-db');
+    const rows = withTaskDisplayRefs(listTasks(db, { workspaceRoot: root }));
+    const matches = rows.filter(row => row.id === ref || row.display_id === ref);
+    if (matches.length !== 1) return null;
+    const task = matches[0];
+    const event = db.prepare('SELECT version FROM task_events WHERE task_id = ? ORDER BY version DESC LIMIT 1').get(task.id);
+    return event ? { ...task, current_version: event.version } : null;
+  } finally {
+    // Closing rolls back the read transaction even when the store fails.
+    db.close();
+  }
+}
+
+function builtTask(output, tasks, root = process.cwd()) {
   const ref = String(output).trim().split(/\r?\n/).pop().match(/^\[DO_COMPLETE\]\s+([\w.-]+)$/)?.[1];
   if (!ref) return null;
-  return tasks.find(t => t?.status === 'claimed' && (t.id === ref || t.display_id === ref)) || null;
+  const candidates = tasks || [liveReviewTask(root, ref)];
+  return candidates.find(t => t?.status === 'claimed' && (t.id === ref || t.display_id === ref)) || null;
 }
 
 function reviewVerdict(output, before, tasks, startedAt, root = process.cwd()) {
@@ -576,8 +598,7 @@ async function runAtris(options = {}) {
       // REVIEW
       console.log(verbose ? '\n[3/3] REVIEW - validating...' : 'reviewing the change against tests and validate.md.');
       phaseStart = Date.now();
-      const { readTasksProjection } = require('../lib/next-moves');
-      const built = builtTask(doOutput, readTasksProjection(process.cwd()));
+      const built = builtTask(doOutput);
       const reviewOutput = built
         ? executePhase('review', { ...context, reviewTask: built.id }, { verbose, timeout })
         : '[REVIEW_FAILED] no matching claimed task from the build.';
@@ -588,7 +609,7 @@ async function runAtris(options = {}) {
       lastReviewOutput = reviewOutput;
 
       // Persist the verdict durably so the brain can see the review actually ran.
-      const reviewed = readTasksProjection(process.cwd());
+      const reviewed = [liveReviewTask(process.cwd(), built?.id)];
       const verdict = reviewVerdict(reviewOutput, built, reviewed, phaseStart);
       appendMasterLoopReceipt({ runStamp, cycle, verdict, timing, reviewOutput });
 
@@ -1137,4 +1158,4 @@ function diffRunLogs(args = []) {
   }
 }
 
-module.exports = { builtTask, reviewVerdict, runAtris, executePhase, hasWork, hasInboxOrBacklogWork, roadmapOpenCount, getRunLogDir, getRunLogPath, writePhaseToRunLog, appendMasterLoopReceipt, listRunLogs, pruneRunLogs, searchRunLogs, statsRunLogs, exportRunLogs, diffRunLogs, buildRunPrompt };
+module.exports = { liveReviewTask, builtTask, reviewVerdict, runAtris, executePhase, hasWork, hasInboxOrBacklogWork, roadmapOpenCount, getRunLogDir, getRunLogPath, writePhaseToRunLog, appendMasterLoopReceipt, listRunLogs, pruneRunLogs, searchRunLogs, statsRunLogs, exportRunLogs, diffRunLogs, buildRunPrompt };

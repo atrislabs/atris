@@ -413,3 +413,32 @@ test('the loop follows the live task list through a claim and review with stale 
   assert.equal(pickRoadmapSeed(root).title, 'Try offline');
   assert.equal(nm.nextMoves(root, 1)[0].title, 'Try offline');
 });
+
+test('the build and review read live scoped task versions even if the saved board disagrees', t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const store = require('../lib/task-db');
+  const task = store.addTask(db, { workspaceRoot: root, title: 'Check order totals',
+    status: 'claimed', claimedBy: 'scout' });
+  const other = store.addTask(db, { workspaceRoot: path.join(root, 'other'), title: 'Other business',
+    status: 'claimed', claimedBy: 'scout' });
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const save = tasks => fs.writeFileSync(path.join(state, 'tasks.projection.json'), JSON.stringify({ tasks }));
+  save([{ ...task, status: 'review', current_version: 500 }, other]);
+  const built = ref => run.builtTask('[DO_COMPLETE] ' + ref, undefined, root);
+  assert.equal(built(other.id), null);
+  const before = built(task.id);
+  assert.ok(before?.current_version > 0 && before.current_version < 500);
+  assert.equal(built(before.display_id).id, task.id);
+  assert.equal(run.liveReviewTask(root, task.id).status, 'claimed');
+  save([before]);
+  store.readyTask(db, { id: task.id, actor: 'scout', proof: 'Compared the totals with the order list.' });
+  assert.equal(built(task.id), null);
+  const after = run.liveReviewTask(root, task.id);
+  assert.equal(after.status, 'review');
+  assert.ok(after.current_version > before.current_version);
+  assert.equal(run.reviewVerdict('[REVIEW_COMPLETE] ' + task.id, before, [after], 0, root), 'fail',
+    'a real change of state still requires a receipt');
+  const env = { ...process.env, ATRIS_TASKS_DB: path.join(root, 'missing.db') };
+  assert.equal(run.liveReviewTask(root, task.id, env), null, 'no borrowing a saved claim when offline');
+});

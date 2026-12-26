@@ -227,7 +227,7 @@ Repeat `atris mission run "<intent>"` to return to a matching active local missi
 
 When the inbox and active tasks are empty, the local loop can take the next open item from `ROADMAP.md`. An old `TODO.md` cannot block that queue.
 
-Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop requires a current passing task receipt before reporting a successful review. For a mission with a verifier, use its latest passing receipt. Changing the verifier requires another check. Mark an item `[x]` only after its own acceptance criteria have been met.
+Open `atris element inspect` to see roadmap progress alongside the latest mission and teammate activity. The local run loop checks the live task before and after review. It needs a newer hand-in and a passing receipt for the checked code. For a mission with a verifier, use its latest passing receipt. Changing the verifier requires another check. Mark an item `[x]` only after its own acceptance criteria have been met.
 
 ### Check whether a test catches a known defect
 
