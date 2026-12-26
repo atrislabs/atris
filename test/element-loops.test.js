@@ -1708,3 +1708,26 @@ test('a receipt without a business cannot revive a wish from a different busines
   assert.equal(view.cloud_unchecked, 0);
   assert.deepEqual(view.cloud_wishes, []);
 });
+
+test('completed missions surface reopened tasks separately until accepted again', t => {
+  const { root, env, db, write, add, cli } = fixture(t);
+  const id = add('Count orders', 'builder');
+  const mission = { id: 'count', objective: 'Count orders', status: 'complete', task_ids: [id] };
+  const journal = [mission, ...['cancelled', 'stopped'].map(status => ({ ...mission, id: status, status })),
+    { ...mission, id: 'foreign', business_id: 'other', objective: 'Private inventory' },
+    { ...mission, id: 'gone', task_ids: ['unknown'] }];
+  write('missions.jsonl', journal.map(row => JSON.stringify(row)).join('\n') + '\n');
+  const accept = () => assert.ok(tasks.acceptTask(db, { id, actor: 'reviewer', reward: 1, proof: 'Compared counts' }).updated);
+  const reviews = () => stateSnapshot(root, { env }).loops.completion_reviews.map(r => r.id);
+  assert.deepEqual(reviews(), ['count']);
+  accept();
+  assert.deepEqual(reviews(), []);
+  assert.ok(tasks.reopenTask(db, { id, actor: 'reviewer', reason: 'recount' }).reopened);
+  assert.deepEqual(reviews(), ['count']);
+  assert.deepEqual(loopSnapshot(root, env).missions, []);
+  const text = cli();
+  assert.match(text, /Check completed missions[\s\S]*Count orders[\s\S]*Waiting for task acceptance/);
+  assert.doesNotMatch(text, /Private inventory|No active loops/);
+  accept();
+  assert.deepEqual(reviews(), []);
+});

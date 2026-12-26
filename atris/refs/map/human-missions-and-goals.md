@@ -2,6 +2,8 @@
 
 Human-facing missions, goals, the overnight runner and the Codex goal bridge. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+- `atris element loops` and the inspector show **Check completed missions** when a completed mission in this checkout has a visible live task whose acceptance or receipt needs checking. See `completion_reviews` in `lib/element-loops.js`. This leaves the mission journal and active worker counts unchanged.
+
 Element checks the saved business and workspace of cloud wishes in `lib/element-loop-scope.js` before polling. See [cloud wish approvals](ideas-and-wishes.md).
 
 Cloud checks, proof and Element share `cloudEvidence` in `lib/cloud-mission.js`. Inspect public and legacy copies before showing proof. An explicit failure blocks fallback to an older proof. The viewer-bound cache in `lib/element-cloud-loops.js` requires a new refresh after this change. See `test/element-loops.test.js` and `test/human-missions.test.js`.
