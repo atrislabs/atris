@@ -429,3 +429,24 @@ test('an unmerged task stays visible after its worker stops without becoming act
   tasks.updateTaskMetadata(db, held, meta => ({ ...meta, pull_request: { number: 28, state: 'merged' } }));
   assert.deepEqual(loopSnapshot(root, env).pending_merges.map(m => m.id), [closed]);
 });
+
+test('different review titles can point to the same pull request without exposing its link', t => {
+  const { add, cli, root, env } = fixture(t);
+  const pr = url => ({ pull_request: { url, state: 'open' } });
+  const one = add('Fix order totals', 'scout', pr('https://github.com/example/shop/pull/42'), 'review');
+  const two = add('Verify checkout', 'writer', pr('https://GITHUB.com/Example/Shop/pull/0042/files?token=example_secret_123456789'));
+  add('Different repository', 'owner', pr('https://github.com/example/books/pull/42'), 'review');
+  add('Different host', 'owner', pr('https://git.example.org/example/shop/pull/42'), 'review');
+  add('Missing repository', 'owner', { pull_request: { number: 42 } }, 'review');
+  add('Old work', 'owner', pr('https://github.com/example/shop/pull/42'), 'done');
+  add('Damaged link', 'owner', pr('https://[/example/shop/pull/42'), 'review');
+  const snapshot = JSON.parse(cli('--json'));
+  assert.deepEqual(snapshot.reviews.repeated_titles, []);
+  const matches = snapshot.reviews.shared_pull_requests;
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].number, 42);
+  assert.deepEqual(matches[0].task_ids.slice().sort(), [one, two].sort());
+  assert.deepEqual(stateSnapshot(root, { env }).loops.reviews, snapshot.reviews);
+  assert.match(cli(), /2 active tasks point to PR #42/);
+  assert.doesNotMatch(JSON.stringify(snapshot), /example_secret|github\.com/i);
+});
