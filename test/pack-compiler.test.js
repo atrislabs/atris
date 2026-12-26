@@ -63,6 +63,10 @@ test('local observations must match the repository, be fresh and never accept th
   assert.equal(receipt.verdict, 'passed');
   assert.equal(receipt.value, 20);
   assert.equal(receipt.accepted, false);
+  const waiting = compile(source, { root, answers });
+  const clock = t.mock.method(Date, 'now', () => Date.parse(receipt.expires_at));
+  assert.equal((await waiting).receipt.verdict, 'stale');
+  clock.mock.restore();
   const stale = await compile(source, { root, answers, now: Date.parse(receipt.expires_at) });
   assert.equal(stale.receipt.verdict, 'stale');
   assert.equal(stale.loop.active, false);
@@ -172,4 +176,42 @@ test('observing a network cannot select another business or execute a test', asy
   assert.equal(switched.receipt.observed_at, null);
   assert.doesNotMatch(switched.page, /target met|1 \/ 1/);
   assert.deepEqual(calls, [['/computers', 'GET'], ['/networks/founders/groups', 'GET']]);
+});
+
+test('a pack rechecks the business link when the interview ends', async t => {
+  const { root } = project(t);
+  const file = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ business_id: 'pine' }));
+  const manifest = source.replace('ci atrislabs/atris', 'networks').replace('consecutive runs', 'networks');
+  const preview = compile(manifest, { root, answers });
+  fs.writeFileSync(file, JSON.stringify({ business_id: 'oak' }));
+  await assert.rejects(preview, /business changed/);
+});
+
+test('relinking during a network check stops further reads and preserves the new project result', async t => {
+  const { root } = project(t);
+  const { observeAdapter } = require('../lib/element-check');
+  const file = path.join(root, '.atris/business.json');
+  const saved = path.join(root, '.atris/state/element-check-networks.json');
+  fs.mkdirSync(path.dirname(saved), { recursive: true });
+  const link = business_id => fs.writeFileSync(file, JSON.stringify({ business_id }));
+  const groupRoute = '/networks/founders/groups';
+  for (const switchAt of ['/computers', groupRoute]) {
+    link('pine');
+    const calls = [];
+    const result = await observeAdapter(root, 'networks', 'pine', { token: 'fixture', apiRequestJson: async route => {
+      calls.push(route);
+      if (route === switchAt) {
+        link('oak');
+        fs.writeFileSync(saved, 'new result');
+      }
+      const computers = [{ kind: 'team', id: 'pine', networks: [{ slug: 'founders', state: 'in' }] }];
+      return { ok: true, data: route === '/computers' ? { computers } : { groups: [{ you: { member: true } }] } };
+    } });
+    assert.deepEqual(calls, switchAt === '/computers' ? ['/computers'] : ['/computers', groupRoute]);
+    assert.equal(result.verdict, 'unknown');
+    assert.equal(result.observation, null);
+    assert.equal(fs.readFileSync(saved, 'utf8'), 'new result');
+  }
 });
