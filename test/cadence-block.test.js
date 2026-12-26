@@ -279,3 +279,27 @@ test('a fired reminder stays with the business that created the thread', t => {
   bind('bread');
   assert.equal(tick(2).fired[0].card_id, first.card_id);
 });
+
+test('a reviewed batch expires when a new reminder comes due or the next slot starts', t => {
+  const { root } = project(t);
+  const posts = [];
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', (_, { text }) => {
+    posts.push(text);
+    return { card_id: 'test' };
+  });
+  const add = (id, offset) => schedules.addSchedule(root, {
+    id, every: '1h', to: 'scout', message: id, nowMs: start + offset,
+  });
+  add('stock', 0);
+  const key = offset => schedules.listSchedules(root, start + offset).schedule_key;
+  const tick = (offset, expectedKey) => schedules.tickSchedules(root, { nowMs: start + offset, expectedKey });
+  const first = key(hour);
+  add('prices', 1000);
+  assert.equal(key(hour + 500), first);
+  assert.throws(() => tick(hour + 1000, first), { status: 409 });
+  const both = key(hour + 1000);
+  assert.throws(() => tick(2 * hour, both), { status: 409 });
+  assert.deepEqual(posts, []);
+  assert.equal(tick(2 * hour + 30, key(2 * hour)).count, 2);
+  assert.equal(posts.length, 2);
+});

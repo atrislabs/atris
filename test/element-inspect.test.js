@@ -445,3 +445,44 @@ test('agent review in the inspector keeps cards visible without offering decisio
   assert.equal(view.read_only_decisions, true);
   assert.equal(inspect.stateSnapshot(root, { env }).read_only_decisions, false);
 });
+
+test('a schedule button from another business cannot run the newly linked team’s reminders', async t => {
+  const { root, env, deps } = project(t);
+  const binding = path.join(root, '.atris/business.json');
+  fs.mkdirSync(path.dirname(binding), { recursive: true });
+  const bind = business_id => fs.writeFileSync(binding, JSON.stringify({ business_id }));
+  const sched = require('../lib/element-schedules');
+  const add = id => sched.addSchedule(root, { id, every: '1h', nowMs: Date.now() - 3700000, to: 'scout', message: 'Check ' + id });
+  const posts = [];
+  t.mock.method(require('../lib/element-ops'), 'postIdempotent', (_, { text }) => {
+    posts.push(text);
+    return { card_id: 'test' };
+  });
+  bind('bakery');
+  add('bread');
+  const srv = await inspect.startInspector(root, { env, deps, port: 0 });
+  t.after(() => srv.close());
+  const state = async () => (await fetch(srv.url + '/api/state')).json();
+  const tick = key => fetch(srv.url + '/api/schedule/tick', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: srv.url },
+    body: JSON.stringify({ schedule_key: key }),
+  });
+  const old = await state();
+  assert.equal(old.schedules[0].id, 'bread');
+  bind('cafe');
+  add('coffee');
+  const stale = await tick(old.schedule_key);
+  assert.deepEqual(posts, []);
+  assert.equal(stale.status, 409);
+  const current = await state();
+  assert.equal(current.schedules[0].id, 'coffee');
+  assert.equal((await tick()).status, 409);
+  add('coffee');
+  assert.equal((await tick(current.schedule_key)).status, 409);
+  assert.deepEqual(posts, []);
+  const reviewed = await state();
+  assert.equal((await tick(reviewed.schedule_key)).status, 200);
+  assert.equal((await tick(reviewed.schedule_key)).status, 409);
+  assert.equal(posts.length, 1);
+  assert.match(posts[0], /Check coffee/);
+});
