@@ -421,6 +421,8 @@ test('one natural sentence runs one real isolated lap to verified Review without
     assert.match(receipt.result.verifier_result.output, /pass 1/);
     assert.equal(git(['cat-file', '-t', receipt.ready[0].change.source_commit], payload.worktree, setup.env), 'commit');
     assert.equal(git(['rev-parse', receipt.ready[0].change.proof_ref], payload.worktree, setup.env), receipt.ready[0].change.source_commit);
+    const { proof_ref, proof_tree, source_commit } = receipt.ready[0].change;
+    assert.deepEqual(payload.reviewed_change, { proof_ref, proof_tree, source_commit });
     assert.deepEqual({
       engine: receipt.result.validator_result.engine,
       executor_engine: receipt.result.validator_result.executor_engine,
@@ -453,6 +455,7 @@ test('one natural sentence runs one real isolated lap to verified Review without
     const repeated = cli([ASK, '--engine=codex', '--json'], setup);
     assert.equal(repeated.status, 0, repeated.stderr || repeated.stdout);
     assert.equal(json(repeated, 'resumed one lap').resumed, true);
+    assert.deepEqual(json(repeated, 'resumed one lap').reviewed_change, payload.reviewed_change);
     assert.equal(fs.readFileSync(setup.env.ATRIS_ENGINE_COUNT, 'utf8').trim(), '1', 'duplicate ask must not run another engine');
     assert.equal(fs.readFileSync(setup.env.ATRIS_VALIDATOR_COUNT, 'utf8').trim(), '1', 'duplicate ask must not run another validator');
 

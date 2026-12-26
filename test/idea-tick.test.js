@@ -328,3 +328,52 @@ test('with no engine login the tick names the fix and leaves the idea waiting', 
   assert.equal(row.status, 'waiting');
   assert.equal(Number(row.attempts || 0), 0);
 });
+
+test('owner checks inspect the retained one-lap commit while HEAD is still at the base', async t => {
+  const worktree = tempRepo();
+  t.after(() => fs.rmSync(worktree, { recursive: true, force: true }));
+  const git = (...args) => {
+    const result = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+      '-c', 'commit.gpgsign=false', ...args], { cwd: worktree, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git('add', 'package.json');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'review-build');
+  const edit = 'db.run("DROP TABLE users");\n';
+  const file = path.join(worktree, 'search.js');
+  fs.writeFileSync(file, edit);
+  git('add', 'search.js');
+  git('commit', '-qm', 'change search');
+  const commit = git('rev-parse', 'HEAD');
+  const tree = git('rev-parse', 'HEAD^{tree}');
+  const ref = 'refs/atris/one-lap/' + commit;
+  git('update-ref', ref, commit);
+  git('switch', '-qc', 'landing', base);
+  fs.writeFileSync(file, edit);
+  fs.mkdirSync(path.join(worktree, '.atris'));
+  fs.writeFileSync(path.join(worktree, '.atris', 'agent-worktree.json'),
+    JSON.stringify({ one_lap_proof: { ref, commit, tree } }));
+  git('config', 'branch.landing.atris-proof-ref', ref);
+  async function tick(proofTree = tree) {
+    const repo = tempRepo();
+    t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+    addIdea(repo, 'make search faster');
+    const { deps, calls } = harness({ lap: doneLap({ worktree,
+      reviewed_change: { proof_ref: ref, source_commit: commit, proof_tree: proofTree },
+    }) });
+    delete deps.inspectChange;
+    const outcome = await runIdeaTick({ root: repo, ...deps, landTarget: () => base });
+    assert.equal(calls.ships.length, 0);
+    assert.equal(outcome.stage, 'review');
+    assert.equal(git('rev-parse', 'HEAD'), base);
+    assert.equal(git('diff', '--cached', '--name-only'), '');
+    return outcome;
+  }
+  assert.match((await tick()).reason, /deleting user data/);
+  assert.match((await tick('different')).reason, /could not read the built change/);
+  git('update-ref', '-d', ref);
+  assert.match((await tick()).reason, /could not read the built change/);
+});

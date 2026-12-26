@@ -372,6 +372,12 @@ function findDispatchReceipt(root, taskId, { mission, wishId, verifier }) {
   return passingReadyProof(candidate, { taskId, wishId, missionId: mission.id, verifier }) ? candidate : null;
 }
 
+function reviewedChange({ change }) {
+  if (!change || !['proof_ref', 'proof_tree', 'source_commit'].some(key => Object.hasOwn(change, key))) return {};
+  const { proof_ref, proof_tree, source_commit } = change;
+  return { reviewed_change: { proof_ref, proof_tree, source_commit } };
+}
+
 function resultBase({ status, ask, wish, mission, task, engine, validator, verifier }) {
   return {
     schema: 'atris.one_lap.v1',
@@ -521,6 +527,7 @@ async function runOneLap(ask, options = {}) {
       tested: 'the linked task is in Review',
       receipt: prior && prior.path || '',
       worktree: prior && prior.ready && prior.ready.worktree || null,
+      ...reviewedChange(prior.ready),
       next_action: prior.ready.next_action || `atris task show ${shellQuote(task.display_id)}`,
       mission_status: mission && mission.status || null,
       approval_status: task.status === 'review' ? 'pending' : null,
@@ -812,6 +819,7 @@ async function runOneLap(ask, options = {}) {
     tested: verifyOutput || 'the verifier completed with no output',
     receipt,
     worktree: ready.worktree,
+    ...reviewedChange(ready),
     next_action: ready.next_action,
     mission_status: mission.status,
     approval_status: 'pending',

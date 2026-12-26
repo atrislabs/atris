@@ -63,6 +63,8 @@ For a one-lap review, the receipt must name the engine that built the change and
 
 Resuming requires the original reviewed file at its recorded path with its contents unchanged. A newer dispatch for the same mission and task supersedes that review, even if the newer attempt failed.
 
+For an imported one-lap build, the idea loop checks the retained commit against the landing target. It stops if the proof reference, commit or tree differs from the review.
+
 Work lands on its own only after you switch self-landing on, once. From then on Atris pushes the branch, opens a pull request, and turns on GitHub auto-merge, so GitHub merges it when the branch is up to date and CI passes.
 
 ```bash

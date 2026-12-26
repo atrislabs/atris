@@ -196,6 +196,7 @@ test('resuming a reviewed lap needs its original receipt and cannot skip a later
   fs.writeFileSync('.atris/state/wishes.jsonl', JSON.stringify(wish) + '\n');
   const receipt = validReceipt(mission.id);
   receipt.context.wish_id = wish.id;
+  receipt.ready[0].change = { proof_ref: 'refs/atris/one-lap/test', proof_tree: 'tree', source_commit: 'commit' };
   const file = 'atris/runs/dispatch-2026-12-24.json';
   const later = 'atris/runs/dispatch-2026-12-25.json';
   const save = (name, value) => fs.writeFileSync(name, JSON.stringify(value));
@@ -213,6 +214,7 @@ test('resuming a reviewed lap needs its original receipt and cannot skip a later
     assert.equal(result.status, expected);
     assert.equal(code, expected === 'done' ? 0 : 1);
     if (expected === 'done') assert.equal(result.receipt, file);
+    if (expected === 'done') assert.deepEqual(result.reviewed_change, receipt.ready[0].change);
   };
   save(file, receipt);
   await resume('stuck');
