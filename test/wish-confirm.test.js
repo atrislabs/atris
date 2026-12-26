@@ -1,0 +1,83 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { confirmStep, isConfirmQuestion, readConfirmAnswer } = require('../lib/wish-confirm');
+const { readWishes } = require('../lib/wish-store');
+
+const BIN = path.join(__dirname, '..', 'bin', 'atris.js');
+
+function workspace(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wish-confirm-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, 'fakebin');
+  for (const dir of ['home', 'fakebin', 'project/atris']) fs.mkdirSync(path.join(root, dir), { recursive: true });
+  fs.writeFileSync(path.join(root, 'project/atris/atris.md'), '# project\n');
+  for (const engine of ['claude', 'codex']) {
+    fs.writeFileSync(path.join(bin, engine), '#!/bin/sh\necho "1.0.0"\n', { mode: 0o755 });
+  }
+  const project = path.join(root, 'project');
+  const wish = (...args) => spawnSync(process.execPath, [BIN, 'wish', ...args], {
+    cwd: project,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: path.join(root, 'home'), PATH: `${bin}:${process.env.PATH}`, ATRIS_SKIP_UPDATE_CHECK: '1' },
+  });
+  return { project, wish, only: () => readWishes(project)[0] };
+}
+
+const REFUND = 'refund the last three orders from the shop, customers complained about the cracked mugs';
+
+test('a step that spends, publishes or deletes is named', () => {
+  assert.strictEqual(confirmStep(REFUND), 'spend');
+  assert.strictEqual(confirmStep('Delete the old customer records from the live database, anything before 2022'), 'delete');
+  assert.strictEqual(confirmStep('make the banner blue and then deploy it to production'), 'publish');
+});
+
+test('building, drafting, forbidding and ordinary email start without a yes', () => {
+  for (const text of [
+    'fix the delete button on the settings page',
+    'write tests for the publish command',
+    'never delete customer records',
+    "draft a post about pricing, don't publish it",
+    'delete the unused import in auth.js',
+    'deploy the branch to staging',
+    'email all the parents that the school trip moved to friday',
+  ]) assert.strictEqual(confirmStep(text), null, text);
+});
+
+test('only a clear yes counts as a yes', () => {
+  for (const said of ['yes', 'Yes, go ahead', 'do it']) assert.strictEqual(readConfirmAnswer(said), 'yes', said);
+  for (const said of ['no', "don't", 'never mind']) assert.strictEqual(readConfirmAnswer(said), 'no', said);
+  for (const said of ['ok wait', 'yes but not the 2021 ones', 'which ones?', 'only the test ones']) {
+    assert.strictEqual(readConfirmAnswer(said), 'unclear', said);
+  }
+});
+
+test('the wish waits, an unclear answer asks again, and yes starts it', (t) => {
+  const { wish, only } = workspace(t);
+  wish(REFUND);
+  assert.strictEqual(only().status, 'needs_input');
+  assert.ok(isConfirmQuestion(only().questions[0]));
+  assert.ok(!only().mission_id);
+
+  for (let i = 0; i < 2; i += 1) {
+    wish('answer', 'the mugs were blue');
+    assert.strictEqual(only().status, 'needs_input');
+  }
+
+  const yes = wish('answer', 'yes');
+  assert.strictEqual(only().status, 'delegated', yes.stdout + yes.stderr);
+});
+
+test('no closes the wish and nothing starts', (t) => {
+  const { wish, only } = workspace(t);
+  wish(REFUND);
+  const no = wish('answer', 'no');
+  assert.match(no.stdout, /did not start/);
+  assert.strictEqual(only().status, 'closed');
+  assert.ok(!only().mission_id);
+});

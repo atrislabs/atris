@@ -130,9 +130,12 @@ test('wish clarity audit does not ask for concrete fuzzy operator language', () 
     'Ive been thinking we should fix the nav',
     'make the README clearer',
     'fix teh bug.then update docs',
-    'bump the version and publish to npm',
   ];
   for (const text of clearCases) assert.deepEqual(auditQuestions(text), [], text);
+  // Clear, but everyone can see an npm release: the only question is whether to go ahead.
+  const release = auditQuestions('bump the version and publish to npm');
+  assert.equal(release.length, 1);
+  assert.match(release[0], /Should I go ahead/);
 
   const typoQuestions = auditQuestions('fxi the login flow plz');
   assert.ok(typoQuestions.length > 0);

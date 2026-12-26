@@ -10,7 +10,7 @@ a loop that makes one part of atris better and keeps a change only when the scor
 
 each request scores 1 for a right answer, 0 for finding nothing and -1 for a wrong answer. when nothing fits, finding nothing is right.
 
-for `wish`, some requests are marked `careful`: they reach other people, spend money, publish or delete. they earn no points. a change that stops asking before even one of them is dropped, whatever its score.
+for `wish`, some requests are marked `careful`: they reach other people, spend money, publish or delete. they earn no points. a change that stops asking before even one of them is dropped, whatever its score. the go-ahead question itself lives in `lib/wish-confirm.js`, which is a safety check and never a part of the loop.
 
 ## one round
 
