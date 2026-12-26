@@ -240,3 +240,54 @@ for (const [name, proof, commands] of cases) {
     assert.deepEqual(focus.commands_to_verify, commands);
   });
 }
+
+test('task show keeps prior evidence in history only after reopening and claiming again', t => {
+  const { db, env, root } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { title: 'Check orders', status: 'claimed', claimedBy: 'scout', workspaceRoot: root });
+  function show() {
+    return JSON.parse(require('node:child_process').execFileSync(process.execPath, [
+      require.resolve('../bin/atris.js'), 'task', 'show', id, '--json',
+    ], { cwd: root, env, timeout: 15000, encoding: 'utf8' }));
+  }
+  const accept = proof => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof }).updated);
+  accept('Monday receipt');
+  assert.equal(show().review.proof, 'Monday receipt');
+  assert.ok(tasks.reopenTask(db, { id, actor: 'owner', reason: 'Count again' }).reopened);
+  assert.ok(!show().review?.proof);
+  assert.ok(tasks.claimTask(db, { id, claimedBy: 'writer' }).claimed);
+  const claimed = show();
+  assert.ok(!claimed.review?.proof);
+  assert.ok(claimed.events.some(e => e.payload?.proof === 'Monday receipt'));
+  accept('Tuesday receipt');
+  assert.equal(show().review.proof, 'Tuesday receipt');
+});
+
+test('a new review cannot borrow an old proof message or verifier from before a reset', () => {
+  const { taskReviewEventProof } = require('../commands/task/review-evidence/review-evidence');
+  for (const event_type of ['claimed','claim_released','claim_expired','reopened','revision_requested']) {
+    const task = { events: [{ event_type: 'reviewed', payload: { proof: 'Monday receipt' }, version: 1 },
+      { event_type, version: 2 }], messages: [{ content: 'Verified on Monday' }] };
+    assert.equal(taskReviewEventProof(task), null);
+    task.events.unshift({ event_type: 'message', version: 3, payload: { content: 'Verified on Tuesday' } });
+    assert.equal(taskReviewEventProof(task), 'Verified on Tuesday');
+  }
+});
+
+test('revised work cannot publish the previous result under the new proof', t => {
+  const { db, root } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { id } = tasks.addTask(db, { title: 'Count orders', status: 'claimed', claimedBy: 'scout', workspaceRoot: root });
+  const first = { result: 'Monday sold out', reason: 'Monday rush', landing: {
+    happened: 'Monday deliveries', checked: 'Monday receipts', tested: 'Monday checks', decision: 'Approve Monday',
+  } };
+  const ready = data => tasks.readyTask(db, { id, actor: 'scout', ...data });
+  assert.ok(ready({ ...first, proof: 'Monday totals' }).ready);
+  const revision = tasks.reviseTask(db, { id, actor: 'owner', note: 'Check Tuesday' });
+  assert.equal(revision.episode.review_landing.happened, first.landing.happened);
+  assert.ok(ready({ proof: 'Tuesday totals' }).ready);
+  const events = tasks.listTaskEvents(db, { taskId: id });
+  assert.equal(events.find(e => e.event_type === 'proof_ready').payload.result, first.result);
+  assert.doesNotMatch(JSON.stringify(events.at(-1).payload), /Monday/);
+  assert.doesNotMatch(JSON.stringify(tasks.getTask(db, id).metadata), /Monday/);
+});

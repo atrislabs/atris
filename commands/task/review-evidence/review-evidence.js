@@ -554,14 +554,16 @@ function reviewMessageLooksLikeProof(value) {
 }
 
 function taskReviewEventProof(task) {
-  const events = Array.isArray(task.events) ? task.events : [];
-  for (const event of events.slice().reverse()) {
+  const { events, reset } = require('../../../lib/task-attempt').currentAttempt(task.events);
+  for (const event of events) {
     const payload = event && event.payload && typeof event.payload === 'object' ? event.payload : {};
     const explicit = cleanReviewProofText(payload.proof || payload.verify);
     if (explicit) return explicit;
     const message = cleanReviewProofText(payload.content || payload.chat_packet || payload.stage_packet);
     if (message && reviewMessageLooksLikeProof(message)) return message;
   }
+  // Legacy messages have no attempt ID. Only use them without a reset.
+  if (reset) return null;
   const messages = Array.isArray(task.messages) ? task.messages : [];
   for (const message of messages.slice().reverse()) {
     const content = cleanReviewProofText(message && message.content);
@@ -597,7 +599,9 @@ function withReviewReceiptPath(review, root) {
 }
 
 function taskReviewSummary(task) {
-  const reviewed = (task.events || []).slice().reverse().find(e => e.event_type === 'reviewed' || e.event_type === 'proof_ready' || e.event_type === 'revision_requested');
+  const { events, reset } = require('../../../lib/task-attempt').currentAttempt(task.events);
+  const reviewed = events.find(e => e.event_type === 'reviewed' || e.event_type === 'proof_ready')
+    || (reset?.event_type === 'revision_requested' ? reset : null);
   const payload = reviewed && reviewed.payload || {};
   const metadata = task.metadata || {};
   const fallbackProof = taskReviewProofFallback(task, payload);
