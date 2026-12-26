@@ -4,6 +4,8 @@ The mission runtime: rooms, runners, ledgers, protected lanes and late pings. Co
 
 The completion check in `commands/mission.js` compares the current verifier with the latest receipt. Failed checks, damaged records and evidence from an earlier verifier stay unverified. The operator can still explicitly override a refusal. `test/mission-complete-guard.test.js` covers these paths through the CLI.
 
+Both run and tick compare the verifier and its change time again after the check returns. A stale pass must not advance the mission or produce a passing receipt. `lib/receipt-evidence.js` compares the step start against the verifier change even when the receipt was written later.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

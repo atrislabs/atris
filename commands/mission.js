@@ -1066,7 +1066,10 @@ function missionGuardNextText(guard, missionId) {
   return `review the protected diff and receipt before resuming: atris mission run ${missionId}`;
 }
 
+const CHECK_CHANGED = 'the check changed. run the current check again';
+
 function missionVerifierCheckedText(verifierResult, mission, guard = null) {
+  if (verifierResult?.verifier_changed) return CHECK_CHANGED;
   if (!verifierResult) {
     return missionGuardBlockedText(guard)
       || 'UNVERIFIED: tick recorded but nothing was checked; treat this increment as unproven.';
@@ -1104,6 +1107,7 @@ function missionVerifierCheckedText(verifierResult, mission, guard = null) {
 }
 
 function missionVerifierHighLevelTestText(verifierResult, mission, guard = null) {
+  if (verifierResult?.verifier_changed) return CHECK_CHANGED;
   if (!verifierResult) {
     if (guard && guard.allowed === false) {
       const detail = String(guard.detail || '').trim();
@@ -1203,6 +1207,7 @@ function missionReceiptNextText(mission, result, receiptPath = '') {
   const guard = result?.protected_lane_guard || result?.tick?.protected_lane_guard || null;
   const guardNext = missionGuardNextText(guard, mission?.id);
   if (guardNext) return guardNext;
+  if (result?.verifier_result?.verifier_changed) return CHECK_CHANGED;
   if (result?.verifier_result?.passed === true) {
     if (!mission?.always_on && receiptPath) {
       return `Review proof, then run: atris mission complete ${mission.id} --proof "${receiptPath}".`;
@@ -3203,6 +3208,16 @@ function effectiveMissionVerifier(mission) {
     return DEFAULT_LONG_RUN_VERIFIER;
   }
   return '';
+}
+
+// A restored verifier can have the same command but a different change
+// time. Never credit the old result to the newer mission contract.
+function currentMissionCheck(baseline, latest, check, tick) {
+  if (!check?.passed || !latest) return check;
+  if (effectiveMissionVerifier(baseline) === effectiveMissionVerifier(latest)
+    && baseline.verifier_changed_at === latest.verifier_changed_at) return check;
+  tick.verifier_passed = false;
+  return { ...check, passed: false, verifier_changed: true, reason: CHECK_CHANGED };
 }
 
 function markMissionRunContinuation(mission) {
@@ -9790,6 +9805,7 @@ async function executeMissionRunTicksPhase(context) {
     }
 
     // Freeze run-start contract (verifier, lane). Stored on receipts, not the mission record.
+    const verifierBaseline = mission;
     const storedVerifier = effectiveMissionVerifier(mission);
     const runWorktreeBefore = gitWorktreeSnapshot(cwd);
     // The default check asks git. In a folder without git it can only fail, whatever the work was worth.
@@ -10215,6 +10231,9 @@ async function executeMissionRunTicksPhase(context) {
       }
       pauseReason = context.pauseReason;
       context.currentTick = null;
+      if (verifierResult?.passed) {
+        verifierResult = currentMissionCheck(verifierBaseline, loadMissionMap(cwd).get(mission.id), verifierResult, result);
+      }
       if (tickEngineId && !cachedStep && tickWorkerRun) {
         recordMissionTickRosterRun(cwd, {
           mission,
@@ -10275,6 +10294,7 @@ async function executeMissionRunTicksPhase(context) {
       // demote terminal status back to ready (always-on + verifier-pass used to
       // reopen closed rooms, mission 32 complete@19:23:33 → ready@19:23:48).
       const latestOnDisk = loadMissionMap(cwd).get(mission.id) || mission;
+      verifierResult = currentMissionCheck(verifierBaseline, latestOnDisk, verifierResult, tickRecord);
       const xpReadyAction = missionXpReadyAction(latestOnDisk, receiptPath);
       const budgetRemainingSeconds = missionFullBudgetRemainingSeconds(latestOnDisk);
       const fullBudgetMode = budgetRemainingSeconds > 0;
@@ -10311,7 +10331,7 @@ async function executeMissionRunTicksPhase(context) {
       } else if (verifierResult?.passed) {
         nextAction = `review proof then run: atris mission complete ${mission.id} --proof "${receiptPath}"`;
       } else if (verifierResult) {
-        nextAction = 'fix verifier failure or revise mission';
+        nextAction = verifierResult.verifier_changed ? CHECK_CHANGED : 'fix verifier failure or revise mission';
       } else if (result.status === 'ran' && latestOnDisk.always_on) {
         nextAction = nextCandidateTickAction(latestOnDisk);
       }
@@ -10444,6 +10464,7 @@ async function executeMissionRunTicksPhase(context) {
       }
 
       if (['mission-diff-unreadable', 'protected-lane-review'].includes(pauseReason)) break;
+      if (verifierResult?.verifier_changed) break;
       if (callerSessionRunner && result.status === 'ran') break;
       if (newStatus === 'complete' || (newStatus === 'ready' && !mission.always_on && !fullBudgetMode)) break;
       // The build passed its own check and no other AI is here to review it.
@@ -11006,6 +11027,9 @@ function tickMission(args) {
         finished_at: stampIso(),
         worktree: tickWorktree,
       };
+      if (verifierResult?.passed) {
+        verifierResult = currentMissionCheck(mission, loadMissionMap(cwd).get(mission.id), verifierResult, tickRecord);
+      }
       receiptPath = writeReceipt(mission, {
         kind: 'mission_tick',
         tick: tickRecord,
@@ -11025,6 +11049,7 @@ function tickMission(args) {
     // completion and persist the tick against the same refreshed snapshot.
     const beforeVerification = mission;
     mission = loadMissionMap(cwd).get(mission.id) || mission;
+    verifierResult = currentMissionCheck(beforeVerification, mission, verifierResult, tickRecord);
 	    let status = 'running';
 	    let nextAction = (verifierCommand || effectiveVerifier)
 	      ? `run verifier: ${verifierCommand || effectiveVerifier}`
@@ -11058,7 +11083,7 @@ function tickMission(args) {
             : (completeOnPass ? 'mission complete' : `review proof then run: atris mission complete ${mission.id} --proof "${receiptPath}"`)));
 	    } else if (verifierResult) {
 	      status = 'blocked';
-	      nextAction = 'fix verifier failure or revise mission';
+	      nextAction = verifierResult.verifier_changed ? CHECK_CHANGED : 'fix verifier failure or revise mission';
 	    } else if (nextGoalChain?.pause_ready) {
 	      status = 'ready';
 	      nextAction = `mission feels good; review proof then run: atris mission complete ${mission.id} --proof "${receiptPath}"`;

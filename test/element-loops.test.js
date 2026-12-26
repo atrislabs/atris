@@ -136,6 +136,7 @@ test('mission history keeps prior successes only under the active verifier', t =
     { verifier_result: { passed: true, referee: { passed: false } } },
     { tick: { referee_result: { passed: false } } },
     { verifier_result: { passed: true, timed_out: true } },
+    { tick: { tick_index: 2, started_at: '2026-01-01T23:59:59Z' } },
     { tick: { verifier_passed: false } }, { tick: { tick_index: 1 } }, { frozen: { verifier: 'old' } },
   ]) {
     write('new.json', { ...next, result: { ...result, ...patch } });

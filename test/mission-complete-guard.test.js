@@ -264,3 +264,42 @@ test('the checked tree must still match at completion, including uncommitted cha
   const done = completeMission(dir, mission.id, fresh.receipt_path);
   assert.equal(done.status, 0, done.stderr || done.stdout);
 });
+
+for (const verb of ['tick', 'run']) {
+  for (const restored of [false, true]) {
+    test('mission ' + verb + ' rejects a check changed while running (restored=' + restored + ')', t => {
+      const dir = makeTempDir();
+      t.after(() => cleanupTempDir(dir));
+      initWorkspace(dir);
+      const mission = startMission(dir, 'Count loaves', ['--verify', 'node check.cjs', '--runner', 'manual']);
+      // Simulate the owner changing the check before its old process exits.
+      const changed = { ...mission, verifier: 'node next.cjs', verifier_result: null };
+      fs.writeFileSync(path.join(dir, 'check.cjs'), `
+        const fs = require('node:fs');
+        const row = ${JSON.stringify(changed)};
+        const save = () => fs.appendFileSync('.atris/state/missions.jsonl',
+          JSON.stringify({ ...row, verifier_changed_at: new Date().toISOString() }) + '\\n');
+        save();
+        if (${restored}) { row.verifier = 'node check.cjs'; save(); }
+      `);
+      const flags = verb === 'run' ? ['--no-claude', '--no-drain', '--max-ticks', '2'] : ['--verify'];
+      const res = runCli(['mission', verb, mission.id, ...flags, '--complete-on-pass', '--json'], { cwd: dir });
+      assert.equal(res.status, 0, res.stderr || res.stdout);
+      const saved = missionById(dir, mission.id);
+      assert.equal(saved.status, 'blocked');
+      assert.equal(saved.verifier, restored ? 'node check.cjs' : 'node next.cjs');
+      assert.equal(saved.last_tick_index, 1);
+      assert.equal(saved.verifier_result.passed, false);
+      assert.match(saved.next_action, /check changed/);
+      const proof = JSON.parse(fs.readFileSync(path.join(dir, saved.receipt_path), 'utf8'));
+      assert.equal(proof.result.passed, false);
+      assert.equal(proof.result.tick.verifier_passed, false);
+      assert.match(proof.result.landing.checked, /check changed/);
+      assert.match(proof.result.landing.tested, /check changed/);
+      assert.equal(completeMission(dir, mission.id, saved.receipt_path).status, 2);
+      fs.writeFileSync(path.join(dir, restored ? 'check.cjs' : 'next.cjs'), 'process.exit(0)');
+      tickMission(dir, mission.id, ['--verify', '--complete-on-pass']);
+      assert.equal(missionById(dir, mission.id).status, 'complete');
+    });
+  }
+}
