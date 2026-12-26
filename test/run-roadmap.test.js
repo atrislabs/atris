@@ -560,3 +560,37 @@ test('a missing task store with SQLite side files or a dangling link stays unava
   assert.equal(read(), 'unreadable');
   assert.equal(fs.existsSync(file + '.old'), false);
 });
+
+for (const problem of ['symlink', 'hard link', 'invalid text', 'missing row', 'missing status', 'missing title', 'unknown status']) {
+  test('automatic and suggested work pause on a damaged saved task list: ' + problem, t => {
+    const root = tmp();
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const state = path.join(root, '.atris', 'state');
+    const dir = path.join(root, 'atris');
+    fs.mkdirSync(state, { recursive: true });
+    fs.mkdirSync(dir);
+    writeRoadmap(root, ['- [ ] Check orders']);
+    const file = path.join(state, 'tasks.projection.json');
+    const other = path.join(root, 'other.json');
+    fs.writeFileSync(other, '{"tasks":[]}');
+    if (problem === 'symlink') fs.symlinkSync(other, file);
+    if (problem === 'hard link') fs.linkSync(other, file);
+    if (problem === 'invalid text') fs.writeFileSync(file, Buffer.from('{"tasks":[{"title":"Check ordÿrs","status":"review"}]}', 'latin1'));
+    if (problem === 'missing row') fs.writeFileSync(file, '{"tasks":[null]}');
+    if (problem === 'missing status') fs.writeFileSync(file, '{"tasks":[{"title":"Check orders"}]}');
+    if (problem === 'missing title') fs.writeFileSync(file, '{"tasks":[{"status":"review"}]}');
+    if (problem === 'unknown status') {
+      fs.writeFileSync(file, '{"tasks":[{"title":"Check orders","status":"reveiw"},{"title":"Keep this","status":"review"}]}');
+      assert.deepEqual(nm.readHandledTaskTitles(root), ['Keep this']);
+    }
+    assert.equal(nm.workspaceTaskList(root).source, 'unreadable');
+    assert.deepEqual(nm.nextMoves(root), []);
+    assert.equal(run.seedIdleRoadmap(dir).reason, 'tasks_unavailable');
+    assert.equal(pickRoadmapSeed(root), null);
+    assert.equal(fs.existsSync(todayLogFile(root).file), false);
+    assert.equal(fs.readFileSync(other, 'utf8'), '{"tasks":[]}');
+    fs.unlinkSync(file);
+    fs.writeFileSync(file, '{"tasks":[]}');
+    assert.equal(run.seedIdleRoadmap(dir).claimed, true);
+  });
+}
