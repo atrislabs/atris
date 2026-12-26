@@ -81,3 +81,31 @@ test('no closes the wish and nothing starts', (t) => {
   assert.strictEqual(only().status, 'closed');
   assert.ok(!only().mission_id);
 });
+
+test('a qualified yes leaves the original wish waiting without adding new instructions', t => {
+  const { wish, only } = workspace(t);
+  wish(REFUND);
+  for (const reply of ['yes if the customer agrees', 'yes, but only the first order', 'yes, cancel that', 'yes — also publish the receipts']) {
+    const result = wish('answer', reply);
+    assert.strictEqual(only().status, 'needs_input', reply);
+    assert.strictEqual(result.status, 1);
+    assert.ok(!only().confirmed && !only().mission_id);
+    assert.deepStrictEqual(only().answers || [], []);
+  }
+  wish('answer', 'Yes, go ahead!');
+  assert.strictEqual(only().status, 'delegated');
+});
+
+test('numbered grant returns the original question in JSON for a conditional reply', t => {
+  const { wish, only } = workspace(t);
+  wish(REFUND);
+  const before = only();
+  const result = wish('grant', '1', 'sure, after my review', '--json');
+  assert.strictEqual(result.status, 1, result.stdout + result.stderr);
+  const pending = JSON.parse(result.stdout);
+  assert.strictEqual(pending.wish_id, before.id);
+  assert.strictEqual(pending.status, 'needs_input');
+  assert.deepStrictEqual(pending.questions, before.questions);
+  assert.match(pending.notice, /nothing started/);
+  assert.deepStrictEqual(only(), before);
+});

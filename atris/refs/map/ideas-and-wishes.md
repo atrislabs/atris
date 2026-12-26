@@ -2,6 +2,8 @@
 
 The idea inbox, idea ticks and scores, wishes, teammate names and decisions. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+Approval replies in `lib/wish-delegate.js` must confirm the existing request on its own. Conditions or extra actions leave it waiting and do not enter the worker brief. Answer no and submit a revised request to change the scope. Exercise local and cloud dispatch with `node --test test/wish-confirm.test.js test/wish-cloud.test.js`.
+
 `lib/intake-packs.json` defines the questions for meet, theme create and wish drill. `lib/intake-block.js` collects answers and handles cancellation. `lib/wish-drill.js` uses the clarity audit and verification plan to skip answered questions. Run `node --test test/intake-block.test.js` to check drafts and cancellation.
 
 ## MAP notes: the deep map with rg shortcuts and file:line refs

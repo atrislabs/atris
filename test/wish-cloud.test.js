@@ -142,7 +142,7 @@ async function cloudAsk(t, reply, api) {
   assert.equal(asked, 1);
   assert.equal(calls.length, 0, 'nothing is sent before the answer');
   await wishCommand(['answer', reply], deps);
-  return { root, calls, wish: () => require('../lib/wish-store').readWishes(root)[0] };
+  return { root, calls, deps, wish: () => require('../lib/wish-store').readWishes(root)[0] };
 }
 
 test('a cloud wish that spends money is sent only after a yes, to the same lane and agent', async (t) => {
@@ -174,4 +174,17 @@ test('a cloud wish the server refuses never falls back to this computer', async 
   assert.equal(require('../lib/wish-delegate').sweepWishes(root).dispatched, 0);
   assert.equal(wish().status, 'needs_input');
   assert.ok(!wish().mission_id);
+});
+
+test('cloud approval cannot forward a condition or added action into a later dispatch', async t => {
+  const { calls, wish, deps } = await cloudAsk(t, 'yes if the owner agrees');
+  assert.equal(calls.length, 0);
+  assert.equal(wish().status, 'needs_input');
+  await wishCommand(['answer', 'also publish the receipts'], deps);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(wish().answers || [], []);
+  await wishCommand(['answer', 'yes please'], deps);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].agent_id, 'agent-42');
+  assert.doesNotMatch(JSON.stringify(calls[0]), /owner agrees|publish the receipts/);
 });
