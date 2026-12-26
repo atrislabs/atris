@@ -215,3 +215,68 @@ test('equals options preserve spaces, punctuation and the requested HTML filenam
   assert.match(html, /Maple Bakery/);
   assert.match(html, /Fresh bread = 9 AM/);
 });
+
+test('a partial HTML write leaves the previous announcement and PNG intact', t => {
+  const file = outBase('previous.html');
+  const png = outBase('previous.png');
+  fs.writeFileSync(file, 'original HTML');
+  fs.writeFileSync(png, 'original PNG');
+  const before = fs.readdirSync(tmp);
+  const write = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (target, data, ...args) => {
+    if (!String(data).includes('Updated market')) return write(target, data, ...args);
+    write(target, 'partial HTML');
+    throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+  });
+  let result;
+  try {
+    result = runCard(['Updated market', '--out', png]);
+  } finally {
+    assert.equal(fs.readFileSync(file, 'utf8'), 'original HTML');
+    assert.equal(fs.readFileSync(png, 'utf8'), 'original PNG');
+    assert.deepEqual(fs.readdirSync(tmp), before);
+  }
+  assert.equal(result.code, 1);
+  assert.equal(result.out, '');
+  assert.match(result.err, /space/i);
+});
+
+test('a first card can be saved in a new folder and updated without widening permissions', () => {
+  const file = outBase('weekend announcements/market.html');
+  const args = ['--html-only', '--out', file];
+  assert.equal(runCard(['Saturday market', ...args]).code, 0);
+  assert.match(fs.readFileSync(file, 'utf8'), /Saturday market/);
+  if (process.platform !== 'win32') fs.chmodSync(file, 0o600);
+  assert.equal(runCard(['Sunday market', ...args]).code, 0);
+  assert.match(fs.readFileSync(file, 'utf8'), /Sunday market/);
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('an output directory cannot be replaced by a card', () => {
+  const dir = outBase('folder.html');
+  fs.mkdirSync(dir);
+  const result = runCard(['Saturday market', '--html-only', '--out', dir]);
+  assert.equal(result.code, 1);
+  assert.equal(result.out, '');
+  assert.match(result.err, /--out/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a folder without an output name cannot create a hidden announcement', () => {
+  const folder = outBase('no-name') + path.sep;
+  const result = runCard(['Saturday market', '--html-only', '--out', folder]);
+  assert.equal(result.code, 2);
+  assert.match(result.err, /file name/);
+  assert.equal(fs.existsSync(folder), false);
+});
+
+test('saving HTML leaves a symbolic link and its target alone', { skip: process.platform === 'win32' }, () => {
+  const target = outBase('notes.txt');
+  const link = outBase('announcement-link.html');
+  fs.writeFileSync(target, 'keep these notes');
+  fs.symlinkSync(target, link);
+  const result = runCard(['Saturday market', '--html-only', '--out', link]);
+  assert.equal(result.code, 1);
+  assert.equal(fs.readlinkSync(link), target);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'keep these notes');
+});

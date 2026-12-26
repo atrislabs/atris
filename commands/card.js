@@ -56,6 +56,28 @@ function findChrome() {
   return null;
 }
 
+// Finish the new file beside its destination before replacing a prior
+// announcement. An interrupted write must not truncate the previous copy.
+function saveHtml(file, html) {
+  const folder = path.dirname(file);
+  const previous = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (previous) {
+    if (!previous.isFile()) throw new Error('choose a regular file');
+    fs.accessSync(file, fs.constants.W_OK);
+  } else {
+    fs.mkdirSync(folder, { recursive: true });
+  }
+  const tmp = fs.mkdtempSync(path.join(folder, '.atris-card-'));
+  try {
+    const staged = path.join(tmp, 'card.html');
+    fs.writeFileSync(staged, html, { flag: 'wx', flush: true });
+    if (previous) fs.chmodSync(staged, previous.mode & 0o777);
+    fs.renameSync(staged, file);
+  } finally {
+    removeProfileDir(tmp);
+  }
+}
+
 function renderPng(chrome, html, width, height, outPng) {
   // Keep partial output beside the destination for an atomic rename, even across mounts.
   const tmp = fs.mkdtempSync(path.join(path.dirname(outPng), '.atris-card-'));
@@ -100,6 +122,7 @@ function run(argv) {
   Make a local announcement in an empty folder. No sign-in or project setup needed.
     atris card "Saturday market" --brand "Maple Bakery" --sub "Fresh bread at 9 AM" --html-only --out market
   Open market.html in your browser to check the bakery name, event and time.
+  Use --out events/market to save in a new folder. A failed HTML save keeps the previous card.
 
   examples:
     atris card "Design that builds itself" --kicker "Atris v3.23.0" --theme brand
@@ -108,6 +131,10 @@ function run(argv) {
     return 0;
   }
 
+  if (flags.out && (flags.out.endsWith('/') || flags.out.endsWith(path.sep))) {
+    console.error('  give --out a file name, for example --out market.');
+    return 2;
+  }
   const text = pos.join(' ').trim();
   const kind = flags.kind || 'statement';
   if (!KINDS.includes(kind)) { console.error(`  unknown kind "${kind}". try: ${KINDS.join(', ')}`); return 2; }
@@ -131,7 +158,15 @@ function run(argv) {
   const outPng = path.resolve(`${base}.png`);
   const explicitHtml = flags.htmlOnly && flags.out && /\.html$/i.test(flags.out);
   const outHtml = path.resolve(explicitHtml ? flags.out : `${base}.html`);
-  fs.writeFileSync(outHtml, card.html);
+  try {
+    saveHtml(outHtml, card.html);
+  } catch (err) {
+    const next = ['ENOSPC', 'EDQUOT'].includes(err.code)
+      ? 'free up some space and try again.'
+      : 'choose a writable file with --out, for example --out market.';
+    console.error('  could not save the announcement. ' + next);
+    return 1;
+  }
 
   if (flags.htmlOnly) {
     console.log(`\n  ✓ ${card.kind} card (${card.width}x${card.height}, theme ${card.theme})\n    html: ${outHtml}\n    open it, or render a png with Chrome installed.\n`);
