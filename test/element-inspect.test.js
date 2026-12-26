@@ -121,6 +121,11 @@ test('inspect scopes reads to the linked team and requires a current brief for p
   const repeat = await (await propose(fresh.plan_key)).json();
   assert.equal(repeat.proposal.created, false);
   assert.equal(repeat.proposal.id, first.proposal.id);
+  const other = await (await propose(fresh.plan_key, 'writer')).json();
+  assert.equal(other.proposal.id, first.proposal.id);
+  assert.equal(other.proposal.owner, 'scout');
+  assert.equal(other.proposal.owner_mismatch, true);
+  assert.equal(other.proposal.stamp, null);
   assert.equal(ctx.spawned.length, 0);
 });
 

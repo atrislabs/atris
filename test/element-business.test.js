@@ -423,3 +423,39 @@ for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassi
     assert.match(ended.reason, change ? /changed/ : new RegExp(status));
   });
 }
+
+test('selecting a different teammate never offers approval for the earlier assignment', async t => {
+  const x = setup(t);
+  const propose = member => x.run(['business', '--propose', member]);
+  const first = (await propose('scout')).proposal;
+  const repeat = (await propose('writer')).proposal;
+  assert.equal(repeat.id, first.id);
+  assert.equal(repeat.owner, 'scout');
+  assert.equal(repeat.owner_mismatch, true);
+  assert.equal(repeat.stamp, null);
+  assert.equal(repeat.changed, false);
+  const lines = [];
+  const code = await element.run(['business', '--propose', 'writer'], {
+    cwd: x.root, env: x.env, deps: { ...x.deps, log: line => lines.push(line) },
+  });
+  assert.equal(code, 0);
+  assert.match(lines.join('\n'), /already assigned to @scout/);
+  assert.doesNotMatch(lines.join('\n'), /atris element approve/);
+  const same = (await propose('agent:scout')).proposal;
+  assert.equal(same.owner_mismatch, false);
+  assert.equal(same.stamp, first.stamp);
+  assert.equal(x.spawned.length, 0);
+});
+
+test('a proposal with a departed owner offers no shortcut to approve', async t => {
+  const x = setup(t);
+  const first = (await x.run(['business', '--propose', 'scout'])).proposal;
+  const file = path.join(x.root, 'atris/team/scout/MEMBER.md');
+  fs.renameSync(file, file + '.inactive');
+  const repeat = (await x.run(['business', '--propose', 'writer'])).proposal;
+  assert.equal(repeat.id, first.id);
+  assert.equal(repeat.owner, null);
+  assert.equal(repeat.owner_mismatch, true);
+  assert.equal(repeat.stamp, null);
+  assert.equal(x.spawned.length, 0);
+});
