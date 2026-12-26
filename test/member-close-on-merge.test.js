@@ -582,3 +582,41 @@ test('a previous attempt cannot reopen a later submission on a clash or close it
     }
   });
 });
+
+test('a queued merge waits until its business is selected again', () => {
+  withFixture((fx) => {
+    const id = job(fx);
+    const file = path.join(fx.main, '.atris', 'business.json');
+    taskDb.updateTaskMetadata(fx.db, id, meta => ({ ...meta, business_id: 'bakery' }));
+    queue(fx, [id]);
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
+    fs.writeFileSync(file, '{"business_id":"cafe"}');
+    requeueDroppedAutolands({ cwd: fx.main });
+    assert.equal(statusOf(fx, id), 'review');
+    assert.ok(readQueue(fx)[BRANCH]);
+    assert.ok(!fs.existsSync(fx.log));
+    fs.writeFileSync(file, '{"business_id":"bakery"}');
+    requeueDroppedAutolands({ cwd: fx.main });
+    assert.equal(statusOf(fx, id), 'done');
+  });
+});
+
+test('switching workspace while reading a queued PR preserves the job and the queue', () => {
+  withFixture((fx) => {
+    const id = job(fx);
+    queue(fx, [id]);
+    setView(fx, { state: 'MERGED', mergedAt: new Date().toISOString() });
+    const file = path.join(fx.main, '.atris', 'business.json');
+    fs.writeFileSync(file, '{"business_id":"bakery","workspace_id":"shop"}');
+    fs.appendFileSync(path.join(fx.bin, 'gh'),
+      `\nfs.writeFileSync(${JSON.stringify(file)}, '{"business_id":"bakery","workspace_id":"office"}');\n`);
+    for (const dryRun of [true, false]) {
+      fs.writeFileSync(file, '{"business_id":"bakery","workspace_id":"shop"}');
+      const out = requeueDroppedAutolands({ cwd: fx.main, dryRun });
+      assert.equal(fs.readFileSync(file, 'utf8').includes('office'), true);
+      assert.deepEqual(out.results, []);
+      assert.equal(statusOf(fx, id), 'review');
+      assert.ok(readQueue(fx)[BRANCH]);
+    }
+  });
+});
