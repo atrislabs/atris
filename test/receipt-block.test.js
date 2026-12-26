@@ -243,3 +243,44 @@ test('a link only this machine can open never becomes the check line', () => {
   mixed.result.landing.checked = 'Probe ran on http://localhost:3000 then shipped to https://atris.ai/proof';
   assert.match(renderEmailLine(mixed), /Check it: https:\/\/atris\.ai\/proof$/);
 });
+
+test('no receipt surface turns a failed, forced or missing check into a pass', () => {
+  for (const kind of ['failed', 'nested', 'forced', 'unknown']) {
+    const receipt = fixtureReceipt();
+    receipt.result.landing.checked = 'I ran the behavior checks.';
+    if (kind === 'failed') receipt.result.passed = false;
+    if (kind === 'nested') receipt.result.verifier_result.passed = false;
+    if (kind === 'forced') receipt.completion_gate = { forced: true };
+    if (kind === 'unknown') delete receipt.result.verifier_result;
+    for (const text of [renderCard(receipt).sub, renderPageSection(receipt),
+      renderEmailLine(receipt), renderMorningCardRow(receipt)]) {
+      assert.doesNotMatch(text, /passed|proof_ready/i);
+      assert.match(text, kind === 'forced' ? /override/i : kind === 'unknown' ? /unverified/i : /failed/i);
+    }
+  }
+});
+
+test('a public link cannot hide failure on a receipt', () => {
+  const receipt = fixtureReceipt();
+  receipt.result.passed = false;
+  receipt.result.landing.checked = 'Live at https://example.com/feature';
+  assert.match(renderCard(receipt).sub, /failed/i);
+  assert.match(renderEmailLine(receipt), /failed/i);
+});
+
+test('morning recap keeps failed attempts visible without adding to completions', () => {
+  const dir = makeTempDir();
+  try {
+    const runs = path.join(dir, 'atris', 'runs');
+    fs.mkdirSync(runs, { recursive: true });
+    for (const passed of [true, false]) {
+      const receipt = fixtureReceipt({ at: new Date().toISOString() });
+      receipt.result.passed = passed;
+      fs.writeFileSync(path.join(runs, 'mission-' + passed + '.json'), JSON.stringify(receipt));
+    }
+    const content = renderDefaultNow(dir);
+    assert.match(content, /Completed receipts today: 1/);
+    assert.match(content, /checks failed/);
+    assert.match(content, /behavior checks passed/);
+  } finally { cleanup(dir); }
+});

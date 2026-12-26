@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { hasRenderedSections, isOpenSection } = require('../lib/todo-sections');
-const { renderMorningCardRow } = require('../lib/receipt-block');
+const { receiptProblem, renderMorningCardRow } = require('../lib/receipt-block');
 const { historicalLandingText } = require('../lib/autoland');
 const {
   buildFirstMinute,
@@ -386,17 +386,6 @@ function collectMissionReceiptsToday(root = process.cwd(), date = new Date()) {
   return receipts;
 }
 
-function countMissionReceiptsToday(root = process.cwd(), date = new Date()) {
-  return collectMissionReceiptsToday(root, date).length;
-}
-
-function todayMissionReceiptLines(root = process.cwd(), date = new Date(), limit = 6) {
-  return collectMissionReceiptsToday(root, date)
-    .slice(-limit)
-    .reverse()
-    .map((receipt) => renderMorningCardRow(receipt));
-}
-
 function currentJournalPath(root = process.cwd()) {
   const now = new Date();
   const year = String(now.getFullYear());
@@ -413,7 +402,8 @@ function renderDefaultNow(root = process.cwd()) {
   const inboxCount = countMatches(journalPath, /^-\s+\*\*I\d+:/gm);
   const taskReceipts = collectTaskReceiptsToday(root);
   const taskReceiptCount = taskReceipts.length;
-  const missionReceiptCount = countMissionReceiptsToday(root);
+  const missionReceipts = collectMissionReceiptsToday(root);
+  const missionReceiptCount = missionReceipts.filter(r => !receiptProblem(r)).length;
   const completedCount = taskReceiptCount + missionReceiptCount || countJournalCompletedReceipts(journalPath);
   const generated = formatLocalTimestamp();
   const moveLine = currentMissionMoveLine(root);
@@ -421,9 +411,11 @@ function renderDefaultNow(root = process.cwd()) {
     ? `${moveLine}\n\n- Run the named next action and leave proof before choosing another.`
     : '- Decide the next useful move before opening more context.';
   const receiptLines = formatTaskReceiptLines(taskReceipts);
-  const missionReceiptLines = todayMissionReceiptLines(root);
+  const visibleMissions = missionReceipts.slice(-6).reverse();
+  const missionReceiptLines = visibleMissions.map(renderMorningCardRow);
+  const visiblePasses = visibleMissions.filter(r => !receiptProblem(r)).length;
   const commitLines = landedCommitLines(root);
-  const hiddenReceiptCount = Math.max(0, completedCount - missionReceiptLines.length - receiptLines.length);
+  const hiddenReceiptCount = Math.max(0, completedCount - visiblePasses - receiptLines.length);
   const hiddenReceiptLine = hiddenReceiptCount > 0
     ? [`- ${hiddenReceiptCount} more completed receipt${hiddenReceiptCount === 1 ? '' : 's'} omitted from this short recap; open task results with atris autoland digest and mission proof with atris mission status.`]
     : [];
