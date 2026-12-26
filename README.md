@@ -86,6 +86,7 @@ Try `atris wish drill "grow bookings"` to clarify a goal before starting work. I
 | `atris "<what you want>"` | Starts your coding tool on it and hands you the result to approve. Until the first map job is done, it saves the idea and prints the command to run |
 | `atris log "<note>"` | Adds a note to today's journal |
 | `atris task list` | Lists open work |
+| `atris element schedule tick --dry-run` | Shows which scheduled posts are due and when each will run next. Add `--ttl 24h` to `schedule add` to stop after a day. |
 | `atris task new "<title>" --verify "npm test"` | Adds a job with the check that proves it |
 | `atris task accept <id>` | Your yes on finished work |
 | `atris task revise <id> --note "<what to change>"` | Sends it back |

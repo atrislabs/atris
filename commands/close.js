@@ -1,3 +1,5 @@
+const { cadence } = require('../lib/cadence-block');
+const { localDay } = require('../lib/local-day');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -86,11 +88,6 @@ function appendEvent(event, cwd = process.cwd()) {
   fs.appendFileSync(ledgerPath(cwd), `${JSON.stringify(event)}\n`);
 }
 
-// Local calendar day (YYYY-MM-DD). toISOString() is the UTC day, which is
-// already tomorrow in the evening anywhere west of Greenwich.
-function localDay(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 function parseDate(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -178,10 +175,10 @@ function withComputedState(flag, now = new Date()) {
   const openedMs = parseDate(flag.opened_at) || now.getTime();
   const ttlDueMs = openedMs + (Number(flag.ttl_days) || 7) * DAY_MS;
   const snoozedMs = flag.snoozed_until ? parseDate(flag.snoozed_until) : null;
-  const dueMs = Math.max(ttlDueMs, snoozedMs || 0);
   const nowMs = now.getTime();
-  const isOpen = flag.status === 'open';
-  const overdue = isOpen && nowMs >= dueMs;
+  const { dueAt: dueMs, due: overdue } = cadence({
+    at: ttlDueMs, holdUntil: snoozedMs || 0, eligible: flag.status === 'open',
+  }, nowMs);
   const daysOld = Math.max(0, Math.floor((nowMs - openedMs) / DAY_MS));
   const daysPastTtl = overdue ? Math.max(0, Math.floor((nowMs - dueMs) / DAY_MS)) : 0;
 
@@ -772,7 +769,7 @@ function sweepState(cwd = process.cwd(), now = new Date(), options = {}) {
   const escalatedToday = [];
 
   for (const flag of overdue) {
-    if (flag.escalated_days.includes(today)) continue;
+    if (!cadence({ at: Date.parse(flag.due_at), escalatedDays: flag.escalated_days }, now.getTime()).escalate) continue;
     if (!preview) {
       appendEvent({
         kind: 'escalated',

@@ -23,7 +23,7 @@ const VALUE_FLAGS = new Set([
   '--commit', '--run', '--test', '--payload-b64', '--person', '--heard', '--summary', '--input', '--take', '--angle',
   '--channel', '--filter', '--note', '--limit', '--cursor', '--since', '--as', '--member', '--engine',
   '--id', '--after', '--timeout', '--interval', '--lease', '--wait', '--proof', '--file', '--window',
-  '--hours', '--description', '--every', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
+  '--hours', '--description', '--every', '--ttl', '--to', '--now', '--port', '--why', '--detail', '--lane', '--lesson', '--verify', '--claim-id',
 ]);
 
 const HELP = [
@@ -63,7 +63,7 @@ const HELP = [
   '       atris element cmd add <name> "<shell>" [--description "..."] | list | remove <name>',
   '                                                                   register deterministic /workflows (built-ins: /curve, /doctor)',
   '       atris element run /<name> [<card>] [--as <member>] [--json] run a registered workflow and post its receipt into the thread',
-  '       atris element schedule add --every 1h --to <member> "<msg>" | list | remove <id> | tick',
+  '       atris element schedule add --every 1h [--ttl 24h] --to <member> "<msg>" | list | remove <id> | tick [--dry-run]',
   '                                                                   repeating board messages (cron as a message to an agent)',
   '       atris element mirror on --channel <channel> | off | status | tick [--dry] [--limit 20]',
   '                                                                   mirror feed activity to one channel, only when a person turns it on',
@@ -494,18 +494,29 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
 
     if (sub === 'schedule') {
       const action = positional[1] || 'list';
+      const dryRun = args.includes('--dry-run');
+      if ((dryRun || Object.hasOwn(flags, 'dry-run')) && (action !== 'tick' || flags['dry-run'] !== true)) {
+        throw new feed.FeedError(400, 'use element schedule tick --dry-run to preview scheduled posts');
+      }
+      if (flags.ttl !== undefined && action !== 'add') {
+        throw new feed.FeedError(400, 'set --ttl when adding a schedule');
+      }
       const nowMs = flags.now ? Date.parse(flags.now) : Date.now();
       if (Number.isNaN(nowMs)) throw new feed.FeedError(400, `invalid --now timestamp: ${flags.now}`);
       if (action === 'list') {
-        const out = sched.listSchedules(root);
+        const out = sched.listSchedules(root, nowMs);
         if (json) console.log(JSON.stringify(out, null, 2));
         else if (!out.schedules.length) console.log('no schedules set.');
-        else for (const s of out.schedules) console.log(`${s.id.padEnd(20)} every ${s.every.padEnd(6)} @${s.to}  next ${s.next_run_at}  "${s.message}"`);
+        else for (const s of out.schedules) {
+          const next = s.status === 'waiting' ? 'next ' + s.next_run_at : s.status;
+          const expiry = s.expires_at ? '  expires ' + s.expires_at : '';
+          console.log(`${s.id.padEnd(20)} every ${s.every.padEnd(6)} @${s.to}  ${next}${expiry}  "${s.message}"`);
+        }
         return 0;
       }
       if (action === 'add') {
         const message = positional.slice(2).join(' ').trim();
-        const out = sched.addSchedule(root, { id: flags.id || null, every: flags.every, to: flags.to, message, nowMs });
+        const out = sched.addSchedule(root, { id: flags.id || null, every: flags.every, ttl: flags.ttl, to: flags.to, message, nowMs });
         if (json) console.log(JSON.stringify(out, null, 2));
         else console.log(`scheduled ${out.schedule.id} every ${out.schedule.every} -> @${out.schedule.to} (next ${out.schedule.next_run_at})`);
         return 0;
@@ -517,13 +528,14 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
         return 0;
       }
       if (action === 'tick') {
-        const out = sched.tickSchedules(root, { nowMs, env, deps });
+        const out = sched.tickSchedules(root, { nowMs, env, deps, dryRun });
         if (json) console.log(JSON.stringify(out, null, 2));
         else if (!out.count) console.log('no schedules due.');
+        else if (dryRun) for (const f of out.planned) console.log(`would post ${f.id} to @${f.to} · ${f.next_run_at || 'last run'}`);
         else for (const f of out.fired) console.log(`fired ${f.id} -> @${f.to} (${f.card_id})`);
         return 0;
       }
-      throw new feed.FeedError(400, 'usage: atris element schedule add --every 1h --to <member> "<msg>" | list | remove <id> | tick');
+      throw new feed.FeedError(400, 'usage: atris element schedule add --every 1h [--ttl 24h] --to <member> "<msg>" | list | remove <id> | tick [--dry-run]');
     }
 
     if (sub === 'inspect') {

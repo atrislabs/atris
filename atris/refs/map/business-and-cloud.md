@@ -315,3 +315,9 @@ Global skill destinations: `commands/sync.js:812` resolves the existing `stateHo
 ### Element checks
 
 `commands/element.js` routes `element check` to `lib/element-check.js`. `lib/adapter-block.js` exposes `ask({ adapter, query })` for GitHub CI and Atris team networks. It returns rows, their source and observation time. `test/adapter-block.test.js` covers refusal of arbitrary routes and mismatched provenance. `lib/verifier-block.js` evaluates the typed predicate, unit and age. `lib/element-inspect.js` reads local results without running checks. Verify through `node --test test/element-check.test.js test/element-inspect.test.js test/element-business.test.js`.
+
+### Schedule previews
+
+`lib/cadence-block.js` computes due times, optional expiry and daily escalation. Pulse becomes stale strictly after its deadline. Closure reminders include the deadline and respect snoozes. Host reminders keep their original eligibility conditions. Element uses the team's calendar date for its daily proposal and preserves the original phase of repeating schedules after sleep.
+
+`atris element schedule tick --dry-run --json` previews eligible local posts without advancing the clock or posting. A schedule added with `--every 1h --ttl 24h` stops before the 24-hour mark even if the computer slept through it. Without a lifetime the schedule repeats until removed. See `test/cadence-block.test.js`.
