@@ -457,3 +457,81 @@ test('`atris moves --approve 99` (out of range) seeds nothing and says so', () =
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('recommendations respect business and workspace before ranking or suppressing a title', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const local = { business_id: 'bakery', workspace_id: 'mall' };
+  const other = { business_id: 'cafe', workspace_id: 'mall' };
+  writeTaskProjection(root, [
+    { id: 'order', title: 'Count flour orders', status: 'open', metadata: local },
+    { id: 'coffee', title: 'Order coffee', status: 'open', metadata: other },
+    { id: 'beans', title: 'Order beans', status: 'open', ...other },
+    { id: 'flour', title: 'Order flour', status: 'done', metadata: other },
+    { id: 'milk', title: 'Order milk', status: 'claimed', metadata: { ...local, workspace_id: 'station' } },
+    { id: 'legacy', title: 'Check door', status: 'open' },
+  ]);
+  writeMissions(root, [
+    { id: 'm', objective: 'Review cafe orders', status: 'ready', ...other },
+    { id: 'o', objective: 'Review pastry orders', status: 'running', ...local },
+  ]);
+  writeRoadmap(root, ['Order flour']);
+  const bind = value => fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify(value));
+  bind(local);
+  for (const read of [nextMoves.nextMoves, nextMoves.nextCards]) {
+    const titles = read(root, 10).map(row => row.title).sort();
+    assert.deepEqual(titles, ['Check door', 'Count flour orders', 'Order flour', 'Review pastry orders']);
+  }
+  const moves = runCli(['moves', '--json'], root);
+  assert.equal(moves.status, 0, moves.stderr);
+  assert.doesNotMatch(moves.stdout, /coffee|cafe orders|beans|milk/i);
+  bind(other);
+  assert.deepEqual(nextMoves.nextMoves(root, 10).map(m => m.title).sort(),
+    ['Check door', 'Order beans', 'Order coffee', 'Review cafe orders']);
+  assert.equal(nextMoves.workspaceTaskList(root).tasks.length, 6);
+  assert.equal(nextMoves.latestMissionRecords(root).size, 2);
+});
+
+test('switching businesses also scopes wishes, linked reviews and dream cards', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const state = path.join(root, '.atris', 'state');
+  const ts = new Date().toISOString();
+  writeMissions(root, [{ id: 'roast', business_id: 'cafe', status: 'complete', objective: 'Roast beans' }]);
+  fs.writeFileSync(path.join(state, 'wishes.jsonl'), [
+    { id: 'w1', business_id: 'cafe', ts, text: 'Pick beans', status: 'needs_input', questions: ['Which beans?'] },
+    { id: 'w2', mission_id: 'roast', ts, text: 'Rate coffee', status: 'shipped' },
+  ].map(row => JSON.stringify(row)).join('\n'));
+  fs.writeFileSync(path.join(state, 'dreams.jsonl'), JSON.stringify({
+    source: 'dream', ts, business_id: 'cafe', title: 'Compare roasts', why: 'Choose a supplier', move: 'Make a chart',
+  }));
+  for (const business_id of ['bakery', 'cafe']) {
+    fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify({ business_id }));
+    const titles = nextMoves.nextCards(root, 10).map(m => m.title).sort();
+    assert.deepEqual(titles, business_id === 'cafe' ? ['Compare roasts', 'Pick beans', 'Rate coffee'] : []);
+  }
+});
+
+test('a saved move ID and a decision cannot follow a title into another business or workspace', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeRoadmap(root, ['Check tomorrow’s bookings']);
+  fs.mkdirSync(path.join(root, '.atris'));
+  const bind = (business_id, workspace_id) => fs.writeFileSync(path.join(root, '.atris', 'business.json'),
+    JSON.stringify({ business_id, workspace_id }));
+  const current = () => nextMoves.nextMoves(root)[0];
+  bind('bakery', 'mall');
+  const original = current();
+  bind('cafe', 'mall');
+  const other = current();
+  assert.notEqual(original.id, other.id);
+  assert.match(runCli(['moves', '--approve', original.id], root).stdout, /no matching move/);
+  assert.equal(fs.existsSync(nextMoves.todayLogFile(root).file), false);
+  nextMoves.recordDecision(root, other, 'kill');
+  assert.equal(current(), undefined);
+  bind('cafe', 'station');
+  assert.notEqual(current().id, other.id);
+  bind('bakery', 'mall');
+  assert.equal(current().id, original.id);
+  assert.equal(nextMoves.nextCards(root)[0].id, original.id);
+});

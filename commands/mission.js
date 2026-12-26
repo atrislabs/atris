@@ -2459,7 +2459,7 @@ function handledContinuationTargetKeys(root, moves, tasks) {
     // Best-effort guard; mission state below still catches completed missions.
   }
   try {
-    for (const row of listMissions(root)) {
+    for (const row of listMissions(root).filter(moves.recommendationScope(root).matches)) {
       add(row.objective);
     }
   } catch {
@@ -2631,7 +2631,8 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     if (inputs.reason) return { pause: inputs };
     const issue = require('../lib/roadmap-queue').selectionIssue(root);
     if (issue) return { pause: issue };
-    const { tasks, inbox } = inputs;
+    const { inbox } = inputs;
+    const tasks = inputs.tasks.filter(moves.recommendationScope(root).matches);
     const handledTargets = handledContinuationTargetKeys(root, moves, tasks);
     const latestTarget = moves.latestSuggestedTarget(root);
     const reportCandidates = latestTarget
@@ -3100,6 +3101,7 @@ function resumableActiveMissions(mission, root = process.cwd()) {
     // running missions already have an actor.
     return listMissions(root).filter((row) => {
       if (!row || row.status !== 'planning') return false;
+      if (!sameMissionWorkspace(row, mission) || (row.campaign_id || '') !== (mission.campaign_id || '')) return false;
       if (row.id === selfId || row.id === parentId) return false;
       if (String(row.started_from || '') === 'mission_run_continuation') return false;
       if (!isConcreteContinuationTarget(row.objective)) return false;
