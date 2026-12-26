@@ -1229,3 +1229,44 @@ test('saved handoffs credit the submitting worker only with a matching, continuo
   done.events = saved;
   check('Count deliveries');
 });
+
+test('busy saved boards retain active workers’ last changes and outstanding merges beyond the history window', t => {
+  const { root, env, db, add, write, state } = fixture(t);
+  const scope = { business_id: 'bread', workspace_id: 'west' };
+  const first = add('Checked the flour delivery', 'planner', scope);
+  tasks.readyTask(db, { id: first, actor: 'scout', proof: 'Compared delivery notes', submittedFrom: root });
+  const accept = id => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Checked the receipt' }).updated);
+  const sweep = id => assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  accept(first);
+  sweep(first);
+  const waiting = add('Confirm prices', 'buyer', { ...scope, pull_request: { number: 21, state: 'open' } });
+  accept(waiting);
+  const closed = add('Review samples', 'buyer', { ...scope, pull_request: { number: 22, state: 'closed' } });
+  accept(closed);
+  sweep(closed);
+  const ordinary = add('Counted orders', 'writer', scope);
+  tasks.doneTask(db, { id: ordinary, status: 'done', actor: 'writer' });
+  for (let i = 0; i < 12; i++) {
+    const other = { business_id: 'cafe', workspace_id: 'west' };
+    const id = add('Other delivery ' + i, 'scout', other);
+    accept(id);
+    sweep(id);
+    add('Other order ' + i, 'writer', other, 'done');
+  }
+  add('Check tomorrow’s stock', 'agent:scout', scope);
+  add('Write the plan', 'writer', scope);
+  const live = loopSnapshot(root, env);
+  const projection = tasks.taskProjection(db, { workspaceRoot: root, limit: null });
+  write('tasks.projection.json', projection);
+  const saved = loopSnapshot(root, { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') });
+  assert.equal(saved.task_source, 'saved');
+  assert.deepEqual(live.members.map(m => m.landed_task_id).sort(), [first, ordinary].sort());
+  assert.deepEqual(saved.members, live.members);
+  assert.deepEqual(saved.pending_merges, live.pending_merges);
+  assert.deepEqual(saved.pending_merges.map(m => m.id).sort(), [waiting, closed].sort());
+  assert.equal(projection.surface.hidden_done_count, 4);
+  assert.equal(projection.surface.hidden_archived_count, 4);
+  assert.equal(projection.tasks.length, 22);
+  const tiny = tasks.taskProjection(db, { workspaceRoot: root, doneLimit: 0 });
+  assert.equal(tiny.tasks.length, 2);
+});

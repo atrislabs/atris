@@ -244,7 +244,7 @@ Local runs and `atris loop create-next` wait for today’s inbox and active task
 
 Keep `ROADMAP.md` and today’s journal as regular files. If the queue is incomplete, Element shows the recognizable rows and pauses automatic selection and claims. A new day can start without a journal. A journal that cannot be read pauses selection. A mission waiting for its next goal also waits for repairs before recommending a stop or taking a suggestion from an older report. If the journal or task list is unreadable, run `atris element loops` to see the reason. Restore access and retry. A paused read or failed local run returns a nonzero exit code.
 
-The saved task list keeps active workers, reviews and blockers visible even with more than 500 open tasks. Completed and archived history stays compact. For a separate export of a large workspace, run `atris task export --all --out tasks.json`.
+The saved task list keeps active workers, reviews and blockers visible even with more than 500 open tasks. The compact list keeps eight recent completions and eight archived tasks, plus the last result for each active worker and outstanding merges when their records are available. For a separate export of a large workspace, run `atris task export --all --out tasks.json`.
 
 A new project can start without a task database. If a running inspector loses its database, it keeps the roadmap visible, hides approvals and shows dashes for unknown counts. It retries automatically. A business watch that loses the database stops before saving a draft. Restore the database before restarting the watch.
 
