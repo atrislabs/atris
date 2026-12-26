@@ -374,3 +374,68 @@ test('waiting: clear on a fresh workspace without waiting.json succeeds and writ
   assert.equal(invalid.status, 1);
   assert.equal(fs.existsSync(stateFile(ctx)), false);
 });
+
+test('waiting: a shared session stays separate across businesses, workspaces and the unlinked project', t => {
+  const ctx = project(t);
+  const file = path.join(ctx.root, '.atris', 'business.json');
+  const bind = (business_id, workspace_id) => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  const asks = () => json(ctx, ['waiting', 'list']).waiting.map(entry => entry.ask);
+  const cards = () => json(ctx, ['cards', '--filter', 'needs_decision']).cards;
+  set(ctx, 'shared', 'Local draft?');
+  bind('bakery', 'shop');
+  assert.deepEqual(asks(), []);
+  set(ctx, 'shared', 'Order flour?');
+  const [shop] = cards();
+  bind('bakery', 'office');
+  assert.deepEqual(cards(), []);
+  set(ctx, 'shared', 'Approve invoices?');
+  assert.throws(() => feed.readCard(ctx.root, shop.id, { env: ctx.env }), /Card not found/);
+  bind('cafe', 'shop');
+  assert.deepEqual(asks(), []);
+  json(ctx, ['waiting', 'clear', '--session', 'shared']);
+  bind('bakery', 'office');
+  assert.deepEqual(asks(), ['Approve invoices?']);
+  json(ctx, ['waiting', 'clear', '--session', 'shared']);
+  assert.deepEqual(asks(), []);
+  bind('bakery', 'shop');
+  assert.deepEqual(asks(), ['Order flour?']);
+  assert.equal(cards()[0].id, shop.id);
+  fs.unlinkSync(file);
+  assert.deepEqual(asks(), ['Local draft?']);
+});
+
+test('waiting: a damaged business link cannot expose or edit a local chat', t => {
+  const { root } = project(t);
+  feed.setWaiting(root, { session: 'shared', ask: 'Local draft?' });
+  const file = path.join(root, '.atris', 'business.json');
+  fs.writeFileSync(file, '[');
+  assert.deepEqual(feed.listWaiting(root).waiting, []);
+  assert.throws(() => feed.setWaiting(root, { session: 'shared', ask: 'Replace?' }), /business link/);
+  assert.throws(() => feed.clearWaiting(root, 'shared'), /business link/);
+  fs.unlinkSync(file);
+  assert.equal(feed.listWaiting(root).waiting[0].ask, 'Local draft?');
+});
+
+test('waiting: a switch while taking the writer lock cancels a set or clear', t => {
+  const { root } = project(t);
+  const file = path.join(root, '.atris', 'business.json');
+  const bind = workspace_id => fs.writeFileSync(file, JSON.stringify({ business_id: 'bakery', workspace_id }));
+  const setAsk = ask => feed.setWaiting(root, { session: 'shared', ask });
+  bind('shop');
+  setAsk('Order flour?');
+  bind('office');
+  setAsk('Approve invoices?');
+  const open = fs.openSync;
+  t.mock.method(fs, 'openSync', (name, ...args) => {
+    const fd = open(name, ...args);
+    if (String(name).endsWith('waiting.lock')) bind('office');
+    return fd;
+  });
+  for (const write of [() => setAsk('Replace?'), () => feed.clearWaiting(root, 'shared')]) {
+    bind('shop');
+    assert.throws(write, /business link changed/);
+    assert.equal(feed.listWaiting(root).waiting[0].ask, 'Approve invoices?');
+    bind('shop');
+    assert.equal(feed.listWaiting(root).waiting[0].ask, 'Order flour?');
+  }
+});
