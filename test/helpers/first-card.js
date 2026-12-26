@@ -21,7 +21,7 @@ async function visibleLines(selectors) {
 
 async function checkFirstCard(chromePath, html, expected = {
   '.headline': 'Saturday market', '.sub': 'Fresh bread at 9 AM', '.mark': 'Maple Bakery',
-}) {
+}, viewports = [[1200, 630], [390, 844], [844, 390]]) {
   const chrome = await launch(chromePath);
   const { send } = chrome;
   const timer = setTimeout(() => chrome.close(), 20000);
@@ -32,7 +32,7 @@ async function checkFirstCard(chromePath, html, expected = {
     const { frameTree } = await send('Page.getFrameTree');
     await send('Page.setDocumentContent', { frameId: frameTree.frame.id, html });
     let original;
-    for (const [width, height] of [[1200, 630], [390, 844], [844, 390]]) {
+    for (const [width, height] of viewports) {
       await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 1200 });
       const { result, exceptionDetails } = await send('Runtime.evaluate', {
         expression: '(' + visibleLines.toString() + ')(' + JSON.stringify(Object.keys(expected)) + ')', awaitPromise: true, returnByValue: true,

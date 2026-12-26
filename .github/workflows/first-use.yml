@@ -1,0 +1,24 @@
+name: Published first task
+
+on:
+  schedule:
+    - cron: '47 7 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  announcement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install from npm and check the first announcement
+        run: bash scripts/check-published-card.sh

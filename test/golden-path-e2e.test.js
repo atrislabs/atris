@@ -351,6 +351,8 @@ test('packed golden path follows printed talk do ready and autoland handoffs', a
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     const example = readme.split(/\r?\n/).find(line => line.startsWith('atris card "Saturday market"'));
     assert.ok(example, 'missing bakery example in the README');
+    const weekly = fs.readFileSync(path.join(repoRoot, 'scripts/check-published-card.sh'), 'utf8');
+    assert.ok(weekly.split(/\r?\n/).some(line => line.trim() === example), 'weekly npm check follows the README');
     const help = runInstalled(['help'], { cwd: bakery });
     assertGoldenPathStep(help, 'installed help in an empty folder');
     assert.ok(help.stdout.includes('atris help card'), 'first task is discoverable from help');
