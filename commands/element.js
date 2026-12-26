@@ -14,7 +14,7 @@ const swarm = require('../lib/element-swarm');
 const decisionFeed = require('./decision-feed');
 
 const ELEMENT_ACTIONS = new Set([
-  'business', 'approve', 'result', 'publish', 'walk', 'listen', 'review',
+  'check', 'business', 'approve', 'result', 'publish', 'walk', 'listen', 'review',
   'shipped', 'undo', 'mirror', 'next', 'yes', 'no', 'pass', 'talk', 'post', 'wait', 'tail', 'connect', 'task', 'claim', 'ask', 'redirect', 'progress', 'complete', 'receipt', 'curve', 'cmd', 'run', 'schedule', 'inspect', 'help',
 ]);
 
@@ -32,6 +32,7 @@ const HELP = [
   '          yes approves, no dismisses, pass skips. Use yes 2 to pick card two, next to turn the page or done to exit.',
   '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
+  '       atris element check ci <owner/repo> | networks | test <file.test.js> [--json]   measure a project outcome',
   '       atris element business [team] [--propose <member>] [--watch] [--json]   today’s work, networks and groups. propose a private draft in a linked folder',
   '       atris element approve [card] [--seen <stamp>]   start the named proposal or the next waiting decision',
   '       atris element yes [<card>] [--note "<text>"]                approve the top decision card (or <card>) and start work',
@@ -202,7 +203,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   const { positional, flags, json, help } = splitArgs(args);
   const sub = positional[0] || 'next';
 
-  if ((sub === 'business' || sub === 'approve') && args[0] !== sub) {
+  if ((sub === 'business' || sub === 'approve' || sub === 'check') && args[0] !== sub) {
     return fail(new feed.FeedError(400, 'put the action before its options'), json);
   }
   if (sub === 'business') {
@@ -225,7 +226,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
     if (!parsed.pos.length) return run(['yes', ...extras], { cwd, env, deps });
     return decisionFeed.run(['decide', parsed.pos[0], 'approve', ...(seen ? ['--seen', seen] : []), ...extras], { cwd, env, deps });
   }
-  if (help && (!positional.length || ['help', 'next', 'result', 'publish', 'walk', 'listen', 'review'].includes(sub))) {
+  if (help && (!positional.length || ['help', 'check', 'next', 'result', 'publish', 'walk', 'listen', 'review'].includes(sub))) {
     console.log(HELP.join('\n'));
     return 0;
   }
@@ -247,6 +248,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
   }
 
   try {
+    if (sub === 'check') return await require('../lib/element-check').check(args.slice(1), { root, deps });
     if (sub === 'result' || sub === 'publish') {
       if (flags['evidence-file']) flags['evidence-file'] = require('node:path').resolve(cwd, flags['evidence-file']);
       const publisher = require('../lib/element-publish');

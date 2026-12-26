@@ -199,6 +199,20 @@ atris task ready T-1 --verify "node --test test/price.test.js" \
 
 The test must pass here and fail with an assertion on the broken copy. Both files must match byte for byte and contain one named test. A test that passes on both versions, fails to load or skips the assertion leaves the task unsubmitted. The receipt records the comparison under `control`. The comparison is optional and only covers the defect you chose.
 
+## Measure outcomes in Element
+
+Run a check from the project folder. Each command stores its latest reading in the local Element inspector. Use `--json` for the exact question, source, observation time, unit, expiry and result.
+
+```sh
+atris element check ci atrislabs/atris
+atris element check networks
+atris element check test test/price.test.js
+```
+
+The CI check uses the signed-in GitHub CLI to count up to 20 consecutive first-attempt successes in `ci.yml`. The network check reads the linked team's active networks and counts those with a group you have joined. Incomplete access leaves the result unknown. Both readings expire after 15 minutes.
+
+The test check runs a single trusted Node test file. It needs a passing test and no failures. Its reading expires after five minutes or when the test file changes. These observations never approve work or replace checkout-bound task evidence. Exit codes are 0 for a pass, 1 for a missed target and 2 for missing evidence or invalid input.
+
 ## Run a business through Element
 
 Run `atris element business <team>` after signing in. It shows what the business does, what needs a decision, the first move for today and how to check the result. Its computer can join several networks. Each network can contain private groups. Joining a network does not give anyone permission to run commands on the computer.

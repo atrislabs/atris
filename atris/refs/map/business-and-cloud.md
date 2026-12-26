@@ -311,3 +311,7 @@ Global skill destinations: `commands/sync.js:812` resolves the existing `stateHo
 **Search:** `rg "town_look|town_go|town_my_streets|town_request_street|world/streets|town-here" commands/town.js lib/town-door.js lib/town-view.js test/town.test.js`
 
 - Element business brief and hourly checks: `lib/element-business.js`. The business owns the computer. Its networks contain groups. The local inspector reads the linked plan and checks it again before proposing work in `lib/element-inspect.js`. Run `node --test test/element-business.test.js test/element-inspect.test.js`.
+
+### Element checks
+
+`commands/element.js` routes `element check` to `lib/element-check.js`. The read-only GitHub and team adapters provide observations with provenance. `lib/verifier-block.js` evaluates the typed predicate, unit and age. `lib/element-inspect.js` reads local results without running checks. Verify through `node --test test/element-check.test.js test/element-inspect.test.js test/element-business.test.js`.

@@ -1,0 +1,117 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { project } = require('./helpers/feed-project');
+const { check, latest } = require('../lib/element-check');
+const { evaluate, reread } = require('../lib/verifier-block');
+const cli = path.resolve(__dirname, '../bin/atris.js');
+
+test('an observation must match its unit, query and freshness window', () => {
+  const spec = { kind:'adapter', adapter:'github', query:{repo:'a/b'}, predicate:{op:'gte',value:2},
+    currency:'runs', max_age_seconds:60 };
+  const now = Date.now();
+  const data = { observed_at:new Date(now).toISOString(), currency:'runs', value:2, source:'actions' };
+  const proof = evaluate(spec, data, now);
+  assert.ok(proof.passed);
+  assert.equal(reread(spec, proof, now + 59999).passed, true);
+  assert.equal(reread(spec, proof, now + 60000).verdict, 'stale');
+  assert.equal(reread({...spec, query:{repo:'other/repo'}}, proof, now), null);
+  assert.equal(reread(spec, {...proof, passed:true, observation:{...data,value:1}}, now).passed, false);
+  for (const fields of [{value:'2'}, {value:Infinity}, {currency:'dollars'}, {observed_at:'bad'}, {source:''}]) {
+    assert.equal(evaluate(spec, {...data,...fields}, now).verdict,'unknown');
+  }
+  assert.equal(evaluate(spec, data, now - 1).verdict, 'unknown');
+  assert.throws(() => evaluate({...spec, max_age_seconds:0},data,now));
+});
+
+test('CI counts only consecutive first attempts and forgets a green result after source failure', async t => {
+  const { root } = project(t);
+  const runs = Array.from({length:20}, (_, i) => ({id:50-i,run_attempt:1,conclusion:'success',
+    status:'completed', repository:{full_name:'org/app'}}));
+  let reply, offline = false;
+  const deps = { log: s => { reply = JSON.parse(s); }, runCheck(bin, args) {
+    assert.equal(bin,'gh');
+    assert.deepEqual(args,['api','--hostname','github.com','repos/org/app/actions/workflows/ci.yml/runs?per_page=20']);
+    return offline ? {status:1,stderr:'private'} : {status:0,stdout:JSON.stringify({workflow_runs:runs,total_count:20})};
+  }};
+  const run = () => check(['ci','org/app','--json'],{root,deps});
+  assert.equal(await run(),0);
+  assert.equal(latest(root)[0].verdict,'passed');
+  assert.equal(latest(root,Date.parse(reply.expires_at))[0].verdict,'stale');
+  runs[3].run_attempt=2;
+  assert.equal(await run(),1);
+  assert.equal(reply.observation.value,3);
+  reply.observation.value = 20;
+  reply.passed = true;
+  fs.writeFileSync(path.join(root,'.atris','state','element-check-ci.json'),JSON.stringify(reply));
+  assert.deepEqual(latest(root),[]);
+  runs[0].status='in_progress';
+  assert.equal(await run(),1);
+  assert.equal(reply.observation.value,0);
+  runs[0].id=runs[1].id;
+  assert.equal(await run(),2);
+  offline=true;
+  assert.equal(await run(),2);
+  assert.equal(latest(root)[0].verdict,'unknown');
+  assert.doesNotMatch(JSON.stringify(reply),/private/);
+});
+
+test('network membership uses only the linked team, active networks and groups joined by the viewer', async t => {
+  const { root } = project(t);
+  fs.mkdirSync(path.join(root,'.atris'),{recursive:true});
+  const link = path.join(root,'.atris','business.json');
+  fs.writeFileSync(link, JSON.stringify({business_id:'pine'}));
+  const active = { slug:'founders', state:'in' };
+  const team = {kind:'team',id:'pine',networks:[active,{slug:'private',state:'in',paused:true}]};
+  const seen=[];
+  let reply, groups = [{you:{member:true}},{you:{member:true}}];
+  const deps = { token:'private-test-token', log:s=>{reply=JSON.parse(s);}, apiRequestJson:async(route, opts)=>{
+    seen.push([route,opts.method]);
+    if(route==='/computers') return {ok:true,data:{computers:[{kind:'shared',id:'pine'},team]}};
+    return groups ? {ok:true,data:{groups}} : {ok:false,status:403};
+  }};
+  const run = () => check(['networks','--json'],{root,deps});
+  assert.equal(await run(),0);
+  assert.equal(reply.observation.value,1);
+  assert.deepEqual(seen,[['/computers','GET'],['/networks/founders/groups','GET']]);
+  assert.equal(latest(root)[0].verdict,'passed');
+  groups=[{you:{member:false}}];
+  assert.equal(await run(),1);
+  groups=null;
+  assert.equal(await run(),2);
+  assert.equal(reply.verdict,'unknown');
+  assert.doesNotMatch(JSON.stringify(reply),/private-test-token/);
+  fs.writeFileSync(link,JSON.stringify({business_id:'other'}));
+  assert.deepEqual(latest(root),[]);
+});
+
+test('real Element CLI runs a focused check, reports failed and skipped suites and refuses path escapes', t => {
+  const {root,env} = project(t);
+  const run = name => spawnSync(process.execPath,[cli,'element','check','test',name,'--json'],{cwd:root,env,encoding:'utf8'});
+  const file = path.join(root,'case.test.js');
+  for (const [method,body,status] of [['test','',0],['test',"throw Error('private')",1],['test.skip','',1]]) {
+    fs.writeFileSync(file, "const test=require('node:test');"+method+"('example',()=>{"+body+"})");
+    const result = run('case.test.js');
+    assert.equal(result.status,status,result.stdout+result.stderr);
+    const proof=JSON.parse(result.stdout);
+    assert.equal(proof.spec.kind,'command');
+    assert.equal(proof.passed,status===0);
+    assert.doesNotMatch(result.stdout,/private/);
+    if (!status) {
+      assert.equal(latest(root)[0].verdict, 'passed');
+      fs.appendFileSync(file, '\n// changed');
+      assert.equal(latest(root)[0].verdict, 'stale');
+    }
+  }
+  fs.writeFileSync(file, '// no tests');
+  assert.equal(run('case.test.js').status,1);
+  const outside=path.join(root,'..','outside.test.js');
+  fs.writeFileSync(outside,"require('node:fs').writeFileSync('escaped','bad')");
+  fs.symlinkSync(outside,path.join(root,'link.test.js'));
+  for(const bad of ['../outside.test.js','link.test.js','--eval','missing.test.js']) assert.equal(run(bad).status,2);
+  assert.equal(fs.existsSync(path.join(root,'escaped')),false);
+});
