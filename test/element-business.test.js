@@ -444,6 +444,22 @@ for (const status of ['archived', 'review', 'done', 'failed', 'claimed', 'reassi
   });
 }
 
+test('a new business plan invalidates the original approval button even with identical wording', async t => {
+  const x = setup(t);
+  const { proposal } = await x.run(['business', '--propose', 'scout']);
+  const read = () => feed.readCard(x.root, proposal.id, { env: x.env });
+  require('../lib/task-db').updateTaskMetadata(x.db, read().source.id, meta => {
+    meta.feed.business_plan = 'different';
+    return meta;
+  });
+  const stale = await x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.notEqual(stale.code, 0);
+  assert.throws(() => feed.decide(x.root, proposal.id, 'approve', { env: x.env, deps: x.deps, seen: proposal.stamp }), error => error.status === 409 && /changed since you read/i.test(error.message));
+  assert.equal(x.spawned.length, 0);
+  assert.ok(read().needs_decision);
+  assert.notEqual(read().stamp, proposal.stamp);
+});
+
 test('restoring a stopped draft still requires a fresh approval', async t => {
   const x = setup(t);
   const { proposal } = await x.run(['business', '--propose', 'scout']);
@@ -456,9 +472,13 @@ test('restoring a stopped draft still requires a fresh approval', async t => {
   const original = require('../lib/task-db').getTask(x.db, run.task_id).metadata.feed.business_plan;
   setPlan('different');
   await feed.runEntry(x.root, run.id, { ...x.deps, spawnSync: () => assert.fail('unexpected launch') });
+  const blocked = feed.readCard(x.root, proposal.id, { env: x.env });
   setPlan(original);
   const card = feed.readCard(x.root, proposal.id, { env: x.env });
   assert.ok(card.needs_decision && card.can_decide);
+  for (const seen of [proposal.stamp, blocked.stamp]) {
+    assert.throws(() => feed.decide(x.root, card.id, 'approve', { env: x.env, deps: x.deps, seen }), /changed since you read/i);
+  }
   assert.equal(feed.readRuns(x.root).length, 1);
   const next = await x.run(['approve', card.id, '--seen', card.stamp]);
   assert.ok(next.outcome.started);
