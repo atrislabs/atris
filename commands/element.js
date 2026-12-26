@@ -284,7 +284,7 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       const shipped = require('../lib/shipped-brief');
       const hours = flags.hours === undefined ? 24 : Number(flags.hours);
       if (!Number.isFinite(hours) || hours <= 0) { console.error('error: hours must be a positive number.'); return 1; }
-      const out = sub === 'shipped' ? shipped.collectShippedBrief(root, { hours }) : shipped.undoShippedItem(root, positional[1], { hours, dryRun: flags['dry-run'] === true });
+      const out = sub === 'shipped' ? shipped.collectShippedBrief(root, { env, hours }) : shipped.undoShippedItem(root, positional[1], { env, hours, dryRun: flags['dry-run'] === true });
       if (json) console.log(JSON.stringify(out, null, 2));
       else if (sub === 'shipped') console.log(shipped.renderShippedBrief(out));
       else if (!out.ok) console.error(out.error);

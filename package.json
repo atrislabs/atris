@@ -19,6 +19,7 @@
     "scripts/member-operate.mjs",
     "scripts/spaceship.sh",
     "scripts/agent_worktree.py",
+    "scripts/element-walk-shim.py",
     "scripts/det/",
     "utils/",
     "lib/",

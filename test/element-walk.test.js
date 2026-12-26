@@ -389,6 +389,7 @@ test('concurrent hears serialize and the python compatibility entry point preser
   assert.equal(calls.filter(out => out.recorded).length, 1);
   assert.equal(history(ctx).length, 1);
   const shim = path.resolve(__dirname, '../scripts/element-walk-shim.py');
+  assert.ok(require('../package.json').files.includes('scripts/element-walk-shim.py'));
   const env = { ...ctx.env, PATH: path.dirname(bin) + path.delimiter + ctx.env.PATH };
   const { stdout } = await promisify(execFile)('python3', [shim, 'next', '--no-bg', '--json'], { cwd: ctx.root, env });
   assert.equal(JSON.parse(stdout).reason, 'all_heard');
@@ -527,4 +528,89 @@ test('shipped sweep skips a bad item holding a key instead of blocking valid ite
   const again = await cli(ctx, ['publish', '--from-shipped', '--to', 'store']);
   assert.equal(again.published, 0);
   assert.equal(again.skipped, undefined);
+});
+
+test('recent activity follows current review and merge state without publishing local-only work', async t => {
+  const ctx = project(t);
+  const { root, db, env } = ctx;
+  const tasks = require('../lib/task-db');
+  const add = (title, status, metadata = {}) => tasks.getTask(db, tasks.addTask(db, { workspaceRoot: root, title, status, metadata }).id);
+  const returned = add('Check orders', 'review');
+  const pending = add('Confirm stock', 'done', { pull_request: { number: 31, state: 'open' } });
+  const current = add('Count receipts', 'done');
+  add('New local job', 'done');
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const saved = JSON.stringify({ tasks: [returned, pending, current].map(({ id, title }) =>
+    ({ id, title, status: 'done', completed_at: new Date().toISOString() })) });
+  fs.writeFileSync(file, saved);
+  const dashboard = require('../lib/element-inspect').stateSnapshot(root, { env });
+  const brief = await cli(ctx, ['shipped']);
+  for (const view of [brief, dashboard.shipped]) {
+    assert.deepEqual(view.landed.map(row => row.title).sort(), ['Count receipts', 'New local job']);
+    assert.deepEqual(view.held.map(row => row.title).sort(), ['Check orders', 'Confirm stock']);
+    assert.equal(view.task_source, 'live');
+  }
+  assert.equal(dashboard.loops.reviews.count, 1);
+  const preview = await cli(ctx, ['publish','--from-shipped','--dry-run','--to','store']);
+  assert.deepEqual(preview.payloads.map(p => p.result.evidence[0].ref), [current.id]);
+  assert.equal(fs.readFileSync(file,'utf8'), saved);
+});
+
+test('a broken task database cannot revive a saved completion in recent activity', async t => {
+  const ctx = project(t);
+  const file = path.join(ctx.root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ tasks: [{ id: 'old', status: 'done', title: 'Old report', completed_at: new Date().toISOString() }] }));
+  const offline = await cli(ctx, ['shipped']);
+  assert.equal(offline.landed.length, 1);
+  assert.match(offline.summary_line, /saved task list/i);
+  const bad = path.join(ctx.root, 'broken.db');
+  fs.writeFileSync(bad, 'damaged');
+  const isolated = { ...ctx, env: { ...ctx.env, ATRIS_TASKS_DB: bad } };
+  const view = await cli(isolated, ['shipped']);
+  assert.equal(view.task_source, 'unreadable');
+  assert.match(view.summary_line, /task history unavailable/i);
+  assert.doesNotMatch(JSON.stringify(view), /Old report/);
+  const preview = await cli(isolated, ['publish','--from-shipped','--dry-run','--to','store']);
+  assert.deepEqual(preview.payloads, []);
+});
+
+test('recent activity filters private drafts after relinking and keeps them out of publication', async t => {
+  const ctx = project(t);
+  const link = path.join(ctx.root, '.atris/business.json');
+  const file = path.join(ctx.root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'bakery' }));
+  const row = { id: 'local', workspace_root:ctx.root, title: 'Private order notes', status:'done',
+    completed_at: new Date().toISOString(), metadata: { business_id:'bakery',
+      feed: { gate:'before_start', business_day:'bakery/2026-12-26' } } };
+  fs.writeFileSync(file, JSON.stringify({ tasks:[row] }));
+  assert.equal((await cli(ctx,['shipped'])).landed.length,1);
+  const preview = await cli(ctx, ['publish','--from-shipped','--dry-run','--to','store']);
+  assert.deepEqual(preview.payloads, []);
+  fs.writeFileSync(link, JSON.stringify({ business_id: 'cafe' }));
+  assert.doesNotMatch(JSON.stringify(await cli(ctx,['shipped'])), /Private order notes/);
+  const dashboard = require('../lib/element-inspect').stateSnapshot(ctx.root, { env:ctx.env });
+  assert.doesNotMatch(JSON.stringify(dashboard.shipped), /Private order notes/);
+});
+
+test('a changed version or private live row blocks an older saved recap even with matching titles', async t => {
+  const ctx = project(t);
+  const { root, db } = ctx;
+  const tasks = require('../lib/task-db');
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'bakery' }));
+  const saved = [];
+  for (const title of ['Old version', 'Private draft', 'Current job']) {
+    const metadata = title === 'Private draft'
+      ? { business_id: 'bakery', feed: { gate: 'before_start', business_day: 'bakery/2026-12-26' } } : {};
+    const { id } = tasks.addTask(db, { workspaceRoot: root, title, status: 'done', metadata });
+    saved.push({ id, title, status: 'done', current_version: tasks.listTaskEvents(db, { taskId: id }).at(-1).version, completed_at: new Date().toISOString() });
+    if (title === 'Old version') tasks.appendTaskEvent(db, { taskId: id, workspaceRoot: root, actor: 'scout', eventType: 'message', payload: { content: 'A later correction' } });
+  }
+  fs.writeFileSync(file, JSON.stringify({ tasks: saved }));
+  const preview = await cli(ctx, ['publish', '--from-shipped', '--dry-run', '--to', 'store']);
+  assert.deepEqual(preview.payloads.map(p => p.result.evidence[0].ref), [saved[2].id]);
 });
