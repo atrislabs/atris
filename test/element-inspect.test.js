@@ -644,3 +644,55 @@ test('a workflow finishing after a team switch reports its outcome without posti
   await assert.rejects(commands.runSlashCommand(root, 'doctor', { env, deps }), { status: 409 });
   assert.equal(runs, 2);
 });
+
+test('polling keeps a focused reply intact while team work and counts change', async t => {
+  const { root, env, db } = project(t);
+  feed.proposeCard(root, { as: 'scout', title: 'Check orders', why: 'Reconcile sales', env });
+  let snapshot = inspect.stateSnapshot(root, { env });
+  // Exercise the page's own refresh and timer against real inspector snapshots.
+  const nodes = {};
+  const node = id => nodes[id] ??= {
+    value: '', dataset: {}, contains: el => el.parent === id,
+    querySelector: () => ({}), querySelectorAll: () => [], closest: () => null,
+    addEventListener() {}, replaceChildren() { this.innerHTML = ''; },
+  };
+  const document = { getElementById: node, activeElement: node('body') };
+  let poll;
+  const script = inspect.renderHtml().split('<script>')[1].split('</script>')[0];
+  require('node:vm').runInNewContext(script, {
+    document, setInterval(fn) { poll = fn; },
+    fetch: async () => ({ ok: true, json: async () => snapshot }),
+  });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  await tick();
+  assert.match(node('feed').innerHTML, /Check orders/);
+  const reply = document.activeElement = { parent: 'feed', closest: () => null };
+  const savedCards = node('feed').innerHTML;
+  const before = node('waiting').textContent;
+  require('../lib/task-db').addTask(db, { workspaceRoot: root, title: 'Count stock', claimedBy: 'scout', status: 'claimed' });
+  feed.proposeCard(root, { as: 'scout', title: 'Compare invoices', why: 'Check discounts', env });
+  snapshot = inspect.stateSnapshot(root, { env });
+  poll();
+  await tick();
+  assert.match(node('loops').innerHTML, /Count stock/);
+  assert.ok(node('waiting').textContent > before);
+  assert.equal(node('feed').innerHTML, savedCards);
+  assert.equal(document.activeElement, reply);
+  assert.equal(node('live').textContent, 'Live · cards paused');
+  document.activeElement = node('body');
+  poll();
+  await tick();
+  assert.match(node('feed').innerHTML, /Compare invoices/);
+  assert.equal(node('live').textContent, 'Live');
+  document.activeElement = reply;
+  snapshot = { ...snapshot, room_key: 'another-room', cards: [] };
+  poll();
+  await tick();
+  assert.doesNotMatch(node('feed').innerHTML, /Check orders|Compare invoices/);
+  assert.equal(node('live').textContent, 'Live');
+  snapshot = { ...snapshot, counts: null, cards: [] };
+  poll();
+  await tick();
+  assert.match(node('feed').innerHTML, /Cannot load tasks/);
+  assert.equal(node('live').textContent, 'Tasks unavailable');
+});
