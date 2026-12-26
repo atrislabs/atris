@@ -142,14 +142,14 @@ test('a new assignee invalidates the decision still open in the inspector', asyn
   const p = proposal(t);
   const inspector = await require('../lib/element-inspect').startInspector(p.root, { port: 0, env: p.env, deps: p.deps });
   t.after(inspector.close);
-  const { cards } = await (await fetch(inspector.url + '/api/state')).json();
+  const { cards, room_key } = await (await fetch(inspector.url + '/api/state')).json();
   const card = cards.find(c => c.id === p.card.id);
   fs.renameSync(path.join(p.root, 'atris/team/scout'), path.join(p.root, 'away'));
   p.update(m => ({ ...m, assigned_to: 'writer' }));
   assert.equal(p.read().author.name, 'writer');
   const result = await fetch(inspector.url + '/api/decide', {
     method: 'POST', headers: { Origin: inspector.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ card_id: p.card.id, kind: 'yes', review_key: card.review_key }),
+    body: JSON.stringify({ room_key, card_id: p.card.id, kind: 'yes', review_key: card.review_key }),
   });
   assert.equal(result.status, 409);
   assert.match((await result.json()).error.message, /card changed/);

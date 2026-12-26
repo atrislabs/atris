@@ -65,7 +65,7 @@ test('element inspect serves local HTML UI, live JSON state, actions, workflows 
   const decRes = await fetch(`${srv.url}/api/decide`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: srv.url },
-    body: JSON.stringify({ kind: 'no', card_id: prop.card.id }),
+    body: JSON.stringify({ room_key: state.room_key, kind: 'no', card_id: prop.card.id }),
   });
   assert.equal(decRes.status, 200);
 });
@@ -143,9 +143,10 @@ test('inspect requires a current approval, shows live work and separates review 
   const srv = await inspect.startInspector(root, { port: 0, env, deps });
   t.after(() => srv.close());
   const cards = async filter => (await (await fetch(srv.url + '/api/state?filter=' + filter)).json()).cards;
+  const { room_key } = await (await fetch(srv.url + '/api/state')).json();
   const approve = (id, key) => fetch(srv.url + '/api/decide', {
     method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'yes', card_id: id, review_key: key }),
+    body: JSON.stringify({ room_key, kind: 'yes', card_id: id, review_key: key }),
   });
   const [pending] = await cards('needs_decision');
   assert.equal((await approve(card.id)).status, 409);
@@ -255,9 +256,10 @@ test('an approval cannot follow a replaced or removed receipt even with unchange
   const srv = await inspect.startInspector(root, { port: 0, env, deps });
   t.after(() => srv.close());
   const read = async () => (await (await fetch(srv.url + '/api/state')).json()).cards.find(c => c.source.id === id);
+  const { room_key } = await (await fetch(srv.url + '/api/state')).json();
   const approve = card => fetch(srv.url + '/api/decide', {
     method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'yes', card_id: card.id, review_key: card.review_key }),
+    body: JSON.stringify({ room_key, kind: 'yes', card_id: card.id, review_key: card.review_key }),
   });
   const before = await read();
   assert.equal(before.proof.status, 'verified');
@@ -300,9 +302,19 @@ test('only a person can request changes to the current result with a note', asyn
   const note = 'Exclude cancelled orders and check again.';
   const revise = (card, reason = note) => fetch(srv.url + '/api/decide', {
     method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'revise', card_id: card.id, review_key: card.review_key, note: reason }),
+    body: JSON.stringify({ room_key, kind: 'revise', card_id: card.id, review_key: card.review_key, note: reason }),
   });
+  const binding = path.join(root, '.atris/business.json');
+  const bind = (business_id, workspace_id) => fs.writeFileSync(binding, JSON.stringify({ business_id, workspace_id }));
+  bind('bread', 'west');
+  const { room_key } = await snapshot();
   const first = await get(task.id);
+  bind('coffee', 'west');
+  assert.equal((await revise(first)).status, 409);
+  assert.equal(tasks.getTask(db, task.id).status, 'review');
+  bind('bread', 'east');
+  assert.equal((await revise(first)).status, 409);
+  bind('bread', 'west');
   assert.equal((await snapshot()).loops.missions[0].current_task_id, task.id);
   assert.equal(first.result_of, null);
   assert.equal(first.review_result, true);
@@ -391,7 +403,7 @@ test('the inspector distinguishes a vanished task store from a first visit befor
   }
   const res = await fetch(srv.url + '/api/decide', { method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: srv.url },
-    body: JSON.stringify({ card_id: prop.card.id, kind: 'no' }) });
+    body: JSON.stringify({ room_key: before.room_key, card_id: prop.card.id, kind: 'no' }) });
   assert.equal(res.status, 503);
   assert.equal(fs.existsSync(missing), false);
   env.ATRIS_TASKS_DB = ctx.env.ATRIS_TASKS_DB;
@@ -422,7 +434,7 @@ test('the inspector reaches decisions after the first 50 even when an earlier re
   const last = expected.find(id => !seen.has(id));
   const decision = card => fetch(srv.url + '/api/decide', {
     method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: 'revise', card_id: card.id, review_key: card.review_key, note: 'Check totals again' }),
+    body: JSON.stringify({ room_key: first.room_key, kind: 'revise', card_id: card.id, review_key: card.review_key, note: 'Check totals again' }),
   });
   assert.equal((await decision(first.cards[0])).status, 200);
   const next = url + '&cursor=' + encodeURIComponent(first.next_cursor);
@@ -518,4 +530,38 @@ test('a schedule button from another business cannot run the newly linked teamâ€
   assert.equal((await tick(reviewed.schedule_key)).status, 409);
   assert.equal(posts.length, 1);
   assert.match(posts[0], /Check coffee/);
+});
+
+test('approval, dismissal and pass require the room that displayed the card', async t => {
+  const { root, env, deps, spawned } = project(t);
+  const fs = require('node:fs');
+  const file = require('node:path').join(root, '.atris/business.json');
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Count todayâ€™s orders', env });
+  const bind = (business_id, workspace_id) => fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  bind('bread', 'west');
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const original = await (await fetch(srv.url + '/api/state')).json();
+  const { review_key } = original.cards.find(c => c.id === card.id);
+  const decide = (kind, room_key) => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, card_id: card.id, review_key, room_key }),
+  });
+  const rejectAll = async key => {
+    for (const kind of ['yes', 'no', 'pass']) {
+      const response = await decide(kind, key);
+      assert.equal(response.status, 409, kind);
+      assert.match(await response.text(), /business or workspace changed/);
+    }
+  };
+  await rejectAll(undefined);
+  bind('coffee', 'west');
+  await rejectAll(original.room_key);
+  bind('bread', 'east');
+  await rejectAll(original.room_key);
+  fs.writeFileSync(file, '{');
+  await rejectAll(null);
+  bind('bread', 'west');
+  assert.equal(spawned.length, 0);
+  assert.equal((await decide('no', original.room_key)).status, 200);
 });
