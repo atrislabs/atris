@@ -1,6 +1,7 @@
 'use strict';
 
 const { heldForPerson } = require('../../../lib/member-task-pick');
+const { loopScope } = require('../../../lib/element-loop-scope');
 
 // commands/task/next/next.js: Choosing what to work on: the queue and its scopes, the current task,
 // next, endgame seed tasks and continue-work.
@@ -781,7 +782,8 @@ function cmdNextTruth(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const workspaceRoot = taskDb.workspaceRoot();
-  const snapshot = loadLocalTaskState(workspaceRoot);
+  const { key, visible } = loopScope(workspaceRoot);
+  const snapshot = loadLocalTaskState(workspaceRoot, { includeAllActive: true });
   let projection;
   let outPath;
   if (snapshot.source !== 'database') {
@@ -792,7 +794,11 @@ function cmdNextTruth(args) {
     projection = written.projection;
     outPath = written.outPath;
   }
-  const scoped = filterTasksByScope(projection.tasks || [], scope);
+  // Preserve the full saved projection and its display numbers for the other
+  // businesses. Narrow both the choice and the evidence shown with it.
+  const rows = projection.tasks || [];
+  const current = rows.filter(visible);
+  const scoped = filterTasksByScope(current, scope);
   const openDecisions = scoped.filter((task) => task && isDecisionTask(task) && task.status === 'open');
   const actionable = scoped.filter((task) => task && !isDecisionTask(task));
   const picked = pickNext({ tasks: actionable, person: owner });
@@ -812,14 +818,14 @@ function cmdNextTruth(args) {
       owner: String(owner),
       scope: normalizeTaskQueueScope(scope),
       projection_path: outPath,
-      task: task ? compactTaskFromProjection(projection, task.id) : null,
-      context: buildNextWorkContext({ root: workspaceRoot, tasks: reconcileTaskRows(snapshot.tasks, projection.tasks || []), selected: task, owner: String(owner), taskSource: snapshot.source, generatedAt: snapshot.generated_at }),
+      task: task ? compactTaskFromProjection({ ...projection, tasks: current }, task.id) : null,
+      context: buildNextWorkContext({ root: workspaceRoot, tasks: reconcileTaskRows(snapshot.tasks, rows).filter(visible), selected: task, owner: String(owner), taskSource: snapshot.source, generatedAt: snapshot.generated_at }),
     });
     return;
   }
 
   if (!task) {
-    const todo = taskQueueScopeIsEmpty(scope) ? require('../../../lib/first-minute').unloadedTodo(workspaceRoot) : null;
+    const todo = key && !snapshot.unavailable && current.length === rows.length && taskQueueScopeIsEmpty(scope) ? require('../../../lib/first-minute').unloadedTodo(workspaceRoot) : null;
     console.log(todo ? todo.message : noOpenTasksMessage(scope));
     console.log(`next: ${todo ? todo.command : command}`);
     return;
@@ -891,12 +897,13 @@ function cmdNext(args) {
   const scoped = !taskQueueScopeIsEmpty(scope);
   const taskDb = getTaskDb();
   const db = taskDb.open();
-  const claimed = filterTasksByScope(taskDb.listTasks(db, {
-    workspaceRoot: taskDb.workspaceRoot(),
-    status: 'claimed',
-    claimedBy: String(owner),
-    limit: scoped ? null : 1,
-  }), scope);
+  const workspaceRoot = taskDb.workspaceRoot();
+  const selection = loopScope(workspaceRoot);
+  // A newer claim or a full page of open work may belong to a different shop.
+  const queue = options => filterTasksByScope(taskDb.listTasks(db, {
+    workspaceRoot, ...options, flagUnreadable: true, limit: null,
+  }).filter(selection.visible), scope);
+  const claimed = queue({ status: 'claimed', claimedBy: String(owner) });
   if (claimed.length) {
     const { projection, outPath } = writeDefaultProjection(taskDb, db);
     if (wantsJson(args)) {
@@ -916,20 +923,17 @@ function cmdNext(args) {
     return;
   }
   const reviewProjection = writeDefaultProjection(taskDb, db);
-  const reviewTasks = filterTasksByScope(reviewProjection.projection.tasks || [], scope)
+  const visibleTasks = (reviewProjection.projection.tasks || []).filter(selection.visible);
+  const reviewTasks = filterTasksByScope(visibleTasks, scope)
     .map(compactTaskForStatus)
     .filter(task => task && task.review && task.review.handoff);
-  const openAll = filterTasksByScope(taskDb.listTasks(db, {
-    workspaceRoot: taskDb.workspaceRoot(),
-    status: 'open',
-    limit: scoped ? null : 50,
-  }), scope);
+  const openAll = queue({ status: 'open' });
   const open = openAll.filter((task) => !isDecisionTask(task) && !heldForPerson(task));
   const skippedDecisions = openAll.filter((task) => isDecisionTask(task)).length;
   if (!open.length) {
     const { projection, outPath } = reviewProjection;
     if (skippedDecisions > 0 && !reviewTasks.length) {
-      const openDecisionTasks = filterTasksByScope(projection.tasks || [], scope)
+      const openDecisionTasks = filterTasksByScope(visibleTasks, scope)
         .filter((task) => task && isDecisionTask(task) && task.status === 'open');
       reportSkippedDecisionsAndExit(
         openDecisionTasks.length
@@ -947,7 +951,7 @@ function cmdNext(args) {
         ? continueWorkCommandForTask(reviewTask, { owner })
         : null;
       const nextAgentAction = handoff.next_action === 'human_accept_waiting' && !scoped
-        ? readEndgameAgentAction(taskDb.workspaceRoot(), owner, { tasks: projection.tasks || [] })
+        ? readEndgameAgentAction(workspaceRoot, owner, { tasks: visibleTasks })
         : null;
       if (hasFlag(args, '--create-next')) {
         if (!nextAgentAction || !nextAgentAction.task_seed) {
@@ -1032,7 +1036,14 @@ function cmdNext(args) {
     console.log('Start with: atris task new "..."');
     return;
   }
-  const result = taskDb.claimTask(db, { id: open[0].id, claimedBy: String(owner) });
+  const result = taskDb.claimTask(db, {
+    id: open[0].id, claimedBy: String(owner),
+    refuseIf(current) {
+      const latest = loopScope(workspaceRoot);
+      if (latest.key !== selection.key || !latest.visible(current)) return 'workspace_changed';
+      if (isDecisionTask(current) || heldForPerson(current)) return 'awaiting_decision';
+    },
+  });
   if (!result.claimed) {
     console.error(`next failed: ${result.reason}`);
     process.exit(1);

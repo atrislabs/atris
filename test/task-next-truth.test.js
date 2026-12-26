@@ -283,3 +283,59 @@ test('task next --tag needs-human surfaces decision rows instead of create-task'
   }
 });
 
+
+function businessRoom(t) {
+  const taskDb = require('../lib/task-db');
+  const dir = makeTempDir();
+  const root = path.join(dir, 'shop');
+  fs.mkdirSync(path.join(root, 'atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'atris', 'atris.md'), '# protocol\n');
+  fs.mkdirSync(path.join(root, '.atris'));
+  const env = nextEnv(dir);
+  const db = taskDb.open(env.ATRIS_TASKS_DB);
+  t.after(() => { taskDb.close(); cleanupTempDir(dir); });
+  const bind = (business_id, workspace_id) => fs.writeFileSync(path.join(root, '.atris', 'business.json'), JSON.stringify({ business_id, workspace_id }));
+  bind('bakery', 'shop');
+  const add = (title, status, business_id, workspace_id) => taskDb.getTask(db, taskDb.addTask(db, {
+    title, status, workspaceRoot: taskDb.workspaceRoot(root), metadata: { business_id, workspace_id },
+  }).id);
+  const cli = (...args) => {
+    const result = runCli([...args, '--human', '--json'], { cwd: root, env });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
+  };
+  return { add, bind, cli, root, get: id => taskDb.getTask(db, id) };
+}
+
+test('human next steps follow the current business across switches and hide unrelated outcomes', { skip: !hasNodeSqlite() }, t => {
+  const c = businessRoom(t);
+  const local = c.add('Bake bread', 'open', 'bakery', 'shop');
+  const other = c.add('Roast coffee', 'review', 'cafe', 'shop');
+  c.add('Fix oven', 'review', 'bakery', 'remote');
+  c.add('Private receipt', 'done', 'cafe', 'remote');
+  fs.writeFileSync(path.join(c.root, 'atris', 'TODO.md'), '## Backlog\n- Roast coffee\n');
+  for (const [business, expected, hidden] of [['bakery', local, other], ['cafe', other, local], ['empty', null, other]]) {
+    c.bind(business, 'shop');
+    for (const args of [['now'], ['next'], ['task', 'next']]) {
+      const data = c.cli(...args);
+      const output = JSON.stringify(data).toLowerCase();
+      assert.doesNotMatch(output, /fix oven|private receipt/);
+      assert.ok(!output.includes(hidden.title.toLowerCase()), output);
+      if (expected) assert.ok(output.includes(expected.title.toLowerCase()), output);
+      if (args[0] === 'task') assert.equal(data.task_id, expected?.id || null);
+    }
+  }
+});
+
+test('explicit next claims skip work in other businesses before applying the queue limit', { skip: !hasNodeSqlite() }, t => {
+  const c = businessRoom(t);
+  const local = c.add('Count bread', 'open', 'bakery', 'shop');
+  const foreign = Array.from({ length: 51 }, (_, i) => c.add('Foreign job ' + i, 'open', 'cafe', 'shop'));
+  const take = () => c.cli('task', 'next', '--create-next', '--as', 'baker');
+  assert.equal(take().task_id, local.id);
+  assert.equal(c.get(local.id).claimed_by, 'baker');
+  assert.ok(foreign.every(row => c.get(row.id).status === 'open'));
+  c.bind('bakery', 'remote');
+  assert.equal(take().task_id, null);
+  assert.ok(foreign.every(row => c.get(row.id).status === 'open'));
+});
