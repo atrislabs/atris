@@ -2506,10 +2506,10 @@ function endgameBacklogCandidates(tasks) {
 }
 
 function cleanWikiNextIngestTitle(value) {
-  return String(value || '')
+  const entry = String(value || '').replace(/^[-*]\s*/, '');
+  return require('../lib/roadmap-queue').openSuggestion(entry)
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/^[-*]\s*/, '')
     .replace(/^next[- ]?ingests?\s*:\s*/i, '')
     .replace(/^next source\s*:\s*/i, '')
     .replace(/\s+/g, ' ')
@@ -2523,8 +2523,7 @@ function wikiStatusNextIngestCandidates(root = process.cwd()) {
   try { text = fs.readFileSync(file, 'utf8'); } catch { return []; }
   const out = [];
   let inSection = false;
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  for (const { line } of require('../lib/roadmap-queue').proseLines(text).lines) {
     if (/^#+\s+next[- ]?ingests?\b/i.test(line)) {
       inSection = true;
       continue;

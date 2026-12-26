@@ -105,3 +105,29 @@ test('an explicit roadmap goal beats automatic suggestions even without scoring 
     assert.equal(planned.title, title);
   }
 });
+
+test('completed, claimed and example wiki entries are never proposed as new work', t => {
+  const { write, plan } = fixture(t);
+  write('atris/wiki/STATUS.md', [
+    '## Next ingest', '- [x] Ingest the customer onboarding guide',
+    '- [~] Ingest the customer onboarding plan', '~~~md',
+    '- Ingest the customer onboarding handbook', '~~~',
+    'Next source: [X] Ingest the customer onboarding report',
+  ].join('\n'));
+  assert.match(plan().next_action, /mission stop/);
+  write('atris/wiki/STATUS.md', '## Next ingest\n- [ ] Ingest the customer onboarding guide\n');
+  assert.equal(plan().next_action_preview.candidate.title, 'Ingest the customer onboarding guide');
+});
+
+test('a fenced report example cannot replace the real follow-up', t => {
+  const { root, write, plan } = fixture(t);
+  const title = 'Test customer pickup instructions';
+  write('atris/reports/outcome.md', [
+    'Suggested target: ' + title, '````md', '```', 'Suggested target: Ship onboarding preview', '````',
+  ].join('\n'));
+  assert.equal(moves.latestSuggestedTarget(root), title);
+  assert.equal(plan().next_action_preview.candidate.title, title);
+  write('atris/reports/earlier.md', 'Suggested target: Ship outdated onboarding');
+  write('atris/reports/outcome.md', 'Suggested target: old work\nSuggested target: [x] ' + title);
+  assert.equal(moves.latestSuggestedTarget(root), '');
+});
