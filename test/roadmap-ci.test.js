@@ -316,3 +316,50 @@ test('a failed pull request shows only its unit and never requests annotation co
   assert.equal(await x.run(), 1);
   assert.equal(latest(x.root)[0].detail, 'Stopped at run #79 because it did not pass.');
 });
+
+test('unknown CI checks explain the recovery on the card and CLI without carrying forward a score', async t => {
+  for (const [flag, reason, match] of [
+    ['change', 'history_changed', /run list changed/i],
+    ['noCommit', 'missing_commit', /fetch commit 000000000 /i],
+    ['partial', 'incomplete_jobs', /job list was incomplete/i],
+    ['gap', 'incomplete_history', /run history was incomplete/i],
+  ]) {
+    const x = fixture(t);
+    assert.equal(await x.run(), 0);
+    x.reads = 0;
+    x[flag] = true;
+    if (flag === 'gap') x.runs[2].run_number--;
+    assert.equal(await x.run(), 2);
+    assert.equal(x.reply.reason, reason);
+    if (flag === 'noCommit') assert.equal(x.reply.commit, x.runs[0].head_sha);
+    assert.equal(x.reply.observation, null);
+    assert.equal(x.reply.passed, false);
+    const [card] = latest(x.root);
+    assert.equal(card.verdict, 'unknown');
+    assert.equal(card.value, null);
+    assert.match(card.detail, match);
+    x.reads = 0;
+    assert.equal(await x.run(false), 2);
+    assert.ok(x.lines.includes(card.detail));
+    const file = path.join(x.root,'.atris/state/element-check-roadmap-ci.json');
+    fs.writeFileSync(file, JSON.stringify({ ...x.reply, reason: '__proto__', commit: 'private input' }));
+    assert.equal(latest(x.root)[0].detail, undefined);
+  }
+});
+
+test('a GitHub access failure never copies private diagnostic text into Element', async t => {
+  const { root } = project(t);
+  const lines = [];
+  const deps = { runCheck: () => ({ status: 1, stderr: 'private provider diagnostic' }), log: line => lines.push(line) };
+  assert.equal(await check(['roadmap-ci', '--json'], { root, deps }), 2);
+  assert.equal(JSON.parse(lines[0]).reason, 'github_unavailable');
+  assert.match(latest(root)[0].detail, /gh access/);
+  const file = path.join(root, '.atris/state/element-check-roadmap-ci.json');
+  assert.doesNotMatch(lines[0] + fs.readFileSync(file, 'utf8'), /private provider diagnostic/);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(lines[0]), reason: 'missing_commit', commit: 'private input' }));
+  assert.equal(latest(root)[0].detail, undefined);
+  deps.runCheck = () => { throw Error('private provider diagnostic'); };
+  assert.equal(await check(['roadmap-ci', '--json'], { root, deps }), 2);
+  assert.equal(JSON.parse(lines[1]).reason, undefined);
+  assert.doesNotMatch(lines[1], /private provider diagnostic/);
+});
