@@ -92,7 +92,10 @@ test('what one member finds the others look for, with who said it and never what
   assert.deepStrictEqual(copies.map((f) => f.detail), ['a program is dressed up as a document, in 40 files']);
   // A person who says it is fine takes the warning back, and that stays to be
   // read. A letter with a bad link in it is told by the site alone.
-  const { project } = await sam.check([HARM, { ...HARM, id: 'f-2', rule: 'link-goes-elsewhere', sha: print('letter'), site: 'anna-jones.clinic.example.com' }]);
+  // A short name like "anna" can also occur in an unrelated Base64 field.
+  // Include a hyphen in the private marker and still scan every shared byte.
+  const privateName = 'an-na';
+  const { project } = await sam.check([HARM, { ...HARM, id: 'f-2', rule: 'link-goes-elsewhere', sha: print('letter'), site: privateName + '-jones.clinic.example.com' }]);
   health.markFine(project.id, HARM.id, true, sam.deps);
   await sam.sync();
   await dad.sync();
@@ -101,8 +104,9 @@ test('what one member finds the others look for, with who said it and never what
   // Nothing private is in the shared folder, and nothing is open at home.
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const told = walk(w.shared).map((f) => fs.readFileSync(f, 'utf8')).join();
-  assert.ok(told.includes('"site":"example.com"'));
-  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip', 'anna', print('letter')]) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
+  const sites = [...told.matchAll(/"site"\s*:\s*"([^"]+)"/g)].map(m => m[1]);
+  assert.deepStrictEqual([...new Set(sites)], ['example.com']);
+  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip', privateName, 'jones.clinic', print('letter')]) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
   for (const f of walk(path.join(sam.deps.homeDir, '.atris', 'sentinel', 'network'))) assert.strictEqual(fs.statSync(f).mode & 0o077, 0, `${f} is open to others`);
 });
 
