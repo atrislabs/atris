@@ -513,3 +513,46 @@ for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal']
     assert.equal(run.seedIdleRoadmap(dir).claimed, true);
   });
 }
+
+test('a partial task database cannot authorize roadmap work through an empty saved list', t => {
+  const root = tmp();
+  const old = process.env.ATRIS_TASKS_DB;
+  t.after(() => {
+    if (old == null) delete process.env.ATRIS_TASKS_DB;
+    else process.env.ATRIS_TASKS_DB = old;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  const file = process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  fs.writeFileSync(path.join(state, 'tasks.projection.json'), '{"tasks":[]}');
+  writeRoadmap(root, ['- [ ] Check orders']);
+  assert.equal(pickRoadmapSeed(root).title, 'Check orders');
+  const db = new (require('node:sqlite').DatabaseSync)(file);
+  db.exec('CREATE TABLE tasks (id TEXT PRIMARY KEY, title TEXT)');
+  db.close();
+  const before = fs.readFileSync(file);
+  assert.equal(pickRoadmapSeed(root), null);
+  assert.equal(run.seedIdleRoadmap(path.join(root, 'atris')).reason, 'tasks_unavailable');
+  assert.equal(require('../commands/loop-front').createNextLoopTask([], root, { print: false }).reason, 'tasks_unavailable');
+  assert.deepEqual(fs.readFileSync(file), before);
+  assert.equal(require('../lib/element-inspect').stateSnapshot(root).counts, null);
+});
+
+test('a missing task store with SQLite side files or a dangling link stays unavailable', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'missing.db');
+  const env = { ATRIS_TASKS_DB: file };
+  const read = () => nm.workspaceTaskList(root, env).source;
+  assert.equal(read(), 'empty');
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    fs.writeFileSync(file + suffix, 'incomplete');
+    assert.equal(read(), 'unreadable');
+    assert.equal(fs.existsSync(file), false);
+    fs.unlinkSync(file + suffix);
+  }
+  fs.symlinkSync(file + '.old', file);
+  assert.equal(read(), 'unreadable');
+  assert.equal(fs.existsSync(file + '.old'), false);
+});

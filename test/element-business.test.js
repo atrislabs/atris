@@ -630,3 +630,20 @@ test('business session is rechecked inside the proposal lock', async t => {
   assert.equal(result.error, 'session_changed');
   assert.equal(feed.listCards(x.root, { env: x.env }).cards.length, 0);
 });
+
+test('a business watch cannot save into a missing store after loading a plan', async t => {
+  const x = setup(t);
+  const request = x.deps.apiRequestJson;
+  const missing = path.join(x.dir, 'missing.db');
+  const env = { ...x.env };
+  x.deps.apiRequestJson = async (route, opts) => {
+    const response = await request(route, opts);
+    if (route.endsWith('/story')) env.ATRIS_TASKS_DB = missing;
+    return response;
+  };
+  x.deps.waitForBusinessCheck = () => false;
+  const result = await x.run(['business', '--watch', '--propose', 'scout'], env);
+  assert.equal(result.error?.status, 503);
+  assert.equal(fs.existsSync(missing), false);
+  assert.deepEqual(feed.listCards(x.root, { env: x.env }).cards, []);
+});

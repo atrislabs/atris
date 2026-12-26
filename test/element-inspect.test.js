@@ -355,3 +355,38 @@ test('inspector keeps the roadmap and clears stale cards when the task store fai
   assert.deepEqual(restored.counts, before.counts);
   assert.equal(restored.cards[0].id, before.cards[0].id);
 });
+
+test('the inspector distinguishes a vanished task store from a first visit before setup', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const ctx = project(t);
+  const missing = path.join(ctx.dir, 'missing.db');
+  const env = { ...ctx.env, ATRIS_TASKS_DB: missing };
+  const srv = await inspect.startInspector(ctx.root, { port: 0, env });
+  t.after(() => srv.close());
+  const read = async () => {
+    const res = await fetch(srv.url + '/api/state');
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  assert.equal((await read()).counts.working, 0);
+  assert.equal(fs.existsSync(missing), false);
+  env.ATRIS_TASKS_DB = ctx.env.ATRIS_TASKS_DB;
+  const prop = feed.proposeCard(ctx.root, { as: 'scout', title: 'Check invoices', why: 'Supplier audit', env });
+  const before = await read();
+  assert.ok(before.cards.some(c => c.id === prop.card.id));
+  env.ATRIS_TASKS_DB = missing;
+  for (let i = 0; i < 2; i++) {
+    const state = await read();
+    assert.equal(state.counts, null);
+    assert.equal(state.loops.task_source, 'unreadable');
+    assert.deepEqual(state.cards, []);
+  }
+  const res = await fetch(srv.url + '/api/decide', { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: srv.url },
+    body: JSON.stringify({ card_id: prop.card.id, kind: 'no' }) });
+  assert.equal(res.status, 503);
+  assert.equal(fs.existsSync(missing), false);
+  env.ATRIS_TASKS_DB = ctx.env.ATRIS_TASKS_DB;
+  assert.deepEqual((await read()).counts, before.counts);
+});
