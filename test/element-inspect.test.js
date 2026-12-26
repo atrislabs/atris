@@ -261,3 +261,60 @@ test('an approval cannot follow a replaced or removed receipt even with unchange
   assert.equal(calls, 0);
   assert.equal((await read()).proof.status, 'unverified');
 });
+
+test('only a person can request changes to the current result with a note', async t => {
+  const ctx = project(t);
+  const { root, env, db, deps } = ctx;
+  const tasks = require('../lib/task-db');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const state = path.join(root, '.atris', 'state');
+  fs.mkdirSync(state, { recursive: true });
+  const task = tasks.addTask(db, { workspaceRoot: root, status: 'review', claimedBy: 'scout',
+    title: 'Count open orders', metadata: { latest_agent_proof: 'Checked atris/runs/count.json' } });
+  fs.writeFileSync(path.join(state, 'missions.jsonl'), JSON.stringify({
+    id: 'orders', objective: 'Prepare the bakery report', status: 'blocked',
+    current_task_id: task.id, stop_reason: 'Check cancellations',
+  }));
+  const receipt = path.join(root, 'atris/runs/count.json');
+  fs.mkdirSync(path.dirname(receipt), { recursive: true });
+  const write = count => fs.writeFileSync(receipt, JSON.stringify({ result: { passed: true, count } }));
+  write(3);
+  const { card: idea } = feed.proposeCard(root, { as: 'scout', title: 'Plan the next delivery', env });
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const snapshot = async () => (await fetch(srv.url + '/api/state')).json();
+  const get = async id => (await snapshot()).cards.find(c => c.source.id === id && c.needs_decision);
+  const note = 'Exclude cancelled orders and check again.';
+  const revise = (card, reason = note) => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'revise', card_id: card.id, review_key: card.review_key, note: reason }),
+  });
+  const first = await get(task.id);
+  assert.equal((await snapshot()).loops.missions[0].current_task_id, task.id);
+  assert.equal(first.result_of, null);
+  assert.equal(first.review_result, true);
+  assert.equal((await revise(first, '  ')).status, 400);
+  assert.equal((await revise(first, 'x'.repeat(1001))).status, 400);
+  assert.equal((await revise(await get(idea.source.id))).status, 409);
+  assert.equal((await revise({ ...first, review_key: undefined })).status, 409);
+  write(2);
+  assert.equal((await revise(first)).status, 409);
+  const latest = await get(task.id);
+  env.ATRIS_AGENT_ID = 'scout';
+  assert.equal((await revise(latest)).status, 403);
+  delete env.ATRIS_AGENT_ID;
+  assert.equal(tasks.getTask(db, task.id).status, 'review');
+  const responses = await Promise.all([revise(latest), revise(latest)]);
+  assert.equal(responses.filter(r => r.ok).length, 1);
+  const result = await responses.find(r => r.ok).json();
+  assert.equal(result.outcome.revised, true);
+  const updated = tasks.getTask(db, task.id);
+  assert.equal(updated.status, 'claimed');
+  assert.equal(updated.claimed_by, 'scout');
+  assert.equal(updated.metadata.human_revision_count, 1);
+  assert.equal(updated.metadata.human_revision_note, note);
+  assert.equal(updated.metadata.latest_agent_proof, undefined);
+  assert.equal(await get(task.id), undefined);
+  assert.equal(ctx.spawned.length, 0);
+});

@@ -665,3 +665,22 @@ test('interactive Element review stops when the same check has a different resul
   fs.writeFileSync(file('09'), '{');
   assert.equal(read().proof.status, 'unverified');
 });
+
+test('interactive review requests changes on the selected result and preserves the note', async t => {
+  const { root, db, env } = project(t);
+  const store = require('../lib/task-db');
+  for (const title of ['Count orders', 'Check the pickup list']) {
+    store.addTask(db, { workspaceRoot: root, status: 'review', claimedBy: 'writer', title });
+  }
+  const [first, second] = feed.listCards(root, { env }).cards;
+  const answers = ['revise 2', '', 'revise 2', 'Verify SKU A17 before pickup.', 'done'];
+  const result = await captureRun(['review', '3'], { cwd: root, env, deps: {
+    reviewAsk: () => answers.shift() ?? 'done',
+  } });
+  assert.match(result.stdout, /Changes requested/);
+  assert.equal(store.getTask(db, first.source.id).status, 'review');
+  const revised = store.getTask(db, second.source.id);
+  assert.equal(revised.status, 'claimed');
+  assert.equal(revised.metadata.human_revision_note, 'Verify SKU A17 before pickup.');
+  assert.equal(revised.metadata.human_revision_count, 1);
+});
