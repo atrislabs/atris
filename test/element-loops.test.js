@@ -450,3 +450,70 @@ test('different review titles can point to the same pull request without exposin
   assert.match(cli(), /2 active tasks point to PR #42/);
   assert.doesNotMatch(JSON.stringify(snapshot), /example_secret|github\.com/i);
 });
+
+test('cloud observations are read-only, viewer-bound and separate from local proof', async t => {
+  const { root, write, state, env, cli } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  let token = 'viewer-secret';
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token }));
+  const job = { cloud: true, task_id: 'abc', text: 'Price check' };
+  const rows = [job, job, { ...job, task_id: 'xyz', text: 'Review prices' }];
+  const save = () => write('missions.jsonl', rows.map(row => JSON.stringify(row)).join('\n'));
+  save();
+  assert.match(cli(), /Cloud status unavailable for 2 missions/);
+  assert.doesNotMatch(cli(), /No active loops|Price check/);
+  const get = () => stateSnapshot(root, { env }).loops;
+  const calls = [];
+  await cloud.refresh(root, { apiRequestJson: async (url, options) => {
+    calls.push([url, options.method, options.token]);
+    return { ok: true, data: { task_id: url.split('/').pop(), result: 'hidden result',
+      ...(url.endsWith('abc') ? { status: 'completed', state: 'done' } : { status: 'pending', state: 'your_turn' }) } };
+  } });
+  assert.deepEqual(calls, ['abc', 'xyz'].map(id => ['/atris2/missions/' + id, 'GET', token]));
+  const view = get();
+  assert.equal(view.cloud_unchecked, 0);
+  assert.deepEqual(view.missions, []);
+  assert.deepEqual(view.cloud_missions.map(row => row.status), ['reported complete · proof unchecked', 'needs your input']);
+  const lines = require('../lib/element-loops').loopLines(view).join('\n');
+  assert.match(lines, /Price check/);
+  assert.doesNotMatch(lines, /No active loops|Last change|hidden result/);
+  const cache = fs.readFileSync(path.join(state, 'element-cloud-loops.json'), 'utf8');
+  assert.doesNotMatch(cache, /viewer-secret|Price check|hidden result/);
+  token = 'different';
+  assert.equal(get().cloud_unchecked, 2);
+  token = 'viewer-secret';
+  rows[1] = { ...job, text: 'Changed' };
+  save();
+  assert.equal(get().cloud_unchecked, 2);
+  rows[1] = job;
+  save();
+  const time = t.mock.method(Date, 'now', () => Date.parse(view.cloud_checked_at) + 900000);
+  assert.equal(get().cloud_unchecked, 2);
+  time.mock.restore();
+  write('element-cloud-loops.json', cache.replace('needs your input', 'completed'));
+  assert.equal(get().cloud_unchecked, 2);
+  write('element-cloud-loops.json', cache);
+  await cloud.refresh(root, { apiRequestJson: async url => {
+    if (url.endsWith('abc')) throw Error('hidden error');
+    return { ok: true, data: { task_id: 'different', status: 'completed' } };
+  } });
+  assert.equal(get().cloud_unchecked, 2);
+  assert.deepEqual(get().cloud_missions, []);
+});
+
+test('cloud refresh rejects route fragments and aborts on viewer change', async t => {
+  const { root, write, state } = fixture(t);
+  const cloud = require('../lib/element-cloud-loops');
+  let token = 'test-user';
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token }));
+  write('missions.jsonl', ['../other', 'current', 'by-key', 'one', 'two'].map(task_id =>
+    JSON.stringify({ cloud: true, task_id })).join('\n'));
+  const calls = [];
+  await assert.rejects(cloud.refresh(root, { apiRequestJson: async url => {
+    calls.push(url);
+    token = 'other';
+    return { ok: true, data: { task_id: 'one', status: 'pending' } };
+  } }), /Session changed/);
+  assert.deepEqual(calls, ['/atris2/missions/one']);
+  assert.equal(fs.existsSync(path.join(state, 'element-cloud-loops.json')), false);
+});

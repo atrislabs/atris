@@ -32,7 +32,7 @@ const HELP = [
   '          yes approves, no dismisses, pass skips. Use yes 2 to pick card two, next to turn the page or done to exit.',
   '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
-  '       atris element loops [--json]                             active missions, members, blockers and last changes',
+  '       atris element loops [--cloud] [--json]                             active missions, members, blockers and last changes',
   '       atris element check ci <owner/repo> | roadmap-ci | roadmap-prs | networks | test <file.test.js> [--json]   measure a project outcome',
   '       atris element business [team] [--propose <member>] [--watch] [--json]   today’s work, networks and groups. propose a private draft in a linked folder',
   '       atris element approve [card] [--seen <stamp>]   start the named proposal or the next waiting decision',
@@ -250,11 +250,12 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
 
   try {
     if (sub === 'loops') {
-      if (positional.length !== 1 || Object.keys(flags).length) throw new feed.FeedError(400, 'usage: atris element loops [--json]');
+      if (positional.length !== 1 || Object.keys(flags).some(k => k !== 'cloud' || flags[k] !== true)) throw new feed.FeedError(400, 'usage: atris element loops [--cloud] [--json]');
       const { loopSnapshot, loopLines } = require('../lib/element-loops');
+      if (flags.cloud) await require('../lib/element-cloud-loops').refresh(root, deps);
       const snapshot = loopSnapshot(root, env);
       console.log(json ? JSON.stringify(snapshot) : loopLines(snapshot).join('\n'));
-      return 0;
+      return flags.cloud && snapshot.cloud_unchecked ? 1 : 0;
     }
     if (sub === 'check') return await require('../lib/element-check').check(args.slice(1), { root, deps });
     if (sub === 'result' || sub === 'publish') {
