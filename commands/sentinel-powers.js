@@ -321,13 +321,17 @@ function guardHelp() {
   what it promises: it stops the common ways an agent leaks a key or runs a
   destructive command. a network call that carries a secret runs only through
   curl, wget or httpie with options on a short safe list, to trusted sites. a
-  command that names claude settings or the guard's files runs only when it
-  is a read-only program like cat, grep or git log. what it cannot promise: a program that hides its
-  intent can still get past fixed rules. it does not follow the logic inside
-  an interpreter like python -c. it does not read the scripts of your own
-  project. it does not see what an agent types into a program that is already
-  running in codex or cursor. an agent may still read the .env of the project
-  it works in. it is a seatbelt, not a sandbox.
+  command that names the guard's files or the settings that load it runs only
+  when it is a read-only program like cat, grep or git log. an agent that
+  starts another agent without the guard is asked about first.
+
+  what it cannot promise: a program that hides its intent can still get past
+  fixed rules. it does not follow the logic inside an interpreter like
+  python -c. it does not read the scripts of your own project. it does not see
+  what an agent types into a program that is already running in codex or
+  cursor. it does not read what stands in a picture or a pdf. a program that
+  already runs as you can lie to it. an agent may still read the .env of the
+  project it works in. it is a seatbelt, not a sandbox.
 `);
   return 0;
 }
