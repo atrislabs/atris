@@ -835,6 +835,9 @@ test('a mission with several linked results shows the next review without guessi
   tasks.reviseTask(db, { id: b, actor: 'owner', note: 'Recount orders' });
   assert.equal(mission().review_task_ids, undefined);
   assert.doesNotMatch(cli(), /Next · Review/);
+  save({ task_link_issue: 'ambiguous' });
+  assert.equal(mission().review_task_ids, undefined);
+  assert.match(mission().blocker, /full task ID/);
   for (const fields of [{ current_task_id: 'missing' }, { task_link_issue: 'outside_workspace' },
     { task_ids: [[unrelated], current] }, { task_ids: [current], task_id: [unrelated] }]) {
     save({ task_ids: [unrelated, current], ...fields });

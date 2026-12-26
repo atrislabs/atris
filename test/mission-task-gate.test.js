@@ -346,11 +346,7 @@ test('a receipt in another project sharing the database cannot finish a mission'
   assert.equal(missionFromList(dir, mission.id).status, 'ready');
 });
 
-test('a main checkout can still use an accepted receipt from its linked worktree', { skip: !hasNodeSqlite() }, t => {
-  const { root, db } = require('./helpers/feed-project').project(t);
-  const tasks = require('../lib/task-db');
-  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
-  const worker = path.join(path.dirname(root), 'worker');
+function createLinkedCheckout(root, worker) {
   const git = (...args) => {
     const run = spawnSync('git', args, { cwd: root, encoding: 'utf8', env: scrubAgentEnv() });
     assert.equal(run.status, 0, run.stderr);
@@ -358,6 +354,14 @@ test('a main checkout can still use an accepted receipt from its linked worktree
   git('init', '-q');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-qm', 'initial');
   git('worktree', 'add', '-q', '--detach', worker);
+}
+
+test('a main checkout can still use an accepted receipt from its linked worktree', { skip: !hasNodeSqlite() }, t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { missionLinkedTaskGate } = require('../lib/mission-task-gate');
+  const worker = path.join(path.dirname(root), 'worker');
+  createLinkedCheckout(root, worker);
   const { id } = tasks.addTask(db, { workspaceRoot: worker, title: 'Check inventory', status: 'claimed', claimedBy: 'scout' });
   assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1, proof: 'Compared inventory with orders' }).updated);
   const gate = missionLinkedTaskGate({ current_task_id: id }, root, { taskDb: { ...tasks, open: () => db } });
@@ -459,3 +463,29 @@ for (const verb of ['tick', 'run']) {
     }
   });
 }
+
+test('ambiguous short task links across worktrees cannot borrow approval', { skip: !hasNodeSqlite() }, t => {
+  const { root, db } = require('./helpers/feed-project').project(t);
+  const tasks = require('../lib/task-db');
+  const { missionLinkedTaskGate, taskLinkAction } = require('../lib/mission-task-gate');
+  const worker = path.join(path.dirname(root), 'proj2');
+  createLinkedCheckout(root, worker);
+  const add = workspaceRoot => tasks.addTask(db, { workspaceRoot, title: 'Private inventory', status: 'claimed', claimedBy: 'scout' }).id;
+  const local = add(root);
+  const remote = add(worker);
+  const rows = tasks.withTaskDisplayRefs(tasks.listTasks(db, { workspaceRoot: root }));
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].display_id, rows[1].display_id);
+  const gate = ref => missionLinkedTaskGate({ current_task_id: ref }, root, { taskDb: { ...tasks, open: () => db } });
+  const suggested = gate(local).accept_command;
+  for (const id of [local, remote]) {
+    assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 1, proof: 'Compared inventory with orders' }).updated);
+    assert.equal(gate(id).ok, true);
+  }
+  const result = gate(rows[0].display_id.toLowerCase().replace('-', ''));
+  assert.equal(result.ok, false);
+  assert.ok(suggested.includes(local));
+  assert.equal(result.task_link_issue, 'ambiguous');
+  assert.match(taskLinkAction(result.task_link_issue), /full task ID/);
+  assert.doesNotMatch(JSON.stringify(result), /Private inventory/);
+});
