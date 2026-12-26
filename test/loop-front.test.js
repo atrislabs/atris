@@ -339,3 +339,47 @@ test('loop add --json distinguishes new work, retries and rejected requests', ()
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /Confirm delivery/);
   } finally { fs.rmSync(cwd, { recursive: true, force: true }); }
 });
+
+test('overlapping loop workers create one task for the same roadmap item', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ROADMAP.md');
+  fs.writeFileSync(file, '## Open loop items\n- [ ] Compare receipts\n- [ ] Check orders\n');
+  const { createNextLoopTask } = require('../commands/loop-front');
+  const take = owner => createNextLoopTask(['--as', owner], root, { print: false });
+  const calls = [];
+  let other;
+  t.mock.method(require('node:child_process'), 'spawnSync', (cmd, args) => {
+    const owner = args[args.indexOf('--as') + 1];
+    calls.push(owner);
+    if (owner === 'first') other = take('second');
+    return { status: 0, stdout: JSON.stringify({ task: { id: owner, claimed_by: owner } }) };
+  });
+  assert.equal(take('first').task.id, 'first');
+  assert.deepEqual(calls, ['first']);
+  assert.equal(other.ok, false);
+  assert.equal(other.reason, 'selection_in_progress');
+  assert.equal(fs.readFileSync(file, 'utf8'), '## Open loop items\n- [~] Compare receipts\n- [ ] Check orders\n');
+  assert.equal(take('later').move.title, 'Check orders');
+});
+
+test('the loop distinguishes an unconfirmed task from a task whose roadmap changed', t => {
+  const root = makeTempDir();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'ROADMAP.md');
+  const source = '## Open loop items\n- [ ] Compare receipts\n';
+  fs.writeFileSync(file, source);
+  const take = () => require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  let tries = 0;
+  t.mock.method(require('node:child_process'), 'spawnSync', () => {
+    if (++tries === 1) return { status: 0, stdout: '{}' };
+    fs.writeFileSync(file, source.replace('Compare receipts', 'Check orders'));
+    return { status: 0, stdout: JSON.stringify({ task: { id: 'task-one' } }) };
+  });
+  assert.equal(take().reason, 'task_unconfirmed');
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+  const result = take();
+  assert.equal(result.task.id, 'task-one');
+  assert.equal(result.roadmap_claimed, false);
+  assert.equal(fs.readFileSync(file, 'utf8'), source.replace('Compare receipts', 'Check orders'));
+});

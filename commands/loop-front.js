@@ -207,6 +207,21 @@ function loopSeedMove(root = process.cwd()) {
 }
 
 function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
+  // A second worker must check for live tasks only after delegation and the
+  // roadmap update finish. The child takes its own task and roadmap locks.
+  const file = require('node:path').join(root, '.atris', 'state', 'loop-selection.lock');
+  const lock = require('../lib/file-lock').acquireFileLock(file);
+  if (!lock.ok) {
+    const payload = { ok: false, action: 'create_next_skipped', reason: 'selection_in_progress', move: null };
+    if (options.print !== false) console.log(argv.includes('--json') ? JSON.stringify(payload)
+      : 'Another worker is already choosing the next task.');
+    return payload;
+  }
+  try { return selectAndDelegate(argv, root, options); }
+  finally { lock.release(); }
+}
+
+function selectAndDelegate(argv, root, options) {
   const shouldPrint = options.print !== false;
   const json = argv.includes('--json');
   const owner = flagValue(argv, '--as') || flagValue(argv, '--owner') || process.env.ATRIS_AGENT_ID || 'auto-improver';
@@ -252,10 +267,15 @@ function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
   let delegated = null;
   try { delegated = JSON.parse(child.stdout); } catch { delegated = null; }
   const task = delegated && delegated.task ? delegated.task : null;
-  if (seed.move.source === 'roadmap' && task?.id) {
-    require('../lib/next-moves').claimRoadmapItem(root, seed.move.title);
+  if (!task?.id) {
+    const payload = { ok: false, action: 'create_next_failed', reason: 'task_unconfirmed' };
+    if (shouldPrint) console.log(json ? JSON.stringify(payload) : 'Check the task list before trying again. Creation could not be confirmed.');
+    return payload;
   }
   const payload = { ok: true, action: 'created_next', owner: String(owner), move: seed.move, task, delegated };
+  if (seed.move.source === 'roadmap') {
+    payload.roadmap_claimed = require('../lib/next-moves').claimRoadmapItem(root, seed.move.title);
+  }
   if (shouldPrint) {
     if (json) {
       console.log(JSON.stringify(payload, null, 2));
@@ -263,6 +283,7 @@ function createNextLoopTask(argv = [], root = process.cwd(), options = {}) {
       const ref = task?.display_id || task?.id || 'task';
       console.log(`created next loop task: ${ref} ${seed.move.title}`);
       console.log(`claimed by: ${owner}`);
+      if (payload.roadmap_claimed === false) console.log('Check ROADMAP.md. The task was created but the roadmap item was not marked claimed.');
       console.log(`next: atris task show ${ref}`);
     }
   }
