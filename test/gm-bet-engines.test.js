@@ -646,3 +646,33 @@ test('a sign-out during the first attempt prevents launching that fallback', asy
     assert.equal(result.ok, false);
   });
 });
+
+test('a missing provider in a later catalog cannot undo its sign-out in cached fallback', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  await onPath(dir, async () => {
+    let present = true, signed = true;
+    const picker = prefs.createPicker(root, {
+      registry: () => ({ engines: ['claude', 'codex'].filter(id => id !== 'claude' || present)
+        .map(id => ({ id, bin: id, installed: true, models: [id] })) }),
+      signedIn: id => id !== 'claude' || signed,
+      codexModels: () => [],
+    });
+    const selected = (await picker()).choices.find(c => c.engine === 'claude');
+    assert.ok((await picker(selected)).ok);
+    assert.ok((await read(root)).ok);
+    signed = false;
+    assert.equal((await picker()).unavailable, true);
+    present = false;
+    assert.equal((await picker()).unavailable, true);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude', 'codex']);
+    present = signed = true;
+    assert.deepEqual((await picker()).selected, selected);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude', 'codex', 'claude']);
+  });
+});
