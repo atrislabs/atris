@@ -104,7 +104,11 @@ async function ask(root, target, source, tasks) {
     const unpacked = spawnSync('tar', ['-x', '-C', dir], { input: tar.stdout });
     if (tar.status !== 0 || unpacked.status !== 0) throw new Error('could not copy the project for scoring');
     fs.writeFileSync(path.join(dir, target.file), source);
-    const code = `const part = require(${JSON.stringify(path.join(dir, target.file))});
+    // A file outside the copy reads as missing instead of stopping the run.
+    const code = `const fs = require('fs');
+const exists = fs.existsSync;
+fs.existsSync = (file) => { try { return exists(file); } catch { return false; } };
+const part = require(${JSON.stringify(path.join(dir, target.file))});
 const says = JSON.parse(require('fs').readFileSync(0, 'utf8'));${target.ask}
 process.stdout.write(JSON.stringify({ shown, fixed }));`;
     const r = await run(process.execPath, ['--permission', `--allow-fs-read=${home}`, '-e', code], { cwd: dir, env: { HOME: home } },
