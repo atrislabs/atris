@@ -376,3 +376,28 @@ test('a cleanup preserves accepted work and exposes reopened tasks missing fresh
     assert.match(cli(), /Last change · Monday orders/);
   }
 });
+
+test('loop cards screen roadmap entries and owner names without changing task counts or source text', t => {
+  const { root, env, cli, write } = fixture(t);
+  const secret = 'password=example_secret_123456789';
+  const source = ['## Open loop items', '- [ ] Review ' + secret, '- [ ] Check receipts',
+    '- [~] Rotate ' + secret, '- [x] Remove ' + secret].join('\n');
+  const file = path.join(root, 'ROADMAP.md');
+  fs.writeFileSync(file, source);
+  write('missions.jsonl', JSON.stringify({ id: 'm', status: 'active', objective: 'Check orders', owner: secret }));
+  write('feed/runs.json', { entries: [
+    { id: 'q', member: secret, title: 'Check totals', status: 'queued' },
+  ] });
+  const snapshot = JSON.parse(cli('--json'));
+  assert.equal(snapshot.remaining, 3);
+  for (const text of [JSON.stringify(snapshot), cli(), JSON.stringify(stateSnapshot(root, { env }))]) {
+    assert.doesNotMatch(text, /example_secret/);
+  }
+  assert.deepEqual(snapshot.roadmap, {
+    open: ['Private roadmap item', 'Check receipts'], claimed: ['Private roadmap item'], done: ['Private roadmap item'],
+  });
+  assert.equal(snapshot.members[0].run_id, 'q');
+  assert.equal(snapshot.members[0].owner, 'Private member');
+  assert.equal(snapshot.missions[0].owner, 'Private member');
+  assert.equal(fs.readFileSync(file, 'utf8'), source);
+});
