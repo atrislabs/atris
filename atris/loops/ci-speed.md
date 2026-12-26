@@ -66,3 +66,7 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   median fell from 53.7s unsplit to 15.7s, while taste's two real-browser gate parts still set a 46s floor. Lesson: once each
   shard's work is balanced, a split can remove a file bottleneck without moving wall much; measure file bottleneck and wall
   separately, and count injected frame holds from the tap or they flake.
+- 2026-12-26: PR 2379. Guess: clearing finished page-load timers removes about 23s of dead time from each real taste gate.
+  Real: the exact-head full check took 84s; taste.part-2 fell from 50.7s to 15.5s and taste fell from 46.4s to 16.8s,
+  while wall stayed near the 85s baseline because other phone and task shards now set the pace. Lesson: a timer that outlives
+  its promise keeps Node alive after the browser closes; machine-time savings can be real even when wall does not move.
