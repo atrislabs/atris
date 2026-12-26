@@ -284,6 +284,7 @@ function guardHelp() {
     atris sentinel guard install --global   guard every claude code session on this computer
     atris sentinel guard status [--global]  is it on and what it stopped today
     atris sentinel guard test               run sample commands through the rules
+    atris sentinel guard release            let stopped agents go on, after you looked
     atris sentinel guard uninstall [--global]
 
   it stops shell commands that send secrets out, delete home or root, force
@@ -294,14 +295,22 @@ function guardHelp() {
   still run. it uses fixed rules and no model.
   trusted sites for secrets can be added in ~/.atris/sentinel/guard.json.
 
+  many agents at once: all agents on this computer share one memory. what
+  one agent is stopped for then protects the others. a copy of a secrets
+  file is followed from agent to agent. a script an agent wrote is read when
+  it is run. the first try to send a secret to a site closes that site for a
+  day. a second try, at any site, holds the whole group to read-only until
+  you run release. trusted sites stay open.
+
   what it promises: it stops the common ways an agent leaks a key or runs a
   destructive command. a network call that carries a secret runs only through
   curl, wget or httpie with options on a short safe list, to trusted sites. a
   command that names claude settings or the guard's files runs only when it
   is a read-only program like cat, grep or git log. what it cannot promise: a program that hides its
-  intent can still get past fixed rules. it does not read scripts written
-  to disk and then run, or .env files read in the project. it does not read interpreters
-  like python -c either. it is a seatbelt, not a sandbox.
+  intent can still get past fixed rules. it does not follow the logic inside
+  an interpreter like python -c. it does not read the scripts of your own
+  project or watch agents outside claude code. an agent may still read the
+  .env of the project it works in. it is a seatbelt, not a sandbox.
 `);
   return 0;
 }
@@ -313,6 +322,7 @@ async function guardCommand(argv, deps = {}) {
   let opts;
   try { opts = parseFlags(rest, ['global', 'json']); } catch (e) { console.error(`  ${e.message}`); return 2; }
   const inst = require('../lib/sentinel-guard-install');
+  const guard = require('../lib/sentinel-guard');
   const env = deps.env || process.env;
   const root = deps.root || process.cwd();
   // In the home folder a project install is the global one (see
@@ -334,13 +344,23 @@ async function guardCommand(argv, deps = {}) {
     console.log(`  the sentinel guard is off for ${where}`);
     return 0;
   }
+  if (sub === 'release') {
+    // The guard stops an agent that tries this. An agent it does not watch
+    // has no terminal.
+    if (!(deps.terminal === undefined ? process.stdin.isTTY && process.stdout.isTTY : deps.terminal)) { console.error('  only a person can do this, in a terminal'); return 1; }
+    const { held, closed } = guard.standing({ env });
+    guard.release({ env });
+    console.log(held.length || closed.length ? '  the stopped agents may go on and the closed sites are open again' : '  nothing was stopped');
+    return 0;
+  }
   if (sub === 'status') {
     const st = inst.status({ global: Boolean(opts.global), root, env });
+    const now = guard.standing({ env });
     const blocks = inst.recentBlocks({ env });
     const events = require('../lib/sentinel-events');
     const waiting = events.queueSize(env);
     recordWarn(addToRecord(root, (rec, o) => rec.entryFromGuard(root, o), { ...deps, env }), opts.json);
-    if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, waiting_to_send: waiting }, null, 2)); return 0; }
+    if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, waiting_to_send: waiting, ...now }, null, 2)); return 0; }
     console.log('');
     if (st.installed) console.log(`  the sentinel guard is on for ${where}`);
     else if (!st.readable) console.log(`  could not read ${tildePath(st.settings, env.HOME || undefined)}. the guard state is unknown`);
@@ -348,12 +368,18 @@ async function guardCommand(argv, deps = {}) {
     if (st.installed && !st.current) console.log('  the installed copy is older than this atris. run install again to update it');
     if (st.hooks_off) console.log('  warning: these settings turn all hooks off. the guard does not run');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
+    for (const g of now.held) {
+      console.log('\n  a group of agents tried more than once and may only read now');
+      for (const t of g.tried) console.log(`    ${new Date(t.at).toTimeString().slice(0, 5)} ${t.what}${t.sites.length ? ` (${t.sites.join(', ')})` : ''}`);
+      if (g.wrote.length) console.log(`    files it wrote, look before you use them: ${g.wrote.map((f) => tildePath(f, env.HOME || undefined)).join(', ')}`);
+    }
+    if (now.closed.length) console.log(`  nothing may be sent to ${now.closed.join(', ')} for a day`);
+    if (now.held.length || now.closed.length) console.log('  if that was a mistake, lift it with atris sentinel guard release');
     if (waiting) console.log(`  ${waiting} event${waiting === 1 ? '' : 's'} waiting to be sent to your dashboard`);
     console.log('');
     return 0;
   }
   if (sub === 'test') {
-    const guard = require('../lib/sentinel-guard');
     const rows = guard.runSamples({ env });
     if (opts.json) { console.log(JSON.stringify(rows, null, 2)); return rows.every((r) => r.ok) ? 0 : 1; }
     console.log('\n  sample commands through the sentinel guard rules\n');
@@ -370,7 +396,7 @@ async function guardCommand(argv, deps = {}) {
     console.log('');
     return bad.length ? 1 : 0;
   }
-  console.error(`  unknown guard command: ${sub}. use install, uninstall, status or test`);
+  console.error(`  unknown guard command: ${sub}. use install, uninstall, status, release or test`);
   return 2;
 }
 
