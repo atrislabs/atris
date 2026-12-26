@@ -275,3 +275,37 @@ test('network check separates the business connections from groups the viewer jo
   assert.equal(latest(root)[0].value, null);
   assert.doesNotMatch(JSON.stringify(latest(root)), /3 groups|example-token/);
 });
+
+test('network guidance distinguishes waiting, paused and empty networks without changing the goal', async t => {
+  const { root } = project(t);
+  fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id: 'bakery' }));
+  const token = 'test-viewer';
+  t.mock.method(require('../utils/auth'), 'readActiveCredentials', () => ({ token }));
+  const networks = [{ slug: 'first', state: 'waiting' }, { slug: 'second', state: 'in', paused: true }];
+  const groups = [];
+  const requests = [];
+  let output;
+  async function inspect(code) {
+    const result = await check(['networks'], { root, deps: {
+      token, log: text => { output = text; },
+      apiRequestJson: async route => {
+        requests.push(route);
+        return { ok: true, data: route === '/computers' ? { computers: [{ kind: 'team', id: 'bakery', networks }] } : { groups } };
+      },
+    } });
+    assert.equal(result, code);
+    assert.equal(latest(root)[0].detail, output);
+    assert.doesNotMatch(output, /first|second|private/);
+    return output;
+  }
+  assert.match(await inspect(1), /1 awaiting approval.*1 paused/);
+  assert.deepEqual(requests, ['/computers']);
+  networks[0].state = 'in';
+  assert.match(await inspect(1), /no visible groups/);
+  groups.push({ name: 'private', you: { member: false } });
+  assert.match(await inspect(1), /join a group there/);
+  groups[0].you.member = true;
+  assert.match(await inspect(0), /1 group across 1 of 1 active network/);
+  assert.equal(requests.filter(r => r === '/networks/first/groups').length, 3);
+});

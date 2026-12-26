@@ -39,3 +39,13 @@ test('group observations cannot be reused for another team or duplicated network
     assert.throws(() => validateRows(team, { ...data, ...change }), /invalid group rows/);
   }
 });
+
+test('network guidance accepts earlier observations but refuses contradictory counts', () => {
+  const row = { source: '/networks/shop/groups', joined: 1 };
+  const data = { source: '/computers', team: 'pine', rows: [row] };
+  validateRows(team, data);
+  for (const change of [{ waiting: -1 }, { paused: '1' }, { rows: [{ ...row, visible: 0 }] },
+    { rows: [{ ...row, visible: 1.5 }] }]) {
+    assert.throws(() => validateRows(team, { ...data, ...change }), /invalid group rows/);
+  }
+});
