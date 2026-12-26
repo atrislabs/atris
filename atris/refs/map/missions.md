@@ -1,5 +1,7 @@
 # Missions
 
+`lib/element-loops.js` uses `savedAttempt` and `savedTaskEvidence` from `lib/mission-task-gate.js` to display accepted results offline. Only a continuous sequence ending at the saved task version can supply the handoff and receipt. The mission gate still requires the live task database. Check with `node --test test/element-loops.test.js`.
+
 After a business switch, `lib/feed-core.js` filters linked drafts in `visibleTask` and checks cached actions in `actionCardAndTask`. Direct local reads keep the original decision available for recovery. In `lib/element-loops.js`, `buildSnapshot` also filters the associated worker from live and saved views. In `lib/feed-team.js`, `answerTalk` checks the link during streaming and before saving a note or reply.
 
 `lib/feed-digest.js` uses `feedScopeKey` to separate preferences, usage counts and linked feed logs by business and workspace. Linked preferences live under `.atris/state/feed/notes/`. Unlinked lessons keep their original paths. `lib/feed-team.js` filters the daily log before adding it to the prompt. Check with `node --test test/feed-grounding.test.js`.

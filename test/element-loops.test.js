@@ -422,6 +422,10 @@ test('an unmerged task stays visible after its worker stops without becoming act
   write('feed/runs.json', { entries: [{ id: 'work', task_id: held, member: 'scout', status: 'queued' }] });
   const waiting = loopSnapshot(root, env);
   assert.deepEqual(waiting.pending_merges.map(m => m.id), [closed]);
+  write('tasks.projection.json', tasks.taskProjection(db, { workspaceRoot: root }));
+  const offline = loopSnapshot(root, { ...env, ATRIS_TASKS_DB: path.join(root, 'offline.db') });
+  assert.equal(offline.task_source, 'saved');
+  assert.deepEqual(offline.pending_merges, waiting.pending_merges);
   assert.equal(waiting.members[0].blocker, 'Waiting for merge');
   write('feed/runs.json', { entries: [] });
   const after = JSON.parse(cli('--json'));
@@ -1164,4 +1168,64 @@ test('an untagged legacy proposal stays in its own checkout when a business is l
     assert.deepEqual(tasks.getTask(db, card.source.id), before);
     assert.equal(feed.readCard(other, card.id, { env }).needs_decision, true);
   }
+});
+
+test('a saved worker keeps the same last verified change after cleanup and a proofless retry', t => {
+  const { db, root, env, add, write, state } = fixture(t);
+  const accepted = add('Monday orders', 'scout');
+  const retried = add('Tuesday orders', 'scout');
+  const active = add('Wednesday orders', 'scout');
+  const approve = (id, proof) => assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof }).updated);
+  approve(accepted, 'Monday receipts checked');
+  assert.ok(tasks.archiveTask(db, { id: accepted, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  approve(retried, 'Tuesday first count');
+  assert.ok(tasks.reopenTask(db, { id: retried, actor: 'owner', reason: 'new orders' }).reopened);
+  assert.ok(tasks.claimTask(db, { id: retried, claimedBy: 'scout' }).claimed);
+  approve(retried);
+  const project = tasks.taskProjection(db, { workspaceRoot: root });
+  write('tasks.projection.json', project);
+  const offline = { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') };
+  const view = loopSnapshot(root, offline);
+  assert.equal(view.task_source, 'saved');
+  assert.equal(view.members[0].id, active);
+  assert.equal(loopSnapshot(root, env).members[0].landed_task_id, accepted);
+  assert.equal(view.members[0].landed_task_id, accepted);
+  assert.equal(stateSnapshot(root, { env: offline }).loops.members[0].landed, 'Monday orders');
+  // An incomplete copy cannot borrow a receipt from the other task.
+  const monday = project.tasks.find(row => row.id === accepted);
+  const tuesday = project.tasks.find(row => row.id === retried);
+  tuesday.events = monday.events;
+  monday.events = [];
+  write('tasks.projection.json', project);
+  assert.equal(loopSnapshot(root, offline).members[0].landed, null);
+});
+
+test('saved handoffs credit the submitting worker only with a matching, continuous event history', t => {
+  const { root, env, db, add, write, state } = fixture(t);
+  const id = add('Count deliveries', 'planner');
+  tasks.readyTask(db, { id, actor: 'scout', proof: 'Compared the delivery list', submittedFrom: root });
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Saw seven deliveries' }).updated);
+  const planner = add('Plan tomorrow', 'planner');
+  const scout = add('Check receipts', 'agent:scout');
+  const project = tasks.taskProjection(db, { workspaceRoot: root });
+  const done = project.tasks.find(row => row.id === id);
+  const offline = { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') };
+  const check = expected => {
+    write('tasks.projection.json', project);
+    const view = loopSnapshot(root, offline);
+    assert.equal(view.members.find(row => row.id === planner).landed, null);
+    assert.equal(view.members.find(row => row.id === scout).landed, expected);
+  };
+  check('Count deliveries');
+  const saved = done.events;
+  done.events = saved.filter(event => event.event_type !== 'proof_ready');
+  check(null);
+  done.events = saved.slice(0, -1);
+  check(null);
+  done.events = saved.map(e => ({ ...e, task_id: planner }));
+  check(null);
+  done.events = saved.map(e => ({ ...e, workspace_root: '/other' }));
+  check(null);
+  done.events = saved;
+  check('Count deliveries');
 });
