@@ -1607,3 +1607,30 @@ test('the inspector feed, decisions and finished cards agree with the linked loo
   bind('cafe');
   assert.equal(feed.readCard(root, order.id, { env }).title, 'Private orders');
 });
+
+test('another workspace cannot push local results out of the 300 most recent finished cards', t => {
+  const { root, env, add, db } = fixture(t);
+  const feed = require('../lib/feed-core');
+  const scope = { business_id: 'bakery', workspace_id: 'shop' };
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify(scope));
+  const local = add('Count cups', 'scout', scope, 'done');
+  const active = add('Check receipts', 'buyer', scope, 'review');
+  const insert = db.prepare(`INSERT INTO tasks (id, title, status, workspace_root, claimed_by,
+    created_at, updated_at, done_at, metadata) VALUES (?, ?, 'done', ?, 'scout', ?, ?, ?, ?)`);
+  const now = Date.now();
+  db.prepare('UPDATE tasks SET updated_at = ? WHERE id = ?').run(now - 500, local);
+  for (let i = 0; i < 300; i++) {
+    insert.run('other-' + i, 'Private ' + i, root, now, now, now, i % 2 ? '[' :
+      JSON.stringify({ ...scope, workspace_id: 'office' }));
+  }
+  const state = stateSnapshot(root, { env, filter: 'done' });
+  assert.deepEqual(state.cards.map(c => c.title), ['Count cups']);
+  assert.equal(state.counts.done_today, 1);
+  for (let i = 0; i < 300; i++) {
+    insert.run('local-' + i, 'Stock ' + i, root, now, now, now, JSON.stringify(scope));
+  }
+  const rows = feed._internal.readFeedRows(db, [root]);
+  assert.equal(rows.length, 301);
+  assert.ok(rows.some(row => row.id === active));
+  assert.equal(rows.filter(row => row.id.startsWith('local-')).length, 300);
+});
