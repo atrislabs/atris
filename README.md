@@ -242,7 +242,7 @@ Run `atris loop report` to see queued, in-flight and completed items in the **Op
 
 Local runs and `atris loop create-next` wait for today’s inbox and active tasks to clear. Only one worker at a time can choose the next goal in a project. A claim counts as unfinished work. If the task was created but `roadmap_claimed` is false, check the task and roadmap before retrying.
 
-Keep `ROADMAP.md` and today’s journal as regular files. If the queue is incomplete, Element shows the recognizable rows and pauses automatic selection and claims. If the journal or task list is unreadable, run `atris element loops` to see the reason. Restore access and retry. A paused read or failed local run returns a nonzero exit code.
+Keep `ROADMAP.md` and today’s journal as regular files. If the queue is incomplete, Element shows the recognizable rows and pauses automatic selection and claims. A new day can start without a journal. A journal that cannot be read pauses selection. A mission waiting for its next goal also waits for repairs before recommending a stop or taking a suggestion from an older report. If the journal or task list is unreadable, run `atris element loops` to see the reason. Restore access and retry. A paused read or failed local run returns a nonzero exit code.
 
 A new project can start without a task database. If a running inspector loses its database, it keeps the roadmap visible, hides approvals and shows dashes for unknown counts. It retries automatically. A business watch that loses the database stops before saving a draft. Restore the database before restarting the watch.
 

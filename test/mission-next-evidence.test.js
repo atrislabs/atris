@@ -24,8 +24,8 @@ function fixture(t) {
     native_goal_ack: { runtime: 'codex', status: 'active', objective },
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   };
-  function plan() {
-    write('.atris/state/missions.jsonl', JSON.stringify(mission) + '\n');
+  function plan({ refresh = false } = {}) {
+    if (!refresh) write('.atris/state/missions.jsonl', JSON.stringify(mission) + '\n');
     const result = runMissionCli(['mission', 'attach-task', mission.id, '--json'], { cwd: root });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     return JSON.parse(result.stdout).mission;
@@ -205,4 +205,81 @@ test('an unreadable scorecard pauses just the automatic copy of its goal', t => 
   assert.match(plan().next_action, /mission stop/);
   write('atris/reports/outcome.md', 'Suggested target: Test the customer checkout');
   assert.equal(plan().next_action_preview.candidate.title, 'Test the customer checkout');
+});
+
+test('mission selection pauses on an unreadable inbox and resumes after repair', t => {
+  const { root, write, plan } = fixture(t);
+  const { file } = moves.todayLogFile(root);
+  const title = 'Count unfilled bakery orders';
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + title + '\n');
+  write('atris/reports/outcome.md', 'Suggested target: Check supplier contracts');
+  fs.mkdirSync(file, { recursive: true });
+  const paused = plan();
+  assert.doesNotMatch(paused.next_action, /mission (run|stop|resume)/);
+  assert.match(paused.next_action, /inbox/);
+  assert.equal(paused.next_action_preview.reason, 'inbox_unavailable');
+  assert.equal(paused.next_action_preview.candidate, undefined);
+  fs.rmdirSync(file);
+  assert.equal(plan({ refresh: true }).next_action_preview.candidate.title, title);
+});
+
+test('mission selection clears a stale suggestion while the roadmap is ambiguous', t => {
+  const { write, plan } = fixture(t);
+  const title = 'Review the customer onboarding checklist';
+  const text = '## Open loop items\n- [ ] ' + title + '\n';
+  write('ROADMAP.md', text);
+  write('atris/reports/outcome.md', 'Suggested target: Check supplier contracts');
+  assert.equal(plan().next_action_preview.candidate.title, title);
+  for (const tail of ['## Open loop items\n- [ ] Other item', '- [?] Check status']) {
+    write('ROADMAP.md', text + tail);
+    const paused = plan({ refresh: true });
+    assert.doesNotMatch(paused.next_action, /mission (stop|run|resume)/);
+    assert.equal(paused.next_action_preview.reason, 'roadmap_unavailable');
+    assert.equal(paused.next_action_preview.candidate, undefined);
+  }
+  write('ROADMAP.md', text);
+  assert.equal(plan({ refresh: true }).next_action_preview.candidate.title, title);
+});
+
+test('an ambiguous roadmap cannot be bypassed with a suggested target in create-next', t => {
+  const { root, write } = fixture(t);
+  write('.atris/state/missions.jsonl', JSON.stringify({ id: 'shop', status: 'active', objective: 'Improve the shop' }));
+  write('atris/reports/outcome.md', 'Suggested target: Review customer onboarding instructions');
+  const original = '## Open loop items\n- [ ] Count unfilled orders\n## Open loop items\n';
+  write('ROADMAP.md', original);
+  const result = require('../commands/loop-front').createNextLoopTask([], root, { print: false });
+  assert.equal(result.reason, 'roadmap_unavailable');
+  assert.equal(require('../commands/run').seedIdleRoadmap(path.join(root, 'atris')).reason, 'roadmap_unavailable');
+  assert.equal(fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8'), original);
+});
+
+test('Element and mission status hide a stale next action during an inbox outage', t => {
+  const { root, write, plan } = fixture(t);
+  const { file } = moves.todayLogFile(root);
+  const title = 'Review the storefront pickup instructions';
+  write('ROADMAP.md', '## Open loop items\n- [ ] ' + title + '\n');
+  const before = plan();
+  const status = () => {
+    const res = runMissionCli(['mission', 'status', before.id, '--local', '--json'], { cwd: root });
+    assert.equal(res.status, 0, res.stderr);
+    const payload = JSON.parse(res.stdout);
+    const mission = payload.missions[0];
+    const goal = runMissionCli(['mission', 'goal', '--runtime', 'codex', '--json'], { cwd: root });
+    assert.equal(goal.status, 0, goal.stderr);
+    const result = JSON.parse(goal.stdout);
+    assert.equal(result.mission.next_action, mission.next_action);
+    assert.deepEqual(result.goal.next_action_preview, mission.next_action_preview);
+    if (mission.next_action_preview.reason === 'inbox_unavailable') {
+      assert.equal(result.goal.next_command, 'atris element loops --json');
+      assert.match(fs.readFileSync(payload.status_path, 'utf8'), /inbox/);
+    }
+    return mission;
+  };
+  const blocker = () => require('../lib/element-loops').loopSnapshot(root).missions.find(m => m.id === before.id).blocker;
+  fs.mkdirSync(file, { recursive: true });
+  assert.match(status().next_action, /inbox/);
+  assert.match(blocker(), /inbox/);
+  fs.rmdirSync(file);
+  assert.equal(status().next_action_preview.candidate.title, title);
+  assert.equal(blocker(), null);
 });

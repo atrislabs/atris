@@ -201,6 +201,8 @@ function loopSeedMove(root = process.cwd()) {
   if (activeTask) return { ok: false, reason: 'active_task', move: activeTask, moves };
   const pending = inputs.inbox[0];
   if (pending) return { ok: false, reason: 'inbox_pending', move: pending, moves };
+  const issue = require('../lib/roadmap-queue').selectionIssue(root);
+  if (issue) return { ok: false, ...issue, moves: [] };
   const roadmap = nm.pickRoadmapSeed(root, inputs);
   const seed = roadmap || moves.find(move => move.source === 'mission' && (
     move.why === 'active mission has no concrete task queued'

@@ -1847,7 +1847,7 @@ function renderMissionStatus(root = process.cwd()) {
     lines.push('No missions yet.', '');
   } else {
     for (const mission of missions.slice(0, 12)) {
-      const view = missionStatusView(mission);
+      const view = missionStatusView(missionWithCurrentSelection(mission, root));
       const taskSpine = view.task_spine || missionTaskSpine(view);
       const label = missionLabel(view);
       const objective = String(view.objective || '').trim();
@@ -2624,7 +2624,11 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     const moves = require('../lib/next-moves');
     const currentObjective = String(mission?.objective || '').trim();
     const parentObjective = String(mission?.parent_objective || '').trim();
-    const { tasks } = moves.workspaceTaskList(root);
+    const inputs = moves.loopInputs(root);
+    if (inputs.reason) return { pause: inputs };
+    const issue = require('../lib/roadmap-queue').selectionIssue(root);
+    if (issue) return { pause: issue };
+    const { tasks, inbox } = inputs;
     const handledTargets = handledContinuationTargetKeys(root, moves, tasks);
     const latestTarget = moves.latestSuggestedTarget(root);
     const reportCandidates = latestTarget
@@ -2643,7 +2647,7 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
     const ranked = moves.nextMoves(root, 8, { tasks });
     // Preserve the source of an explicit goal even if a report repeats it.
     const roadmap = ranked.filter(move => move.source === 'roadmap');
-    const preferRoadmap = roadmap.length && !moves.todayInboxItems(root).length && !moves.readActiveTasks(root, tasks).length;
+    const preferRoadmap = roadmap.length && !inbox.length && !moves.readActiveTasks(root, tasks).length;
     // Reject a stale automatic suggestion before deduplicating. Otherwise
     // its title can consume the slot of a real task further down the list.
     const candidates = uniqueMissionCandidates([
@@ -2677,9 +2681,9 @@ function chooseNextMissionAnalysis(mission, root = process.cwd()) {
       });
     return { target: candidates[0] || null, near_misses: nearMisses.slice(0, 3) };
   } catch {
-    // Fall through to an explicit stop command; never emit the old placeholder.
+    // Failed reads cannot prove that there is no follow-up work.
+    return { pause: { reason: 'selection_unavailable', message: 'Could not check the next mission. Review the project and retry.' } };
   }
-  return { target: null, near_misses: [] };
 }
 
 function normalizeMissionOwner(value) {
@@ -3145,6 +3149,15 @@ function chooseResumeMissionPlan(mission, nearMisses, root = process.cwd()) {
 function chooseNextMissionPlan(mission, root = process.cwd()) {
   const owner = mission?.owner || process.env.ATRIS_AGENT_ID || 'mission-lead';
   const analysis = chooseNextMissionAnalysis(mission, root);
+  if (analysis.pause) {
+    const { reason, message } = analysis.pause;
+    return {
+      target: null,
+      command: 'atris element loops --json',
+      preview: { schema: 'atris.next_mission_pause_preview.v1', reason, feynman: { what: message } },
+      pause: message,
+    };
+  }
   const target = analysis.target;
   if (target?.title) {
     return {
@@ -3163,12 +3176,16 @@ function chooseNextMissionPlan(mission, root = process.cwd()) {
   };
 }
 
-function chooseNextMissionCommand(mission, root = process.cwd()) {
-  return chooseNextMissionPlan(mission, root).command;
+function missionWithCurrentSelection(mission, root = process.cwd(), selection) {
+  if (!missionChoosesNextMission(mission) || mission.status !== 'planning'
+      || !missionTaskSpine(mission)?.has_task || missionBudgetContinuationText(mission)) return mission;
+  const plan = selection || chooseNextMissionPlan(mission, root);
+  return { ...mission, next_action: nextMissionAction(plan), next_action_preview: plan.preview };
 }
 
-function chooseNextMissionPreview(mission, root = process.cwd()) {
-  return chooseNextMissionPlan(mission, root).preview;
+function nextMissionAction(plan) {
+  return plan.pause ? `Selection paused. ${plan.pause} Check with ${plan.command}`
+    : `decide next mission, then run: ${plan.command}`;
 }
 
 function effectiveMissionVerifier(mission) {
@@ -3318,7 +3335,7 @@ function seedMissionRunContinuation(parent, root = process.cwd(), proof = '') {
     next_action: '',
   };
   const nextPlan = chooseNextMissionPlan(nextMission, root);
-  nextMission.next_action = `decide next mission, then run: ${nextPlan.command}`;
+  nextMission.next_action = nextMissionAction(nextPlan);
   nextMission.next_action_preview = nextPlan.preview;
 
   const codeBaseline = captureCodeBaseline(root);
@@ -4071,7 +4088,7 @@ function attachMissionTask(args) {
       let currentMission = mission;
       if (missionChoosesNextMission(currentMission)) {
         const nextPlan = chooseNextMissionPlan(currentMission);
-        const nextAction = `decide next mission, then run: ${nextPlan.command}`;
+        const nextAction = nextMissionAction(nextPlan);
         const currentPreviewTitle = currentMission.next_action_preview?.candidate?.title || null;
         const nextPreviewTitle = nextPlan.preview?.candidate?.title || null;
         const previewChanged = Boolean(currentMission.next_action_preview) !== Boolean(nextPlan.preview)
@@ -4148,7 +4165,7 @@ function attachMissionTask(args) {
       nextMission.next_action = missionXpReadyAction(nextMission, nextMission.receipt_path) || nextMission.next_action;
     } else if (missionChoosesNextMission(nextMission)) {
       const nextPlan = chooseNextMissionPlan(nextMission);
-      nextMission.next_action = `decide next mission, then run: ${nextPlan.command}`;
+      nextMission.next_action = nextMissionAction(nextPlan);
       nextMission.next_action_preview = nextPlan.preview;
     } else if (!nextMission.verifier && !nextMission.always_on) {
       nextMission.next_action = `work task then run: atris task current-step --goal-id ${nextMission.id} --as ${nextMission.owner} --proof "<proof>" --json`;
@@ -4461,7 +4478,7 @@ function statusMission(args) {
   }
   const statusNow = new Date();
   const missionViews = missions.map((mission) => {
-    const view = missionStatusView(mission);
+    const view = missionStatusView(missionWithCurrentSelection(mission, mission.worktree_root));
     const stall = missionStallInfo(view, view.worktree_root || process.cwd(), statusNow);
     return stall ? { ...view, stall } : view;
   });
@@ -6868,7 +6885,7 @@ function returnIfCodexNativeGoalNotStarted(mission, asJson, options = {}) {
   return true;
 }
 
-function codexGoalNextCommand(mission) {
+function codexGoalNextCommand(mission, selection) {
   if (isCodexGoalMission(mission) && !codexNativeGoalAck(mission)) {
     return codexNativeGoalStartInstruction(mission);
   }
@@ -6881,7 +6898,7 @@ function codexGoalNextCommand(mission) {
     return `atris mission tick ${mission.id}${verifyFlag} --summary "<what changed>"`;
   }
   if (missionChoosesNextMission(mission)) {
-    return chooseNextMissionCommand(mission);
+    return (selection || chooseNextMissionPlan(mission)).command;
   }
   if (mission.status === 'ready' && mission.always_on) {
     return nextCandidateRunCommand(mission);
@@ -7128,7 +7145,8 @@ function buildCodexGoalPayload(root = process.cwd(), options = {}) {
   const autoNativeGoalAck = completedTaskClosed ? null : maybeAutoAckCodexNativeGoal(mission, root, options);
   if (autoNativeGoalAck) mission = autoNativeGoalAck.saved;
   const taskSpine = missionTaskSpine(mission);
-  const missionView = missionStatusView(mission);
+  const selection = missionChoosesNextMission(mission) ? chooseNextMissionPlan(mission, root) : null;
+  const missionView = missionStatusView(missionWithCurrentSelection(mission, root, selection));
   const objective = codexGoalObjective(mission);
   const ack = codexNativeGoalAck(mission);
   const nativeGoalRecovery = !completedTaskClosed && !ack ? codexNativeGoalRecovery(mission, runtimeGoalState, root) : null;
@@ -7162,7 +7180,7 @@ function buildCodexGoalPayload(root = process.cwd(), options = {}) {
       ? codexNativeGoalReplaceInstruction(mission, runtimeGoalState, objective, {
         allowNativeGoalSupersede: options.allowNativeGoalSupersede === true,
       })
-      : codexGoalNextCommand(mission),
+      : codexGoalNextCommand(mission, selection),
     replace_after: codexGoalReplaceAfterInstruction(mission),
     visible_goal: codexVisibleGoalBridge(mission, objective, { nativeGoalRecovery, completedTaskClosed }),
     codex_tool_contract: codexGoalToolContract(mission, nativeGoalRecovery, { completedTaskClosed }),
@@ -7180,7 +7198,7 @@ function buildCodexGoalPayload(root = process.cwd(), options = {}) {
     } : null,
     direct_goal_request: directGoalRequest || null,
     seeded_continuation_goal: seededContinuationGoal || null,
-    next_action_preview: missionChoosesNextMission(mission) ? chooseNextMissionPreview(mission, root) : (mission.next_action_preview || null),
+    next_action_preview: selection ? selection.preview : (mission.next_action_preview || null),
     runtime_goal_state: runtimeGoalState,
   };
   const heartbeat = heartbeatMode ? codexGoalHeartbeat(goal, mission) : undefined;
@@ -7263,7 +7281,8 @@ function buildAtrisGoalPayload(root = process.cwd(), options = {}) {
 
   const { mission, reason } = selected;
   const taskSpine = missionTaskSpine(mission);
-  const missionView = missionStatusView(mission);
+  const selection = missionChoosesNextMission(mission) ? chooseNextMissionPlan(mission, root) : null;
+  const missionView = missionStatusView(missionWithCurrentSelection(mission, root, selection));
   const objective = mission.objective;
   const goal = {
     objective,
@@ -7276,7 +7295,7 @@ function buildAtrisGoalPayload(root = process.cwd(), options = {}) {
     model: mission.model || null,
     task_spine: taskSpine,
     reason,
-    next_command: codexGoalNextCommand(mission),
+    next_command: codexGoalNextCommand(mission, selection),
     replace_after: 'After proof or phase change, run atris mission goal --runtime atris --json and continue from the returned next_command.',
     visible_goal: atrisVisibleGoalBridge(mission, objective),
     atris_tool_contract: atrisGoalToolContract(mission),

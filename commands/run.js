@@ -369,6 +369,8 @@ function seedIdleRoadmap(atrisDir) {
     const inputs = moves.loopInputs(root);
     if (inputs.reason) return inputs;
     if (hasInboxOrBacklogWork(atrisDir, inputs)) return {};
+    const issue = require('../lib/roadmap-queue').selectionIssue(root);
+    if (issue) return issue;
     const pick = moves.pickRoadmapSeed(root, inputs);
     if (!pick) return {};
     // Save the inbox entry first so an interrupted claim leaves recoverable work.
@@ -382,7 +384,8 @@ function workState(atrisDir) {
   const moves = require('../lib/next-moves');
   const inputs = moves.loopInputs(root);
   if (inputs.reason) return inputs;
-  return { ready: hasInboxOrBacklogWork(atrisDir, inputs) || !!moves.pickRoadmapSeed(root, inputs) };
+  if (hasInboxOrBacklogWork(atrisDir, inputs)) return { ready: true };
+  return require('../lib/roadmap-queue').selectionIssue(root) || { ready: !!moves.pickRoadmapSeed(root, inputs) };
 }
 
 function hasWork(atrisDir) {
