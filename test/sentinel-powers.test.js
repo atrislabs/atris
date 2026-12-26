@@ -898,7 +898,7 @@ function asClaudeCode(settings, root, env, text) {
 test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
   const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
   const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
-  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-known-names.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-wishes.json', 'sentinel-known-names.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
   const both = (w) => guardInstall.install({ global: true, env: w.env });
   const older = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('/usr/bin/env NODE_OPTIONS= ', '').replaceAll(' --for claude', ''));
   const cases = [
