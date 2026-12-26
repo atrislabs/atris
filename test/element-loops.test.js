@@ -605,3 +605,56 @@ test('a failed independent review is visible even when the command passed', t =>
   assert.match(text, /Choose a different model family/);
   assert.doesNotMatch(text, /private|exit 0/);
 });
+
+test('last changes follow the recorded builder across handoff, archive and merge', t => {
+  const { db, root, env, add, cli } = fixture(t);
+  const id = add('Count Saturday orders', 'planner');
+  tasks.readyTask(db, { id, actor: 'scout', proof: 'Checked the order book', submittedFrom: root });
+  assert.equal(tasks.getTask(db, id).metadata.built_by, 'scout');
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Checked six orders' }).updated);
+  const planner = add('Choose a supplier', 'planner');
+  const scout = add('Check stock', 'agent:scout');
+  const check = () => {
+    const rows = loopSnapshot(root, env).members;
+    assert.equal(rows.find(row => row.id === planner).landed, null);
+    assert.equal(rows.find(row => row.id === scout).landed_task_id, id);
+  };
+  check();
+  assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  check();
+  const merge = state => tasks.updateTaskMetadata(db, id, meta => ({ ...meta, pull_request: { number: 51, state } }));
+  merge('open');
+  const pending = JSON.parse(cli('--json'));
+  assert.equal(pending.pending_merges[0].owner, 'scout');
+  assert.ok(pending.members.every(row => !row.landed));
+  merge('merged');
+  check();
+});
+
+test('unclaimed hand-ins distinguish an agent prefix from a literal agent- name after review', t => {
+  const { db, root, env, add } = fixture(t);
+  const names = ['agent:scout', 'agent-scout'];
+  const ids = names.map(actor => {
+    const id = add('Count orders for ' + actor, null, {}, 'open');
+    tasks.readyTask(db, { id, actor, proof: 'Checked orders', submittedFrom: root });
+    tasks.readyTask(db, { id, actor: 'reviewer', proof: 'Verified the totals', submittedFrom: root });
+    assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Count confirmed' }).updated);
+    return id;
+  });
+  add('Plan pickup', 'scout');
+  add('Plan delivery', 'agent-scout');
+  const rows = loopSnapshot(root, env).members;
+  assert.equal(rows.find(row => row.owner === 'scout').landed_task_id, ids[0]);
+  assert.equal(rows.find(row => row.owner === 'agent-scout').landed_task_id, ids[1]);
+});
+
+test('pending handoffs screen the original builder name before normalization can hide a key', t => {
+  const { db, root, env, add } = fixture(t);
+  const id = add('Check the inventory', 'planner');
+  tasks.readyTask(db, { id, actor: 'password=example_secret_123456789', proof: 'Checked orders', submittedFrom: root });
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Confirmed' }).updated);
+  tasks.updateTaskMetadata(db, id, meta => ({ ...meta, pull_request: { number: 51, state: 'open' } }));
+  const view = loopSnapshot(root, env);
+  assert.equal(view.pending_merges[0].owner, 'Private member');
+  assert.doesNotMatch(JSON.stringify(view), /123456789/);
+});

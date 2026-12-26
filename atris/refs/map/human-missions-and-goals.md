@@ -4,6 +4,8 @@ Human-facing missions, goals, the overnight runner and the Codex goal bridge. Co
 
 Cloud checks, proof and Element share `cloudEvidence` in `lib/cloud-mission.js`. Inspect public and legacy copies before showing proof. An explicit failure blocks fallback to an older proof. The viewer-bound cache in `lib/element-cloud-loops.js` requires a new refresh after this change. See `test/element-loops.test.js` and `test/human-missions.test.js`.
 
+Element uses the builder stamp for accepted results and pending merges. The hand-in event distinguishes an `agent:` prefix from a literal `agent-` name. Older tasks without a builder stamp fall back to the claimant.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash
