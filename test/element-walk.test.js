@@ -656,3 +656,58 @@ test('Orb cannot recommend an outdated review when the task store is damaged', a
   assert.equal(context.greeting_facts.reviewCount, 0);
   assert.doesNotMatch(JSON.stringify(context), /Old review/);
 });
+
+test('activity and recap previews honor ordinary business and workspace tags on live and saved tasks', async t => {
+  const ctx = project(t);
+  const { root, db, env } = ctx;
+  const store = require('../lib/task-db');
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const scope = { business_id: 'bakery', workspace_id: 'shop' };
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify(scope));
+  const saved = [];
+  for (const [title, metadata] of [
+    ['Count cups', scope],
+    ['Foreign orders', { business_id: 'cafe' }],
+    ['Wholesale accounts', { ...scope, workspace_id: 'office' }],
+    ['Damaged record', {}],
+    ['Unrelated snapshot', scope],
+  ]) {
+    const { id } = store.addTask(db, { workspaceRoot: root, title, status: 'done', metadata });
+    if (title === 'Damaged record') db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run('{"business_id":', id);
+    saved.push({ id, title, status: 'done', completed_at: new Date().toISOString(),
+      ...(title === 'Unrelated snapshot' ? { workspace_id: 'office' } : {}) });
+  }
+  fs.writeFileSync(file, JSON.stringify({ tasks: saved }));
+  const view = await cli(ctx, ['shipped']);
+  assert.deepEqual(view.landed.map(item => item.title).sort(), ['Count cups', 'Unrelated snapshot']);
+  const preview = await cli(ctx, ['publish', '--from-shipped', '--dry-run', '--to', 'store']);
+  assert.deepEqual(preview.payloads.map(p => p.result.evidence[0].ref), [saved[0].id]);
+  const offline = { ...ctx, env: { ...env, ATRIS_TASKS_DB: path.join(root, 'missing.db') } };
+  saved[1].business_id = 'cafe';
+  saved[2].metadata = { workspace_id: 'office' };
+  saved[3].metadata = 'broken';
+  fs.writeFileSync(file, JSON.stringify({ tasks: saved }));
+  assert.deepEqual((await cli(offline, ['shipped'])).landed.map(row => row.title), ['Count cups']);
+  const replay = await cli(offline, ['publish', '--from-shipped', '--dry-run', '--to', 'store']);
+  assert.deepEqual(replay.payloads.map(p => p.result.evidence[0].ref), [saved[0].id]);
+});
+
+test('unreadable ownership stays marked through projection and pauses moves without exposing work in Orb', async t => {
+  const { root, db, env } = project(t);
+  const store = require('../lib/task-db');
+  const { id } = store.addTask(db, { workspaceRoot: root, title: 'Private orders', status: 'open' });
+  db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run('[]', id);
+  const projection = store.taskProjection(db, { workspaceRoot: root });
+  assert.equal(projection.tasks.find(row => row.id === id).metadata_unreadable, true);
+  const file = path.join(root, '.atris/state/tasks.projection.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(projection));
+  fs.writeFileSync(path.join(root, 'ROADMAP.md'), '# Roadmap\n\n## Open loop items\n\n- [ ] Private orders\n');
+  for (const local of [env, { ...env, ATRIS_TASKS_DB: path.join(root, 'offline.db') }]) {
+    const orb = await require('../lib/orb-context').collectOrbContext(root, { env: local });
+    assert.doesNotMatch(JSON.stringify(orb), /Private orders/);
+    const snapshot = require('../lib/next-moves').workspaceTaskList(root, local);
+    assert.deepEqual(require('../lib/next-moves').nextMoves(root, 3, snapshot), []);
+  }
+});

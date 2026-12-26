@@ -25,7 +25,7 @@ rg "caretakerCommand|classifyPullRequest|listOpenPullRequestRefs|fetchPullReques
 rg "codexGoalCommand|completed_task_closed|thread_goals" commands/codex-goal.js commands/mission.js test/codex-goal.test.js test/mission-status.test.js  # Native Codex goal boundary: read-only status, completed-task reset refusal, and scheduled-loop stop
 ```
 
-- `atris element shipped` shows local activity. Check `lib/shipped-brief.js` and `lib/task-landing.js` for pending reviews and merge evidence. The local window and member card share the recorded merge time. A malformed timestamp alone cannot confirm an open pull request. External recaps retain their existing timestamp selection.
+- `atris element shipped` checks business and workspace tags on current and saved activity. Confirm damaged ownership with `node --test test/element-walk.test.js`. Check `lib/shipped-brief.js` and `lib/task-landing.js` for pending reviews and merge evidence. The local window and member card share the recorded merge time. A malformed timestamp alone cannot confirm an open pull request. External recaps retain their existing timestamp selection.
 - Keep blocker text consistent in `loopLines` and the inspector in `lib/element-inspect.js`. An instruction can stand alone after the label. Waiting messages already describe their own state.
 - `moveInputs` in `lib/next-moves.js` pauses `moves` and `next yes/no/skip` if task state cannot be checked. Exercise damaged SQLite, a stranded WAL and a broken saved list with `node --test test/moves.test.js`.
 - `needsDecisionCard` in `lib/next-moves.js` keeps proposals and held decisions out of ordinary moves, including roadmap repeats. They still count as active work. Check `test/element-business.test.js` and `test/moves.test.js`.

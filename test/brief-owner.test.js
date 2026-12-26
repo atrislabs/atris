@@ -3040,3 +3040,20 @@ test('a result needing a proof decision cannot be started again from the same br
   assert.ok(data.needs_you.some(item => item.task_id === 'proof'));
   assert.deepEqual(data.moves.map(move => move.title), ['Check stock']);
 });
+
+test('unreadable live ownership excludes an older untagged review from the owner brief', { skip: !HAS_SQLITE }, async t => {
+  const scn = makeWorkspace('brief-damaged-tags-');
+  t.after(() => fs.rmSync(scn.root, { recursive: true, force: true }));
+  const store = openStore(scn.dbPath, scn.ws);
+  const rows = ['Private orders', 'Count cups'].map((title, i) => ({ id: 'order-' + i, title, status: 'review', createdAt: NOW }));
+  for (const row of rows) store.task(row);
+  store.close();
+  writeProjection(scn.ws, rows);
+  const db = new (require('node:sqlite').DatabaseSync)(scn.dbPath);
+  try {
+    db.prepare('UPDATE tasks SET metadata = ? WHERE id = ?').run('{"business_id":', rows[0].id);
+  } finally { db.close(); }
+  const data = await briefDataOf(scn);
+  assert.deepEqual(data.needs_you.map(item => item.title), ['Count cups']);
+  for (const [, text] of everyOutput(data)) assert.doesNotMatch(text, /Private orders/);
+});
