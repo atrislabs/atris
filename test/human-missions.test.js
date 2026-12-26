@@ -623,6 +623,11 @@ test('cloud checks read labeled rows from the public mission proof card', async 
 test('cloud checks need positive rows and never use a summary to overrule failures', async () => {
   const good = { label: 'Total matches', passed: true };
   for (const entry of [
+    { passed: 'false', checks: [good] },
+    { checks: [{ ...good, exit: 1 }] },
+    { checks: [{ ...good, timed_out: true }] },
+    { checks: [{ ...good, referee: { passed: false } }] },
+    { result: { verifier_result: { passed: true, referee: { passed: false } } }, checks: [good] },
     { ok: true }, { passed: true, checks: [] }, { ok: true, checks: [null] },
     { passed: true, checks: [good, { passed: false }] },
     { checks: [{ passed: false, status: 'done' }] },
@@ -691,4 +696,28 @@ test('a failed current mission never falls back to older proof', async () => {
   assert.notEqual(await proofCommand(['--json'], options), 0);
   assert.deepEqual(calls, ['/atris2/missions/current']);
   assert.doesNotMatch(JSON.stringify(options.stdout), /Outdated result/);
+});
+
+test('cloud proof flags a rejected result even with a passing public summary', () => {
+  const proof = { goal: 'Bread prices', checks: [{ label: 'Amounts match', passed: true }] };
+  for (const conflict of [{ passed: false }, { proof: { checks: [{ passed: false }] } },
+    { check_results: [{ passed: true, timed_out: true }] }]) {
+    const shown = missionProofPayload({ proof, result: conflict });
+    assert.equal(shown.passed, false);
+    assert.match(renderProofCard(shown).join('\n'), /needs review/i);
+  }
+});
+
+test('a rejected cloud check cannot trigger a fallback to an older proof', async () => {
+  const options = cloudReply({ mission_id: 'shop', state: 'done', result: { passed: false } });
+  const current = options.apiRequestJson;
+  const calls = [];
+  options.apiRequestJson = async url => {
+    calls.push(url);
+    return url.endsWith('/current') ? current() : { ok: true, data: {
+      mission_id: 'shop', proof: { checks: [{ passed: true }] },
+    } };
+  };
+  assert.notEqual(await proofCommand(['--json'], options), 0);
+  assert.deepEqual(calls, ['/atris2/missions/current']);
 });

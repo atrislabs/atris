@@ -234,7 +234,7 @@ Run `atris gm phone` from your project and open **Model** on the phone page. Sav
 
 ## Check a cloud mission
 
-Run `atris check <mission-id> --json` to read the checks for that mission. A pass requires matching mission IDs, at least one reported check and positive results for every check. A failed or unfinished mission cannot pass on cached proof. Use `atris proof` to see the latest mission’s reported changes.
+Run `atris check <mission-id> --json` to read the checks for that mission. A pass requires matching mission IDs, at least one reported check and positive results for every check. A failed or unfinished mission cannot pass on cached proof. Use `atris proof` to see the latest mission’s reported changes. If one copy of a result reports a failed check or review, both the proof and Element flag it for review. Refresh the card with `atris element loops --cloud`.
 
 ## Follow a roadmap in Element
 

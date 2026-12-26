@@ -6,7 +6,7 @@ const path = require('path');
 const { knownCommands } = require('../lib/known-commands');
 const {
   proofCheckPassed,
-  canShowProof,
+  cloudEvidence,
   enqueueCloudMission,
   fetchCloudMissionStatus,
   requireMissionIdentity,
@@ -389,10 +389,12 @@ function missionProofPayload(payload) {
   ];
   let proof = candidates.find((candidate) => candidate && typeof candidate === 'object');
   if (!proof && outer.goal && (outer.changed || outer.kept_same || outer.checks)) proof = outer;
-  if (!proof || ![outer, mission, card, proof, outer.result, mission.result, card.result].every(canShowProof)) return null;
+  const evidence = cloudEvidence(outer);
+  if (!proof || !evidence.complete) return null;
 
   const fallbackCard = missionCard(payload);
   return {
+    ...(evidence.disputed ? { passed: false } : {}),
     goal: String(proof.goal || mission.goal || fallbackCard.title || ''),
     changed: Array.isArray(proof.changed) ? proof.changed : [],
     kept_same: Array.isArray(proof.kept_same) ? proof.kept_same : [],
@@ -427,6 +429,7 @@ function renderProofCard(proof) {
   const passedChecks = proof.checks.filter(proofCheckPassed);
   const failedChecks = proof.checks.filter((check) => !proofCheckPassed(check));
   const lines = [
+    ...(proof.passed === false ? ['This result needs review. Some checks did not pass or are incomplete.'] : []),
     `Goal: ${proof.goal || 'Not reported'}`,
     'Changed:',
     ...(changed.length ? changed.map((item) => `- ${item}`) : ['- Nothing reported']),
@@ -655,7 +658,8 @@ async function proofCommand(args = [], options = {}) {
     credentialsOrThrow(options);
     const mission = await loadCurrentMission(options);
     let proof = missionProofPayload(mission);
-    if (!proof && [mission, mission.card, mission.mission, mission.result].every(canShowProof)) {
+    const evidence = cloudEvidence(mission);
+    if (!proof && evidence.complete && !evidence.disputed) {
       const card = missionCard(mission);
       if (card.mission_id) {
         const details = await fetchCloudMissionChecks(card.mission_id, options);
@@ -784,17 +788,7 @@ async function answerCommand(args, options = {}) {
 
 function checkPayload(payload, runId) {
   const source = requireMissionIdentity(payload, runId);
-  const records = [source, source.card, source.mission].filter(Boolean);
-  const evidence = records.flatMap(row => [row, row.result, row.proof, row.result?.proof]).filter(Boolean);
-  const groups = evidence.flatMap(row => [row.checks, row.check_results])
-    .filter(rows => rows != null);
-  const checks = groups.find(rows => Array.isArray(rows) && rows.some(row => !proofCheckPassed(row)))
-    || groups.find(rows => Array.isArray(rows) && rows.length) || [];
-  // Transport success is not a check. Any negative evidence wins, including
-  // conflicting legacy rows returned alongside the public proof card.
-  const passed = evidence.every(row => canShowProof(row) && row.passed !== false && row.ok !== false) &&
-    groups.length > 0 && groups.every(rows =>
-      Array.isArray(rows) && rows.length > 0 && rows.every(proofCheckPassed));
+  const { passed, checks } = cloudEvidence(source);
   return { mission_id: runId, passed, checks };
 }
 

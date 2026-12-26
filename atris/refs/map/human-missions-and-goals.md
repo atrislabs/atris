@@ -2,6 +2,8 @@
 
 Human-facing missions, goals, the overnight runner and the Codex goal bridge. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
+Cloud checks, proof and Element share `cloudEvidence` in `lib/cloud-mission.js`. Inspect public and legacy copies before showing proof. An explicit failure blocks fallback to an older proof. The viewer-bound cache in `lib/element-cloud-loops.js` requires a new refresh after this change. See `test/element-loops.test.js` and `test/human-missions.test.js`.
+
 ## Search shortcuts: Core CLI logic
 
 ```bash

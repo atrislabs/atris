@@ -559,6 +559,13 @@ test('a completed cloud job with nonpassing proof needs review and cannot show a
   const cards = checks.map((check, i) => ({ task_id: 'job' + i, status: 'completed', state: 'done',
     proof: { status: 'done', checks: [{ passed: true }] },
     result: { proof: { checks: [check], summary: 'private details' } } }));
+  const clean = cards[3];
+  for (const fields of [
+    { passed: false }, { check_results: [{ passed: false }] },
+    { result: { passed: false } }, { result: { checks: [{ passed: true, timed_out: true }] } },
+    { proof: { checks: [{ passed: true, referee: { passed: false } }] } },
+    { proof: { checks: [{ passed: true, exit: 1 }] } },
+  ]) cards.splice(-1, 0, { ...clean, ...fields, task_id: 'extra' + cards.length });
   cards.push({ task_id: 'stale', status: 'completed', card: { state: 'working' } });
   write('missions.jsonl', cards.map(({ task_id }) => JSON.stringify({ cloud: true, task_id, text: 'Check inventory' })).join('\n'));
   await require('../lib/element-cloud-loops').refresh(root, { apiRequestJson: async url =>
@@ -566,7 +573,7 @@ test('a completed cloud job with nonpassing proof needs review and cannot show a
   const view = stateSnapshot(root, { env }).loops;
   assert.equal(view.cloud_unchecked, 1);
   assert.deepEqual(view.cloud_missions.map(row => row.status), [
-    ...Array(3).fill('needs review · not all checks passed'), 'reported complete · proof unchecked',
+    ...Array(cards.length - 2).fill('needs review · not all checks passed'), 'reported complete · proof unchecked',
   ]);
   assert.ok(view.cloud_missions.every(row => !row.landed));
   assert.doesNotMatch(fs.readFileSync(path.join(state, 'element-cloud-loops.json'), 'utf8'), /private details/);
