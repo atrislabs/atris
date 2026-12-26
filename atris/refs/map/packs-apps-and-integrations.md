@@ -158,3 +158,9 @@ Pack CLI test runner: `test/helpers/pack-cli.js:8` binds each original fifteen- 
 - Google account cache, sign-in and commands: `lib/integrations-core.js:605`, `lib/integrations-core.js:620`, `commands/integrations.js:446`, `commands/integrations.js:544`. Retry and json failure formatting live at `lib/integrations-core.js:649` and `lib/integrations-core.js:653`. Modern sign-in uses its own status and explains incomplete results; older mail sign-in remains unconfirmed. Account lists show reconnect commands in text and json.
 - Calendar ordering, partial results and scoped search errors: `lib/integrations-core.js:716`, `lib/integrations-core.js:733`, `commands/integrations.js:888`. Router: `bin/atris.js:3036`. Tests: `test/google-accounts.test.js`, `test/google-accounts-http.test.js`.
 - The HTTP suite runs four independent cases at once. Each case keeps its own workspace and local server. The CLI still uses its normal sign-in polling interval.
+
+### Local Markdown pack previews
+
+`commands/pack.js` routes `pack compile` to `lib/pack-compiler.js`. It takes one Markdown file from the current directory or a subdirectory. The required fields and their order are in `test/fixtures/pack-preview/ci.md`. Every question needs a corresponding mission placeholder. Intervals and lifetimes use positive integer minutes or hours. The lifetime must exceed the interval.
+
+`lib/pack-policy.js` permits only the CI check for one repository or the network check for the currently linked business. Every preview stays local, executes no mission and leaves acceptance to a human. A preview reads the saved check through `lib/element-check.js` and never refreshes evidence or activates a schedule. A passing check describes the metric only. `test/pack-compiler.test.js` compares all surfaces with the golden fixture and tests refused options, mismatched checks and expired evidence.

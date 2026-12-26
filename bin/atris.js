@@ -165,7 +165,8 @@ const helpRequested = updateCommand === 'help'
 const jsonRequested = process.argv.slice(2).includes('--json');
 const dryRunRequested = updateArgs.includes('--dry-run');
 const wishDraft = updateCommand === 'wish' && updateArgs.find(a => !a.startsWith('--')) === 'drill';
-const skipUpdateCheck = Boolean(wishDraft || dryRunRequested || updateCommand === 'upgrade' || process.env.ATRIS_SKIP_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || helpRequested || jsonRequested);
+const localPackPreview = updateCommand === 'pack' && updateArgs[0] === 'compile';
+const skipUpdateCheck = Boolean(localPackPreview || wishDraft || dryRunRequested || updateCommand === 'upgrade' || process.env.ATRIS_SKIP_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER || helpRequested || jsonRequested);
 // Local-only commands make no registry call and start no background install.
 // sentinel prints its own one-line notice at the end of the run instead.
 // listen is polled by scripts every minute and its stdout is read by them.
@@ -1450,7 +1451,7 @@ if (!command || !knownCommands.includes(command)) {
 
 // Help and previews promise a write-free workspace. Business workspaces
 // already have .atris/, so ordinary usage telemetry would break that promise.
-if (!(helpRequested || dryRunRequested || wishDraft)) {
+if (!(helpRequested || dryRunRequested || wishDraft || localPackPreview)) {
   recordUsage(command, process.cwd());
 }
 

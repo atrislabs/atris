@@ -1,0 +1,63 @@
+{
+  "schema": "atris.pack.preview.v1",
+  "name": "Release readiness",
+  "policy": {
+    "scope": "local_preview",
+    "send": false,
+    "execute": false,
+    "acceptance": "human"
+  },
+  "check": {
+    "name": "ci",
+    "target": "atrislabs/atris",
+    "spec": {
+      "kind": "adapter",
+      "adapter": "github",
+      "query": {
+        "repo": "atrislabs/atris",
+        "workflow": "ci.yml"
+      },
+      "predicate": {
+        "op": "gte",
+        "value": 20
+      },
+      "currency": "consecutive runs",
+      "max_age_seconds": 900
+    }
+  },
+  "mission": "Prepare a private release summary for operators explaining scheduled posts.",
+  "intake": {
+    "fields": [
+      {
+        "key": "audience",
+        "question": "Who needs the release summary?"
+      },
+      {
+        "key": "focus",
+        "question": "Which change needs an explanation?"
+      }
+    ],
+    "answers": {
+      "audience": "operators",
+      "focus": "scheduled posts"
+    },
+    "missing": []
+  },
+  "loop": {
+    "every_ms": 3600000,
+    "ttl_ms": 86400000,
+    "every": "1h",
+    "lifetime": "24h",
+    "first_due_after_ms": 3600000,
+    "active": false
+  },
+  "receipt": {
+    "verdict": "unknown",
+    "value": null,
+    "observed_at": null,
+    "expires_at": null,
+    "accepted": false,
+    "source": null
+  },
+  "page": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n<title>Release readiness</title><style>\nbody{font:17px/1.55 system-ui;background:#f4f6f2;color:#18322c;margin:0;overflow-wrap:anywhere}\nmain{max-width:42rem;margin:auto;padding:3rem 6%}h1{line-height:1.1;font-size:2.35rem}\nsection{background:white;border:1px solid #d4ded5;border-radius:1rem;padding:1.3rem;margin:1rem 0}\nh2,dt{font-size:1rem;margin:0;font-weight:650}dd{margin:0 0 1rem;color:#45635a}\nsmall{color:#38665a}strong{font-size:1.4rem}</style>\n<main><small>LOCAL PREVIEW · HUMAN REVIEW REQUIRED</small><h1>Release readiness</h1>\n<section><h2>atrislabs/atris · consecutive runs</h2>\n<strong></strong>no current check\n\n<br><small>Refresh with <code>atris element check ci atrislabs/atris</code></small>\n</section><section><h2>Proposed work</h2><p>Prepare a private release summary for operators explaining scheduled posts.</p>\n<dl><dt>Who needs the release summary?</dt><dd>operators</dd><dt>Which change needs an explanation?</dt><dd>scheduled posts</dd></dl></section>\n<p>Every 1h for 24h after activation. No schedule started.</p>\n<small>Nothing sent, executed or accepted.</small></main></html>"
+}

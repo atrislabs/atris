@@ -119,6 +119,7 @@ function showHelp() {
   console.log('       atris pack show <slug|dir>');
   console.log('       atris pack inspect <slug|dir> [--json]');
   console.log('       atris pack doctor <slug|dir> [--json]');
+  console.log('       atris pack compile <file.md> [--answer key=value] [--json | --html]');
   console.log('       atris pack list [--dir <path>]');
   console.log('');
   console.log('pack.json permissions: pack.read, pack.write, web.read, host.shell');
@@ -2735,6 +2736,7 @@ async function run(argv = []) {
       showHelp();
       return 0;
     }
+    if (subcommand === 'compile') return require('../lib/pack-compiler').run(args);
     if (subcommand === 'craft') {
       const result = craftPack(args);
       if (result && result.needsHelp) {
