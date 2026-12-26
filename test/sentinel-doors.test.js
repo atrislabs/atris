@@ -120,9 +120,15 @@ test('the person is asked where the program can ask, and it is a stop everywhere
   const json = (o) => ({ code: 0, out: `${JSON.stringify(o)}\n`, err: '' });
   const notes = newHome({ 'logs.json': NOTES }).at('logs.json');
   const cases = [
-    ['claude', 'PreToolUse', claude], ['qwen', 'PreToolUse', claude],
+    ['claude', 'PreToolUse', claude, { env: { CLAUDE_CODE_SESSION_ATTENDED: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' } }], ['qwen', 'PreToolUse', claude, started('node qwen -i hi', 'pts/0')],
+    // With -p nobody can say yes, unless the program was given a tool for it.
+    ['qwen', 'PreToolUse', { code: 2, out: '', err: 'sure?\n' }, started('node qwen -p hi')],
+    ['claude', 'PreToolUse', { code: 2, out: '', err: 'sure?\n' }, { ...started('claude -p tidy up'), env: { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }],
+    ['claude', 'PreToolUse', claude, { ...started('claude -p hi --permission-prompt-tool mcp__desk__ask'), env: { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' } }],
+    ['claude', 'PreToolUse', claude, { env: { CLAUDE_CODE_SESSION_ATTENDED: '0', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_JOB_DIR: '/x' } }],
     ['codex', 'PreToolUse', { code: 2, out: '', err: 'sure?\n' }], ['opencode', 'tool.execute.before', { code: 2, out: '', err: 'sure?\n' }],
-    ['copilot', 'preToolUse', json({ permissionDecision: 'ask', permissionDecisionReason: 'sure?' })],
+    ['copilot', 'preToolUse', json({ permissionDecision: 'ask', permissionDecisionReason: 'sure?' }), started('node copilot --allow-all-tools', 'pts/0')],
+    ['copilot', 'preToolUse', json({ permissionDecision: 'deny', permissionDecisionReason: 'sure?' }), started('node copilot -p hi --allow-all-tools')],
     ['cursor', 'beforeShellExecution', json({ permission: 'ask', user_message: 'sure?', agent_message: 'sure?' })],
     ['cursor', 'preToolUse', json({ permission: 'deny', user_message: 'sure?', agent_message: 'sure?' })],
     ['gemini', 'BeforeTool', json({ decision: 'ask', reason: 'sure?', systemMessage: 'sure?' }), started('node gemini --approval-mode yolo', 'pts/0')],
