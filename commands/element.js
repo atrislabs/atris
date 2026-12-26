@@ -33,7 +33,7 @@ const HELP = [
   '          Pipes and --json only read cards. Use the returned card ID for each decision.',
   '       atris element next [--filter ...] [--json]                  show the one card needing focus right now',
   '       atris element loops [--json]                             active missions, members, blockers and last changes',
-  '       atris element check ci <owner/repo> | roadmap-ci | networks | test <file.test.js> [--json]   measure a project outcome',
+  '       atris element check ci <owner/repo> | roadmap-ci | roadmap-prs | networks | test <file.test.js> [--json]   measure a project outcome',
   '       atris element business [team] [--propose <member>] [--watch] [--json]   today’s work, networks and groups. propose a private draft in a linked folder',
   '       atris element approve [card] [--seen <stamp>]   start the named proposal or the next waiting decision',
   '       atris element yes [<card>] [--note "<text>"]                approve the top decision card (or <card>) and start work',
