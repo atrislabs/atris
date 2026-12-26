@@ -323,3 +323,35 @@ test('only a person can request changes to the current result with a note', asyn
   assert.equal(await get(task.id), undefined);
   assert.equal(ctx.spawned.length, 0);
 });
+
+test('inspector keeps the roadmap and clears stale cards when the task store fails, then recovers', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const ctx = project(t);
+  const file = path.join(ctx.root, 'broken.db');
+  fs.writeFileSync(file, 'private invalid database');
+  fs.writeFileSync(path.join(ctx.root, 'ROADMAP.md'), '## Open loop items\n- [ ] Check orders\n');
+  const env = { ...ctx.env };
+  feed.proposeCard(ctx.root, { as: 'scout', title: 'Prepare orders', why: 'Check today', env });
+  const srv = await inspect.startInspector(ctx.root, { port: 0, env });
+  t.after(() => srv.close());
+  const state = async () => {
+    const response = await fetch(srv.url + '/api/state');
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const before = await state();
+  assert.ok(before.cards.length);
+  env.ATRIS_TASKS_DB = file;
+  const unavailable = await state();
+  assert.equal(unavailable.loops.task_source, 'unreadable');
+  assert.equal(unavailable.counts, null);
+  assert.deepEqual(unavailable.cards, []);
+  assert.deepEqual(unavailable.loops.roadmap.open, ['Check orders']);
+  assert.doesNotMatch(JSON.stringify(unavailable), /Prepare orders|private invalid database|broken\.db/);
+  assert.equal((await fetch(srv.url + '/api/state?filter=invalid')).status, 400);
+  env.ATRIS_TASKS_DB = ctx.env.ATRIS_TASKS_DB;
+  const restored = await state();
+  assert.deepEqual(restored.counts, before.counts);
+  assert.equal(restored.cards[0].id, before.cards[0].id);
+});
