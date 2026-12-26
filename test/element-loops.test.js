@@ -1304,3 +1304,56 @@ test('long saved handoffs retain the archived review without copying old discuss
   assert.equal(tasks.taskProjection(db, { workspaceRoot: root, eventLimit: 3 })
     .tasks.find(row => row.id === id).history.receipt_events, undefined);
 });
+
+test('compact boards retain last results for queued workers without a claim', t => {
+  const { db, root, env, add, write, state } = fixture(t);
+  const id = add('Count orders', 'scout');
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Saw six' }).updated);
+  for (let i = 0; i < 12; i++) add('Other job ' + i, 'planner', {}, 'done');
+  write('feed/runs.json', { entries: [{ id: 'check', member: 'scout', kind: 'ping', status: 'queued' }] });
+  const live = loopSnapshot(root, env);
+  assert.equal(live.members[0].landed_task_id, id);
+  write('tasks.projection.json', tasks.taskProjection(db, { workspaceRoot: root }));
+  const saved = loopSnapshot(root, { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') });
+  assert.deepEqual(saved.members, live.members);
+});
+
+test('compact boards keep the linked task and scoped result for a running helper only', t => {
+  const { db, root, env, add, write, state } = fixture(t);
+  const scope = { business_id: 'bakery', workspace_id: 'west' };
+  const finish = (title, owner, metadata) => {
+    const id = add(title, owner, metadata);
+    assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Checked receipts' }).updated);
+    return id;
+  };
+  const previous = finish('Counted six', 'scout', scope);
+  const linked = finish('Prepare orders', 'planner', scope);
+  const other = finish('Other orders', 'scout', { ...scope, business_id: 'coffee' });
+  const stopped = finish('Old job', 'writer', scope);
+  for (let i = 0; i < 12; i++) add('Other job ' + i, 'planner', {}, 'done');
+  const entries = [
+    { id: 'helper', member: 'agent:scout', task_id: linked, status: 'running', pid: process.pid },
+    { id: 'stopped', member: 'writer', ...scope, status: 'running', pid: -1 },
+    { id: 'completed', member: 'writer', ...scope, status: 'done' },
+    { id: 'conflict', member: 'scout', task_id: linked, status: 'queued', business_id: 'coffee' },
+  ];
+  write('feed/runs.json', { entries });
+  const live = loopSnapshot(root, env);
+  assert.equal(live.members[0].landed_task_id, previous);
+  assert.equal(live.members[1].landed, null);
+  const project = () => tasks.taskProjection(db, { workspaceRoot: root });
+  const saved = project();
+  assert.equal(saved.tasks.length, 10);
+  assert.ok(!saved.tasks.some(row => row.id === other || row.id === stopped));
+  write('tasks.projection.json', saved);
+  assert.deepEqual(loopSnapshot(root, { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') }).members, live.members);
+  assert.equal(tasks.taskProjection(db, { workspaceRoot: root, doneLimit: 1 }).tasks.length, 1);
+  write('feed/runs.json', '{bad');
+  assert.equal(project().tasks.length, 8);
+  const file = path.join(state, 'feed/runs.json');
+  fs.unlinkSync(file);
+  write('foreign.json', { entries });
+  fs.symlinkSync(path.join(state, 'foreign.json'), file);
+  assert.equal(project().tasks.length, 8);
+  assert.equal(loopSnapshot(root, env).members.length, 0);
+});
