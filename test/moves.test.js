@@ -552,3 +552,53 @@ test('a held decision cannot become an ordinary move through a duplicate roadmap
   assert.equal(nextMoves.pickRoadmapSeed(root).title, 'Compare event dates');
   assert.equal(nextMoves.readActiveTasks(root, rows).length, rows.length);
 });
+
+test('a saved move cannot target a replacement task with the same title and display number', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const save = (id, claimed_by, display_id = 'BKR-1', claimed_at = 1) => writeTaskProjection(root, [
+    { id, display_id, title: 'Count daily orders', status: 'claimed', claimed_by, claimed_at },
+  ]);
+  const current = () => JSON.parse(runCli(['moves', '--json'], root).stdout).moves[0];
+  save('first', 'scout');
+  const original = current();
+  save('first', 'scout', 'BKR-2');
+  assert.equal(current().id, original.id);
+  save('second', 'scout');
+  const stale = runCli(['moves', '--approve', original.id], root);
+  assert.match(stale.stdout, /no matching move/);
+  assert.equal(fs.existsSync(nextMoves.todayLogFile(root).file), false);
+  const second = current();
+  assert.notEqual(second.id, original.id);
+  save('second', 'writer');
+  const reassigned = current();
+  assert.notEqual(reassigned.id, second.id);
+  nextMoves.recordDecision(root, reassigned, 'kill');
+  assert.equal(current(), undefined);
+  save('second', 'writer', 'BKR-1', 2);
+  assert.notEqual(current().id, reassigned.id);
+  save('third', 'writer');
+  assert.equal(current().task_id, 'third');
+});
+
+test('parking one review leaves a different receipt or wish with the same title available', t => {
+  const root = tmp();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const mission = { id: 'one', objective: 'Review bookings', status: 'ready' };
+  const cards = () => nextMoves.nextCards(root, 10);
+  writeMissions(root, [{ ...mission, receipt_path: 'first.json' }]);
+  nextMoves.parkNextCard(root, cards()[0]);
+  assert.deepEqual(cards(), []);
+  writeMissions(root, [{ ...mission, receipt_path: 'second.json' }]);
+  assert.equal(cards()[0]?.next_action.proof_path, 'second.json');
+  writeMissions(root, []);
+  const wishes = path.join(root, '.atris', 'state', 'wishes.jsonl');
+  const write = id => fs.writeFileSync(wishes, JSON.stringify({
+    id, text: 'Review bookings', status: 'needs_input', questions: ['Which date?'],
+  }));
+  write('wish-a');
+  nextMoves.parkNextCard(root, cards()[0]);
+  assert.deepEqual(cards(), []);
+  write('wish-b');
+  assert.equal(cards()[0]?.wish_id, 'wish-b');
+});
