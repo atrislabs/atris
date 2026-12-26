@@ -684,3 +684,40 @@ test('interactive review requests changes on the selected result and preserves t
   assert.equal(revised.metadata.human_revision_note, 'Verify SKU A17 before pickup.');
   assert.equal(revised.metadata.human_revision_count, 1);
 });
+
+test('agent review offers navigation without suggesting human decisions', async t => {
+  const { root, env } = project(t);
+  const { card } = feed.proposeCard(root, { as: 'scout', title: 'Review inventory', why: 'Count returns', env });
+  const opts = { cwd: root, env: { ...env, CODEX_THREAD_ID: 'fixture' } };
+  const plain = await captureRun(['review'], opts);
+  assert.doesNotMatch(plain.stdout, /Use atris element no or pass/);
+  const prompts = [];
+  const answers = ['no', 'pass', 'next'];
+  const out = await captureRun(['review'], { ...opts, deps: {
+    reviewAsk: prompt => { prompts.push(prompt); return answers.shift() || 'done'; },
+  } });
+  assert.equal(out.code, 0);
+  assert.equal(prompts.length, 3);
+  assert.doesNotMatch(prompts.join(' '), /dismisses|pass skips|approves|requests changes/);
+  assert.match(out.stdout, /Only a person/);
+  assert.equal(feed.readCard(root, card.id, { env }).needs_decision, true);
+});
+
+test('Element review reports an incomplete page at the feed cursor limit', async t => {
+  const { root, env } = project(t);
+  for (const title of ['Count orders', 'Check returns']) {
+    feed.proposeCard(root, { as: 'scout', title, why: 'Review weekly totals', env });
+  }
+  const sent = Buffer.alloc(600 * 5);
+  for (let i = 0; i < 600; i++) sent.writeUInt32BE(i, i * 5);
+  const args = ['review', '--cursor', sent.toString('base64url')];
+  const opts = { cwd: root, env };
+  const page = JSON.parse((await captureRun([...args, '--json'], opts)).stdout);
+  assert.equal(page.cursor_limited, true);
+  assert.equal(page.next_cursor, null);
+  const plain = await captureRun(args, opts);
+  assert.match(plain.stdout, /more cards remain/i);
+  const interactive = await captureRun(args, { ...opts, deps: { reviewAsk: () => 'next' } });
+  assert.match(interactive.stdout, /more cards remain/i);
+  assert.doesNotMatch(interactive.stdout, /Review finished|No more cards/);
+});

@@ -429,3 +429,12 @@ test('the inspector reaches decisions after the first 50 even when an earlier re
   assert.equal((await (await fetch(next)).json()).cards.length, 0);
   assert.equal((await fetch(url + '&cursor=bad!')).status, 400);
 });
+
+test('agent review in the inspector keeps cards visible without offering decisions', t => {
+  const { root, env } = project(t);
+  feed.proposeCard(root, { as: 'scout', title: 'Review inventory', why: 'Count returns', env });
+  const view = inspect.stateSnapshot(root, { env: { ...env, CODEX_THREAD_ID: 'fixture' } });
+  assert.ok(view.cards.some(c => c.title === 'Review inventory'));
+  assert.equal(view.read_only_decisions, true);
+  assert.equal(inspect.stateSnapshot(root, { env }).read_only_decisions, false);
+});
