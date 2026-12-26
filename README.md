@@ -223,6 +223,10 @@ Computer = workspace + files + tools + secrets + memory + agents + validation lo
 
 `atris computer card` shows the card for this folder. Cloud computers need `atris login`.
 
+## Choose the Orb model for a project
+
+Run `atris gm phone` from your project and open **Model** on the phone page. Save a local choice or select **Automatic** to clear it. The Orb keeps your preference if the provider signs out. Reopen **Model** after signing out or signing back in to refresh the list. Once the picker detects a sign-out, that provider also sits out automatic fallback for this project until the list refreshes. A provider whose sign-in cannot be checked is labeled accordingly.
+
 ## Follow a roadmap in Element
 
 Run `atris loop report` to see queued, in-flight and completed items from the **Open loop items** section of `ROADMAP.md`. Use `atris loop add "your goal"` to queue work. When the task list is clear, `atris loop create-next` can claim the next available roadmap item. A claim counts as unfinished work.

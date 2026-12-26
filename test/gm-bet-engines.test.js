@@ -556,3 +556,93 @@ test('orb sends the selected Claude model with tools disabled', async t => {
     assert.equal(args[args.indexOf('--tools') + 1], '');
   });
 });
+
+test('a picker sign-out also removes the provider from cached automatic fallback until sign-in returns', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  const signed = new Set(['claude','codex']);
+  const alias = path.join(dir, 'project');
+  fs.symlinkSync(root, alias, 'dir');
+  await onPath(dir, async () => {
+    const picker = prefs.createPicker(alias, { signedIn: id => signed.has(id), codexModels: () => [] });
+    const selected = (await picker()).choices.find(c => c.engine === 'claude');
+    assert.ok((await picker(selected)).ok);
+    assert.ok((await read(root)).ok);
+    signed.delete('claude');
+    assert.equal((await picker()).unavailable, true);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude','codex']);
+    assert.equal(prefs.activePick(root), null);
+    signed.delete('codex');
+    assert.equal((await picker()).choices.length, 0);
+    assert.equal((await read(root)).ok, false);
+    assert.deepEqual(calls(dir), ['claude','codex']);
+    signed.add('claude');
+    assert.deepEqual((await picker()).selected, selected);
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['claude','codex','claude']);
+  });
+});
+
+test('a rejected save refreshes sign-in evidence without discarding the project preference', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude');
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  let signedIn = true;
+  await onPath(dir, async () => {
+    const picker = prefs.createPicker(root, { signedIn: id => id !== 'claude' || signedIn, codexModels: () => [] });
+    const selected = (await picker()).choices.find(c => c.engine === 'claude');
+    assert.ok((await picker(selected)).ok);
+    signedIn = false;
+    assert.equal((await picker(selected)).ok, false);
+    assert.equal(prefs.readPick(root).engine, 'claude');
+    assert.equal(prefs.activePick(root), null);
+    await picker({ auto: true });
+    assert.ok((await read(root)).ok);
+    assert.deepEqual(calls(dir), ['codex']);
+  });
+});
+
+test('a slow catalog cannot revive a provider after a newer sign-out or save a stale choice', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'codex');
+  const prefs = require('../lib/orb-model');
+  let signed = true, release;
+  const picker = prefs.createPicker(root, {
+    signedIn: () => signed,
+    codexModels: () => new Promise(resolve => { release = resolve; }),
+  });
+  await onPath(dir, async () => {
+    const pending = picker({ engine:'codex', model:'workspace-reader' });
+    signed = false;
+    assert.deepEqual((await picker()).choices, []);
+    release(['workspace-reader']);
+    assert.equal((await pending).ok, false);
+    assert.equal(prefs.readPick(root), null);
+    assert.equal((await read(root)).ok, false);
+    assert.deepEqual(calls(dir), []);
+  });
+});
+
+test('a sign-out during the first attempt prevents launching that fallback', async t => {
+  const root = workspace(), dir = bin();
+  t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+  fakeModel(dir, 'claude', 'fail');
+  fakeModel(dir, 'codex');
+  await onPath(dir, async () => {
+    const picker = require('../lib/orb-model').createPicker(root, {
+      signedIn: id => id !== 'codex', codexModels: () => [],
+    });
+    const pendingRead = read(root);
+    await picker();
+    const result = await pendingRead;
+    assert.deepEqual(calls(dir), ['claude']);
+    assert.equal(result.ok, false);
+  });
+});
