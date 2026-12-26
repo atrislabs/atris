@@ -330,3 +330,94 @@ test('a matching legacy approval can run without a new approval ID', async t => 
   assert.equal(starts, 1);
   assert.equal(cardOf(ctx, card.id).needs_decision, true);
 });
+
+for (const scenario of ['retry', 'revoked', 'other card', 'unreadable', 'current']) {
+  test('local worker reports belong to the approval that launched the run: ' + scenario, async t => {
+    const ctx = project(t);
+    const { card, entry } = approved(ctx);
+    let reported = false;
+    await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => false,
+      spawnSync: (_cmd, _args, opts) => {
+        let target = card;
+        if (scenario === 'retry') {
+          team.repair(ctx.root, { env: ctx.env, deps: { ...ctx.deps, isAlive: () => false, memberStillWorking: () => false } });
+          feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+        } else if (scenario === 'revoked') {
+          tasks.updateTaskMetadata(ctx.db, card.source.id, meta => {
+            delete meta.feed.decisions[card.id];
+            return meta;
+          });
+        } else if (scenario === 'other card') {
+          target = approved(ctx, { title: 'Write the welcome note' }).card;
+        }
+        if (scenario === 'unreadable') opts.env.ATRIS_FEED_APPROVAL = '{';
+        const read = () => tasks.getTask(ctx.db, target.source.id);
+        const before = read();
+        const count = () => team.readEvents(ctx.root).length;
+        const initial = count();
+        for (const type of ['progress', 'result']) {
+          const post = () => team.emit(ctx.root, { as: 'scout', type, card: target.id,
+            text: 'Called five buyers', proof: 'Three buyers asked for details', env: opts.env });
+          if (scenario === 'current') post();
+          else assert.throws(post, e => e.status === 409 && e.code === 'approval_changed');
+        }
+        if (scenario === 'current') assert.equal(read().status, 'review');
+        else {
+          assert.deepEqual(read(), before);
+          assert.equal(count(), initial);
+        }
+        reported = true;
+        return { status: 0 };
+      },
+    });
+    assert.ok(reported);
+  });
+}
+
+test('member go takes only the approved task even with an older assignment waiting', async t => {
+  const ctx = project(t);
+  const earlier = tasks.addTask(ctx.db, { workspaceRoot: ctx.root, title: 'Count yesterday’s returns',
+    status: 'open', metadata: { assigned_to: 'scout' } }).id;
+  const { card, entry } = approved(ctx, { title: 'Count rolls' });
+  const id = card.source.id;
+  let childEnv;
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => true,
+    spawnSync: (_cmd, _args, opts) => { childEnv = opts.env; return { status: 0 }; },
+  });
+  const preview = env => {
+    const run = require('node:child_process').spawnSync(process.execPath, [CLI, 'member', 'go', 'scout', '--dry-run', '--json'],
+      { cwd: ctx.root, env, encoding: 'utf8', timeout: 15000 });
+    assert.ok(run.stdout, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+  assert.equal(preview(ctx.env).task.id, earlier);
+  assert.equal(preview(childEnv).task.id, id);
+  assert.equal(preview({ ...childEnv, ATRIS_FEED_APPROVAL: '{' }).mode, 'idle');
+  assert.equal(tasks.getTask(ctx.db, id).status, 'open');
+  tasks.claimTask(ctx.db, { id, claimedBy: 'writer' });
+  assert.equal(preview(childEnv).mode, 'idle');
+  assert.equal(tasks.getTask(ctx.db, earlier).status, 'open');
+});
+
+test('local worker claims its approved task once and respects a human hold', async t => {
+  const ctx = project(t);
+  const { card, entry } = approved(ctx, { title: 'Count rolls' });
+  const id = card.source.id;
+  let env;
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => true,
+    spawnSync: (_cmd, _args, opts) => { env = opts.env; return { status: 0 }; },
+  });
+  const pick = () => require('../lib/member-task-pick').approvedTaskForMember(tasks, ctx.db, {
+    root: ctx.root, workspaceRoot: ctx.root, member: 'scout', job: 'build', claim: true, env,
+  });
+  const original = tasks.getTask(ctx.db, id).metadata;
+  tasks.updateTaskMetadata(ctx.db, id, m => ({ ...m, tags: [...(m.tags || []), 'needs-human'] }));
+  assert.equal(pick(), null);
+  assert.equal(tasks.getTask(ctx.db, id).status, 'open');
+  tasks.updateTaskMetadata(ctx.db, id, () => original);
+  const got = pick();
+  assert.equal(got.task.id, id);
+  assert.ok(got.claim);
+  assert.equal(pick(), null);
+  assert.equal(tasks.getTask(ctx.db, id).claimed_by, 'scout');
+});

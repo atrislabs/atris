@@ -52,7 +52,9 @@ Run `atris element loops` to see active workers. If a worker and task name diffe
 
 You can move or remove approved work while it waits. If the assignment, business or workspace changes, refresh the queue before acting. Removing a waiting job cannot release a task someone has already claimed. Each new approval belongs to one attempt. A previous attempt cannot start work or cancel the new approval after a restart.
 
-If you hand off a task while a model is writing, Element checks the assignment and approval again before posting the answer. An old answer cannot replace a newer result or take the task back from its current owner.
+When you approve a task in Element, the local worker can claim only that task. If someone else took it, put it on hold or changed the approval, the worker stops. Running `atris member go` directly still picks the oldest eligible assignment.
+
+If you hand off a task while a model is writing, Element checks the assignment and approval again before posting the answer. An old answer cannot replace a newer result or take the task back from its current owner. A local worker started by the feed can report progress and results only on the card and approval that started it.
 
 ```bash
 atris member result executor

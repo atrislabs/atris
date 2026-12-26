@@ -10328,13 +10328,16 @@ function memberGoJob(owner, root) {
 // With no idea given, member go takes the next real job from the task list:
 // the oldest open task that fits the member's job. A dry run only looks.
 // requireCheck: only tasks with a runnable check count.
-function memberGoTask(owner, root, { claim, requireCheck = false }) {
+function memberGoTask(owner, root, { claim, requireCheck = false, fromFeed = false }) {
   try {
     const taskDb = require('../lib/task-db');
     const picker = require('../lib/member-task-pick');
     const db = taskDb.open();
     const job = memberGoJob(owner, root);
     const workspaceRoot = taskDb.workspaceRoot(root);
+    if (fromFeed) return picker.approvedTaskForMember(taskDb, db, {
+      root, workspaceRoot, member: owner, job, requireCheck, claim, env: process.env,
+    });
     if (claim) {
       const got = picker.claimTaskForMember(taskDb, db, { workspaceRoot, member: owner, job, requireCheck, recoverClaimed: true });
       return got ? { ...got, job } : null;
@@ -10576,9 +10579,17 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
       setMemberAwake(switchKey, true, root);
     }
   }
+  const fromFeed = pullTask && process.env.ATRIS_FEED_APPROVAL !== undefined;
   const pulled = pullTask && !prompt && !missionSummary.live_mission && !memberRefusal
-    ? memberGoTask(owner, root, { claim: !dryRun, requireCheck: needsCheck })
+    ? memberGoTask(owner, root, { claim: !dryRun, requireCheck: needsCheck, fromFeed })
     : null;
+  if (fromFeed && !pulled) {
+    const reason = 'The approved task is no longer available to this member.';
+    const payload = { ok: false, action: 'member_go', mode: 'idle', member: owner, reason };
+    printJsonOrText(payload, [reason], asJson);
+    process.exitCode = require('../lib/member-up').IDLE_EXIT;
+    return payload;
+  }
   if (needsCheck && !pulled) {
     const payload = { ok: true, action: 'member_go', mode: 'idle', member: owner, reason: 'no task with a check' };
     printJsonOrText(payload, [`${owner} is idle, no task with a check`], asJson);
@@ -10596,7 +10607,8 @@ async function memberSteerOrDispatchWith({ pullTask = false, wakeIfAsleep = fals
   if (needsCheck && pulledTask && !dryRun && process.connected && process.send) {
     process.send({ type: 'member_task_claimed', member: owner, task: pulledTask }, () => {});
   }
-  if (pulled) whyPicked = `${whyPicked} Took the oldest open ${pulled.job} task from the list.`.trim();
+  if (fromFeed) whyPicked = 'Selected the task approved in the feed.';
+  else if (pulled) whyPicked = `${whyPicked} Took the oldest open ${pulled.job} task from the list.`.trim();
   const engineSeat = resolveMemberEngineSeat(owner, root);
   const { autoQueueMemberNextPush, closeMemberHandoffsForReceiver } = require('./mission');
   const subagentShell = buildMemberSubagentShell(owner, fm.role || 'Team Member', engineSeat.engine_id, effectivePrompt, root);
