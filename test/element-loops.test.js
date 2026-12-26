@@ -1270,3 +1270,37 @@ test('busy saved boards retain active workers’ last changes and outstanding me
   const tiny = tasks.taskProjection(db, { workspaceRoot: root, doneLimit: 0 });
   assert.equal(tiny.tasks.length, 2);
 });
+
+test('long saved handoffs retain the archived review without copying old discussions', t => {
+  const { root, env, db, add, write, state } = fixture(t);
+  const id = add('Count deliveries', 'planner');
+  tasks.readyTask(db, { id, actor: 'scout', proof: 'Compared the delivery list', submittedFrom: root });
+  assert.ok(tasks.acceptTask(db, { id, actor: 'owner', reward: 3, proof: 'Saw seven deliveries' }).updated);
+  for (let i = 0; i < 70; i++) {
+    tasks.appendTaskEvent(db, { taskId: id, workspaceRoot: root, actor: 'owner',
+      eventType: 'message', payload: { content: i ? 'later' : 'private old discussion' } });
+  }
+  assert.ok(tasks.archiveTask(db, { id, actor: 'owner', fromDone: true, reason: 'cleanup' }).archived);
+  const scout = add('Check receipts', 'agent:scout');
+  const project = tasks.taskProjection(db, { workspaceRoot: root });
+  const done = project.tasks.find(row => row.id === id);
+  const offline = { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') };
+  const landed = () => {
+    write('tasks.projection.json', project);
+    return loopSnapshot(root, offline).members.find(row => row.id === scout).landed_task_id ?? null;
+  };
+  assert.equal(loopSnapshot(root, env).members.find(row => row.id === scout).landed_task_id, id);
+  assert.equal(done.events.length, 8);
+  assert.doesNotMatch(JSON.stringify(done), /private old discussion/);
+  assert.equal(landed(), id);
+  const prefix = done.history.receipt_events;
+  done.history.receipt_events = prefix.slice(0, -1);
+  assert.equal(landed(), null);
+  done.history.receipt_events = prefix.map(e => ({ ...e, task_id: scout }));
+  assert.equal(landed(), null);
+  done.history.receipt_events = prefix;
+  done.events[0].event_type = 'reopened';
+  assert.equal(landed(), null);
+  assert.equal(tasks.taskProjection(db, { workspaceRoot: root, eventLimit: 3 })
+    .tasks.find(row => row.id === id).history.receipt_events, undefined);
+});
