@@ -238,3 +238,34 @@ test('returned work without a claimant remains visible once and screens sensitiv
   assert.equal(after.members[0].run_id, 'r');
   assert.equal(after.members[0].revision_request, before.members[0].revision_request);
 });
+
+test('workers wrapping up keep the exact finished task until their queue entries end', t => {
+  const { root, env, write, add, cli, db } = fixture(t);
+  const done = add('Count orders', 'scout', {
+    blocked_reason: 'Obsolete', pull_request: { number: 4, state: 'open' },
+  });
+  tasks.doneTask(db, { id: done, status: 'done', actor: 'scout' });
+  const archived = add('Check pickup list', 'writer', { blocked_reason: 'Old blocker' });
+  tasks.archiveTask(db, { id: archived, actor: 'writer', reason: 'cancelled' });
+  const entries = [
+    { id: 'finishing', task_id: done, member: 'scout', kind: 'task', status: 'running', pid: process.pid },
+    { id: 'waiting', task_id: archived, member: 'writer', kind: 'task', status: 'queued' },
+  ];
+  write('feed/runs.json', { entries });
+  const rows = JSON.parse(cli('--json')).members;
+  assert.deepEqual(rows, JSON.parse(JSON.stringify(stateSnapshot(root, { env }).loops.members)));
+  assert.deepEqual(rows.map(r => [r.run_id, r.status, r.title, r.task_status, r.blocker, r.landed]), [
+    ['finishing', 'running', 'Count orders', 'done', 'Waiting for merge', null],
+    ['waiting', 'queued', 'Check pickup list', 'archived', null, null],
+  ]);
+  assert.match(cli(), /writer · queued · task archived · Check pickup list/);
+  tasks.updateTaskMetadata(db, done, meta => {
+    meta.pull_request.state = 'closed';
+    return meta;
+  });
+  const closed = JSON.parse(cli('--json')).members[0];
+  assert.equal(closed.blocker, 'a pull request closed without merging');
+  assert.equal(closed.landed, null);
+  write('feed/runs.json', { entries: entries.map(r => ({ ...r, status: 'ended' })) });
+  assert.deepEqual(JSON.parse(cli('--json')).members, []);
+});
