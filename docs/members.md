@@ -48,6 +48,8 @@ tail -f ~/.atris/progress/executor.log
 
 When a member finishes, ask for its result: what it changed, its receipt, and one number. Each member's copy of the repo stays until its work lands, then tidy puts it away.
 
+Run `atris element loops` to see active workers. If a worker and task name different businesses or workspaces, the worker appears separately. Check the assignment before changing either record. The task keeps its original owner and any pending merge stays visible.
+
 ```bash
 atris member result executor
 atris member tidy --dry-run

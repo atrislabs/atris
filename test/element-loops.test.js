@@ -1357,3 +1357,34 @@ test('compact boards keep the linked task and scoped result for a running helper
   assert.equal(project().tasks.length, 8);
   assert.equal(loopSnapshot(root, env).members.length, 0);
 });
+
+test('conflicting worker links cannot hide claims or pending merges on live and saved boards', t => {
+  const { root, db, env, add, write, state } = fixture(t);
+  const scope = { business_id: 'bread', workspace_id: 'west' };
+  const stock = add('Count rolls', 'scout', { ...scope, blocked_reason: 'Need bakery count' });
+  const menu = add('Edit menu', 'writer', { ...scope, pull_request: { number: 19, state: 'open' } }, 'done');
+  const valid = add('Restock bags', 'scout', scope);
+  write('feed/runs.json', { entries: [
+    { id: 'coffee', task_id: stock, member: 'scout', status: 'running', pid: process.pid, business_id: 'coffee' },
+    { id: 'east', task_id: menu, member: 'helper', status: 'queued', metadata: { workspace_id: 'east' } },
+    { id: 'west', task_id: valid, member: 'scout', status: 'queued', ...scope },
+  ] });
+  write('tasks.projection.json', tasks.taskProjection(db, { workspaceRoot: root }));
+  for (const config of [env, { ...env, ATRIS_TASKS_DB: path.join(state, 'offline.db') }]) {
+    const snapshot = loopSnapshot(root, config);
+    const { members, pending_merges } = snapshot;
+    assert.equal(members.length, 4);
+    assert.equal(members.find(row => row.id === stock && !row.run_id)?.blocker, 'Need bakery count');
+    assert.equal(members.find(row => row.run_id === 'west').id, valid);
+    assert.deepEqual(pending_merges.map(row => row.id), [menu]);
+    for (const id of ['coffee', 'east']) {
+      const row = members.find(entry => entry.run_id === id);
+      assert.equal(row.id, id);
+      assert.equal(row.landed, null);
+      assert.equal(row.task_status, undefined);
+      assert.doesNotMatch(JSON.stringify(row), /Count rolls|Edit menu|Need bakery count/);
+      assert.match(row.blocker, /business or workspace/);
+    }
+    assert.match(loopLines(snapshot).join('\n'), /business or workspace/);
+  }
+});
