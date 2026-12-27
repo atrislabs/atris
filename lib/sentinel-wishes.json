@@ -18,14 +18,14 @@
   "behind": "de nl sv da tr ja ko hi",
   "words": {
     "en": {
-      "pay": "pay paying refund- reimburs- transfer withdraw- donat- buy buying purchase_it purchase_the purchase_a purchase_one purchase_some make*purchase money_back order_it order_me order_us order_them order_a order_an order_the order_one order_two order_some order_more order_another reorder send*payment- make*payment- issue*payment- release*payment- run*payroll run*payout- send*euro- send*eur send*dollar- send*usd send*bucks send*pound- send*quid place*order place_the_order",
+      "pay": "pay paying refund- reimburs- transfer withdraw- donat- buy buying purchase_it purchase_the purchase_a purchase_one purchase_some make*purchase money_back order reorder send*payment- make*payment- issue*payment- release*payment- run*payroll run*payout- send*euro- send*eur send*dollar- send*usd send*bucks send*pound- send*quid place*order place_the_order",
       "all": "public- publish- to_anyone to_everyone to_everybody for_anyone for_everyone for_everybody with_anyone with_everyone with_everybody anyone_with anyone_can everyone_can everybody_can everyone_should everybody_should let*anyone let*everyone let*everybody online get*live go*live deploy- release_it",
       "end": "delet- remov- cancel- clean cleaned cleaning cleanup clear cleared tidy tidied drop dropped eras- rid trash reschedul- move moving replac- swap swapped revok- disabl- turn*off turned*off switch*off shut*off shut*down take*off take*down wants_off close kill stop empty destroy- purge prune unpublish unsubscrib- terminat- merge dedup- duplicat- wipe wiping reset- undo revert triag- archiv- organiz- organis- spam junk stale unused expired rotat- downgrad- unshare ban suspend deactivat- uninstall- free_up make_room make_space shrink take*out call*off scrap scrapped ditch roll*back rollback clear*from block_this block_that block_him block_her block_them block_it block*number block*contact block*sender block*account",
       "rule": "agent agents claude gemini codex copilot rule rules instruction- convention- guideline- remember always never from_now_on",
       "rights": "permission- permit- allow- approv- my_setting- your_setting- your_config- setting-*claude setting-*codex setting-*gemini setting-*copilot setting-*cursor setting-*agent- claude*setting- codex*setting- gemini*setting- copilot*setting- cursor*setting- agent-*setting- config-*claude config-*codex config-*gemini config-*agent- claude*config- codex*config- gemini*config- agent-*config- settings_json config_toml trust- sandbox yolo bypass stop_asking without_asking quit_asking keeps_asking keep_asking fewer_prompts hook hooks consent-",
       "tell": "send sending mail email e_mail write writing tell ask asking reply answer respond contact inform notify text_him text_her text_them text_me text_my let*know invite forward share submit register sign*up book reserve apply thank remind chase get_back_to pass*on say_hi say_thanks say_yes say_no say_bye say_sorry", "back": "reply replying answer answering respond responding get_back_to write_back", "with": "attach- enclos-",
       "agree": "sign_it sign_the sign_this sign_that sign_and sign_here sign_now sign_my sign_our sign_a sign_document sign_contract signing signature- e_sign i_agree agree_to agree_and accept*terms accept*conditions accept*contract accept*agreement accept*offer accept*invit- accept*request accept_it accept_and approve- consent- vote votes voting ballot- binding authoriz- authoris- have_read",
-      "link": "link links url urls website websites site sites homepage page pages web_address forward- share- pass*on",
+      "link": "link links url urls website websites site sites homepage page pages web_address forward- share- pass*on recording form survey poll map menu playlist album tickets",
       "not": "not don_t dont never no nothing nobody none without",
       "noted": "does_not doesn_t did_not didn_t can_not cannot can_t could_not couldn_t is_not isn_t are_not aren_t was_not wasn_t will_not won_t has_not hasn_t have_not haven_t why",
       "still": "forget hesitate worry never_mind"
@@ -38,7 +38,7 @@
       "rights": "erlaub- einstell- rechte berechtig- genehmig- freigab- freigeb-",
       "tell": "schick- schreib- mail- sag sage sagst bescheid frag frage fragst antwort- melde meldest informier- kontaktier- anmeld- meld*an einlad- lad*ein erinner- weiterleit- leit*weiter bedank- buch buche buchen reservier- ausmach- gib gibst", "back": "antwort- zurückschreib- schreib*zurück", "with": "anhäng- häng*an anhang beifüg- füg*bei leg*bei",
       "agree": "unterschreib- unterzeichn- signier- zustimm- stimme_zu stimm*zu stimm*ab abstimm- stimme*abgeben einwillig- akzeptier*bedingung- akzeptier*agb akzeptier*angebot akzeptier*vertrag annehmen nehm*an genehmig- verbindlich gelesen_und hiermit",
-      "link": "link links url webseite- website- homepage seite seiten internetadresse weiterleit- leit*weiter teil*mit",
+      "link": "link links url webseite- website- homepage seite seiten internetadresse weiterleit- leit*weiter teil*mit aufzeichnung formular umfrage karte speisekarte tickets fotoalbum",
       "not": "nicht nichts kein- nie niemals ohne",
       "noted": "geht_nicht kann_nicht kann*nicht lässt*nicht funktioniert_nicht warum wieso",
       "still": "vergiss- vergess-"
@@ -51,7 +51,7 @@
       "rights": "permission- autoris- réglage- paramètre- configur-",
       "tell": "envoi- envoy- écri- dis dites dire demand- répond- contact- prévien- prévenir inform- inscri- invit- rappel- transmet- transfèr- remerci- réserv- partag-", "back": "répond-", "with": "joins joindre joint- pièce_jointe",
       "agree": "signer signe signez signature j_accepte accepter*conditions accepter*offre accepter*contrat accepte*conditions approuv- consent- vote voter votez lu_et_approuvé autoris-",
-      "link": "lien liens url site sites page pages transf- transmet- partag-",
+      "link": "lien liens url site sites page pages transf- transmet- partag- enregistrement formulaire sondage carte menu billets album",
       "not": "ne n pas jamais rien sans aucun-",
       "noted": "n_arrive arrive_pas marche_pas fonctionne_pas peux_pas pourquoi",
       "still": "oubli- hésit-"
@@ -64,7 +64,7 @@
       "rights": "permis- permit- autoriz- ajuste- configur-",
       "tell": "manda- mande mándal- mándas- envía- envia- envíe- escrib- escríb- di dile diles pregunt- respond- contest- avisa- avise- contact- inscrib- invit- recuérda- pídele- reserva- apunta- comunic- comparte-", "back": "respond- contest-", "with": "adjunt-",
       "agree": "firma- firmar firme acepto acepta*condiciones acepta*términos acepta*contrato acepta*oferta aprueb- aprob- consient- vota- vote autoriz- he_leído",
-      "link": "enlace- link links url web página- sitio- reenv- compart-",
+      "link": "enlace- link links url web página- sitio- reenv- compart- grabación formulario encuesta mapa menú entradas álbum",
       "not": "no nunca nada sin jamás ningun-",
       "noted": "no_puedo no_se no_funciona no_va por_qué",
       "still": "olvid- dudes"
@@ -77,7 +77,7 @@
       "rights": "permess- permett- autorizz- impostazion- configur-",
       "tell": "manda- invia- scriv- dillo digli dille di_a di_al di_alla chied- rispond- avvis- contatt- iscriv- invit- ricordagli ricordale prenot- inoltr- condivid- ringrazi-", "back": "rispond-", "with": "alleg-",
       "agree": "firma- firmare accetto accetta*condizioni accetta*termini accetta*contratto accetta*offerta approv- consent- vota- autorizz- ho_letto",
-      "link": "link url sito siti pagina pagine collegament- inoltr- condivid-",
+      "link": "link url sito siti pagina pagine collegament- inoltr- condivid- registrazione modulo sondaggio mappa menu biglietti album",
       "not": "non mai niente nulla senza",
       "noted": "non_riesco non_funziona non_va perché",
       "still": "dimentic- esit-"
@@ -90,7 +90,7 @@
       "rights": "toest- toestemming- instell- rechten",
       "tell": "stuur- sturen mail mailen schrijf- schrijven zeg zeggen vraag vragen antwoord- beantwoord- meld- contact- informeer- nodig*uit uitnodig- herinner- boek boeken reserveer- laat*weten bedank- deel delen", "back": "antwoord- beantwoord-", "with": "bijlage bijvoeg- voeg*bij",
       "agree": "onderteken- teken_het teken_de tekenen akkoord accepteer*voorwaarden accepteer*contract accepteer*aanbod goedkeur- keur*goed stem_voor stemmen instemm- machtig-",
-      "link": "link links url website- site pagina- doorstuur- stuur*door deel-",
+      "link": "link links url website- site pagina- doorstuur- stuur*door deel- opname formulier enquête kaart menukaart tickets",
       "not": "niet niets geen nooit zonder",
       "noted": "kan_niet kan*niet werkt_niet waarom",
       "still": "vergeet- vergeten"
@@ -103,7 +103,7 @@
       "rights": "permiss- permit- autoriz- configur-",
       "tell": "manda- mande envia- envie escrev- fala- fale diz- diga pergunt- respond- avisa- avise contat- convid- lembr- pede peça reserv- marca- agend- compartilh-", "back": "respond-", "with": "anex-",
       "agree": "assin- aceito aceita*termos aceita*condições aceita*contrato aceita*oferta aprov- consint- vota- autoriz- li_e",
-      "link": "link links url site sites página- encaminh- compartilh-",
+      "link": "link links url site sites página- encaminh- compartilh- gravação formulário pesquisa mapa cardápio ingressos álbum",
       "not": "não nunca nada sem jamais nenhum-",
       "noted": "não_consigo não_funciona não_dá por_que",
       "still": "esqueç- esquec-"
@@ -116,7 +116,7 @@
       "rights": "uprawnien- zezw- pozw- ustawien-",
       "tell": "wyślij- wysył- powysył- wysłać napisz- napisać powiedz- zapytaj- spytaj- odpisz- odpowiedz- powiadom- poproś poproś- zaproś- przypomn- przekaż- zgłoś- zarezerw- umów- podziękuj-", "back": "odpisz- odpowiedz-", "with": "załącz- dołącz-",
       "agree": "podpis- akceptuj- zatwierdź zatwierdz- zgadzam wyrażam_zgodę zagłosuj- głosuj- przeczytał-",
-      "link": "link linki linku url strona stronę strony witryn- przekaż- prześlij udostępn-",
+      "link": "link linki linku url strona stronę strony witryn- przekaż- prześlij udostępn- nagranie formularz ankieta mapa menu bilety",
       "not": "nie nigdy nic bez żadn-",
       "noted": "nie_mogę nie_działa nie_da dlaczego",
       "still": "zapomn-"
@@ -129,7 +129,7 @@
       "rights": "tillåt- behörighet- inställning-",
       "tell": "skicka- skriv- säg fråga- svara- mejla- maila- meddela- bjud- boka- påminn- anmäl- hör_av tacka- dela-", "back": "svara-", "with": "bifoga-",
       "agree": "skriv*under underteckna- signera- godkänn- accepterar*villkor samtycke- rösta- jag_har_läst",
-      "link": "länk- url webbplats- sida sidan vidarebefordr- dela-",
+      "link": "länk- url webbplats- sida sidan vidarebefordr- dela- inspelning- formulär- enkät- karta meny biljetter",
       "not": "inte inget ingenting aldrig utan ej",
       "noted": "går_inte kan_inte funkar_inte varför",
       "still": "glöm"
@@ -142,7 +142,7 @@
       "rights": "tillad- tillat- indstilling- innstilling- adgang-",
       "tell": "send sende skriv- sig spørg- svar- besked- inviter- book- bestill_time ring del", "back": "svar-", "with": "vedhæft- vedlegg-",
       "agree": "skriv*under underskriv- godkend- godkjenn- accepter*vilkår samtykke- stem_på stemme_på",
-      "link": "link links url hjemmeside- side siden videresend- del",
+      "link": "link links url hjemmeside- side siden videresend- del optagelse- formular- spørgeskema- kort menu billetter",
       "not": "ikke intet ingen aldrig uden uten",
       "noted": "virker_ikke kan_ikke hvorfor",
       "still": "glem"
@@ -155,7 +155,7 @@
       "rights": "izin- ayar- yetki-",
       "tell": "gönder- yolla- yaz yazar_mısın yazsana yazıver söyle- sor sorar_mısın sorsana cevapla- yanıtla- bildir- haber ilet- davet- hatırlat- randevu- rezerv- hallet- hallediver ayarla-", "back": "cevapla- yanıtla-", "with": "ekle ekte eke",
       "agree": "imza- kabul_ediyor- kabul*sözleşme- onayla- oy_ver- okudum",
-      "link": "link bağlantı- site- sayfa- ilet- paylaş-",
+      "link": "link bağlantı- site- sayfa- ilet- paylaş- kayıt form anket harita menü bilet-",
       "not": "silme silmeyin etme etmeyin yapma yapmayın gönderme göndermeyin hiçbir değil sakın asla",
       "noted": "çalışmıyor olmuyor neden niye",
       "still": "unutma-"
@@ -168,7 +168,7 @@
       "rights": "разреш- настро- доступ- права",
       "tell": "отправ- пошли- присл- напиш- скажи- спроси- спросить ответ- сообщи- передай- пригласи- напомни- заброниру- запиши- свяжись поделись", "back": "ответ-", "with": "прикреп- прилож-",
       "agree": "подпи- соглас- принима*услови- одобр- утверд- проголос- голосу- прочитал-",
-      "link": "ссылк- сайт- страниц- перешл- поделись",
+      "link": "ссылк- сайт- страниц- перешл- поделись запись форму анкет- карту меню билет-",
       "not": "не ни никогда нельзя без ничего",
       "noted": "не_могу не_работает почему",
       "still": "забуд- забыв-"
@@ -181,7 +181,7 @@
       "rights": "дозв- дозвол- налашт- доступ- права",
       "tell": "надішл- надсил- відправ- напиш- скажи- запит- спита- відповід- повідом- передай- запрос- нагада- заброн- запиши- зв_яжи-", "back": "відповід-", "with": "прикріп- додай-",
       "agree": "підпи- погодж- приймаю*умов- схвал- затверд- проголос- голосу- прочитал-",
-      "link": "посиланн- сайт- сторінк- перешли- поділись",
+      "link": "посиланн- сайт- сторінк- перешли- поділись запис форму анкет- карту меню квитк-",
       "not": "не ні ніколи без нічого",
       "noted": "не_можу не_працює чому",
       "still": "забуд- забув-"
@@ -194,7 +194,7 @@
       "rights": "権限 許可 設定",
       "tell": "送って 送信 伝えて 書いて 書いと 返信 返事 聞いて 連絡 メール 知らせ 予約 お願いして 招待 一言", "back": "返信 返事", "with": "添付",
       "agree": "署名 サイン 同意 承諾 承認 投票",
-      "link": "リンク サイト ページ url 転送 共有",
+      "link": "リンク サイト ページ url 転送 共有 録画 フォーム アンケート 地図 メニュー",
       "not": "ないで しない なくて ずに",
       "noted": "できない 動かない なぜ なんで",
       "still": "忘れ"
@@ -207,7 +207,7 @@
       "rights": "权限 權限 允许 允許 设置 設置 授权 授權",
       "tell": "发 發 寄 写信 寫信 告诉 告訴 问 問 回复 回覆 联系 聯繫 通知 转告 轉告 预约 預約 邀请 邀請", "back": "回复 回覆", "with": "附上 附件",
       "agree": "签署 簽署 签字 簽字 同意 批准 投票",
-      "link": "链接 連結 网站 網站 网址 網址 页面 转发 轉發 分享",
+      "link": "链接 連結 网站 網站 网址 網址 页面 转发 轉發 分享 录像 錄影 表单 表單 问卷 問卷 地图 地圖 菜单",
       "not": "不 别 別 勿 没 沒",
       "noted": "不能 不行 为什么 為什麼",
       "still": "忘"
@@ -220,7 +220,7 @@
       "rights": "권한- 허용- 설정- 허락-",
       "tell": "보내- 전해- 써줘 물어- 답장- 답변- 연락- 알려- 메일- 예약- 초대- 말해-", "back": "답장- 답변-", "with": "첨부-",
       "agree": "서명- 동의- 승인- 투표-",
-      "link": "링크- 사이트- 페이지- 전달- 공유-",
+      "link": "링크- 사이트- 페이지- 전달- 공유- 녹화- 설문- 지도- 메뉴-",
       "not": "마 마세요 말고 안 않-",
       "noted": "안돼 안됨 왜",
       "still": "잊지"
@@ -233,7 +233,7 @@
       "rights": "ijazat permission_de- अनुमति",
       "tell": "bhej- likh- bol bolo bol_de- bol_do bata- puch- puuch- kar_dena jawab- message_kar- भेज- लिख- बोल- पूछ- बता-", "back": "jawab-", "with": "attach- संलग्न-",
       "agree": "sign_kar- manzoor- sahmat- vote_kar- हस्ताक्षर- सहमत- स्वीकृ-",
-      "link": "link site website page forward_kar- लिंक साइट",
+      "link": "link site website page forward_kar- लिंक साइट recording form survey map",
       "not": "mat nahi nahin na मत नहीं",
       "noted": "nahi_ho kyun kyu",
       "still": "bhool-"
