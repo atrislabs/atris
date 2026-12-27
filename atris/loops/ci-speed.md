@@ -70,3 +70,7 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   Real: the exact-head full check took 84s; taste.part-2 fell from 50.7s to 15.5s and taste fell from 46.4s to 16.8s,
   while wall stayed near the 85s baseline because other phone and task shards now set the pace. Lesson: a timer that outlives
   its promise keeps Node alive after the browser closes; machine-time savings can be real even when wall does not move.
+- 2026-12-27: PR 2393. Guess: splitting each orb-motion browser half into quarters removes the 36.9s serial sweep.
+  Real: two uncontended exact-head full checks took 86s each against the 89s baseline median; the longest orb sweep fell to
+  20.8s, while a 69s task shard set the wall. Lesson: browser quarters can remove their own bottleneck without moving wall
+  when stale weights leave another shard hot.
