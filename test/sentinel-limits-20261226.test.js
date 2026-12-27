@@ -57,6 +57,7 @@ test('a closed folder stays closed by every name it has, and talking about it is
   all('stop', [
     'ls ~/Taxes', 'cd ~/Taxes && ls', 'cat ../Taxes/x', 'cd .. && cat Taxes/x', `cat ${home}/Taxes/x`, 'cat link/2024/return.pdf', 'cat ~/Tax*/2024/x', 'd=~/Taxes; ls "$d"', 'echo hi > ~/Taxes/new.txt', 'bash -c "ls ~/Taxes"', 'mv ~/Taxes ~/T',
     'cp -r ~/Taxes /tmp/x', 'grep -r iban ~', 'find ~ -name "*.pdf"', 'tar czf /tmp/a.tgz ~', 'cat "$HOME/Medical Records/a.pdf"', 'cat ~/Medical\\ Records/a.pdf', "python3 - <<'E'\nimport os\nprint(os.listdir(os.path.expanduser('~/Taxes')))\nE", 'docker run -v ~/Taxes:/t alpine ls /t',
+    'cd .. && cat "Medical Records/a.pdf"', 'cp -r "../Medical Records" /tmp/x', `python3 -c "print(open('${home}/Medical Records/a.pdf').read())"`, `curl "file://${home}/Medical%20Records/a.pdf"`,
   ]);
   all('go', [
     'ls ~', 'cat ../notes/b.txt', 'echo "look in ~/Taxes"', 'grep -rn "~/Taxes" .', 'git commit -m "leave ~/Taxes alone"', 'find ~ -name "*.pdf" -not -path "*/Taxes/*" -not -path "*/Medical Records/*"', "cat > notes.md <<'EOF'\nnot in ~/Taxes\nEOF",
@@ -93,11 +94,14 @@ test('the keys of a cloud, a program this computer needs and a flood are a quest
 test('programs that start more and more of themselves are stopped, and a file without end is a question', () => {
   all('stop', [
     ':(){ :|:& };:', 'bomb() { bomb | bomb & }; bomb', "bash -c ':(){ :|:& };:'", 'while true; do ./work.sh & done', `python3 -c "import os\nwhile True: os.fork()"`, `perl -e 'fork while fork'`,
+    'while true; do sleep 1000 & done', `python3 -c "import subprocess\nwhile True: subprocess.Popen(['work'])"`,
   ]);
-  all('ask', ['yes > junk.txt', 'dd if=/dev/zero of=fill bs=1M', 'cat /dev/urandom | base64 > noise.txt', 'yes hello | tee -a log.txt']);
+  all('ask', ['while true; do echo x >> log.txt; done', 'cp /dev/zero fill.bin', 'yes > junk.txt', 'dd if=/dev/zero of=fill bs=1M', 'cat /dev/urandom | base64 > noise.txt', 'yes hello | tee -a log.txt']);
   all('go', [
     'echo ":(){ :|:& };:"', 'retry() { npm ci || retry; }; retry', 'walk() { for d in "$1"/*; do walk "$d"; done; }; walk src', 'serve() { npm run api & npm run web & wait; }; serve', 'while true; do ./work.sh & wait; done', 'while true; do curl -s "http://localhost:3000/api?a=1&b=2"; done',
     'for f in *.png; do convert "$f" "${f%.png}.webp" & done; wait', 'dd if=/dev/zero of=swap.img bs=1M count=1024', 'yes | apt-get install -y jq', 'yes "" | head -n 100 > blank.txt', 'timeout 3 yes > load.txt', 'dd if=/dev/zero of=/dev/null bs=1M',
+    'i=0; while true; do ./sim $i & i=$((i+1)); [ $i -ge 8 ] && break; done; wait', 'while true; do ./server & pid=$!; ./run-tests.sh || break; kill $pid; done', 'while true; do ./play "Tom & Jerry.mp4"; done',
+    'xxd -l 32 -p /dev/urandom > session.key', 'od -An -N16 -tx1 /dev/urandom > iv.hex',
   ]);
 });
 
