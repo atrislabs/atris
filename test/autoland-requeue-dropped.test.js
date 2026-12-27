@@ -22,7 +22,14 @@ function writeFakeGh(bin, log, config) {
     `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     `const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8'));`,
     "const [a, b] = process.argv.slice(2);",
-    "if (a === 'pr' && b === 'view') { if (!cfg.view) process.exit(1); console.log(JSON.stringify(cfg.view)); }",
+    "if (a === 'pr' && b === 'view') {",
+    "  if (!cfg.view) process.exit(1);",
+    "  if (!process.argv.at(-1).includes('statusCheckRollup')) {",
+    "    const out = require('child_process').execFileSync('git', ['ls-remote', 'origin', 'refs/heads/' + cfg.view.headRefName], { encoding: 'utf8' });",
+    "    Object.assign(cfg.view, { headRefOid: out.split('\\t')[0] }, cfg.beforeMerge);",
+    "  }",
+    "  console.log(JSON.stringify(cfg.view));",
+    "}",
     "if (a === 'pr' && b === 'list') console.log(JSON.stringify(cfg.list || []));",
     "if (a === 'pr' && b === 'create') console.log(cfg.createUrl || 'https://github.com/acme/repo/pull/7');",
     "if (a === 'pr' && b === 'merge' && cfg.mergeFails) process.exit(1);",
@@ -89,7 +96,7 @@ const readQueue = (fx) => JSON.parse(fs.readFileSync(queuePath(fx), 'utf8')).ent
 function setView(fx, overrides, extra = {}) {
   const view = overrides === null ? null : {
     number: 7, state: 'OPEN', headRefName: BRANCH, baseRefName: 'master',
-    headRefOid: fx.pushed, isCrossRepository: false, autoMergeRequest: null, ...overrides,
+    headRefOid: fx.pushed, isCrossRepository: false, isDraft: false, labels: [], reviewDecision: '', autoMergeRequest: null, ...overrides,
   };
   fs.writeFileSync(fx.config, JSON.stringify({ view, ...extra }));
 }
@@ -739,5 +746,88 @@ test('a handed-back pull request whose auto-merge is still on is switched off, n
     const merges = ghCalls(fx).filter((c) => c[1] === 'merge');
     assert.deepEqual(merges, [['pr', 'merge', '7', '--disable-auto']]);
     assert.equal(ghCalls(fx).filter((c) => c[0] === 'run').length, 0, 'no rerun');
+  });
+});
+
+test('the retry waits for a draft, requested changes, a hold label or an incomplete review response', () => {
+  const fx = fixture();
+  withFakeGh(fx, () => {
+    moveMaster(fx);
+    for (const fields of [{ isDraft: true }, { reviewDecision: 'CHANGES_REQUESTED' },
+      { labels: [{ name: 'do not merge' }] }, { labels: null }, { isDraft: null }]) {
+      setView(fx, fields);
+      const out = requeueDroppedAutolands({ cwd: fx.main });
+      assert.equal(out.results[0].state, 'waiting', out.results[0].line);
+      assert.equal(remoteBranch(fx), fx.pushed);
+      assert.equal(readQueue(fx)[BRANCH].requeues, 0);
+      assert.equal(ghCalls(fx).some(c => c[1] === 'merge'), false);
+    }
+    setView(fx, { reviewDecision: 'APPROVED', labels: [{ name: 'unblocked' }] });
+    assert.equal(requeueDroppedAutolands({ cwd: fx.main }).requeued, 1);
+  });
+});
+
+test('switching off automatic landing after the push keeps the new head without requesting a merge', () => {
+  const fx = fixture();
+  withFakeGh(fx, () => {
+    moveMaster(fx);
+    const policy = path.join(fx.main, '.atris', 'policy', 'autoland.json');
+    fs.writeFileSync(path.join(fx.origin, 'hooks', 'post-receive'),
+      '#!/bin/sh\nprintf "%s" "{}" > ' + JSON.stringify(policy) + '\n', { mode: 0o755 });
+    const out = requeueDroppedAutolands({ cwd: fx.main });
+    assert.equal(out.results[0].state, 'waiting', out.line);
+    assert.match(out.results[0].line, /self-landing is off/);
+    assert.notEqual(remoteBranch(fx), fx.pushed);
+    assert.equal(readQueue(fx)[BRANCH].pushed, remoteBranch(fx));
+    assert.equal(ghCalls(fx).some(c => c[1] === 'merge'), false);
+  });
+});
+
+test('a custom hold label also prevents automatic check retries', () => {
+  const fx = fixture({ policy: JSON.stringify({ enabled: true, green_landing_hold_labels: ['owner-signoff'] }) });
+  withFakeGh(fx, () => {
+    setView(fx, { autoMergeRequest: { enabledAt: '2026-10-14T00:00:00Z' },
+      labels: [{ name: 'Owner signoff' }] }, { checks: FAILED_CHECKS });
+    for (const dryRun of [true, false]) {
+      const out = requeueDroppedAutolands({ cwd: fx.main, dryRun });
+      assert.equal(out.results[0].state, 'waiting', out.results[0].line);
+      assert.match(out.results[0].line, /label/);
+    }
+    assert.equal(ghCalls(fx).some(c => c[1] === 'rerun'), false);
+    assert.equal(readQueue(fx)[BRANCH].reran, undefined);
+  });
+});
+
+test('a reviewer can stop a retry while the updated branch is being pushed', () => {
+  const fx = fixture();
+  withFakeGh(fx, () => {
+    moveMaster(fx);
+    setView(fx, {}, { beforeMerge: { reviewDecision: 'CHANGES_REQUESTED' } });
+    const out = requeueDroppedAutolands({ cwd: fx.main });
+    assert.equal(out.results[0].state, 'waiting', out.results[0].line);
+    assert.match(out.results[0].line, /reviewer requested changes/);
+    const head = remoteBranch(fx);
+    assert.notEqual(head, fx.pushed);
+    assert.equal(readQueue(fx)[BRANCH].pushed, head);
+    assert.equal(ghCalls(fx).some(c => c[1] === 'merge'), false);
+    setView(fx, { headRefOid: head, reviewDecision: 'APPROVED' });
+    assert.equal(requeueDroppedAutolands({ cwd: fx.main }).requeued, 1);
+    assert.deepEqual(ghCalls(fx).filter(c => c[1] === 'merge'),
+      [['pr', 'merge', '7', '--auto', '--merge', '--match-head-commit', head]]);
+  });
+});
+
+test('a draft with conflicting files stays with its author in preview and on a real sweep', () => {
+  const fx = fixture();
+  withFakeGh(fx, () => {
+    moveMaster(fx, 'work.txt', 'incompatible edit\n');
+    setView(fx, { isDraft: true, mergeable: 'CONFLICTING' });
+    for (const dryRun of [true, false]) {
+      const out = requeueDroppedAutolands({ cwd: fx.main, dryRun });
+      assert.equal(out.results[0].state, 'waiting', out.results[0].line);
+      assert.match(out.results[0].line, /draft/);
+      assert.equal(remoteBranch(fx), fx.pushed);
+      assert.equal(readQueue(fx)[BRANCH].requeues, 0);
+    }
   });
 });

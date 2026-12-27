@@ -85,7 +85,7 @@ function setView(fx, overrides) {
   fs.writeFileSync(fx.config, JSON.stringify({
     view: {
       number: 7, state: 'OPEN', headRefName: BRANCH, baseRefName: 'master',
-      headRefOid: fx.pushed, isCrossRepository: false, autoMergeRequest: null, ...overrides,
+      headRefOid: fx.pushed, isCrossRepository: false, isDraft: false, labels: [], reviewDecision: '', autoMergeRequest: null, ...overrides,
     },
   }));
 }
@@ -146,6 +146,7 @@ test('queueing a member run remembers which jobs it finishes', () => {
     });
     assert.equal(out.auto_merge, true, out.line);
     assert.deepEqual(readQueue(fx)[BRANCH].task_ids, [first, fresh, reclaimed, submitted]);
+    assert.deepEqual(readQueue(fx)[BRANCH].close_only_ids, [fresh, reclaimed, submitted]);
     assert.ok(taskDb.reviseTask(fx.db, { id: first, actor: 'owner', note: 'Count returns' }).revised);
     taskDb.readyTask(fx.db, { id: first, actor: 'generalist', proof: 'Counted returns' });
     assert.equal(statusOf(fx, first), 'review');
@@ -620,3 +621,30 @@ test('switching workspace while reading a queued PR preserves the job and the qu
     }
   });
 });
+
+for (const change of ['revision', 'new submission', 'hold', 'missing job']) {
+  test('a dropped PR waits after a linked task changes: ' + change, () => {
+    withFixture(fx => {
+      const id = job(fx);
+      queue(fx, [job(fx), id]);
+      git(['commit', '--allow-empty', '-qm', 'main moved'], fx.main);
+      git(['push', '-q', 'origin', 'master'], fx.main);
+      if (change === 'missing job') {
+        queue(fx, ['unavailable']);
+      } else if (change === 'hold') {
+        taskDb.tagTask(fx.db, { id, actor: 'owner', add: ['needs-human'] });
+      } else {
+        assert.ok(taskDb.reviseTask(fx.db, { id, actor: 'owner', note: 'Count returns' }).revised);
+        if (change === 'new submission') taskDb.readyTask(fx.db, { id, actor: 'generalist', proof: 'New count' });
+      }
+      for (const dryRun of [false, true]) {
+        const out = requeueDroppedAutolands({ cwd: fx.main, dryRun });
+        assert.equal(out.results[0].state, 'waiting', out.results[0].line);
+        assert.match(out.results[0].line, /linked task/);
+        assert.equal(git(['ls-remote', 'origin', 'refs/heads/' + BRANCH], fx.main).split('\t')[0], fx.pushed);
+        assert.equal(readQueue(fx)[BRANCH].requeues, 0);
+        assert.doesNotMatch(fs.readFileSync(fx.log, 'utf8'), /"merge"|"rerun"/);
+      }
+    });
+  });
+}
