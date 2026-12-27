@@ -2,7 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { summarize, criticalPath, readLog, findings, jobsNeedingLogs, mergeWeights, verdict } = require('../scripts/ci-speed');
+const zlib = require('node:zlib');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -12,6 +13,60 @@ const run = (seconds, conclusion = 'success', event = 'pull_request', start = 0)
 const job = (name, created, started, completed, conclusion = 'success') => ({
   name, conclusion, created_at: time(created), started_at: time(started), completed_at: time(completed),
 });
+
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let bit = 0; bit < 8; bit += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buffer) {
+  let c = 0xffffffff;
+  for (const byte of buffer) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makeZip(rows) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const [name, text] of rows) {
+    const nameBytes = Buffer.from(name);
+    const plain = Buffer.from(text);
+    const compressed = zlib.deflateRawSync(plain);
+    const crc = crc32(plain);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(compressed.length, 18);
+    local.writeUInt32LE(plain.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    localParts.push(local, nameBytes, compressed);
+
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(compressed.length, 20);
+    central.writeUInt32LE(plain.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBytes);
+    offset += local.length + nameBytes.length + compressed.length;
+  }
+  const directory = Buffer.concat(centralParts);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(rows.length, 8);
+  end.writeUInt16LE(rows.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, directory, end]);
+}
 
 test('only green runs set the speed: a failed or replaced run stops early and would read as fast', () => {
   const [lane] = summarize([run(90), run(100), run(110), run(5, 'failure'), run(3, 'cancelled')]);
@@ -57,6 +112,48 @@ test('a hosted log gives file times, top-level tests and the machine total', () 
   const log = readLog(['ci-file-timing ["test/a.test.js",1200.4,true]', 'ci-file-timing ["test/broken.test.js",9,false]', '✔ outer (1500.5ms)', '  ✔ inner (3ms)', 'ℹ duration_ms 2000.5']
     .map(line => stamp + line).join('\n'));
   assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, wall: 2.0005 });
+});
+
+test('a run log zip inflates a deflated top-level job log and ignores nested step copies', () => {
+  const stamp = '2026-12-25T02:18:05.1418546Z ';
+  const wanted = `${stamp}ci-file-timing ["test/a.test.js",1200,true]\n${stamp}✔ outer (1400ms)\n${stamp}ℹ duration_ms 2000\n`;
+  const archive = makeZip([
+    ['1_unit (2_3).txt', wanted],
+    ['unit (2_3)/5_Run selected tests.txt', `${stamp}ci-file-timing ["test/duplicate.test.js",1,true]\n`],
+  ]);
+  const entries = zipTextEntries(archive);
+  assert.equal(zipLogFileName('unit (2/3)'), 'unit (2_3).txt');
+  assert.equal(logFromZip(entries, 'unit (2/3)'), wanted);
+  assert.deepEqual(readLog(logFromZip(entries, 'unit (2/3)')), {
+    tests: [{ name: 'outer', seconds: 1.4 }],
+    files: { 'test/a.test.js': 1200 },
+    wall: 2,
+  });
+});
+
+test('readLogs takes one archive request for a run and falls back only for a missing job log', async () => {
+  const zipped = 'ci-file-timing ["test/a.test.js",1200,true]\nℹ duration_ms 2000\n';
+  const loose = 'ci-file-timing ["test/b.test.js",1300,true]\nℹ duration_ms 2100\n';
+  const archive = makeZip([['1_unit (1_2).txt', zipped]]);
+  const calls = [];
+  const fakeGh = async (args, options = {}) => {
+    calls.push([args[0], Boolean(options.binary)]);
+    if (args[0] === 'repos/owner/repo/actions/runs/123/logs') return archive;
+    if (args[0] === 'repos/owner/repo/actions/jobs/22/logs') return loose;
+    throw new Error(`unexpected ${args[0]}`);
+  };
+  const logs = await readLogs('owner/repo', [
+    { ...job('unit (1/2)', 0, 1, 2), id: 11 },
+    { ...job('unit (2/2)', 0, 1, 2), id: 22 },
+  ], '123', { gh: fakeGh });
+  assert.deepEqual(calls, [
+    ['repos/owner/repo/actions/runs/123/logs', true],
+    ['repos/owner/repo/actions/jobs/22/logs', false],
+  ]);
+  assert.deepEqual(logs, {
+    'unit (1/2)': { tests: [], files: { 'test/a.test.js': 1200 }, wall: 2 },
+    'unit (2/2)': { tests: [], files: { 'test/b.test.js': 1300 }, wall: 2.1 },
+  });
 });
 
 test('new weights keep a split file whole, ignore small drift and never drop an unmeasured file', () => {
