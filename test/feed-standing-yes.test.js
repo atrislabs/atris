@@ -279,6 +279,13 @@ for (const status of ['open', 'claimed', 'review']) {
     assert.equal(standing.standingView(ctx.root).started_today, 0);
     assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null);
     assert.equal(tasks.getTask(ctx.db, other).status, status);
+    const detail = feed.readCard(ctx.root, card.id, { env: ctx.env });
+    const listed = feed.listCards(ctx.root, { env: ctx.env, filter: 'needs_decision', limit: 1 }).cards[0];
+    assert.equal(detail.approval_warning, listed.approval_warning);
+    assert.match(detail.approval_warning, /same title/);
+    assert.ok(detail.approval_warning.includes(status));
+    assert.equal(detail.stamp, card.stamp);
+    assert.equal(detail.can_decide, true);
     // An explicit decision can distinguish two jobs with the same name.
     feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
     assert.equal(ctx.spawned.length, 1);
@@ -350,7 +357,21 @@ test('standing yes leaves unrelated teams, closed jobs and near matches out of t
     tasks.addTask(ctx.db, { title: card.title, workspaceRoot: ctx.root, status, metadata });
   }
   tasks.addTask(ctx.db, { title: 'Verify Friday totals', workspaceRoot: ctx.root, status: 'claimed' });
+  assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).approval_warning, undefined);
   turnOn(ctx);
   assert.equal(apply(ctx).started.length, 1);
   assert.equal(ctx.spawned.length, 1);
+});
+
+test('approval warning counts only peers and clears as they finish', t => {
+  const { root, db, env } = project(t);
+  const title = 'Count Friday deliveries';
+  const card = feed.proposeCard(root, { as: 'scout', title, env }).card;
+  const add = status => tasks.addTask(db, { workspaceRoot: root, title, status, claimedBy: 'writer' }).id;
+  const ids = [add('claimed'), add('review'), add('claimed')];
+  const warning = () => feed.readCard(root, card.id, { env }).approval_warning;
+  assert.match(warning(), /2 claimed, 1 in review/);
+  for (const id of ids) assert.ok(tasks.doneTask(db, { id, actor: 'owner', allowReview: true }));
+  assert.equal(warning(), undefined);
+  assert.equal(feed.listCards(root, { env }).cards.find(c => c.id === card.id).approval_warning, undefined);
 });

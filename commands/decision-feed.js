@@ -218,6 +218,7 @@ function textCard(card) {
   if (waiting || campaign) lines.push(`        ${card.body}`);
   // A campaign's card carries what happened last, newest at the bottom.
   if (campaign && Array.isArray(card.steps)) for (const step of card.steps.slice(-5)) lines.push(`          ${step.who}${step.engine ? ` (${step.engine})` : ''}: ${step.text}`);
+  if (card.approval_warning) lines.push(`        ${card.approval_warning}`);
   if (card.why) lines.push(`        why: ${card.why}`);
   const noteForDecision = feed.decisionNote(card);
   if (noteForDecision) lines.push(`        ${noteForDecision}`);
