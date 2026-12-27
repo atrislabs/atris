@@ -711,3 +711,28 @@ test('polling keeps a focused reply intact while team work and counts change', a
   assert.match(node('feed').innerHTML, /Cannot load tasks/);
   assert.equal(node('live').textContent, 'Tasks unavailable');
 });
+
+test('inspect asks for a new decision if matching work appeared since the owner read the proposal', async t => {
+  const { root, env, db, deps, spawned } = project(t);
+  const title = 'Count the Friday deliveries';
+  const { card } = feed.proposeCard(root, { as: 'scout', title, env });
+  const srv = await inspect.startInspector(root, { port: 0, env, deps });
+  t.after(() => srv.close());
+  const snapshot = async () => (await fetch(srv.url + '/api/state')).json();
+  const { room_key, cards } = await snapshot();
+  const approve = key => fetch(srv.url + '/api/decide', {
+    method: 'POST', headers: { Origin: srv.url, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ room_key, kind: 'yes', card_id: card.id, review_key: key }),
+  });
+  const first = cards.find(c => c.id === card.id);
+  assert.equal(first.approval_warning, undefined);
+  require('../lib/task-db').addTask(db, { workspaceRoot: root, title, status: 'claimed', claimedBy: 'writer' });
+  assert.equal((await approve(first.review_key)).status, 409);
+  assert.equal(spawned.length, 0);
+  const current = (await snapshot()).cards.find(c => c.id === card.id);
+  assert.match(current.approval_warning, /1 claimed/);
+  assert.equal(current.stamp, first.stamp);
+  assert.notEqual(current.review_key, first.review_key);
+  assert.equal((await (await approve(current.review_key)).json()).outcome.started, true);
+  assert.equal(spawned.length, 1);
+});
