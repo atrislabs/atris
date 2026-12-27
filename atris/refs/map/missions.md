@@ -119,3 +119,7 @@ A held command is one request bound to its exact words and folder by a hash: `li
 ## When a worker stops
 
 `atris element loops` and the inspector keep a claim visible when the assigned process stops. The feed passes its run ID through `lib/member-task-pick.js` into the claim event. `lib/element-loops.js` checks that ID against the latest claim, the approval, the owner and the project. For older work without an approval, the run must have started during this claim. A replacement in the queue takes precedence. Opening the view never releases or restarts work. Check with `node --test test/element-loops.test.js test/feed-recovery.test.js`.
+
+## Returned assignments
+
+An approval records the latest task attempt. The first claim can use it. A release, expiry, revision, reopening or replacement ends it, even if the same person claims the task again. `lib/feed-core.js` checks the task events before starting or recovering work. The member picker and `lib/feed-team.js` check again before claiming or posting. A returned assignment needs a person to review it. Check with `node --test test/feed-recovery.test.js test/feed-write-work.test.js test/feed-standing-yes.test.js`.

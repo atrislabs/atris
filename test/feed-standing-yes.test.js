@@ -249,3 +249,18 @@ test('the daily business proposal waits for the owner even when a teammate backs
   assert.equal(ctx.spawned.length, 0);
   assert.equal(feed.listCards(ctx.root, { env: ctx.env, filter: 'needs_decision' }).cards.length, 1);
 });
+
+test('standing yes leaves a returned assignment for the person after a release', async t => {
+  const ctx = project(t);
+  const card = backedIdea(ctx, FIRST);
+  const id = card.source.id;
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const [entry] = feed.readRuns(ctx.root);
+  assert.equal(tasks.claimTask(ctx.db, { id, claimedBy: 'scout' }).claimed, true);
+  assert.equal(tasks.releaseTask(ctx.db, { id, actor: 'scout', reason: 'Change of shift' }).released, true);
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, spawnSync: () => assert.fail('outdated run') });
+  turnOn(ctx);
+  assert.deepEqual(apply(ctx).started, []);
+  assert.equal(ctx.spawned.length, 1);
+  assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).needs_decision, true);
+});

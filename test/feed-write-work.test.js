@@ -141,7 +141,7 @@ test('failed work: a summary that is only a model name is not shown as the membe
   assert.match(back.last_failure.reason, /ended without a result: the check did not pass\./);
 });
 
-for (const change of ['claimed', 'same member claimed', 'revoked', 'reassigned', 'reapproved', 'review', 'relinked']) {
+for (const change of ['claimed', 'same member claimed', 'claimed and released', 'revoked', 'reassigned', 'reapproved', 'review', 'relinked']) {
   test('a late written answer leaves the current task alone after it is ' + change, async t => {
     const ctx = project(t);
     onCloud(t, ctx);
@@ -153,6 +153,9 @@ for (const change of ['claimed', 'same member claimed', 'revoked', 'reassigned',
     await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, spawnSync: noRun, turn: async () => {
       if (change === 'claimed' || change === 'same member claimed') {
         tasks.claimTask(ctx.db, { id, claimedBy: change === 'claimed' ? 'writer' : 'scout' });
+      } else if (change === 'claimed and released') {
+        assert.equal(tasks.claimTask(ctx.db, { id, claimedBy: 'scout' }).claimed, true);
+        assert.equal(tasks.releaseTask(ctx.db, { id, actor: 'scout', reason: 'New shift' }).released, true);
       } else if (change === 'review') {
         tasks.readyTask(ctx.db, { id, actor: 'writer', proof: 'Current answer', result: 'Current reminder' });
       } else if (change === 'reapproved') {

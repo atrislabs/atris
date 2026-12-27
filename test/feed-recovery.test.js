@@ -527,3 +527,71 @@ test('Element matches a stopped approved worker to its exact claim, even when th
   assert.equal(tasks.latestClaimRun(ctx.db, id), null);
   assert.equal(read().worker_status, undefined);
 });
+
+function replaceClaim(ctx, id, { reclaim = true } = {}) {
+  const first = tasks.claimTask(ctx.db, { id, claimedBy: 'scout' });
+  assert.equal(first.claimed, true);
+  assert.equal(tasks.releaseTask(ctx.db, { id, actor: 'scout', reason: 'Change of shift' }).released, true);
+  if (reclaim) assert.equal(tasks.claimTask(ctx.db, { id, claimedBy: 'scout' }).claimed, true);
+}
+
+test('recovery cannot release a new claim by the same member under an old approval', t => {
+  const ctx = project(t);
+  const { card } = approved(ctx);
+  const id = card.source.id;
+  replaceClaim(ctx, id);
+  const before = tasks.getTask(ctx.db, id);
+  const events = tasks.listTaskEvents(ctx.db, { taskId: id });
+  team.repair(ctx.root, { env: ctx.env, deps: {
+    ...ctx.deps, isAlive: () => false, memberStillWorking: () => false,
+  } });
+  assert.deepEqual(tasks.getTask(ctx.db, id), before);
+  assert.deepEqual(tasks.listTaskEvents(ctx.db, { taskId: id }), events);
+});
+
+for (const reclaim of [false, true]) {
+  test('an old approval cannot report after a release, reclaimed = ' + reclaim, async t => {
+    const ctx = project(t);
+    const { card, entry } = approved(ctx);
+    const id = card.source.id;
+    let env;
+    await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => true,
+      spawnSync: (_cmd, _args, opts) => { env = opts.env; return { status: 0 }; },
+    });
+    replaceClaim(ctx, id, { reclaim });
+    const before = tasks.getTask(ctx.db, id);
+    const events = team.readEvents(ctx.root);
+    for (const type of ['progress', 'result']) {
+      assert.throws(() => team.emit(ctx.root, { as: 'scout', type, card: card.id,
+        text: 'Called five buyers', proof: 'Three buyers asked for details', env }),
+      e => e.status === 409 && e.code === 'approval_changed');
+    }
+    assert.equal(require('../lib/member-task-pick').approvedTaskForMember(tasks, ctx.db, {
+      root: ctx.root, workspaceRoot: ctx.root, member: 'scout', job: 'build', claim: true, env,
+    }), null);
+    assert.deepEqual(tasks.getTask(ctx.db, id), before);
+    assert.deepEqual(team.readEvents(ctx.root), events);
+  });
+}
+
+test('an open task after a handoff needs a fresh yes before a worker starts', async t => {
+  const ctx = project(t);
+  const { card, entry } = approved(ctx);
+  const id = card.source.id;
+  replaceClaim(ctx, id, { reclaim: false });
+  let starts = 0;
+  const launch = run => feed.runEntry(ctx.root, run.id, { ...ctx.deps, memberStillWorking: () => false,
+    spawnSync: () => { starts++; return { status: 1 }; },
+  });
+  await launch(entry);
+  assert.equal(starts, 0);
+  const waiting = cardOf(ctx, card.id);
+  assert.equal(waiting.needs_decision, true);
+  assert.match(waiting.last_failure.reason, /changed hands/);
+  feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+  const next = feed.readRuns(ctx.root).find(run => run.id !== entry.id && run.card_id === card.id);
+  assert.ok(next);
+  assert.notEqual(next.approval_id, entry.approval_id);
+  await launch(next);
+  assert.equal(starts, 1);
+});
