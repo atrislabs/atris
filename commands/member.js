@@ -469,13 +469,7 @@ function buildMemberRunStartArgs(owner, missionText, args = [], cwd = process.cw
 }
 
 function insideGitRepo(startDir) {
-  let dir = path.resolve(startDir || process.cwd());
-  while (true) {
-    if (fs.existsSync(path.join(dir, '.git'))) return true;
-    const parent = path.dirname(dir);
-    if (parent === dir) return false;
-    dir = parent;
-  }
+  return require('../lib/gitignore').isGitRepo(startDir || process.cwd(), { forWorktree: true });
 }
 
 function startMemberRunMission(name, missionText, args = []) {

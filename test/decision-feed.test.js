@@ -1250,3 +1250,32 @@ test('a passing task summary cannot hide a rejected control in the Element recei
     assert.equal(status(), 'unverified', JSON.stringify(patch));
   }
 });
+
+test('an empty parent .git does not stop a plain project from running two approvals', (t) => {
+  const ctx = project(t, ['scout', 'writer']);
+  fs.mkdirSync(path.join(path.dirname(ctx.root), '.git'));
+  const { buildMemberRunStartArgs } = require('../commands/member');
+  const ids = ['scout', 'writer'].map((as, i) => propose(ctx, {
+    as, title: ['Check the spring prices', 'Review the welcome note'][i],
+  }).card.id);
+  for (const id of ids) {
+    const result = feed.decide(ctx.root, id, 'approve', { env: ctx.env, deps: ctx.deps });
+    assert.equal(result.outcome.started, true);
+  }
+  assert.equal(ctx.spawned.length, 2);
+  const args = buildMemberRunStartArgs('writer', 'Review the welcome note', [], ctx.root);
+  assert.equal(args.includes('--worktree'), false);
+});
+
+test('an empty marker never hides an outer checkout or a worktree pointer', (t) => {
+  const { isGitRepo } = require('../lib/gitignore');
+  const { root, dir } = project(t);
+  const marker = path.join(root, '.git');
+  fs.mkdirSync(marker);
+  assert.equal(isGitRepo(root), true, 'ignore planning still respects a marker');
+  fs.writeFileSync(path.join(dir, '.git'), 'gitdir: ../example/.git/worktrees/sample\n');
+  assert.equal(isGitRepo(root, { forWorktree: true }), true);
+  fs.unlinkSync(path.join(dir, '.git'));
+  fs.writeFileSync(path.join(dir, '.git'), 'damaged pointer\n');
+  assert.equal(isGitRepo(root, { forWorktree: true }), true, 'Git must validate a damaged checkout');
+});
