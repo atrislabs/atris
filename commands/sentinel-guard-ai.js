@@ -50,7 +50,7 @@ function forGuard(h, env) {
   const { bin, args } = buildReadOnlyEngineInvocation(h.engine, q.user, h.model || (h.engine === 'claude' ? 'sonnet' : ''), { noWeb: true, context: 'light', effort: 'low' });
   // Its full path, because a project can say where programs are looked for.
   const found = String(env.PATH || '').split(path.delimiter).filter(path.isAbsolute).map((d) => path.join(d, bin)).find((f) => fs.existsSync(f));
-  return { name, bin: found || bin, args: ai.PROGRAMS[h.engine](args, q).args, base };
+  return { name, bin: found || bin, args: ai.PROGRAMS[h.engine](args, q).args, path: env.PATH, base };
 }
 
 function whatIsSent(h) {
@@ -58,7 +58,7 @@ function whatIsSent(h) {
   const to = h.kind === 'program' ? `the company behind ${h.name}, through your sign-in` : h.runs_at || new URL(h.address).hostname;
   return [
     `${h.name} does not run on this computer. it can only help if words leave it.`,
-    '  what is sent    what you type to your agents and the acts that matter: commands, messages and files they are about to write',
+    '  what is sent    what you type to your agents. what an agent had said before a short answer of yours. the acts that matter: commands, messages and files they are about to write',
     `  to whom         ${to}`,
     '  not sent        what your agents have read, unless they put it into such an act',
     '  taken out       keys and passwords that the guard knows. it can miss one',
