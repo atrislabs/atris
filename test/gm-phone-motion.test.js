@@ -7,7 +7,7 @@
 // frozen moment while something is on its way, and once a card lands
 // nothing runs.
 
-const test = require('./helpers/test-part').splitTests('1/9', { first: /every orb path glides.*first half/ });
+const test = require('./helpers/test-part').splitTests('1/9', { first: /every orb path glides.*first quarter/ });
 const assert = require('node:assert/strict');
 const paths = require('../scripts/gm-phone-paths');
 const { findChrome } = require('../scripts/gm-phone-trace');
@@ -20,11 +20,14 @@ const show = p => JSON.stringify(p, null, 1);
 // a turn in place keeps the footer on screen while the card's height glides
 const IN_PLACE = new Set(['deck flip']);
 
-// Every path starts from a fresh page, so each sweep's halves can run on two machines.
+// Every path starts from a fresh page, so each sweep's quarters can run on four machines.
 const PATH_NAMES = paths.PATHS.map(p => p.name);
-const HALF = Math.ceil(PATH_NAMES.length / 2);
-const PATH_HALVES = [['first half', PATH_NAMES.slice(0, HALF)], ['second half', PATH_NAMES.slice(HALF)]];
-for (const [half, names] of PATH_HALVES) test(`browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands (${half})`, { skip, timeout: 240000 }, async () => {
+const QUARTER = PATH_NAMES.length / 4;
+const PATH_QUARTERS = ['first', 'second', 'third', 'fourth'].map((name, index) => [
+  `${name} quarter`,
+  PATH_NAMES.slice(Math.floor(index * QUARTER), Math.floor((index + 1) * QUARTER)),
+]);
+for (const [quarter, names] of PATH_QUARTERS) test(`browser: every orb path glides, with no jump, no cut, and no frozen moment, and nothing runs once a card lands (${quarter})`, { skip, timeout: 240000 }, async () => {
   const out = await paths.pathsTrace({ chromePath: CHROME, only: names });
   assert.deepEqual(out.paths.map(p => p.name), names);
   for (const p of out.paths) {
@@ -55,6 +58,29 @@ for (const [half, names] of PATH_HALVES) test(`browser: every orb path glides, w
       // back on the big orb the sphere drifts
       assert.ok(p.after.orb_frames > 20, show(p));
     }
+  }
+});
+
+for (const [quarter, names] of PATH_QUARTERS) test(`browser: under reduced motion every path is plain fades: nothing travels, and the sphere and the footer are never gone or moved in a frame (${quarter})`, { skip, timeout: 240000 }, async () => {
+  const out = await paths.pathsTrace({ chromePath: CHROME, reduced: true, only: names });
+  assert.deepEqual(out.paths.map(p => p.name), names);
+  for (const p of out.paths) {
+    assert.equal(p.error, undefined, show(p));
+    // no travel: not the lava, not the sphere, not the dots
+    assert.deepEqual([p.lava_step, p.sphere_step, p.title_step], [0, 0, 0], show(p));
+    // before, a card that came while the sphere showed took it away in one frame, and the footer jumped 370px in sight
+    assert.ok(p.card_fade <= 0.15 && p.sphere_drop <= 0.15, show(p));
+    assert.equal(p.footer_seen_jump, 0, show(p));
+    // the line's words fade out and in too, never change in a frame. A 0.2s
+    // fade moves 0.083 a 60fps frame: 0.15 passes one step and fails two, as
+    // when a timer emptied the words two steps before their fade had ended
+    assert.ok(p.line_fade <= 0.15, show(p));
+    if (p.lands) assert.deepEqual([p.after.orb_frames, p.after.running], [0, []], show(p));
+  }
+  // a flip is a fade out and in, never words swapped in one frame (before: no fade, the footer jumped 121px)
+  if (names.includes('deck flip')) {
+    const flip = byName(out)['deck flip'];
+    assert.ok(flip.card_fade > 0 && flip.card_fade <= 0.15, show(flip));
   }
 });
 
@@ -307,29 +333,6 @@ test('browser: on a phone with a notch in full screen the small orb rests below 
   // before, the orb sat at 24px, under a 59px notch, while the card moved down below it
   assert.ok(notch.orb_top >= 59, said);
   assert.equal(notch.card_top - notch.orb_bottom, plain.card_top - plain.orb_bottom, said);
-});
-
-for (const [half, names] of PATH_HALVES) test(`browser: under reduced motion every path is plain fades: nothing travels, and the sphere and the footer are never gone or moved in a frame (${half})`, { skip, timeout: 240000 }, async () => {
-  const out = await paths.pathsTrace({ chromePath: CHROME, reduced: true, only: names });
-  assert.deepEqual(out.paths.map(p => p.name), names);
-  for (const p of out.paths) {
-    assert.equal(p.error, undefined, show(p));
-    // no travel: not the lava, not the sphere, not the dots
-    assert.deepEqual([p.lava_step, p.sphere_step, p.title_step], [0, 0, 0], show(p));
-    // before, a card that came while the sphere showed took it away in one frame, and the footer jumped 370px in sight
-    assert.ok(p.card_fade <= 0.15 && p.sphere_drop <= 0.15, show(p));
-    assert.equal(p.footer_seen_jump, 0, show(p));
-    // the line's words fade out and in too, never change in a frame. A 0.2s
-    // fade moves 0.083 a 60fps frame: 0.15 passes one step and fails two, as
-    // when a timer emptied the words two steps before their fade had ended
-    assert.ok(p.line_fade <= 0.15, show(p));
-    if (p.lands) assert.deepEqual([p.after.orb_frames, p.after.running], [0, []], show(p));
-  }
-  // a flip is a fade out and in, never words swapped in one frame (before: no fade, the footer jumped 121px)
-  if (names.includes('deck flip')) {
-    const flip = byName(out)['deck flip'];
-    assert.ok(flip.card_fade > 0 && flip.card_fade <= 0.15, show(flip));
-  }
 });
 
 test('browser: in the background the page sends no looks and draws nothing, and back on screen it looks at once', { skip, timeout: 90000 }, async () => {
