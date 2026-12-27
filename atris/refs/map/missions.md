@@ -118,7 +118,7 @@ A held command is one request bound to its exact words and folder by a hash: `li
 
 ## When a worker stops
 
-`atris element loops` and the inspector keep a claim visible when the assigned process stops. The feed passes its run ID through `lib/member-task-pick.js` into the claim event. `lib/element-loops.js` checks that ID against the latest claim, the approval, the owner and the project. For older work without an approval, the run must have started during this claim. When the claim names a run, a different run by the same owner is shown separately as an unlinked worker. A matching replacement takes precedence. Helpers from other members stay visible. Opening the view never releases or restarts work. Check with `node --test test/element-loops.test.js test/feed-recovery.test.js`.
+`atris element loops` and the inspector keep a claim visible when the assigned process stops. The feed passes its run ID through `lib/member-task-pick.js` into the claim event. `lib/element-loops.js` and `lib/feed-core.js` check that ID against the latest claim, the approval, the owner and the project. For older work without an approval, the run must have started during this claim. When the claim names a run, a different run by the same owner is shown separately as an unlinked worker. A matching replacement takes precedence. Helpers from other members stay visible. Opening the view never releases or restarts work. Check with `node --test test/element-loops.test.js test/feed-recovery.test.js`.
 
 ## Returned assignments
 

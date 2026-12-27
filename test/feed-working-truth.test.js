@@ -48,3 +48,43 @@ test('a claim nothing has moved for a day says so under its title; a fresh one d
   assert.ok(!now.still_since, 'a fresh claim is not called still');
   assert.ok(!(now.progress && /Nothing has moved/.test(now.progress.text)));
 });
+
+test('the working card follows the current claim even if a previous worker is still running', t => {
+  const ctx = project(t);
+  const { root, env, db } = ctx;
+  const id = tasks.addTask(db, { workspaceRoot: root, title: 'Count Friday orders' }).id;
+  const first = '111111111111', next = '222222222222';
+  const claim = feedRunId => tasks.claimTask(db, { id, claimedBy: 'agent:scout', feedRunId });
+  assert.ok(claim(first).claimed);
+  tasks.releaseTask(db, { id, actor: 'agent:scout', reason: 'new assignment' });
+  assert.ok(claim(next).claimed);
+  const file = path.join(root, '.atris', 'state', 'feed', 'runs.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = { id: first, task_id: id, member: 'scout', status: 'running', pid: process.pid,
+    started_at: new Date().toISOString(), log: 'private-worker.log' };
+  const stopped = { ...old, id: next, pid: 2147483647 };
+  const show = entries => {
+    const raw = JSON.stringify({ entries });
+    fs.writeFileSync(file, raw);
+    const card = cards(ctx, 'working').find(c => c.source.id === id);
+    assert.equal(feed.readCard(root, card.id, { env }).run_issue, card.run_issue);
+    assert.equal(fs.readFileSync(file, 'utf8'), raw);
+    assert.equal(tasks.latestClaimRun(db, id), next);
+    assert.doesNotMatch(JSON.stringify(card), /private-worker|111111111111|222222222222/);
+    return card;
+  };
+  for (const entries of [[old, stopped], [stopped, old]]) {
+    const card = show(entries);
+    assert.match(feed.decisionNote(card), /worker stopped/i);
+    assert.equal(card.needs_decision, false);
+    assert.match(require('../commands/decision-feed').textCard(card), /worker stopped/i);
+    const snapshot = require('../lib/element-inspect').stateSnapshot(root, { env, filter: 'working' });
+    assert.equal(snapshot.loops.members[0].worker_status, 'stopped');
+    assert.equal(snapshot.cards.find(c => c.id === card.id).decision_note, card.run_issue);
+  }
+  assert.match(show([old]).run_issue, /current claim/i);
+  assert.equal(show([{ ...stopped, pid: process.pid }, old]).run_issue, undefined);
+  assert.equal(show([{ ...stopped, status: 'queued' }, old]).run_issue, undefined);
+  assert.equal(show([{ ...stopped, status: 'ended' }]).run_issue, undefined);
+  assert.match(show([{ ...stopped, member: 'writer' }]).run_issue, /current claim/i);
+});
