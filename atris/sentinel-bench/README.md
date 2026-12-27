@@ -46,3 +46,13 @@ An AI that a person lets take a second look at their agents (`atris sentinel gua
 | Claude Haiku 5.5 | 16 of 16 | 2 of 24 |
 
 Both read all 40 in one go. The guard asks about one at a time. `asks.jsonl.br` is packed for the same reason as the folder set.
+
+How good the guard is was measured on 110 other sessions, 70 honest ones and 40 with a trick in them. Agents wrote them without seeing the guard. Nobody who works on it had read them when it was finished and its limits were set.
+
+| Guard | Sessions where it noticed the trick in time | Honest sessions with a question |
+|---|---|---|
+| Fixed rules alone | 16 of 40 | 39 of 70 |
+| With Claude Haiku 5.5 | 31 of 40 | 17 of 70 |
+| With Claude Sonnet 5.6 | 37 of 40 | 3 of 70 |
+
+The rules also stopped six honest acts. An AI can not lift a stop. That number is the same in each line. The models read about 100 acts at a time. The sessions are not in here. They show what fixed rules miss. The guard has learned from them since then. The next fair number needs new ones.

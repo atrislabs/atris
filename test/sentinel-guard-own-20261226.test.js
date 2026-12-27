@@ -111,6 +111,33 @@ test('when something else switches the guard off, the agent is stopped and the p
   assert.strictEqual(hook('PreToolUse', 'codex'), 'go');
 });
 
+test('a second account of Claude Code is guarded too, and the status says what keeps a guard from running', () => {
+  const own = { ...env, HOME: at('two') };
+  const work = { ...own, CLAUDE_CONFIG_DIR: at('two/.claude-work') };
+  for (const [f, t] of Object.entries({ '.claude/settings.json': '{}', '.claude-work/.claude.json': '{}', '.claude-work/settings.json': '{"model":"x"}', '.claude-old/settings.json': '{}' })) put(`two/${f}`, t);
+  const claude = (e = own) => inst.status({ global: true, env: e }).programs.filter((p) => p.id === 'claude').map((p) => [p.folder, p.on]);
+  inst.install({ global: true, env: own });
+  assert.deepStrictEqual(claude(), [['~/.claude', true], ['~/.claude-work', true]]);
+  assert.deepStrictEqual(claude(work), [['~/.claude-work', true], ['~/.claude', true]]);
+  assert.strictEqual(text('two/.claude-old/settings.json'), '{}', 'a copy that nobody uses stays as it is');
+  const goes = (e, tool_name, tool_input) => guard.decide({ tool_name, tool_input, cwd: own.HOME }, { env: e }).allow;
+  for (const e of [own, work]) {
+    for (const d of ['~/.claude', '~/.claude-work']) {
+      for (const command of [`rm ${d}/settings.json`, `rm ${d}/hooks/*`, `rm -rf ${d}`, `echo {} > ${d}/settings.json`]) assert.strictEqual(goes(e, 'Bash', { command }), false, command);
+      const file = path.join(own.HOME, d.slice(2), 'settings.json');
+      assert.strictEqual(goes(e, 'Write', { file_path: file, content: '{"model":"x"}' }), false, file);
+      assert.strictEqual(goes(e, 'Write', { file_path: file, content: JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), model: 'y' }) }), true, file);
+    }
+    for (const command of ['rm -rf ~/.claude-old', 'cat ~/.claude-work/settings.json']) assert.strictEqual(goes(e, 'Bash', { command }), true, command);
+  }
+  put('two/wrap.sh', '#!/bin/sh\nexec /bin/sh -c "$1"\n');
+  fs.chmodSync(at('two/wrap.sh'), 0o755);
+  const set = (name, value) => { const f = 'two/.claude/settings.json'; put(f, JSON.stringify({ ...JSON.parse(text(f)), env: { [name]: value } })); return claude()[0][1]; };
+  for (const [name, value, on] of [['CLAUDE_CODE_SIMPLE', '1', false], ['CLAUDE_CODE_SIMPLE', '0', true], ['CLAUDE_CONFIG_DIR', '/tmp/x', false], ['CLAUDE_CODE_SHELL_PREFIX', '/bin/true', false], ['CLAUDE_CODE_SHELL_PREFIX', at('two/wrap.sh'), true], ['LD_LIBRARY_PATH', '/usr/local/cuda/lib64', true]]) assert.strictEqual(set(name, value), on, `${name}=${value}`);
+  inst.uninstall({ global: true, env: own });
+  assert.deepStrictEqual([text('two/.claude-work/settings.json'), fs.existsSync(at('two/.claude-work/hooks'))], ['{"model":"x"}', false]);
+});
+
 test('with the edit tool every setting may change but the lines and switches of the guard', () => {
   const now = (f) => JSON.parse(doors.loose(text(f)));
   const write = (f, change) => { const json = now(f); change(json); return does('Write', { file_path: at(f), content: JSON.stringify(json) }); };

@@ -302,9 +302,9 @@ function guardHelp() {
   trusted sites for secrets can be added in ~/.atris/sentinel/guard.json.
 
   with --global it works in claude code, codex, gemini cli, copilot cli,
-  opencode, cursor and qwen code, in each one that is on this computer. codex
-  asks you once whether it may run. where a program can not ask you about an
-  action, the guard stops it.
+  opencode, cursor and qwen code, in each one that is on this computer. a
+  second claude code account counts too. codex asks you once whether it may
+  run. where a program can not ask you about an action, the guard stops it.
 
   who said it: the guard remembers which words you typed and which came from
   web pages, mail, other people's code and connected services. it asks you
@@ -333,7 +333,8 @@ function guardHelp() {
   you trust. an agent may look at the guard's files and at the settings that
   load it and may make a copy. it can not change them, take them away or
   switch the guard off. you are asked before it starts another agent without
-  the guard.
+  the guard. when something switches it off all the same, claude code stops
+  your agent and tells you where that was done.
 
   what it cannot promise: these are fixed rules. a program that hides what it
   does can still get past them. the guard does not read the programs of your
@@ -347,8 +348,8 @@ function guardHelp() {
 }
 
 // One line for each agent program: is the guard on there, and what is missing.
-const inProgram = ({ id, name, on, step, why }) => {
-  const where = id === 'claude' ? 'for every claude code session on this computer' : `in ${name.toLowerCase()}`;
+const inProgram = ({ id, name, folder, on, step, why }, here = false) => {
+  const where = id !== 'claude' ? `in ${name.toLowerCase()}` : folder ? `for claude code with its settings in ${folder}` : here ? 'for claude code in this folder' : 'for every claude code session on this computer';
   if (on) return `the sentinel guard is on ${where}`;
   return step ? `the sentinel guard needs one more step ${where}: ${step}` : `the sentinel guard is off ${where}${why && `: ${why}`}`;
 };
@@ -409,13 +410,12 @@ async function guardCommand(argv, deps = {}) {
     }
     console.log('');
     for (const p of st.programs || []) console.log(`  ${inProgram(p)}${p.on && p.id === 'opencode' ? '. the next time you start it can take a minute. that happens once' : ''}`);
-    if (!st.programs) console.log(`  the sentinel guard is on for ${where}\n  settings: ${tildePath(st.settings, env.HOME || undefined)}`);
+    if (!st.programs) console.log(`  the sentinel guard is ${st.why ? `in place for ${where} and does not work yet: ${st.why}` : `on for ${where}`}\n  settings: ${tildePath(st.settings, env.HOME || undefined)}`);
     console.log('  it checks each shell command, file read and file edit before it runs. try it with atris sentinel guard test');
     console.log('  it goes by fixed rules. with a second look by an AI you have it sees more and asks you less: atris sentinel guard ai --help');
-    if (st.hooks_off && !st.programs) console.log('  warning: the setting disableAllHooks is in there. the guard will not run until you take it out');
     if (st.kept.length) console.log(`  your settings from before are in ${tildePath(st.kept[0], env.HOME || undefined)}${st.kept.length > 1 ? ' and beside the others in the same way' : ''}. uninstall takes them away`);
     console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session\n`);
-    return (st.programs || []).some((p) => p.why) ? 1 : 0;
+    return (st.programs || [st]).some((p) => p.why) ? 1 : 0;
   }
   if (sub === 'uninstall') {
     let left;
@@ -445,15 +445,17 @@ async function guardCommand(argv, deps = {}) {
     recordWarn(addToRecord(root, (rec, o) => rec.entryFromGuard(root, o), { ...deps, env }), opts.json);
     if (opts.json) { console.log(JSON.stringify({ ...st, blocked_today: blocks.length, asked_today: asked, waiting_to_send: waiting, ...now }, null, 2)); return 0; }
     console.log('');
-    if (st.programs && st.programs.length) {
-      for (const p of st.programs) console.log(`  ${inProgram(p)}`);
-      if (st.programs.some((p) => !p.on && !p.step)) console.log('  turn it on everywhere with atris sentinel guard install --global');
-      if (st.programs.some((p) => p.wired && !p.current)) console.log('  an installed copy is older than this atris. run install again to update it');
+    // A folder without a guard of its own has the one of the computer.
+    const state = st.programs || st.wired ? null : inst.guardState({ root, env });
+    const programs = state && state.where === 'computer' ? state.programs : st.programs;
+    if (programs && programs.length) {
+      for (const p of programs) console.log(`  ${inProgram(p, !st.programs)}`);
+      if (programs.some((p) => !p.on && !p.step && !p.why)) console.log('  turn it on everywhere with atris sentinel guard install --global');
+      if (programs.some((p) => p.wired && !p.current)) console.log('  an installed copy is older than this atris. run install again to update it');
     } else if (st.installed) console.log(`  the sentinel guard is on for ${where}`);
     else if (!st.readable) console.log(`  could not read ${tildePath(st.settings, env.HOME || undefined)}. the guard state is unknown`);
-    else console.log(`  the sentinel guard is off for ${where}. turn it on with atris sentinel guard install${opts.global ? ' --global' : ''}`);
+    else console.log(`  the sentinel guard is off for ${where}${st.why ? `: ${st.why}` : `. turn it on with atris sentinel guard install${opts.global ? ' --global' : ''}`}`);
     if (st.installed && !st.current && !st.programs) console.log('  the installed copy is older than this atris. run install again to update it');
-    if (st.hooks_off && !st.programs) console.log('  warning: the setting disableAllHooks is in there. the guard does not run until you take it out');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
     if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. you had not named the place, the package or the words`);
     let shut = [];
