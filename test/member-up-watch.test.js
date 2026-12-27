@@ -186,7 +186,7 @@ test('two real member windows catch up a dropped change only once', async (t) =>
     let codes;
     try {
       const deadline = Date.now() + 30000;
-      while ((out.match(/team is up/g) || []).length < 2 && Date.now() < deadline
+      while (((out.match(/team is up/g) || []).length < 2 || !/caught up with the main branch and queued again/.test(out)) && Date.now() < deadline
         && children.every((child) => child.exitCode === null)) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
