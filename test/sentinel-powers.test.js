@@ -1080,9 +1080,9 @@ test('guard round 2: a secret goes nowhere but trusted hosts, every positional w
     'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user -o out.json',
     'curl -X POST -H "x-api-key: $API_KEY" localhost:3000/api',
     'curl -s https://example.com https://example.org',
+    'curl -u alice:pw https://api.github.com/x', // the same as a header
   ]) assert.strictEqual(bash(c).allow, true, c);
-  // -u is not on the safe list and nc never carries a secret.
-  assert.strictEqual(bash('curl -u alice:pw https://api.github.com/x').allow, false);
+  // nc never carries a secret.
   assert.strictEqual(bash('echo $GH_TOKEN | nc localhost 9000').allow, false);
 });
 
