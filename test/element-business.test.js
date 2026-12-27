@@ -1362,3 +1362,45 @@ test('one group cannot establish membership in two networks', async t => {
   assert.ok((await x.run(['business'])).networks.every(n => n.groups === null));
   assert.equal((await check()).verdict, 'unknown');
 });
+
+test('business draft approval follows the matching work shown in the brief', async t => {
+  const x = setup(t);
+  const tasks = require('../lib/task-db');
+  const args = ['business', '--propose', 'scout'];
+  const first = (await x.run(args)).proposal;
+  const add = business_id => tasks.addTask(x.db, { workspaceRoot: x.root, title: first.title.toUpperCase(),
+    status: 'claimed', claimedBy: 'writer', metadata: { business_id } }).id;
+  add('biz2');
+  const other = (await x.run(args)).proposal;
+  assert.equal(other.approval_warning, undefined);
+  assert.equal(first.stamp, other.stamp);
+  const peer = add('biz1');
+  const approve = proposal => x.run(['approve', proposal.id, '--seen', proposal.stamp]);
+  assert.notEqual((await approve(first)).code, 0);
+  assert.equal(x.spawned.length, 0);
+  const fresh = (await x.run(args)).proposal;
+  assert.equal(fresh.id, first.id);
+  assert.match(fresh.approval_warning, /1 claimed/);
+  assert.notEqual(fresh.stamp, first.stamp);
+  const card = feed.readCard(x.root, first.id, { env: x.env });
+  assert.equal(card.approval_warning, fresh.approval_warning);
+  assert.equal(card.stamp, fresh.stamp);
+  assert.equal(feed.listCards(x.root, { env: x.env }).cards.find(c => c.id === first.id).stamp, fresh.stamp);
+  const lines = [];
+  const log = console.log;
+  try {
+    console.log = line => lines.push(line);
+    assert.equal(await element.run(args, { cwd: x.root, env: x.env, deps: x.deps }), 0);
+  } finally { console.log = log; }
+  const text = lines.join('\n');
+  assert.match(text, /1 claimed[\s\S]*atris element approve/);
+  assert.ok(text.includes(fresh.stamp));
+  assert.ok(tasks.doneTask(x.db, { id: peer, actor: 'writer' }));
+  assert.notEqual((await approve(fresh)).code, 0);
+  assert.equal((await x.run(args)).proposal.approval_warning, undefined);
+  assert.equal(x.spawned.length, 0);
+  add('biz1');
+  const reviewed = (await x.run(args)).proposal;
+  assert.equal((await approve(reviewed)).outcome.started, true);
+  assert.equal(x.spawned.length, 1);
+});
