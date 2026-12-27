@@ -116,3 +116,22 @@ test('the announcement check catches a clipped time even when the center of the 
   await checkFirstCard(chrome, phone, undefined, report => reports.push(report));
   assert.deepEqual(reports.map(r => [r.width, r.visible]), [[390, false], [844, true]]);
 });
+
+test('the first task needs readable time text even inside a styled label', async t => {
+  const chrome = require('../scripts/gm-phone-trace').findChrome();
+  if (!chrome && !process.env.GITHUB_ACTIONS && !process.env.ATRIS_LONG_SESSION) return t.skip('Chrome required');
+  const { checkFirstCard } = require('./helpers/first-card');
+  const { html } = buildCard({ headline: 'Saturday market', brand: 'Maple Bakery', sub: 'Fresh bread at 9 AM' });
+  const nested = html.replace('Fresh bread at 9 AM', 'Fresh bread at <span><strong>9 AM</strong></span>');
+  await checkFirstCard(chrome, nested);
+  for (const rule of ['.sub span{opacity:0}', '.sub strong{color:transparent}', '.sub strong{-webkit-text-fill-color:transparent}']) {
+    await t.test(rule, async () => {
+      const hidden = nested.replace('</head>', '<style>' + rule + '</style></head>');
+      await assert.rejects(checkFirstCard(chrome, hidden, undefined, () => {}), /must all be visible at 1200/);
+    });
+  }
+  const phone = nested.replace('</head>', '<style>@media(max-width:500px){.sub strong{color:rgba(255,0,0,0)}}</style></head>');
+  const reports = [];
+  await checkFirstCard(chrome, phone, undefined, report => reports.push(report));
+  assert.deepEqual(reports.map(r => [r.width, r.visible]), [[390, false], [844, true]]);
+});

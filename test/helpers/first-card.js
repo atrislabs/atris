@@ -6,9 +6,10 @@ const { launch } = require('../../scripts/gm-phone-trace');
 // Runs in Chromium. Measure the text itself, not its flex container.
 async function visibleLines(selectors) {
   await document.fonts.ready;
+  const visible = el => el?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   return selectors.map(selector => {
     const el = document.querySelector(selector);
-    if (!el || !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return null;
+    if (!visible(el)) return null;
     const range = document.createRange();
     range.selectNodeContents(el);
     const { left, top, right, bottom, width, height } = range.getBoundingClientRect();
@@ -20,6 +21,14 @@ async function visibleLines(selectors) {
     // in these short labels, including wrapped lines and nested emphasis.
     const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+      if (!node.data.trim()) continue;
+      // Hit testing still finds text under a transparent ancestor or with
+      // transparent ink. Check the element that actually paints each run.
+      const parent = node.parentElement;
+      if (!visible(parent)) return null;
+      const style = getComputedStyle(parent);
+      const ink = style.webkitTextFillColor || style.color;
+      if (/^rgba\(.*?, 0\)$| \/ 0\)$/.test(ink)) return null;
       for (const match of node.data.matchAll(/\S/gu)) {
         range.setStart(node, match.index);
         range.setEnd(node, match.index + match[0].length);
