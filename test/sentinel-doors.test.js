@@ -191,6 +191,29 @@ test('only the lines of the guard come and go in the settings of every program',
   assert.deepStrictEqual([bad.text('.gemini/settings.json'), inProgram(st, 'gemini').on, inProgram(st, 'qwen').on], ['{\n  // my colours\n  "theme": "x",\n}', false, true]);
 });
 
+test('the guard is told apart from one for another computer, an older one and one that may not keep notes', (t) => {
+  const h = newHome();
+  inst.install(h.both);
+  const [claude, qwen] = [h.text('.claude/settings.json'), h.text('.qwen/settings.json')];
+  const [there, then] = [(text) => text.replaceAll(h.dir, '/Users/anna'), (text) => text.replaceAll('/usr/bin/env NODE_OPTIONS= ', '').replace(/,?\s*"timeout": \d+/g, '')];
+  const now = (change) => { fs.writeFileSync(h.at('.claude/settings.json'), change(claude)); fs.writeFileSync(h.at('.qwen/settings.json'), change(qwen)); const st = inst.status(h.both); return ['claude', 'qwen'].map((id) => { const p = inProgram(st, id); return [p.on, p.again, p.why || p.step]; }); };
+  for (const [on, again, why] of now(there)) { assert.deepStrictEqual([on, again], [false, true]); assert.match(why, /another computer or an older home folder\. (?:it starts|they start) \/Users\/anna\//); }
+  assert.deepStrictEqual(Object.values(inst.install(h.both).far), ['/Users/anna/.claude/hooks/sentinel-guard.js', '/Users/anna/.atris/sentinel/guard/sentinel-guard.js']);
+  assert.deepStrictEqual(now(then), [[true, false, ''], [true, false, '']], 'the line of an older version stops all the same');
+  // sudo leaves files behind that the person may not open.
+  t.mock.method(fs, 'accessSync', (f) => { if (f.endsWith('guard.json')) throw new Error('EACCES'); });
+  for (const [on, , step] of now((text) => text)) { assert.strictEqual(on, false); assert.match(step, /let it write to ~\/\.atris\/sentinel\/guard\.json again/); }
+});
+
+test('the guard starts with a Node that an update leaves in its place', (t) => {
+  const h = newHome({ 'bin/x': '' });
+  fs.symlinkSync(process.execPath, h.at('bin/node'));
+  const { existsSync } = fs;
+  t.mock.method(fs, 'existsSync', (f) => !/^\/(?:opt\/homebrew|usr(?:\/local)?)\/bin\/node$/.test(f) && existsSync(f));
+  inst.install({ global: true, env: { ...h.env, PATH: `${h.at('bin')}:${h.env.PATH}` } });
+  for (const f of ['.claude/settings.json', '.qwen/settings.json', '.config/opencode/plugins/sentinel-guard.js']) assert.ok(h.text(f).includes(h.at('bin/node')) && !h.text(f).includes(process.execPath), f);
+});
+
 test('in Codex the guard counts as on only after the person said yes to it there', () => {
   const h = newHome();
   // Codex 0.180 wrote these three for exactly this line, after "Trust all".
@@ -214,7 +237,7 @@ test('a file that the person locked stays as it is, and the other programs get t
   const say = [console.log, console.error];
   console.log = console.error = (x) => said.push(x);
   try { assert.strictEqual(await powers.guardCommand(['install', '--global'], { env: h.env, root: h.dir }), 1); } finally { [console.log, console.error] = say; }
-  assert.match(said[0], /~\/\.claude\/settings\.json is locked against changes\. unlock it and try again\. your claude code settings were not changed/);
+  assert.match(said[0], /~\/\.claude\/settings\.json is locked against changes\. unlock it and try again\. ~\/\.claude\/settings\.json was not changed/);
   assert.ok(said.includes('  the sentinel guard is on in gemini cli'));
   assert.deepStrictEqual([h.text('.claude/settings.json'), h.text('.gemini/settings.json.before-sentinel')], ['{"model":"x"}', '{"theme":"dark"}']);
   fs.chmodSync(h.at('.claude/settings.json'), 0o644);

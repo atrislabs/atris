@@ -652,7 +652,7 @@ const nothing = () => el('p', { class: 'dim', text: 'Nothing yet' });
 const FOUND = { found: ['bad', 'alert'], look: ['', 'look'], solved: ['good', 'yes'], note: ['', 'clock'] };
 const change = (e, when, place = true) => el('li', { class: FOUND[e.what][0] }, icon(FOUND[e.what][1]), el('p', null, e.what === 'solved' && 'Solved: ', called(e), place && el('small', { text: e.folder })), el('span', { class: 'v', text: when }));
 const line = (r) => button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say));
-const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.on ? '' : now.say}`.trim(); }) });
+const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.state === 'On' ? '' : now.say}`.trim(); }) });
 
 // One thing to do: what it is, what to know, a drawing and the buttons.
 const lead = (say, know, drawing, ...acts) => el('div', { class: 'lead' }, drawing, el('div', null, el('p', { class: 'first' }, say), el('p', { text: know }), acts));
@@ -694,7 +694,7 @@ const PAGES = {
         card('', 'Your folders', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), folderTable(data.folders.slice(0, 6))),
         beside.length > 0 && el('div', { class: 'beside' }, beside),
         net && el('section', { class: 'card w5' }, el('div', { class: 'top' }, el('h2', { text: 'Your network' }), link('Open', 'network')), web()),
-        card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', { text: r.state === 'Partly on' ? r.say : r.what })), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
+        card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', { text: /^O(?:n|ff)$/.test(r.state) ? r.what : r.say })), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
     ];
   },
   problems: () => (data.folders.length ? [head(data.title, checkButton('Check now')), problemTable()] : PAGES.home()),

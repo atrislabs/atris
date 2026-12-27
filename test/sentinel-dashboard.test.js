@@ -193,6 +193,14 @@ test('a button answers with how things are now, not with what was hoped for', as
   assert.deepStrictEqual([gone.code, gone.problems.length], [400, 1]);
 });
 
+test('a guard that stands in the settings and does not work can be switched off there', async (t) => {
+  const s = await setup(t, { 'a.txt': 'x' });
+  const row = (guard) => { const st = page.state(s.deps); st.projects[0].guard = { stopped: 0, ...guard, programs: [{ id: 'claude', name: 'Claude Code', on: guard.on, why: guard.why, step: '', again: Boolean(guard.why) }] }; const r = page.pageData(st).protection.find((x) => x.id === 'guard'); return [r.on, r.state, r.act && r.act.body.on, r.say]; };
+  assert.deepStrictEqual(row({ on: false, where: 'computer', why: 'The guard is gone.' }), [true, 'Not working', false, 'The guard is gone. Switch it off and on again.']);
+  assert.deepStrictEqual(row({ on: true, where: 'computer', why: '' }).slice(0, 3), [true, 'On', false]);
+  assert.deepStrictEqual(row({ on: false, where: null, why: '' }).slice(0, 3), [false, 'Off', true]);
+});
+
 test('a folder is never called better than what was checked', async (t) => {
   const s = await setup(t, { 'a.txt': 'soup\n' });
   const st = page.state(s.deps);

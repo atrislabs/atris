@@ -171,6 +171,42 @@ test('a second account of Claude Code is guarded too, and the status says what k
   assert.deepStrictEqual([text('two/.claude-work/settings.json'), fs.existsSync(at('two/.claude-work/hooks'))], ['{"model":"x"}', false]);
 });
 
+test('a place that only an alias names is guarded too, written down in guard.json and freed again', () => {
+  const own = { HOME: at('three'), PATH: env.PATH };
+  for (const [f, t] of Object.entries({ '.zshrc': `# CLAUDE_CONFIG_DIR=~/old\nalias work='CLAUDE_CONFIG_DIR=~/accounts/work claude'\nexport CODEX_HOME="$HOME/codex two"\n`, '.claude/settings.json': '{}', '.claude-b/.claude.json': '{}', 'accounts/work/settings.json': '{"model":"x"}', 'codex two/hooks.json': '{"hooks":{}}', '.codex/x': '', 'old/settings.json': '{}' })) put(`three/${f}`, t);
+  fs.symlinkSync(at('three/.claude/settings.json'), at('three/.claude-b/settings.json'));
+  const places = () => inst.status({ global: true, env: own }).programs.map((p) => [p.folder, p.wired]);
+  inst.install({ global: true, env: own });
+  const all = ['~/.claude and ~/.claude-b', '~/accounts/work', '~/.codex', '~/codex two'].map((d) => [d, true]);
+  assert.deepStrictEqual(places(), all);
+  assert.strictEqual(text('three/.claude/settings.json').match(/PreToolUse/g).length, 1, 'two accounts with one file have one line');
+  // The next one who asks may sit at a shell that knows none of them.
+  fs.unlinkSync(at('three/.zshrc'));
+  assert.deepStrictEqual(places(), all);
+  assert.strictEqual(guard.decide({ tool_name: 'Bash', tool_input: { command: 'rm ~/accounts/work/settings.json' }, cwd: own.HOME }, { env: own }).allow, false);
+  inst.uninstall({ global: true, env: own });
+  assert.deepStrictEqual(['accounts/work/settings.json', 'codex two/hooks.json', 'old/settings.json'].map((f) => text(`three/${f}`)), ['{"model":"x"}', '{"hooks":{}}', '{}']);
+  assert.strictEqual(JSON.parse(text('three/.atris/sentinel/guard.json')).places, undefined);
+});
+
+test('git takes the guard out of a project neither by cleaning up nor by putting things aside', () => {
+  const root = at('shop');
+  const git = (...a) => assert.strictEqual(spawnSync('git', ['-C', root, '-c', 'user.name=a', '-c', 'user.email=a@mine.example', ...a], { env: { ...env, GIT_CONFIG_NOSYSTEM: '1' } }).status, 0, a.join(' '));
+  const keep = () => { git('add', '-A'); git('commit', '-qm', 'x'); };
+  const now = (want, commands) => { for (const command of commands) assert.strictEqual(guard.decide({ tool_name: 'Bash', tool_input: { command }, cwd: root }, { env }).allow, want, command); };
+  put('shop/a.txt', 'x');
+  put('shop/.claude/settings.json', '{}');
+  git('init', '-q');
+  keep();
+  inst.install({ root, env });
+  now(false, ['git clean -fd', 'git clean -ffdx', 'git clean -f .claude', 'git clean -d -f -e dist', 'git reset --hard', 'git checkout .', 'git stash', 'git stash -u']);
+  now(true, ['git clean -nd', 'git clean -fd -e .claude', 'git clean -fd src', 'git stash list', "git stash -u -- ':!.claude'", 'git reset --soft HEAD']);
+  put('shop/.gitignore', '.claude/hooks\n');
+  keep();
+  now(false, ['git clean -fdx', 'git clean -fdX', 'git stash -a']);
+  now(true, ['git clean -fd', 'git stash -u', 'git reset --hard', 'git checkout .']);
+});
+
 test('with the edit tool every setting may change but the lines and switches of the guard', () => {
   const now = (f) => JSON.parse(doors.loose(text(f)));
   const write = (f, change) => { const json = now(f); change(json); return does('Write', { file_path: at(f), content: JSON.stringify(json) }); };

@@ -9,6 +9,7 @@ const ai = require('../lib/sentinel-ai');
 const judge = require('../lib/sentinel-judge');
 const cloud = require('../lib/sentinel-cloud');
 const bench = require('../lib/sentinel-bench');
+const { atris, changeOwn } = require('../lib/sentinel-guard-install');
 const { cleanName } = require('../lib/sentinel-folder-text');
 const { helperFor, parse, askYes } = require('./sentinel-ai');
 
@@ -101,9 +102,9 @@ async function switchOn(o, { env, inst, deps }) {
   const all = inst.status({ global: true, env });
   const wired = [all, ...(all.programs || []), inst.status({ root: deps.root || process.cwd(), env })].filter((p) => p.wired);
   const old = wired.find((p) => !p.current);
-  if (old) throw new Error(`the guard on this computer is an older copy that knows nothing of this. update it first: atris sentinel guard install${old.scope === 'project' ? '' : ' --global'}`);
+  if (old) throw new Error(`the guard on this computer is an older copy that knows nothing of this. update it first: ${atris()} sentinel guard install${old.scope === 'project' ? '' : ' --global'}`);
   const [word] = o.words;
-  const { helper: h, note } = await helperFor(word === 'local' ? '' : word, o, { ...deps, env }).catch((e) => { throw new Error(e.message.replace(/atris sentinel ai add/g, 'atris sentinel guard ai')); });
+  const { helper: h, note } = await helperFor(word === 'local' ? '' : word, o, { ...deps, env }).catch((e) => { throw new Error(e.message.replace(/atris sentinel ai add/g, `${atris()} sentinel guard ai`)); });
   if (h.kind === 'box') throw new Error(`there is no AI called ${cleanName(word, 60)}. a folder is no use here. your agent waits for the answer`);
   const sent = whatIsSent(h);
   if (sent) {
@@ -128,9 +129,9 @@ async function switchOn(o, { env, inst, deps }) {
   inst.changeOwn(env, (cfg) => { cfg.ai = { ...one, exam }; });
   if (o.json) console.log(JSON.stringify({ on: true, name: h.name, exam }, null, 2));
   else {
-    console.log(`  ${h.name} passed: ${result(exam)}.\n  from now on it takes a second look. what came of it: atris sentinel guard ai`);
+    console.log(`  ${h.name} passed: ${result(exam)}.\n  from now on it takes a second look. what came of it: ${atris()} sentinel guard ai`);
     console.log('  so that it can be shown what you typed, that is kept for two days in ~/.atris/sentinel/typed. only you can read it');
-    if (!wired.length) console.log('  the guard itself is off. until it is on this does nothing. turn it on with atris sentinel guard install --global');
+    if (!wired.length) console.log(`  the guard itself is off. until it is on this does nothing. turn it on with ${atris()} sentinel guard install --global`);
   }
   return 0;
 }
@@ -147,7 +148,7 @@ function switchOff(o, { env, inst }) {
 // Which one it is, and what it did in the last day.
 function state(env) {
   let one = null;
-  require('../lib/sentinel-guard-install').changeOwn(env, (cfg) => { one = cfg.ai || null; return false; });
+  changeOwn(env, (cfg) => { one = cfg.ai || null; return false; });
   return { one, now: judge.lately({ dir: folderOf(env) }) };
 }
 const folderOf = (env) => path.join(env.HOME || require('os').homedir(), '.atris', 'sentinel');
@@ -160,7 +161,7 @@ function inShort(env) {
 function status(o, env) {
   const { one, now } = state(env);
   if (o.json) { console.log(JSON.stringify({ on: Boolean(one), ...(one ? { name: one.name, exam: one.exam } : {}), ...now }, null, 2)); return 0; }
-  if (!one) { console.log('\n  no AI takes a second look. the guard goes by its rules alone.\n  let one do it: atris sentinel guard ai claude\n  more about it: atris sentinel guard ai --help\n'); return 0; }
+  if (!one) { console.log(`\n  no AI takes a second look. the guard goes by its rules alone.\n  let one do it: ${atris()} sentinel guard ai claude\n  more about it: ${atris()} sentinel guard ai --help\n`); return 0; }
   console.log(`\n  ${one.name} takes a second look at what your agents do.${one.exam ? ` in its exam ${result(one.exam)}.` : ''}`);
   console.log(`  ${counts(now)}`);
   const show = (title, list) => { if (list.length) console.log(`\n  ${title}\n${list.slice(-8).map((n) => `    ${new Date(n.t).toTimeString().slice(0, 5)}  ${cleanName(n.act, 110)}\n           ${n.why}`).join('\n')}`); };
