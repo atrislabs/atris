@@ -652,10 +652,7 @@ test('a workflow finishing after a team switch reports its outcome without posti
   assert.equal(runs, 2);
 });
 
-test('polling keeps a focused reply intact while team work and counts change', async t => {
-  const { root, env, db } = project(t);
-  feed.proposeCard(root, { as: 'scout', title: 'Check orders', why: 'Reconcile sales', env });
-  let snapshot = inspect.stateSnapshot(root, { env });
+function pollingPage(read) {
   // Exercise the page's own refresh and timer against real inspector snapshots.
   const nodes = {};
   const node = id => nodes[id] ??= {
@@ -668,9 +665,17 @@ test('polling keeps a focused reply intact while team work and counts change', a
   const script = inspect.renderHtml().split('<script>')[1].split('</script>')[0];
   require('node:vm').runInNewContext(script, {
     document, setInterval(fn) { poll = fn; },
-    fetch: async () => ({ ok: true, json: async () => snapshot }),
+    fetch: async () => ({ ok: true, json: async () => read() }),
   });
   const tick = () => new Promise(resolve => setImmediate(resolve));
+  return { document, node, poll, tick };
+}
+
+test('polling keeps a focused reply intact while team work and counts change', async t => {
+  const { root, env, db } = project(t);
+  feed.proposeCard(root, { as: 'scout', title: 'Check orders', why: 'Reconcile sales', env });
+  let snapshot = inspect.stateSnapshot(root, { env });
+  const { document, node, poll, tick } = pollingPage(() => snapshot);
   await tick();
   assert.match(node('feed').innerHTML, /Check orders/);
   const reply = document.activeElement = { parent: 'feed', closest: () => null };
@@ -735,4 +740,43 @@ test('inspect asks for a new decision if matching work appeared since the owner 
   assert.notEqual(current.review_key, first.review_key);
   assert.equal((await (await approve(current.review_key)).json()).outcome.started, true);
   assert.equal(spawned.length, 1);
+});
+
+test('polling updates worker warnings during a reply without replacing the focused card or review controls', async t => {
+  const { root, env } = project(t);
+  const snapshot = inspect.stateSnapshot(root, { env });
+  const task = { id: 'task:current', state: 'working', title: 'Check orders', decision_note: '' };
+  const post = { id: 'post:original', state: 'done', title: 'Orders', decision_note: '' };
+  snapshot.cards = [task, post];
+  const { document, node, poll, tick } = pollingPage(() => snapshot);
+  await tick();
+  const feedEl = node('feed');
+  const before = feedEl.innerHTML;
+  const reply = document.activeElement = { parent: 'feed', value: 'Keep this reply', closest: () => null };
+  const note = card => {
+    const badge = { textContent: card.state };
+    return { dataset: { id: card.id, state: card.state }, badge, closest: () => ({ querySelector: () => badge }) };
+  };
+  const worker = note(task), original = note(post);
+  feedEl.querySelectorAll = selector => selector === '.worker-note' ? [worker, original] : [];
+  const warning = 'The worker stopped.';
+  snapshot.cards = [{ ...post, decision_note: '@writer · ' + warning },
+    { ...task, run_issue: warning, decision_note: warning }];
+  snapshot.counts = { working: 0, needs_check: 1 };
+  poll();
+  await tick();
+  assert.equal(worker.textContent, warning);
+  assert.equal(worker.badge.textContent, 'Check worker');
+  assert.equal(original.textContent, '@writer · ' + warning);
+  assert.equal(node('working').textContent, '0 · 1 to check');
+  assert.equal(feedEl.innerHTML, before);
+  assert.equal(document.activeElement, reply);
+  assert.equal(reply.value, 'Keep this reply');
+  snapshot.cards = [task, { ...post, needs_decision: true, decision_note: 'New approval' }];
+  poll();
+  await tick();
+  assert.equal(worker.hidden, true);
+  assert.equal(worker.textContent, '');
+  assert.equal(worker.badge.textContent, 'working');
+  assert.doesNotMatch(original.textContent, /New approval/);
 });
