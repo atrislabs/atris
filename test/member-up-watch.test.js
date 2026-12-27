@@ -184,10 +184,9 @@ test('two real member windows catch up a dropped change only once', async (t) =>
       return new Promise((resolve) => child.on('close', resolve));
     });
     let codes;
-    const requeued = /pull request #7 \(codex\/member-work\): caught up with the main branch and queued again/;
     try {
       const deadline = Date.now() + 30000;
-      while (((out.match(/team is up/g) || []).length < 2 || !requeued.test(out)) && Date.now() < deadline
+      while (((out.match(/team is up/g) || []).length < 2 || !/caught up with the main branch and queued again/.test(out)) && Date.now() < deadline
         && children.every((child) => child.exitCode === null)) {
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
@@ -197,7 +196,7 @@ test('two real member windows catch up a dropped change only once', async (t) =>
     }
     assert.deepEqual(codes, [0, 0], out);
     t.diagnostic(`command: node bin/atris.js member up (two windows); exit: ${codes.join(', ')}\n${out.trim()}`);
-    assert.match(out, requeued, out);
+    assert.match(out, /pull request #7 \(codex\/member-work\): caught up with the main branch and queued again/, out);
     const head = git(['ls-remote', origin, `refs/heads/${branch}`], base).split('\t')[0];
     assert.deepEqual(git(['rev-list', '--parents', '-n', '1', head], main).split(' ').slice(1), [pushed, masterSha]);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
