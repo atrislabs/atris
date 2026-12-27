@@ -356,7 +356,7 @@ const atris = () => require('../lib/sentinel-guard-install').atris();
 // One line for each agent program: is the guard on there, and what is missing.
 // here: the one folder that is meant, for Claude Code.
 const inProgram = ({ id, name, folder, on, step, why, again }, here = '') => {
-  const where = id !== 'claude' ? `in ${name.replace(/ \(.*/, '').toLowerCase()}${folder ? ` with its settings in ${folder}` : ''}` : here ? `for claude code in ${here}` : folder ? `for claude code with its settings in ${folder}` : 'for every claude code session on this computer';
+  const where = id !== 'claude' ? `in ${name.replace(/ \(.*/, '').toLowerCase()}${folder ? ` with its settings in ${folder}` : ''}` : here ? `for claude code in ${here}` : folder ? `for claude code with its settings in ${folder}` : 'for claude code on this computer';
   if (on) return `the sentinel guard is on ${where}`;
   if (step) return `the sentinel guard needs one more step ${where}: ${step}`;
   return `the sentinel guard ${again && !/gone/.test(why) ? 'may not work' : 'is off'} ${where}${why && `: ${why}`}`;
@@ -365,12 +365,13 @@ const inProgram = ({ id, name, folder, on, step, why, again }, here = '') => {
 // Is the guard on, in each program or in this one folder, and what to do.
 // Gives back the lines it told about.
 function tellGuard(st, { inst, root, env, home }) {
-  // A folder without a guard of its own has the one of the computer.
-  const state = st.programs || st.wired ? null : inst.guardState({ root, env });
+  // A folder has the guard of the computer when its own does not work.
+  const state = st.programs || st.installed ? null : inst.guardState({ root, env });
   const borrowed = state && state.where === 'computer';
   const all = borrowed ? state.programs : st.programs && st.programs.length ? st.programs : [{ id: 'claude', name: 'Claude Code', ...st, on: st.installed }];
   const where = st.programs || borrowed ? ' --global' : '';
   for (const p of all) console.log(`  ${inProgram(p, borrowed ? 'this folder' : st.programs ? '' : tildePath(path.resolve(root), home))}`);
+  if (borrowed && st.wired) console.log(`  the copy that this folder has of its own does not count: ${st.why || st.step}`);
   if (all.some((p) => p.again)) console.log(`  to put that right run ${atris()} sentinel guard install${where} again`);
   else if (all.some((p) => !p.on && !p.step && !p.why)) console.log(`  turn it on${where && ' everywhere'} with ${atris()} sentinel guard install${where}`);
   else if (all.some((p) => p.wired && !p.current)) console.log(`  an installed copy is from another version of atris. to update it run ${atris()} sentinel guard install${where} again`);
@@ -430,24 +431,27 @@ async function guardCommand(argv, deps = {}) {
   const about = { inst, root, env, home };
   // Trouble with one settings file does not stop the work in the others.
   const failed = (what, e) => {
-    console.error(`  could not ${what} the guard: ${e.message}. ${tildePath(e.settings, home)} was not changed`);
+    console.error(`  could not ${what} the guard: ${e.message}${e.settings ? `. ${tildePath(e.settings, home)} was not changed` : ''}`);
     for (const p of (e.programs || []).filter((x) => x.settings !== e.settings)) console.log(`  ${inProgram(p)}`);
     return 1;
   };
   const folder = tildePath(path.resolve(root), home);
+  // The same to be typed. A command that named no folder is meant for this one.
+  const typed = folder.replace(/[\s'"$`\\!*?()[\]{}<>|;&#]/g, '\\$&');
+  const here = opts.global ? ' --global' : opts.paths.length ? ` ${typed}` : '';
   if (sub === 'install') {
     let st;
     try { st = inst.install({ global: Boolean(opts.global), root, env, atrisBin: deps.atrisBin }); } catch (e) { return failed('install', e); }
     console.log('');
     const all = tellGuard(st, about);
     if (!st.programs) console.log(`  settings: ${tildePath(st.settings, home)}`);
-    if (st.own) console.log(`  ${st.own}. your closed folders and trusted sites do not count until then`);
+    if (st.own && !all.some((p) => String(p.step).startsWith(st.own))) console.log(`  ${st.own}. your closed folders and trusted sites do not count until then`);
     for (const [file, from] of Object.entries(st.far)) console.log(`  the line in ${tildePath(file, home)} was for ${from}. if that is another computer with the same file, the guard works here now and no longer there`);
     if (all.some((p) => p.on && p.id === 'opencode')) console.log('  the next time you start opencode can take a minute. that happens once');
     console.log(`  it checks each shell command, file read and file edit before it runs. try it with ${atris()} sentinel guard test`);
     console.log(`  it goes by fixed rules. with a second look by an AI you have it sees more and asks you less: ${atris()} sentinel guard ai --help`);
     if (st.kept.length) console.log(`  your settings from before are in ${tildePath(st.kept[0], home)}${st.kept.length > 1 ? ' and beside the others in the same way' : ''}. uninstall takes them away`);
-    console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session. to take it out again: ${atris()} sentinel guard uninstall${opts.global ? ' --global' : ''}\n`);
+    console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session. to take it out again: ${atris()} sentinel guard uninstall${here}\n`);
     return st.own || all.some((p) => p.why) ? 1 : 0;
   }
   if (sub === 'uninstall') {
@@ -457,8 +461,9 @@ async function guardCommand(argv, deps = {}) {
     const still = st.state && st.state.programs.some((p) => p.id === 'claude' && p.on) && !left.length;
     console.log(opts.global ? `  the sentinel guard is out of every agent program on this computer${left.length ? ' but these' : ''}` : `  the sentinel guard is out of ${folder}`);
     for (const p of left) console.log(`  its lines are still in ${tildePath(p.settings, home)}${p.why && `: ${p.why}`}`);
-    if (still) console.log(opts.global ? `  ${folder} has one of its own that still works. to take it out too: ${atris()} sentinel guard uninstall ${folder}` : `  the one for the whole computer still works there. to take that out too: ${atris()} sentinel guard uninstall --global`);
-    return left.length ? 1 : 0;
+    if (still) console.log(opts.global ? `  ${folder} has one of its own that still works. to take it out too: ${atris()} sentinel guard uninstall ${typed}` : `  the one for the whole computer still works there. to take that out too: ${atris()} sentinel guard uninstall --global`);
+    if (st.stays) console.log(`  what it remembered of the last two days is still in ~/.atris/sentinel. ${st.stays}`);
+    return left.length || st.stays ? 1 : 0;
   }
   // The guard stops an agent that lifts what it stopped or opens a closed
   // folder. An agent it does not watch has no terminal.
@@ -480,7 +485,7 @@ async function guardCommand(argv, deps = {}) {
     recordWarn(addToRecord(root, (rec, o) => rec.entryFromGuard(root, o), { ...deps, env }), opts.json);
     if (opts.json) {
       // on: also when the guard of the computer covers this folder.
-      const { on = false, where = null } = inst.guardState({ root, env }) || {};
+      const { on, where } = inst.guardState({ root, env }) || { on: st.installed, where: st.installed ? 'folder' : null };
       console.log(JSON.stringify({ ...st, on, where, blocked_today: blocks.length, asked_today: asked, waiting_to_send: waiting, ...now }, null, 2));
       return 0;
     }

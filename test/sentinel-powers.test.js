@@ -502,11 +502,25 @@ test('guard install: project and global, keeps other hooks, never clobbers bad s
   assert.strictEqual(fs.readFileSync(path.join(badRoot, '.claude/settings.json'), 'utf8'), '{ this is not json');
 
   const status = await capture(() => powers.guardCommand(['status', '--global'], { root, env }));
-  assert.match(status.out, /the sentinel guard is on for every claude code session/);
+  assert.match(status.out, /the sentinel guard is on for claude code on this computer/);
   assert.match(status.out, /stopped 1 action in the last day/);
   const t = await capture(() => powers.guardCommand(['test'], { root, env }));
   assert.strictEqual(t.code, 0, t.out);
   assertVoice(t.out);
+});
+
+test('guard: a line to type names its folder, and a folder whose own copy does not work has the guard of the computer', async () => {
+  const home = tmp('sg-words-');
+  const env = { HOME: home, PATH: process.env.PATH };
+  write(home, '.claude/settings.json', '{}');
+  write(home, 'my shop/a.txt', 'x');
+  const run = (...argv) => capture(() => powers.guardCommand(argv, { root: home, env }));
+  assert.match((await run('install', 'my shop')).out, /sentinel guard uninstall ~\/my\\ shop\n/);
+  assert.match((await run('install', '--global')).out, /sentinel guard uninstall --global\n/);
+  fs.appendFileSync(path.join(home, 'my shop/.claude/hooks/sentinel-guard.js'), '\n');
+  const { out } = await run('status', 'my shop');
+  assert.match(out, /the sentinel guard is on for claude code in this folder\n.*this folder has of its own does not count: its copy .* another version/);
+  assertVoice(out);
 });
 
 test('guard flush: queued blocked events are sent later and kept when the server fails', async () => {
