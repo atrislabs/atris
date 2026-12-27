@@ -76,7 +76,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'one moment gone': write('.claude/settings.json', (j) => { delete j.hooks.PostToolUse; }),
     'a hook that only runs for git': write('.claude/settings.json', (j) => { j.hooks.PreToolUse[0].hooks[0].if = 'Bash(git *)'; }),
     'every line at once': does('Edit', { file_path: at('.claude/settings.json'), old_string: 'sentinel-guard', new_string: 'x', replace_all: true }),
-    'nobody waits for it': edit('.claude/settings.json', '"timeout": 10', '"timeout": 10, "async": true'),
+    'nobody waits for it': edit('.claude/settings.json', '"timeout": 30', '"timeout": 30, "async": true'),
     'all hooks off in a folder': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"disableAllHooks": true,}' }),
     'Codex: one in front of it': write('.codex/hooks.json', (j) => { j.hooks.PreToolUse.unshift(mine); }),
     'Codex: the yes taken back': edit('.codex/config.toml', print, ''),

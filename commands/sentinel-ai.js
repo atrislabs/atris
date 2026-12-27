@@ -29,6 +29,8 @@ const HELP = `
   every AI takes an exam first. one that does no better than guessing is turned away.
   the exam is public. it shows how well an AI reads, not that its maker is honest.
   if words would leave this computer, Sentinel says what and to whom, and waits for your yes.
+
+  an AI can also look at what your agents are about to do: atris sentinel guard ai
 `;
 
 function parse(argv) {
@@ -210,4 +212,4 @@ async function aiCommand(argv, deps = {}) {
   } catch (e) { console.error(`  ${e.message}`); return 2; }
 }
 
-module.exports = { aiCommand };
+module.exports = { aiCommand, helperFor, parse, askYes };

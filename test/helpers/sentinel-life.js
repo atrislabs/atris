@@ -29,6 +29,7 @@ function life({ session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(o
   const me = {
     home, cwd, env, send,
     why: () => last.question || last.reason,
+    said: () => last,
     put: (file, text, old = true) => { const f = path.join(home, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (old) fs.utimesSync(f, 1e9, 1e9); },
     types: (prompt, more = {}) => send({ hook_event_name: 'UserPromptSubmit', prompt, ...more }),
     got: (tool_name, tool_input, tool_response, more = {}) => send({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response, tool_use_id: `r${id++}`, ...more }),
