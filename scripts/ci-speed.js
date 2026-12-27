@@ -113,18 +113,22 @@ function readLog(text) {
   return { tests, files, wall };
 }
 
+function unitSpans(jobs) {
+  return jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped')
+    .map((job) => ({ job, name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
+    .sort((a, b) => b.ended - a.ended);
+}
+
 // What to fix first. Each finding says how many seconds the run would lose if
 // that one thing were gone, so the list is already in order of worth.
 function findings(jobs, logs) {
   const out = [];
   const steps = criticalPath(jobs);
-  const units = jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped');
   for (const step of steps.slice(0, -1)) {
     if (!/^unit \(/.test(step.job)) out.push({ saves_s: round(step.queued_s + step.ran_s), what: `every test machine waits for ${step.job}` });
   }
-  if (units.length) {
-    const spans = units.map((job) => ({ name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
-      .sort((a, b) => b.ended - a.ended);
+  const spans = unitSpans(jobs);
+  if (spans.length) {
     const slowest = spans[0];
     const typical = quantile(spans.map((span) => span.ran), 0.5);
     const log = logs[slowest.name];
@@ -137,6 +141,13 @@ function findings(jobs, logs) {
     }
   }
   return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
+}
+
+// findings reads only the slowest unit machine's log. Asking for every
+// shard's log costs one GitHub API call per shard and can hit the caller's rate limit.
+function jobsNeedingLogs(jobs) {
+  const [slowest] = unitSpans(jobs);
+  return slowest ? [slowest.job] : [];
 }
 
 async function readLogs(repo, jobs) {
@@ -202,7 +213,7 @@ async function main(args) {
   }
   if (action === 'next' && ids.length === 1) {
     const jobs = await listJobs(repo, ids[0]);
-    const report = findings(jobs, await readLogs(repo, jobs));
+    const report = findings(jobs, await readLogs(repo, jobsNeedingLogs(jobs)));
     if (json) console.log(JSON.stringify(report, null, 2));
     else {
       for (const step of report.steps) console.log(`${step.job}: waited ${step.queued_s}s for a machine, ran ${step.ran_s}s`);
@@ -241,4 +252,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, findings, mergeWeights, verdict };
+module.exports = { summarize, criticalPath, readLog, findings, jobsNeedingLogs, mergeWeights, verdict };
