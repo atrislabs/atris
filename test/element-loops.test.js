@@ -1889,3 +1889,69 @@ test('an unidentified worker cannot replace a stopped claimant or inherit their 
   assert.equal(conflict.landed, null);
   assert.equal(conflict.title, 'Unlinked worker');
 });
+
+test('Element compares different filings for the same explicit outcome without printing it', t => {
+  const { add, root, env, cli, db } = fixture(t);
+  const outcome = 'Friday refunds appear once on the internal reconciliation sheet.';
+  const first = add('Repair the weekly account export', 'scout', { done_looks_like: outcome }, 'open');
+  const second = add('Remove duplicate refunds', 'writer', { explanation: {
+    done_looks_like: outcome.toUpperCase().replace(' ', '  '), sources: { done_looks_like: 'explicit' },
+  } }, 'review');
+  add('Derived result', 'closer', { explanation: { done_looks_like: outcome, sources: { done_looks_like: 'derived' } } });
+  add('Past result', 'former', { done_looks_like: outcome }, 'done');
+  const before = tasks.listTasks(db, { workspaceRoot: root });
+  const view = JSON.parse(cli('--json'));
+  assert.equal(view.theme_matches.length, 1);
+  const [group] = view.theme_matches;
+  assert.equal(group.reason, 'same_outcome');
+  assert.equal(group.in_review, true);
+  assert.deepEqual(group.task_ids.slice().sort(), [first, second].sort());
+  assert.deepEqual(view.queue_tasks.map(t => t.id).sort(), [first, second].sort());
+  assert.equal(view.reviews.count, 1);
+  assert.match(cli(), /same requested result.*before accepting/i);
+  assert.match(cli(), /Group 1 · writer · review · Remove duplicate refunds/);
+  assert.doesNotMatch(JSON.stringify(view) + cli(), /internal reconciliation/i);
+  assert.deepEqual(stateSnapshot(root, { env }).loops.theme_matches, view.theme_matches);
+  assert.deepEqual(tasks.listTasks(db, { workspaceRoot: root }), before);
+});
+
+test('similar wording keeps dates, directions, negatives and separate workspaces distinct', t => {
+  const { add, cli, root, env, db } = fixture(t);
+  const first = add('Fix the May 2026 invoice export', 'scout', {}, 'open');
+  const second = add('Repair May 2026 invoice export.', 'writer');
+  for (const title of ['Repair May 2025 invoice export', 'Do not fix May 2026 invoice export',
+    'Fix June 2026 invoice export', 'Review May 2026 invoice export', 'Export invoices from shop to cafe',
+    'Export invoices from cafe to shop', 'Fix count', 'Repair count']) add(title, 'closer');
+  for (const [business_id, workspace_id] of [['a', 'one'], ['a', 'two'], ['b', 'one'], ['b', null]]) {
+    add('Repair the May 2026 invoice export', 'scout', { business_id, workspace_id });
+  }
+  const view = loopSnapshot(root, env);
+  assert.equal(view.theme_matches.length, 1);
+  const [group] = view.theme_matches;
+  assert.equal(group.reason, 'similar_title');
+  assert.equal(group.in_review, false);
+  assert.deepEqual(group.task_ids.slice().sort(), [first, second].sort());
+  assert.match(cli(), /similar wording/i);
+  db.prepare("UPDATE tasks SET status='done' WHERE id=?").run(first);
+  assert.deepEqual(loopSnapshot(root, env).theme_matches, []);
+});
+
+test('saved queue comparisons skip private text, generic criteria and conflicting tags', t => {
+  const { write, cli } = fixture(t);
+  const outcome = 'The Friday refund report has one row per invoice';
+  write('tasks.projection.json', { tasks: [
+    { id: 'a', title: 'Verify the Friday refund report', status: 'open', metadata: { done_looks_like: outcome } },
+    { id: 'b', title: 'Check Friday refund report', status: 'review', metadata: { done_looks_like: outcome } },
+    { id: 'c', title: 'Check Friday refund report.', status: 'open', business_id: 'a', metadata: { business_id: 'b' } },
+    ...['fix', 'repair'].flatMap(action => [
+      { id: action, title: action + ' report password=example_secret_123456789', status: 'open' },
+      { id: action + '1', title: action + ' invoices', status: 'claimed', metadata: { done_looks_like: 'Tests pass' } },
+      { id: action + '2', title: action + ' orders', status: 'open', metadata: { done_looks_like: 'Check the password=example_secret_123456789 before delivery' } },
+    ]),
+  ] });
+  const view = JSON.parse(cli('--json'));
+  assert.deepEqual(view.theme_matches, [{ reason: 'same_outcome', in_review: true, task_ids: ['a','b'] }]);
+  assert.deepEqual(view.queue_tasks.map(t => t.id), ['a','b']);
+  assert.match(cli(), /Using a saved task list/);
+  assert.doesNotMatch(JSON.stringify(view) + cli(), /example_secret/);
+});
