@@ -68,7 +68,7 @@ const HELP = [
   '                                                                   repeating board messages (cron as a message to an agent)',
   '       atris element mirror on --channel <channel> | off | status | tick [--dry] [--limit 20]',
   '                                                                   mirror feed activity to one channel, only when a person turns it on',
-  '       atris element shipped [--hours 24] [--json]                see recent local activity',
+  '       atris element shipped [--hours 24] [--check-receipts] [--json]  see local activity and compare review files',
   '       atris element result "<summary>" --project <name> [--worker <name>] [--as <author>] [--why <words>] [--finished-at <iso>]',
   '                            [--key <key>] [--decision <question>] [--evidence <json> | --evidence-file <path>] [--commit <sha>] [--run <ref>] [--test <ref>] [--json]',
   '       atris element result --payload-b64 <encoded-result> [--json]',
@@ -284,7 +284,12 @@ async function run(args = [], { cwd = process.cwd(), env = process.env, deps = {
       const shipped = require('../lib/shipped-brief');
       const hours = flags.hours === undefined ? 24 : Number(flags.hours);
       if (!Number.isFinite(hours) || hours <= 0) { console.error('error: hours must be a positive number.'); return 1; }
-      const out = sub === 'shipped' ? shipped.collectShippedBrief(root, { env, hours }) : shipped.undoShippedItem(root, positional[1], { env, hours, dryRun: flags['dry-run'] === true });
+      if ('check-receipts' in flags && (sub !== 'shipped' || flags['check-receipts'] !== true || positional.length !== 1)) {
+        throw new feed.FeedError(400, 'usage: atris element shipped --check-receipts [--hours 24] [--json]');
+      }
+      const out = sub === 'shipped'
+        ? shipped.collectShippedBrief(root, { env, hours, checkReceipts: flags['check-receipts'] === true })
+        : shipped.undoShippedItem(root, positional[1], { env, hours, dryRun: flags['dry-run'] === true });
       if (json) console.log(JSON.stringify(out, null, 2));
       else if (sub === 'shipped') console.log(shipped.renderShippedBrief(out));
       else if (!out.ok) console.error(out.error);

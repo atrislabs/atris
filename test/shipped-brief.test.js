@@ -33,6 +33,10 @@ test('cli reports and safely reverts a real change', () => {
     fs.writeFileSync(path.join(root, 'file'), 'after\n'); run(root, ['commit', '-am', 'improve the file']);
     let result = command(root, 'shipped'); assert.equal(result.status, 0, result.stderr); assert.match(result.stdout, /improve the file/);
     result = command(root, 'shipped', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).landed[0].title, 'improve the file');
+    result = command(root, 'shipped', '--check-receipts', '--json');
+    assert.equal(result.status, 1);
+    assert.deepEqual(JSON.parse(result.stdout).receipt_check, { items: [], matched: 0 });
+    assert.equal(command(root, 'shipped', '--check-receipts=false').status, 1);
     result = command(root, 'undo', '1', '--dry-run', '--json'); assert.equal(result.status, 0, result.stderr); assert.equal(JSON.parse(result.stdout).dry_run, true);
     fs.writeFileSync(path.join(root, 'file'), 'dirty\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 1); assert.match(result.stderr, /uncommitted changes/);
     fs.writeFileSync(path.join(root, 'file'), 'after\n'); result = command(root, 'undo', '1'); assert.equal(result.status, 0, result.stderr); assert.equal(fs.readFileSync(path.join(root, 'file'), 'utf8'), 'before\n'); assert.match(run(root, ['log', '-1', '--format=%s']), /^Revert /);
