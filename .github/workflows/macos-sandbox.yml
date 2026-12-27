@@ -2,8 +2,9 @@ name: Mac sandbox tests
 
 # The sandbox boundary tests need macOS sandbox-exec, so the Linux CI job
 # skips them. This runs them on a Mac once a day and on demand. Sentinel's
-# tests run here too: people use it on Macs, where files, permissions and the
-# daily timer work in another way.
+# tests run here too, also on a pull request that changes it: people use it on
+# Macs, where files, permissions, ps and the daily timer work in another way.
+# A Mac costs nothing here, because this repository is public.
 on:
   schedule:
     - cron: '17 9 * * *'
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/macos-sandbox.yml'
+      - '*/sentinel-*'
 
 permissions:
   contents: read

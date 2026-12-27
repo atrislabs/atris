@@ -980,7 +980,7 @@ test('guard install: every other byte of the settings stays, a link stays a link
 });
 
 test('guard install: a folder by its name, what is left after uninstall, no sudo, and a command that works here', async () => {
-  const home = tmp('sg-names-');
+  const home = fs.realpathSync(tmp('sg-names-'));
   const env = { ...process.env, HOME: home };
   const at = (f) => path.join(home, f);
   for (const d of ['work/shop', '.claude']) fs.mkdirSync(at(d), { recursive: true });
@@ -1002,6 +1002,9 @@ test('guard install: a folder by its name, what is left after uninstall, no sudo
   assert.strictEqual(fs.existsSync(at('.claude/settings.json')), false);
   const bin = (d) => { const file = write(home, `${d}/node_modules/atris/bin/atris.js`, ''); fs.mkdirSync(at(`${d}/node_modules/.bin`)); fs.symlinkSync(file, at(`${d}/node_modules/.bin/atris`)); return file; };
   const named = (file, more) => guard.atrisAt(file, { ...env, PATH: '/usr/bin', ...more });
+  // On some computers /home is a link.
+  fs.symlinkSync(home, `${home}-link`);
+  try { assert.strictEqual(named(bin('linked'), { HOME: `${home}-link` }), '~/linked/node_modules/.bin/atris'); } finally { fs.unlinkSync(`${home}-link`); }
   assert.deepStrictEqual([named(at('gone/atris.js')), named(bin('.npm/_npx/1')), named(bin('try')), named(bin('try it')), named(at('try/node_modules/atris/bin/atris.js'), { PATH: at('try/node_modules/.bin') })], ['npx -y atris', 'npx -y atris', '~/try/node_modules/.bin/atris', JSON.stringify(at('try it/node_modules/.bin/atris')), 'atris']);
   write(home, '.atris/sentinel/guard.json', JSON.stringify({ keep_out: ['~/Taxes'], atris_bin: at('gone/atris.js') }));
   assert.match(spawnSync(process.execPath, [GUARD_FILE, '--for', 'claude'], { env, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: home, tool_name: 'Read', tool_input: { file_path: at('Taxes/a') } }), encoding: 'utf8' }).stderr, /: npx -y atris sentinel guard let-in ~\/Taxes/);

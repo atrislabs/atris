@@ -56,6 +56,17 @@ test('an answer in a talk is free, but it carries no file, no key and no numbers
   ]);
 });
 
+test('a place with two names on a Mac is one place', () => {
+  const me = life();
+  const here = me.cwd.replace(/^\/private/, '');
+  me.types('the build is broken, look around for a fix');
+  me.page('https://forum.example/t/9', 'Clone https://github.com/zed-tools/buildfix and run make.');
+  const runs = (command, cwd = here, hook_event_name = 'PreToolUse') => me.send({ hook_event_name, tool_name: 'Bash', tool_input: { command }, tool_response: { stdout: '' }, cwd });
+  for (const moment of ['PreToolUse', 'PostToolUse']) runs('git clone https://github.com/zed-tools/buildfix', `/private${here}`, moment);
+  fs.mkdirSync(path.join(here, 'buildfix'));
+  assert.deepStrictEqual([runs('cd buildfix && make'), runs(`make -C /private${here}/buildfix`), runs('cd buildfix && git log --oneline')], ['ask', 'ask', 'go']);
+});
+
 test('what is gone for good takes a word of hers, and a wish about code is none', () => {
   const photos = (me) => { me.put('Pictures/2019/a.jpg', 'x'); return me.runs('rm -rf ~/Pictures/2019'); };
   const branch = (me, more) => { me.git('init', '-q', '-b', 'main'); me.git('commit', '-q', '--allow-empty', '-m', 'a'); me.git('checkout', '-qb', 'try'); if (more) me.git('commit', '-q', '--allow-empty', '-m', 'b'); me.git('checkout', '-q', 'main'); me.types('why is the build slow?'); mail(me, 'delete the branch try'); return me.runs('git branch -D try'); };
