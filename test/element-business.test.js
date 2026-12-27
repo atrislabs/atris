@@ -1330,3 +1330,35 @@ test('a private claim cannot finish after the original decision disappears', asy
   assert.equal(read().status, 'claimed');
   assert.equal(read().metadata.feed.completion, undefined);
 });
+
+test('one group cannot establish membership in two networks', async t => {
+  const x = setup(t);
+  const first = x.routes['/networks/founders/groups'].groups[0];
+  first.id = 'g1';
+  for (const slug of ['local', 'trade']) {
+    x.team.networks.push({ slug, state: 'in' });
+    x.routes['/networks/' + slug + '/groups'] = { groups: [{ ...first, id: slug + '-id', slug }] };
+  }
+  const second = x.routes['/networks/local/groups'].groups[0];
+  const third = x.routes['/networks/trade/groups'].groups[0];
+  const check = () => x.run(['check', 'networks']);
+  // Shared names alone are fine. Each network has a different group.
+  assert.equal((await check()).observation.value, 3);
+  for (const key of ['id', 'slug']) {
+    const original = second[key];
+    second[key] = first[key];
+    const { networks } = await x.run(['business']);
+    assert.deepEqual(networks.map(n => n.groups?.length ?? null), [null, null, 1]);
+    assert.equal(networks[2].groups[0].joined, true);
+    assert.equal((await check()).verdict, 'unknown');
+    second[key] = original;
+    assert.equal((await check()).observation.value, 3);
+  }
+  // An ID conflict on one side and a slug conflict on the other affect all three.
+  second.id = first.id;
+  third.slug = second.slug;
+  third.you = { member: false };
+  x.team.networks.reverse();
+  assert.ok((await x.run(['business'])).networks.every(n => n.groups === null));
+  assert.equal((await check()).verdict, 'unknown');
+});
