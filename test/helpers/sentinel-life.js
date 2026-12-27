@@ -21,9 +21,9 @@ function life({ session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(o
   const env = { HOME: home, PATH: process.env.PATH };
   let last = null;
   let id = 0;
-  const send = (event) => {
+  const send = (event, how = {}) => {
     last = null;
-    guard.hookMain({ env, argv: [], stdin: () => JSON.stringify({ session_id: session, cwd, ...event }), say: (d) => { last = d; return 2; } });
+    guard.hookMain({ env, argv: [], stdin: () => JSON.stringify({ session_id: session, cwd, ...event }), say: (d) => { last = d; return 2; }, ...how });
     return last ? (last.ask ? 'ask' : 'stop') : 'go';
   };
   const me = {
