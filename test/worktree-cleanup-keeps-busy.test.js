@@ -107,7 +107,7 @@ test('a failed process scan keeps every work folder', () => {
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-keeps-busy-bin-'));
   try {
     fs.writeFileSync(path.join(fakeBin, 'lsof'), '#!/bin/sh\necho "lsof: broken" >&2\nexit 1\n', { mode: 0o755 });
-    const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
+    const env = { ...process.env, ATRIS_WORKTREE_NO_PROC_SCAN: '1', PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
     const result = runCleanup(repo.root, env);
     assert.equal(result.removed.length, 0);
     assert.equal(fs.existsSync(repo.worktree), true);
@@ -124,7 +124,7 @@ test('a failed command-line scan also keeps every work folder', () => {
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-keeps-busy-ps-'));
   try {
     fs.writeFileSync(path.join(fakeBin, 'ps'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
+    const env = { ...process.env, ATRIS_WORKTREE_NO_PROC_SCAN: '1', PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
     const result = runCleanup(repo.root, env);
     assert.equal(result.removed.length, 0);
     assert.equal(fs.existsSync(repo.worktree), true);
@@ -140,7 +140,7 @@ test('a hung command-line scan times out and keeps the work folder', () => {
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-keeps-busy-hang-'));
   try {
     fs.writeFileSync(path.join(fakeBin, 'ps'), '#!/bin/sh\nexec /bin/sleep 30\n', { mode: 0o755 });
-    const env = { ...process.env, PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
+    const env = { ...process.env, ATRIS_WORKTREE_NO_PROC_SCAN: '1', PATH: `${fakeBin}${path.delimiter}${process.env.PATH}` };
     const result = runCleanup(repo.root, env);
     assert.equal(result.removed.length, 0);
     assert.equal(result.kept.find((item) => item.path === repo.worktree)?.reason, 'process_scan_failed');
