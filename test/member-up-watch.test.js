@@ -143,6 +143,7 @@ test('two real member windows catch up a dropped change only once', async (t) =>
     const view = {
       number: 7, state: 'OPEN', headRefName: branch, baseRefName: 'master',
       headRefOid: pushed, isCrossRepository: false, autoMergeRequest: null,
+      isDraft: false, labels: [], reviewDecision: '',
     };
     const history = { data: { repository: { pullRequest: {
       ...view, isInMergeQueue: false, timelineItems: { nodes: [] },
@@ -152,7 +153,14 @@ test('two real member windows catch up a dropped change only once', async (t) =>
       "const fs = require('fs');",
       `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
       "const [a, b] = process.argv.slice(2);",
-      `if (a === 'pr' && b === 'view') console.log(${JSON.stringify(JSON.stringify(view))});`,
+      // The second view must describe the commit the supervisor just pushed.
+      "if (a === 'pr' && b === 'view') {",
+      `  const pr = ${JSON.stringify(view)};`,
+      "  const ref = 'refs/heads/' + pr.headRefName;",
+      "  const remote = require('node:child_process').execFileSync('git', ['ls-remote', 'origin', ref], { encoding: 'utf8' });",
+      "  pr.headRefOid = remote.split('\\t')[0];",
+      "  console.log(JSON.stringify(pr));",
+      "}",
       `if (a === 'api' && b === 'graphql') console.log(${JSON.stringify(JSON.stringify(history))});`,
     ].join('\n'), { mode: 0o755 });
 
@@ -192,6 +200,7 @@ test('two real member windows catch up a dropped change only once', async (t) =>
     const head = git(['ls-remote', origin, `refs/heads/${branch}`], base).split('\t')[0];
     assert.deepEqual(git(['rev-list', '--parents', '-n', '1', head], main).split(' ').slice(1), [pushed, masterSha]);
     const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    assert.equal(calls.filter(c => c[1] === 'view').length, 2);
     assert.deepEqual(calls.filter((c) => c[1] === 'merge'), [['pr', 'merge', '7', '--auto', '--merge', '--match-head-commit', head]]);
     const entry = JSON.parse(fs.readFileSync(queue, 'utf8')).entries[branch];
     assert.equal(entry.requeues, 1);
