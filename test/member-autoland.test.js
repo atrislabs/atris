@@ -22,6 +22,7 @@ function writeFakeGh(bin, log, config) {
     `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     `const cfg = fs.existsSync(${JSON.stringify(config)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8')) : {};`,
     "const [a, b] = process.argv.slice(2);",
+    "if (cfg.change && a === 'pr' && b === cfg.change.when) fs.writeFileSync(cfg.change.file, cfg.change.text);",
     // A commit lands in the mission folder while gh is being asked about PRs.
     "if (a === 'pr' && b === 'list' && cfg.commitOnList) require('child_process').execFileSync('sh', ['-c', 'echo late > late.txt && git add late.txt && git commit -qm late'], { cwd: cfg.commitOnList });",
     "if (a === 'pr' && b === 'list') console.log(JSON.stringify(cfg.list || []));",
@@ -826,3 +827,68 @@ test('a git replacement ref cannot make the code check read different code', () 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('automatic landing refuses a review receipt outside the mission checkout', { skip: process.platform === 'win32' }, () => {
+  const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
+  withFakeGh(fx, () => {
+    const dir = path.join(fx.worktree, 'atris', 'runs');
+    const file = path.join(dir, fs.readdirSync(dir)[0]);
+    const copy = path.join(fx.base, 'other.json');
+    fs.renameSync(file, copy);
+    fs.symlinkSync(copy, file);
+    const out = autolandMemberRun({ mission: mission(), cwd: fx.worktree });
+    assert.equal(out.gate, 'review', out.line);
+    assert.deepEqual(ghCalls(fx), []);
+    assert.equal(git(['ls-remote', fx.origin, 'refs/heads/' + fx.branch], fx.base), '');
+  });
+});
+
+for (const [when, gate] of [['list', 'approval'], ['create', 'approval'], ['list', 'policy'], ['create', 'review']]) {
+  test('automatic landing rechecks ' + gate + ' after pr ' + when, () => {
+    const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
+    withFakeGh(fx, () => {
+      const task = path.join(fx.base, 'task.json');
+      fs.writeFileSync(task, JSON.stringify({ id: 'T-1', title: 'Tidy the board', metadata: {} }));
+      const dir = path.join(fx.worktree, 'atris', 'runs');
+      const file = gate === 'review' ? path.join(dir, fs.readdirSync(dir)[0])
+        : gate === 'policy' ? path.join(fx.base, 'main', '.atris', 'policy', 'autoland.json') : task;
+      const row = JSON.parse(fs.readFileSync(file));
+      if (gate === 'review') row.result.ticks[0].referee_result.passed = false;
+      if (gate === 'policy') row.enabled = false;
+      if (gate === 'approval') row.metadata.approval_status = 'revise';
+      fs.writeFileSync(fx.config, JSON.stringify({ change: { when, file, text: JSON.stringify(row) } }));
+      const out = autolandMemberRun({ mission: mission({ task_ids: ['T-1'] }), cwd: fx.worktree,
+        loadTask: () => JSON.parse(fs.readFileSync(task)) });
+      assert.equal(out.gate, gate, out.line);
+      assert.equal(out.auto_merge, false);
+      assert.deepEqual(ghCalls(fx).map(c => c[1]), when === 'list' ? ['list'] : ['list', 'create']);
+    });
+  });
+}
+
+for (const local of [true, false]) {
+  test('automatic landing checks the linked task again before ' + (local ? 'local merge' : 'push'), () => {
+    const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
+    withFakeGh(fx, () => {
+      if (local) git(['remote', 'remove', 'origin'], fx.worktree);
+      const main = path.join(fx.base, 'main');
+      const initial = git(['rev-parse', 'HEAD'], main);
+      const task = { id: 'T-1', title: 'Tidy the board', metadata: {} };
+      const land = loadTask => autolandMemberRun({ mission: mission({ task_ids: [task.id] }), cwd: fx.worktree, loadTask });
+      for (const gate of ['approval', 'protected']) {
+        let first = true;
+        const out = land(() => {
+          if (first) { first = false; return task; }
+          if (gate === 'protected') throw Error('unavailable');
+          return { ...task, title: 'Changed request' };
+        });
+        assert.equal(out.gate, gate, out.line);
+        assert.equal(git(['rev-parse', 'HEAD'], main), initial);
+        assert.equal(git(['ls-remote', fx.origin, 'refs/heads/' + fx.branch], fx.base), '');
+        assert.deepEqual(ghCalls(fx), []);
+      }
+      const allowed = land(() => structuredClone(task));
+      assert.equal(local ? allowed.merged : allowed.auto_merge, true, allowed.line);
+    });
+  });
+}
