@@ -1404,9 +1404,11 @@ test('mission worker status follows the matching local process without rewriting
   assert.equal(rows.find(m => m.id === id).status, 'running');
   assert.ok(rows.filter(m => m.id !== id).every(row => !row.worker_status));
   assert.match(cli(), /mission open · worker stopped/);
+  assert.match(read().review_next, /mission history/);
   assert.doesNotMatch(JSON.stringify(rows), /private\.log/);
   write('mission-' + id + '.lock', { mission_id: id, pid: 2147483647, driver_pid: process.pid, phase: 'tick' });
   assert.equal(read().worker_status, 'finishing');
+  assert.equal(read().review_next, undefined);
   write('mission-' + id + '.lock', { mission_id: id, pid: process.pid, phase: 'tick' });
   assert.equal(read().worker_status, 'active');
   fs.unlinkSync(path.join(state, 'mission-' + id + '.lock'));
@@ -1803,4 +1805,55 @@ test('closing a task without approval does not offer acceptance on a terminal ro
   assert.equal(reviews()[0].blocker, 'Waiting for task acceptance');
   assert.ok(tasks.acceptTask(db, { id, actor: 'reviewer', proof: 'Compared invoice totals', reward: 1 }).updated);
   assert.deepEqual(reviews(), []);
+});
+
+test('a stopped claimant is visible on the task until a replacement takes over', t => {
+  const { root, env, cli, state, write, add, db } = fixture(t);
+  const id = add('Check deliveries', 'agent:scout', { blocked_reason: 'Missing order numbers' });
+  const worker = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  assert.equal(worker.status, 0);
+  const entry = { id: 'old', task_id: id, member: 'scout', status: 'running',
+    started_at: new Date().toISOString(), pid: worker.pid, log: 'private.log' };
+  write('feed/runs.json', { entries: [entry] });
+  const queue = () => fs.readFileSync(path.join(state, 'feed/runs.json'), 'utf8');
+  const before = queue();
+  const row = JSON.parse(cli('--json')).members[0];
+  assert.equal(row.worker_status, 'stopped');
+  assert.equal(row.status, 'claimed');
+  assert.equal(row.blocker, 'Missing order numbers');
+  assert.match(row.review_next, /check the task history/i);
+  assert.deepEqual(stateSnapshot(root, { env }).loops.members, [row]);
+  assert.match(cli(), /claimed · worker stopped · Check deliveries/);
+  assert.doesNotMatch(JSON.stringify(row), /private.log/);
+  assert.equal(queue(), before);
+  assert.equal(tasks.getTask(db, id).status, 'claimed');
+  write('feed/runs.json', { entries: [entry, { ...entry, id: 'helper', member: 'writer', pid: process.pid }] });
+  const [owner, helper] = loopSnapshot(root, env).members;
+  assert.equal(owner.worker_status, 'stopped');
+  assert.equal(helper.owner, 'writer');
+  assert.equal(helper.status, 'running');
+  assert.equal(helper.worker_status, undefined);
+  for (const next of [{ status: 'running', pid: process.pid }, { status: 'queued' }]) {
+    write('feed/runs.json', { entries: [entry, { ...entry, id: 'new', ...next }] });
+    const [replacement] = loopSnapshot(root, env).members;
+    assert.equal(replacement.run_id, 'new');
+    assert.equal(replacement.worker_status, undefined);
+    assert.equal(replacement.review_next, undefined);
+  }
+});
+
+test('worker exits do not transfer across claims, approvals, people or workspaces', t => {
+  const { root, env, write, add } = fixture(t);
+  const id = add('Check stock', 'writer', { workspace_id: 'shop' });
+  const entry = { id: 'old', task_id: id, member: 'writer', workspace_id: 'shop',
+    status: 'running', started_at: new Date().toISOString(), pid: 2147483647 };
+  for (const patch of [{ started_at: '2000-01-01T00:00:00Z' }, { started_at: 'unknown' },
+    { member: 'closer' }, { workspace_id: 'elsewhere' }, { approval_id: 'expired' },
+    { kind: 'ping' }, { pid: null }]) {
+    write('feed/runs.json', { entries: [{ ...entry, ...patch }] });
+    const [row] = loopSnapshot(root, env).members;
+    assert.equal(row.status, 'claimed');
+    assert.equal(row.worker_status, undefined);
+    assert.equal(row.review_next, undefined);
+  }
 });

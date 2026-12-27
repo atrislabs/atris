@@ -115,3 +115,7 @@ Mission receipt test runners: `test/helpers/mission-json.js:22` runs the actual 
 ## The your-yes lock and its yes cards
 
 A held command is one request bound to its exact words and folder by a hash: `lib/yes-lock.js` (`check`). Its card shows that command in full, never the step's words: `lib/yes-lock.js` (`askedYesLocks`, `heldWords`, `exactCommand`), turned into a card by `lib/gm-bet.js` (`heldYes`, `publicJob`) in the same words a handed-off run gets (`lib/yes-lock.js` `heldAsk`). A yes or a no names that hash, or it does nothing: `lib/yes-lock.js` (`approveYesLock`, `denyYesLock`), answered from the phone by `lib/gm-bet.js` (`answerYes`). The card shows the exact command on its own smaller line (`lib/gm-card.js` `yes`, `deck`; `lib/gm-phone-page.js`). A request whose arguments cannot be read back gets no yes (`lib/gm-card.js` `yesOptions`). Checks: `test/gm-bet.test.js`, `test/yes-lock.test.js`, `test/yes-lock-attacks.test.js`.
+
+## When a worker stops
+
+`atris element loops` and the inspector keep a claim visible when the assigned process stops. The feed passes its run ID through `lib/member-task-pick.js` into the claim event. `lib/element-loops.js` checks that ID against the latest claim, the approval, the owner and the project. For older work without an approval, the run must have started during this claim. A replacement in the queue takes precedence. Opening the view never releases or restarts work. Check with `node --test test/element-loops.test.js test/feed-recovery.test.js`.

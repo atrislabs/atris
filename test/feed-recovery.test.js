@@ -505,3 +505,25 @@ echo 'Counted two rolls'
   assert.match(row.metadata.latest_agent_proof, /Two rolls on the tray/);
   assert.equal(feed.readRuns(root)[0].status, 'ended');
 });
+
+test('Element matches a stopped approved worker to its exact claim, even when the same person reclaims it', async t => {
+  const ctx = project(t);
+  const { card, entry } = approved(ctx, { title: 'Check bakery orders' });
+  const id = card.source.id;
+  let env;
+  await feed.runEntry(ctx.root, entry.id, { ...ctx.deps, memberStillWorking: () => true,
+    spawnSync: (_cmd, _args, opts) => { env = opts.env; return { status: 0 }; },
+  });
+  const claim = require('../lib/member-task-pick').approvedTaskForMember(tasks, ctx.db, {
+    root: ctx.root, workspaceRoot: ctx.root, member: 'scout', job: 'build', claim: true, env,
+  });
+  assert.equal(claim.task.id, id);
+  assert.equal(tasks.latestClaimRun(ctx.db, id), entry.id);
+  setRun(ctx, entry.id, { status: 'running', pid: 2147483647, started_at: new Date(claim.task.claimed_at - 1000).toISOString() });
+  const read = () => require('../lib/element-loops').loopSnapshot(ctx.root, ctx.env).members.find(m => m.id === id);
+  assert.equal(read().worker_status, 'stopped');
+  assert.equal(tasks.releaseTask(ctx.db, { id, actor: 'scout', reason: 'Hand back for checking' }).released, true);
+  assert.equal(tasks.claimTask(ctx.db, { id, claimedBy: 'scout' }).claimed, true);
+  assert.equal(tasks.latestClaimRun(ctx.db, id), null);
+  assert.equal(read().worker_status, undefined);
+});
