@@ -1955,3 +1955,44 @@ test('saved queue comparisons skip private text, generic criteria and conflictin
   assert.match(cli(), /Using a saved task list/);
   assert.doesNotMatch(JSON.stringify(view) + cli(), /example_secret/);
 });
+
+test('a previous run by the same member cannot cover a stopped replacement claim', t => {
+  const { root, env, cli, state, write, add, db } = fixture(t);
+  const id = add('Reconcile weekly orders', null, {}, 'open');
+  const older = '111111111111', current = '222222222222';
+  const claim = feedRunId => tasks.claimTask(db, { id, claimedBy: 'agent:scout', feedRunId });
+  claim(older);
+  assert.equal(tasks.latestClaimRun(db, id), older);
+  tasks.releaseTask(db, { id, actor: 'agent:scout', reason: 'new assignment' });
+  claim(current);
+  assert.equal(tasks.latestClaimRun(db, id), current);
+  const worker = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  assert.equal(worker.status, 0);
+  const entry = { task_id: id, member: 'scout', status: 'running', started_at: new Date().toISOString() };
+  const stopped = { ...entry, id: current, pid: worker.pid };
+  const before = tasks.getTask(db, id);
+  for (const status of ['queued', 'running']) {
+    const old = { ...entry, id: older, status, pid: process.pid };
+    write('feed/runs.json', { entries: [old, stopped] });
+    const queue = () => fs.readFileSync(path.join(state, 'feed/runs.json'), 'utf8');
+    const saved = queue();
+    const members = JSON.parse(cli('--json')).members;
+    assert.equal(members.length, 2);
+    const [owner, stale] = members;
+    assert.equal(owner.id, id);
+    assert.equal(owner.worker_status, 'stopped');
+    assert.equal(stale.status, status);
+    assert.equal(stale.run_id, older);
+    assert.equal(stale.title, 'Unlinked worker');
+    assert.match(stale.blocker, /current claim/);
+    assert.equal(stale.landed, null);
+    assert.deepEqual(stateSnapshot(root, { env }).loops.members, members);
+    assert.equal(queue(), saved);
+  }
+  assert.match(cli(), /claimed · worker stopped · Reconcile weekly orders/);
+  write('feed/runs.json', { entries: [
+    { ...stopped, pid: process.pid }, { ...entry, id: 'helper', member: 'writer', pid: process.pid },
+  ] });
+  assert.deepEqual(loopSnapshot(root, env).members.map(m => [m.id, m.run_id]), [[id, current], [id, 'helper']]);
+  assert.deepEqual(tasks.getTask(db, id), before);
+});
