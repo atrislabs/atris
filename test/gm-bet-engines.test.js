@@ -107,6 +107,14 @@ const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls.jsonl'))}, JSON.stringify({ model: ${JSON.stringify(name)}, args, pid: process.pid }) + '\\n');
 const mode = ${JSON.stringify(mode)};
 const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+if (mode === 'native-timeout') { process.stdout.write('Timeout waiting for response'); return; }
+if (mode === 'partial-exit' || mode === 'result-exit') {
+  const answer = JSON.stringify({ kind: 'question', reply: 'do not use this incomplete answer.' });
+  if (mode === 'partial-exit') say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } } });
+  else say({ type: 'result', result: answer });
+  process.exitCode = 3;
+  return;
+}
 if (mode === 'reject-pin' && args.includes('unavailable-model')) process.exit(1);
 if (mode === 'fail') { process.stderr.write('please log in first\\n'); process.exit(1); }
 if (mode === 'printfail') { process.stdout.write('error: please log in first\\n'); process.exit(1); }
@@ -811,3 +819,27 @@ test('signing out while listing models refuses a stale save and routes the next 
     await picker({ auto: true });
   });
 });
+
+for (const [engine, mode] of [['claude', 'partial-exit'], ['claude', 'result-exit'], ['agy', 'native-timeout']]) {
+  test('Orb retries another provider after ' + mode + ' and keeps the project selection', async t => {
+    const root = workspace(), dir = bin();
+    t.after(() => { for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true }); });
+    fakeModel(dir, engine, mode);
+    fakeModel(dir, 'codex');
+    await onPath(dir, async () => {
+      const prefs = require('../lib/orb-model');
+      const picker = prefs.createPicker(root, { signedIn: () => true, codexModels: () => [] });
+      const selected = (await picker()).choices.find(c => c.engine === engine && c.model);
+      assert.ok(selected);
+      assert.ok((await picker(selected)).ok);
+      const result = await read(root);
+      assert.equal(result.reply, JSON.parse(READ).reply);
+      const attempts = calls(dir);
+      assert.equal(attempts[0], engine);
+      assert.equal(attempts.at(-1), 'codex');
+      assert.deepEqual(prefs.activePick(root), { engine, model: selected.model });
+      assert.equal((await read(root)).reply, result.reply);
+      assert.deepEqual(calls(dir), [...attempts, 'codex']);
+    });
+  });
+}
