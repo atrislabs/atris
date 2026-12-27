@@ -72,6 +72,7 @@ function fixture({ touchMaps = true, newFeatureMap = false } = {}) {
     "const fs = require('fs');",
     `fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(process.argv.slice(2)) + '\\n');`,
     "const [a, b] = process.argv.slice(2);",
+    `if (a === 'pr' && b === 'view') { console.log(JSON.stringify(require(${JSON.stringify(require.resolve('./helpers/landing-pr'))})())); process.exit(0); }`,
     "if (a === 'pr' && b === 'list') console.log('[]');",
     "if (a === 'pr' && b === 'create') console.log('https://github.com/acme/repo/pull/7');",
   ].join('\n'));

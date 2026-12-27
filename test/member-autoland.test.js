@@ -24,6 +24,7 @@ function writeFakeGh(bin, log, config) {
     "const [a, b] = process.argv.slice(2);",
     "if (cfg.change && a === 'pr' && b === cfg.change.when) fs.writeFileSync(cfg.change.file, cfg.change.text);",
     // A commit lands in the mission folder while gh is being asked about PRs.
+    `if (a === 'pr' && b === 'view') { console.log(JSON.stringify(require(${JSON.stringify(require.resolve('./helpers/landing-pr'))})(cfg.afterPush))); process.exit(0); }`,
     "if (a === 'pr' && b === 'list' && cfg.commitOnList) require('child_process').execFileSync('sh', ['-c', 'echo late > late.txt && git add late.txt && git commit -qm late'], { cwd: cfg.commitOnList });",
     "if (a === 'pr' && b === 'list') console.log(JSON.stringify(cfg.list || []));",
     "if (a === 'pr' && b === 'create') console.log(cfg.createUrl || 'https://github.com/acme/repo/pull/7');",
@@ -159,8 +160,9 @@ test('policy on and every gate passes: pushes, opens a pull request, turns on au
     assert.deepEqual(calls[1].slice(0, 6), ['pr', 'create', '--head', 'codex/member-work', '--base', 'master']);
     assert.equal(calls[1][calls[1].indexOf('--title') + 1], m.objective.slice(0, 70));
     assert.equal(calls[1][calls[1].indexOf('--body') + 1], 'Board reads plainly; check passed.');
-    assert.deepEqual(calls[2], ['pr', 'merge', '7', '--auto', '--merge', '--match-head-commit', head]);
-    assert.equal(calls.length, 3);
+    assert.deepEqual(calls[3], ['pr', 'merge', '7', '--auto', '--merge', '--match-head-commit', head]);
+    assert.deepEqual(calls[2].slice(0, 3), ['pr', 'view', '7']);
+    assert.equal(calls.length, 4);
     for (const call of calls.filter((c) => c[1] === 'merge')) assert.ok(call.includes('--auto'), 'never a plain merge');
     assert.ok(git(['ls-remote', fx.origin, 'refs/heads/codex/member-work'], fx.base), 'branch pushed');
   });
@@ -280,7 +282,7 @@ test('a referee from another engine opens the review gate when the run names its
     const m = mission({ runner: 'auto' });
     const out = autolandMemberRun({ mission: m, cwd: fx.worktree, workerEngine: 'codex', loadTask: () => null });
     assert.equal(out.auto_merge, true, out.line);
-    assert.deepEqual(ghCalls(fx).map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'merge']]);
+    assert.deepEqual(ghCalls(fx).map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'view'], ['pr', 'merge']]);
   });
 });
 
@@ -411,7 +413,7 @@ test('a numeric branch name merges by the created pull request number, pinned to
     const head = git(['rev-parse', 'HEAD'], fx.worktree);
     const calls = ghCalls(fx);
     assert.deepEqual(calls[1].slice(0, 6), ['pr', 'create', '--head', '1234', '--base', 'master']);
-    assert.deepEqual(calls[2], ['pr', 'merge', '88', '--auto', '--merge', '--match-head-commit', head]);
+    assert.deepEqual(calls[3], ['pr', 'merge', '88', '--auto', '--merge', '--match-head-commit', head]);
     for (const call of calls.filter((c) => c[1] === 'merge')) assert.notEqual(call[2], '1234', 'never merge by branch name');
   });
 });
@@ -429,8 +431,8 @@ test('an existing pull request into a different base is not used', () => {
     const out = autolandMemberRun({ mission: mission(), cwd: fx.worktree, loadTask: () => null });
     assert.equal(out.auto_merge, true, out.line);
     const calls = ghCalls(fx);
-    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'merge']]);
-    assert.equal(calls[2][2], '90');
+    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'view'], ['pr', 'merge']]);
+    assert.equal(calls[3][2], '90');
     assert.ok(!calls.some((c) => c.includes('41')), 'the other-base pull request is never touched');
   });
 });
@@ -438,14 +440,14 @@ test('an existing pull request into a different base is not used', () => {
 test('an existing pull request from this branch into the main branch is reused by number', () => {
   const fx = fixture({
     policy: JSON.stringify({ enabled: true }),
-    gh: { list: [{ number: 55, headRefName: 'codex/member-work', baseRefName: 'master', headRefOid: 'x', isCrossRepository: false }] },
+    gh: { list: [{ ...existingPR }] },
   });
   withFakeGh(fx, () => {
     const out = autolandMemberRun({ mission: mission(), cwd: fx.worktree, loadTask: () => null });
     assert.equal(out.auto_merge, true, out.line);
     const calls = ghCalls(fx);
-    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'merge']]);
-    assert.deepEqual(calls[1].slice(0, 5), ['pr', 'merge', '55', '--auto', '--merge']);
+    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'view'], ['pr', 'merge']]);
+    assert.deepEqual(calls[2].slice(0, 5), ['pr', 'merge', '55', '--auto', '--merge']);
   });
 });
 
@@ -651,7 +653,7 @@ test('a commit made after the review gate is never pushed or merged', () => {
         "const { spawnSync, execFileSync } = require('child_process');",
         `const git = ${JSON.stringify(realGit)};`,
         'const args = process.argv.slice(2);',
-        `if (args[0] === 'ls-remote' && process.cwd() === ${JSON.stringify(fs.realpathSync(fx.worktree))}) {`,
+        `if (args[0] === 'ls-remote' && args.includes('--symref') && process.cwd() === ${JSON.stringify(fs.realpathSync(fx.worktree))}) {`,
         "  require('fs').writeFileSync('late.txt', 'late\\n');",
         "  execFileSync(git, ['add', 'late.txt']);",
         "  execFileSync(git, ['commit', '-qm', 'late']);",
@@ -749,10 +751,10 @@ test('a real ignited run with a passing cross-engine referee turns on auto-merge
   }, ({ res, out, calls, origin, base }) => {
     assert.equal(res.status, 0, out);
     assert.match(out, /merges on its own once checks pass: https:\/\/github\.com\/acme\/repo\/pull\/7/, out);
-    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'merge']], out);
-    assert.deepEqual(calls[2].slice(2, 6), ['7', '--auto', '--merge', '--match-head-commit']);
+    assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['pr', 'list'], ['pr', 'create'], ['pr', 'view'], ['pr', 'merge']], out);
+    assert.deepEqual(calls[3].slice(2, 6), ['7', '--auto', '--merge', '--match-head-commit']);
     const branch = calls[1][calls[1].indexOf('--head') + 1];
-    assert.equal(git(['ls-remote', origin, `refs/heads/${branch}`], base).split('\t')[0], calls[2][6], 'pushed commit is the pinned one');
+    assert.equal(git(['ls-remote', origin, `refs/heads/${branch}`], base).split('\t')[0], calls[3][6], 'pushed commit is the pinned one');
   });
 });
 
@@ -843,7 +845,7 @@ test('automatic landing refuses a review receipt outside the mission checkout', 
   });
 });
 
-for (const [when, gate] of [['list', 'approval'], ['create', 'approval'], ['list', 'policy'], ['create', 'review']]) {
+for (const [when, gate] of [['list', 'approval'], ['create', 'approval'], ['list', 'policy'], ['create', 'review'], ['view', 'approval']]) {
   test('automatic landing rechecks ' + gate + ' after pr ' + when, () => {
     const fx = fixture({ policy: JSON.stringify({ enabled: true }) });
     withFakeGh(fx, () => {
@@ -861,7 +863,7 @@ for (const [when, gate] of [['list', 'approval'], ['create', 'approval'], ['list
         loadTask: () => JSON.parse(fs.readFileSync(task)) });
       assert.equal(out.gate, gate, out.line);
       assert.equal(out.auto_merge, false);
-      assert.deepEqual(ghCalls(fx).map(c => c[1]), when === 'list' ? ['list'] : ['list', 'create']);
+      assert.deepEqual(ghCalls(fx).map(c => c[1]), when === 'list' ? ['list'] : when === 'create' ? ['list', 'create'] : ['list', 'create', 'view']);
     });
   });
 }
@@ -889,6 +891,47 @@ for (const local of [true, false]) {
       }
       const allowed = land(() => structuredClone(task));
       assert.equal(local ? allowed.merged : allowed.auto_merge, true, allowed.line);
+    });
+  });
+}
+
+const existingPR = {
+  number: 55, headRefName: 'codex/member-work', baseRefName: 'master', isCrossRepository: false,
+  isDraft: false, labels: [], reviewDecision: '',
+};
+for (const [reason, fields] of Object.entries({
+  draft: { isDraft: true }, changes: { reviewDecision: 'CHANGES_REQUESTED' },
+  required: { reviewDecision: 'REVIEW_REQUIRED' }, label: { labels: [{ name: 'call owner' }] },
+  unknown: { labels: null },
+})) {
+  test('first landing leaves the remote branch untouched on a review hold: ' + reason, () => {
+    const fx = fixture({ policy: JSON.stringify({ enabled: true, green_landing_hold_labels: ['call owner'] }),
+      gh: { list: [{ ...existingPR, ...fields }] } });
+    withFakeGh(fx, () => {
+      git(['push', 'origin', 'HEAD^:refs/heads/' + fx.branch], fx.worktree);
+      const read = () => git(['ls-remote', fx.origin, 'refs/heads/' + fx.branch], fx.base);
+      const before = read();
+      const out = autolandMemberRun({ mission: mission(), cwd: fx.worktree });
+      assert.equal(read(), before);
+      assert.equal(out.auto_merge, false);
+      assert.match(out.line, /#55/);
+      assert.deepEqual(ghCalls(fx).map(c => c[1]), ['list']);
+    });
+  });
+}
+for (const [reason, fields] of Object.entries({
+  changes: { reviewDecision: 'CHANGES_REQUESTED' }, draft: { isDraft: true },
+  moved: { headRefOid: 'other' }, fork: { isCrossRepository: true }, closed: { state: 'CLOSED' },
+  retargeted: { baseRefName: 'release' }, missing: { reviewDecision: null },
+})) {
+  test('first landing checks the pull request again after push or creation: ' + reason, () => {
+    const list = reason === 'changes' ? [existingPR] : [];
+    const fx = fixture({ policy: JSON.stringify({ enabled: true }), gh: { list, afterPush: fields } });
+    withFakeGh(fx, () => {
+      const out = autolandMemberRun({ mission: mission(), cwd: fx.worktree });
+      assert.equal(out.auto_merge, false);
+      assert.deepEqual(ghCalls(fx).map(c => c[1]), list.length ? ['list', 'view'] : ['list', 'create', 'view']);
+      assert.ok(out.url);
     });
   });
 }

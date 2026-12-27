@@ -26,6 +26,7 @@ function writeFakeGh(bin, log, config) {
     `const cfg = JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8'));`,
     "const [a, b] = process.argv.slice(2);",
     "const n = process.argv[4];",
+    `if (a === 'pr' && b === 'view' && process.argv.at(-1).includes('reviewDecision') && !process.argv.at(-1).includes('statusCheckRollup')) { console.log(JSON.stringify(require(${JSON.stringify(require.resolve('./helpers/landing-pr'))})())); process.exit(0); }`,
     "if (a === 'pr' && b === 'view') { const v = (cfg.views && cfg.views[n]) || cfg.view; if (!v) process.exit(1); console.log(JSON.stringify(v)); }",
     "if (a === 'api' && b === 'graphql') console.log(JSON.stringify({ data: { repository: { pullRequest: { ...cfg.view, isInMergeQueue: false, timelineItems: { nodes: [] } } } } }));",
     "if (a === 'pr' && b === 'list') console.log(JSON.stringify(cfg.list || []));",
