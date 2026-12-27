@@ -3,8 +3,8 @@
 // cmdCertifyVerified is the second check: it re-runs a review job's named check
 // as a different actor and certifies the job when that check passes. These
 // tests use the real task database and projection code in a throwaway project
-// folder. They cover the empty queue, the dry run, the builder guard, and the
-// limit. None of them reaches the step that spawns the check command.
+// folder. They cover the empty queue, dry runs, builder checks and the limit,
+// then run real checks while a task or its project changes.
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -168,5 +168,63 @@ test('a job with no runnable check is skipped, and the limit counts only checks 
     assert.strictEqual(payload.results[0].reason, 'no_runnable_check_in_proof');
     // Job two was never reached: the one check allowed for this pass was used.
     assert.strictEqual(payload.results.length, 2);
+  });
+});
+
+for (const change of ['task', 'workspace', 'unchanged']) {
+  test('certification checks the original submission after a real verifier runs: ' + change, () => {
+    withProject(fx => {
+      fs.mkdirSync(path.join(fx.base, 'test'));
+      fs.writeFileSync(path.join(fx.base, 'test/pass.test.js'), 'require("node:test")("passes", () => {});');
+      const id = reviewJob(fx, 'Check the totals', proofWith(VERIFY), { metadata: { verify: VERIFY }, order: 1000 });
+      let ran = false;
+      const budget = {
+        allows: () => true,
+        time(run) {
+          const result = run();
+          assert.strictEqual(result.ok, true);
+          ran = true;
+          if (change === 'task') {
+            taskDb.updateTaskMetadata(fx.db, id, meta => ({ ...meta, verify: 'node --test test/replacement.test.js' }), { touch: false });
+          } else if (change === 'workspace') {
+            fs.writeFileSync(path.join(fx.base, '.atris/business.json'), '{"business_id":"bakery"}');
+          }
+          return result;
+        },
+      };
+      const payload = cmdCertifyVerified([], { silent: true, budget });
+      assert.ok(ran);
+      const row = taskDb.getTask(fx.db, id);
+      if (change === 'unchanged') {
+        assert.strictEqual(row.metadata.machine_verified, true);
+        assert.strictEqual(row.metadata.verify_cache.ok, true);
+      } else {
+        assert.strictEqual(row.metadata.verify_cache, undefined);
+        assert.strictEqual(row.metadata.certified_verified_by, undefined);
+        assert.strictEqual(payload.results[0].action, 'skipped');
+        assert.strictEqual(payload.results[0].reason, change === 'task' ? 'task_changed' : 'workspace_changed');
+      }
+    });
+  });
+}
+
+test('a failing landing check cannot send a review back after switching projects', () => {
+  withProject(fx => {
+    fs.mkdirSync(path.join(fx.base, '.atris/policy'), { recursive: true });
+    fs.writeFileSync(path.join(fx.base, '.atris/policy/autoland.json'), '{"enabled":true,"enabled_by":"fixture-owner"}');
+    fs.mkdirSync(path.join(fx.base, 'test'));
+    fs.writeFileSync(path.join(fx.base, 'test/pass.test.js'), `
+      require('fs').writeFileSync('.atris/business.json', JSON.stringify({ business_id: 'bakery' }));
+      process.exitCode = 1;
+    `);
+    const id = reviewJob(fx, 'Verify the totals', proofWith(VERIFY), { metadata: { verify: VERIFY }, order: 1000 });
+    const result = require('node:child_process').spawnSync(process.execPath,
+      [require.resolve('../bin/atris.js'), 'task', 'auto-accept-certified', '--all', '--json'], { cwd: fx.base, encoding: 'utf8' });
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    assert.ok(fs.existsSync(path.join(fx.base, '.atris/business.json')), result.stdout);
+    const row = taskDb.getTask(fx.db, id);
+    assert.strictEqual(row.status, 'review');
+    assert.strictEqual(row.metadata.verify_cache, undefined);
+    assert.strictEqual(JSON.parse(result.stdout).results[0].reason, 'workspace_changed');
   });
 });

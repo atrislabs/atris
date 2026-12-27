@@ -950,13 +950,20 @@ function currentHeadSha(workspaceRoot) {
   }
 }
 
+// Checks run outside SQLite. Only the exact submission that was checked
+// may receive a verdict, including a failure that sends it back to work.
+function changedReview(taskDb, db, task, approval) {
+  if (!approval.current(task)) return 'workspace_changed';
+  if (!taskDb.sameReviewedTask(db, task.id, task)) return 'task_changed';
+  return null;
+}
+
 // metadata.verify_cache is the read path's only verify verdict: `reviews`
 // must never spawn a check (that read-side execution fork-bombed the fleet
 // on 2026-07-29), so the two lanes that legitimately execute verifies,
 // certify-verified and the autoland landing re-check, persist the outcome
 // here for the read path to consult.
-function stampVerifyCacheMetadata(taskDb, db, taskId, { verify, result, actor, workspaceRoot, mainSha = null }) {
-  if (!taskDb.getTask(db, taskId)) return;
+function stampVerifyCacheMetadata(taskDb, db, taskId, { verify, result, actor, workspaceRoot, mainSha = null, task, approval }) {
   const verifyCache = {
     command: verify,
     ok: result && result.ok === true,
@@ -974,9 +981,13 @@ function stampVerifyCacheMetadata(taskDb, db, taskId, { verify, result, actor, w
   };
   // A check is not a touch. Bumping updated_at here put every failed job at
   // the front of the next pass, so the same six failing jobs won every hour.
-  taskDb.updateTaskMetadata(db, taskId, (metadata) => {
+  let changed;
+  const update = taskDb.updateTaskMetadata(db, taskId, (metadata) => {
+    if (task) changed = changedReview(taskDb, db, task, approval);
+    if (changed) return false;
     metadata.verify_cache = verifyCache;
   }, { touch: false });
+  return update ? changed : 'task_changed';
 }
 
 // When a review job was last given a second check; never checked reads 0.
@@ -1034,9 +1045,18 @@ function landingVerifyFailureNote(verify, result) {
   return `Autoland re-ran allowlisted verify at landing and it failed: ${verify} (exit ${exit}).`;
 }
 
-function reviseMissingCheck(taskDb, db, task, actor) {
+function reviseCheckedReview(taskDb, db, task, approval, actor, note) {
+  return taskDb.inWriteTransaction(db, () => {
+    const changed = changedReview(taskDb, db, task, approval);
+    if (changed) return { skipped: changed };
+    return taskDb.reviseTask(db, { id: task.id, actor, note });
+  });
+}
+
+function reviseMissingCheck(taskDb, db, task, actor, approval) {
   const note = 'Autoland refused to land without a runnable verify command: record one with `atris task ready --verify "<cmd>" --result "<sentence>"`.';
-  const revised = taskDb.reviseTask(db, { id: task.id, actor, note });
+  const revised = reviseCheckedReview(taskDb, db, task, approval, actor, note);
+  if (revised.skipped) return revised;
   return {
     ok: false,
     verify: null,
@@ -1047,9 +1067,9 @@ function reviseMissingCheck(taskDb, db, task, actor) {
   };
 }
 
-function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', verifyCache = null } = {}) {
+function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', verifyCache = null, approval = taskDb.approvalScope() } = {}) {
   const verify = certifyVerifyCandidate(task);
-  if (!verify) return reviseMissingCheck(taskDb, db, task, actor);
+  if (!verify) return reviseMissingCheck(taskDb, db, task, actor, approval);
   const mainSha = mainLineSha(task, process.cwd());
   let result = runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
   // A job submitted on its starting commit had no branch change of its
@@ -1069,14 +1089,12 @@ function reverifyBeforeLanding(taskDb, db, task, { actor = 'autoland-verifier', 
       if (!check.ok) result = { ...check, submitted_passed: true, code_source: 'checkout', code_sha: live.dirty ? null : live.head };
     }
   }
-  stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result, actor, workspaceRoot: task.workspace_root, mainSha });
+  const changed = stampVerifyCacheMetadata(taskDb, db, task.id, { task, approval, verify, result, actor, workspaceRoot: task.workspace_root, mainSha });
+  if (changed) return { skipped: changed };
   if (result.ok) return { ok: true, verify, result };
   const note = landingVerifyFailureNote(verify, result);
-  const revised = taskDb.reviseTask(db, {
-    id: task.id,
-    actor,
-    note,
-  });
+  const revised = reviseCheckedReview(taskDb, db, task, approval, actor, note);
+  if (revised.skipped) return revised;
   return {
     ok: false,
     verify,
@@ -1257,7 +1275,11 @@ function cmdCertifyVerified(args, options = {}) {
     }
     const runCheck = () => runVerifyAtJobCode(verify, task, { root: process.cwd(), cache: verifyCache });
     const run = budget ? budget.time(runCheck) : runCheck();
-    stampVerifyCacheMetadata(taskDb, db, task.id, { verify, result: run, actor, workspaceRoot: task.workspace_root, mainSha });
+    const changed = stampVerifyCacheMetadata(taskDb, db, task.id, { task, approval, verify, result: run, actor, workspaceRoot: task.workspace_root, mainSha });
+    if (changed) {
+      results.push({ ref, action: 'skipped', reason: changed });
+      continue;
+    }
     if (!run.ok) {
       results.push({
         ref, action: 'verify_failed', reason: run.reason, verify,
@@ -1271,22 +1293,27 @@ function cmdCertifyVerified(args, options = {}) {
       continue;
     }
     const builderProof = String(review.proof || metadata.latest_agent_proof || '').slice(0, 200);
-    if (!approval.current(task)) {
-      results.push({ ref, action: 'skipped', reason: 'workspace_changed' });
+    const readied = taskDb.inWriteTransaction(db, () => {
+      const stale = changedReview(taskDb, db, task, approval);
+      if (stale) return { skipped: stale };
+      const pass = taskDb.readyTask(db, {
+        id: task.id,
+        actor,
+        proof: `Second-actor check: \`${verify}\` re-run by ${actor}, exited 0. Builder proof inspected: ${builderProof}`,
+        lesson: '',
+        nextTask: '',
+      });
+      if (pass.ready) stampCertifyVerifyMetadata(taskDb, db, task.id, actor, verify);
+      return pass;
+    });
+    if (readied.skipped) {
+      results.push({ ref, action: 'skipped', reason: readied.skipped });
       continue;
     }
-    const readied = taskDb.readyTask(db, {
-      id: task.id,
-      actor,
-      proof: `Second-actor check: \`${verify}\` re-run by ${actor}, exited 0. Builder proof inspected: ${builderProof}`,
-      lesson: '',
-      nextTask: '',
-    });
     if (!readied.ready) {
       results.push({ ref, action: 'certify_failed', reason: readied.reason, verify });
       continue;
     }
-    stampCertifyVerifyMetadata(taskDb, db, task.id, actor, verify);
     const certifiedNow = readied.event?.payload?.agent_certified === true;
     results.push({ ref, action: certifiedNow ? 'certified' : 'pass_recorded', verify });
   }
@@ -1484,13 +1511,18 @@ function cmdAutoAcceptCertified(args) {
       }
     }
     const evaluation = evaluateAutoAccept(task, { strictVerify, acceptAll, includeProtected, verifyCache });
+    const changed = changedReview(taskDb, db, task, approval);
+    if (changed) {
+      results.push({ ref: task.display_id || task.id, action: 'skipped', eligible: false, reason: changed });
+      return;
+    }
     // Unusable proof must not strand check-less work in review. Preserve
     // the existing send-back for the builder without entering acceptance.
     let landingVerify;
     if (!evaluation.eligible) {
       if (!strictVerify && !dryRun && ['receipt_missing', 'receipt_changed', 'receipt_stale'].includes(evaluation.reason)
           && !protectedLaneOf(task) && !certifyVerifyCandidate(task)) {
-        landingVerify = reviseMissingCheck(taskDb, db, task, 'autoland-verifier');
+        landingVerify = reviseMissingCheck(taskDb, db, task, 'autoland-verifier', approval);
       } else {
         results.push({ ...evaluation, action: 'skipped' });
         return;
@@ -1499,7 +1531,11 @@ function cmdAutoAcceptCertified(args) {
       results.push({ ...evaluation, action: 'would_accept', reward: parsedReward.value });
       return;
     } else {
-      landingVerify = reverifyBeforeLanding(taskDb, db, task, { verifyCache });
+      landingVerify = reverifyBeforeLanding(taskDb, db, task, { verifyCache, approval });
+    }
+    if (landingVerify.skipped) {
+      results.push({ ref: task.display_id || task.id, action: 'skipped', eligible: false, reason: landingVerify.skipped });
+      return;
     }
     if (!landingVerify.ok) {
       // A refused landing whose revise also failed is the worst state in the

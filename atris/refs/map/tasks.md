@@ -1,5 +1,7 @@
 # Tasks
 
+In `commands/task/landing/landing.js`, `changedReview` checks the selected project, event version and task contents before saving check results. Certification and its evidence share a transaction. A failed check cannot send a changed submission back to work. Run `node --test test/task--cmd-certify-verified.test.js`.
+
 The done and finish commands check ownership before validating proof and again under the completion lock, including when recording failure. Manual cleanup in `commands/task/closing/closing.js` checks the project before writing, including exact IDs and the clear-done sample. Run `node --test test/task-clear-done.test.js`.
 
 Hourly cleanup in `lib/idle-review-sweep.js` compares the projected review with the live task under the write lock. `lib/task-list-keeper.js` checks the current row again before archiving old work or removing stopped mission blockers. Both respect the selected business and workspace. Run `node --test test/idle-review-sweep.test.js test/task-list-keeper.test.js`.
