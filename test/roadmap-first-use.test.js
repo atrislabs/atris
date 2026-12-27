@@ -25,6 +25,7 @@ function fixture(t) {
     history: { total_count: 1, workflow_runs: [run] }, jobs: { total_count: 1, jobs: [job] } };
   const runCheck = (cmd, args) => {
     state.calls.push([cmd, ...args]);
+    state.onCheck?.();
     if (cmd === 'git') {
       const stdout = args.slice(4).map(file => {
         const data = fs.readFileSync(path.join(__dirname, '..', file));
@@ -164,4 +165,69 @@ test('weekly evidence requires the reviewed Chrome launcher and visibility check
     assert.equal(await f.execute(), 1, file);
     assert.match(latest(f.root)[0].detail, /files need review/);
   }
+});
+
+test('compare a private announcement with the scheduled file without storing local details', async t => {
+  const f = fixture(t);
+  const html = '<h1>Saturday market</h1>';
+  const file = path.join(f.root, 'private-attempt.html');
+  const digest = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  f.annotations[0].message = f.annotations[0].message.replace('a'.repeat(64), digest(html));
+  fs.writeFileSync(file, html);
+  const run = () => f.execute('--compare', 'private-attempt.html', '--json');
+  assert.equal(await run(), 0);
+  const result = () => JSON.parse(f.output.at(-1));
+  assert.equal(result().comparison, 'match');
+  assert.equal(result().weekly.passed, true);
+  assert.equal(result().recording_review, 'required');
+  assert.equal(await f.execute('--compare', file), 0);
+  assert.match(f.output.at(-1), /matches.*landscape clipped.*review/i);
+  fs.appendFileSync(file, 'Private note');
+  assert.equal(await run(), 1);
+  assert.equal(result().comparison, 'different');
+  assert.equal(latest(f.root)[0].verdict, 'passed');
+  const cache = fs.readFileSync(path.join(f.root, '.atris/state/element-check-first-use.json'), 'utf8');
+  for (const privateValue of ['private-attempt', 'Private note', digest(html + 'Private note')]) {
+    assert.ok(!cache.includes(privateValue));
+    assert.ok(!f.output.join('').includes(privateValue));
+  }
+  assert.ok(!cache.includes('comparison'));
+  fs.writeFileSync(file, html);
+  f.history = { total_count: 0, workflow_runs: [] };
+  assert.equal(await run(), 1);
+  assert.equal(result().comparison, 'unverified');
+  f.history = { total_count: 1, workflow_runs: [f.run] };
+  f.run.created_at = new Date(Date.now() - week - 1000).toISOString();
+  assert.notEqual(await run(), 0);
+  assert.equal(result().comparison, 'unverified');
+});
+
+test('first task comparison refuses missing, oversized or linked files before contacting GitHub', async t => {
+  const f = fixture(t);
+  const file = path.join(f.root, 'market.html');
+  const reject = async (...args) => assert.equal(await f.execute('--compare', ...args), 2);
+  await reject();
+  await reject(file);
+  await reject(file, file);
+  fs.writeFileSync(file, 'x');
+  fs.symlinkSync(file, file + '.html');
+  await reject(file + '.html');
+  fs.truncateSync(file, 2 * 1024 * 1024);
+  await reject(file);
+  assert.equal(f.calls.length, 0);
+});
+
+test('an announcement changed while GitHub responds cannot earn a match', async t => {
+  const f = fixture(t);
+  const file = path.join(f.root, 'market.html');
+  const html = '<h1>Saturday market</h1>';
+  fs.writeFileSync(file, html);
+  const hash = require('node:crypto').createHash('sha256').update(html).digest('hex');
+  f.annotations[0].message = f.annotations[0].message.replace('a'.repeat(64), hash);
+  f.onCheck = () => fs.writeFileSync(file, 'changed');
+  assert.equal(await f.execute('--compare', file, '--json'), 2);
+  const result = JSON.parse(f.output.at(-1));
+  assert.equal(result.weekly.passed, true);
+  assert.equal(result.comparison, 'unverified');
+  assert.ok(!JSON.stringify(f.calls).includes(file));
 });
