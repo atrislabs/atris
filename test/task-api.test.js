@@ -417,3 +417,25 @@ test('approval scope on the board is checked again before the acceptance write',
   assert.equal(body.reason, 'workspace_changed');
   assert.equal(taskStore.getTask(db, id).status, 'review');
 });
+
+test('review chat drops the prepared note if the owner adds an instruction before posting', async t => {
+  const { id } = taskStore.addTask(db, {
+    workspaceRoot: workspace, title: 'Count orders', status: 'review', claimedBy: 'baker',
+  });
+  const write = taskStore.inWriteTransaction;
+  t.mock.method(taskStore, 'inWriteTransaction', (store, callback) => {
+    taskStore.appendTaskEvent(store, {
+      taskId: id, workspaceRoot: workspace, actor: 'owner', eventType: 'message',
+      payload: { content: 'Include late orders' },
+    });
+    return write(store, callback);
+  });
+  const response = await boardFetch(`${baseUrl}/api/tasks/${id}/review-chat`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  });
+  const body = await response.json();
+  assert.equal(response.status, 409, JSON.stringify(body));
+  assert.equal(body.reason, 'task_changed');
+  const messages = taskStore.listTaskEvents(db, { taskId: id }).filter(e => e.event_type === 'message');
+  assert.deepEqual(messages.map(e => e.payload.content), ['Include late orders']);
+});

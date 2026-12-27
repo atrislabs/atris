@@ -157,3 +157,7 @@ rg "planChecks|validateMap|lintMap|whereFromMarkers|codeIdentity|matchReceipt|fi
 Task verification receipts: `lib/task-receipt.js:46` resolves the bounded `ATRIS_VERIFY_TIMEOUT_MS` budget with the existing ten-minute default and one-hour ceiling; `lib/task-receipt.js:57` keeps actual timeout and launch-error results in nonpassing receipts. The caller Node selection and nonzero-exit checks remain intact. Real runtime and CLI regressions live in `test/task-receipt.test.js`; evidence rejection remains covered by `test/task-receipt-evidence.test.js`.
 
 - Paired regression checks use `lib/task-control.js` from `lib/task-receipt.js`. Run `node --test test/task-control.test.js test/run-roadmap.test.js test/auto-accept-certified.test.js` to check negative controls, stale receipts and reviewer decisions.
+
+## Review chat
+
+The CLI and board share `appendTaskReviewChat` in `commands/task/reviews/reviews.js`. Check the business before showing proof. Compare the version again inside the note transaction so a new instruction cancels the prepared message. Run `node --test --test-name-pattern="review chat" test/certify-job-code.test.js test/task-api.test.js`.

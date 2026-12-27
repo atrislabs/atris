@@ -472,10 +472,15 @@ function taskAllowsReviewChat(task, { allowCertified = false } = {}) {
 
 function appendTaskReviewChat(taskDb, db, taskId, { reviewer = 'codex-review', dryRun = false } = {}) {
   const actor = reviewActor(reviewer);
+  const approval = taskDb.approvalScope();
+  const requireCurrent = task => {
+    if (!task || !approval.current(task)) {
+      throw taskReviewChatError('not_found', 'task not found in this project', { status: 404, exitCode: 1 });
+    }
+  };
+  requireCurrent(taskDb.getTask(db, taskId));
   let task = taskDetail(taskDb, db, taskId);
-  if (!task) {
-    throw taskReviewChatError('not_found', `task not found: ${taskId}`, { status: 404, exitCode: 1 });
-  }
+  requireCurrent(task);
   if (task.status !== 'review') {
     throw taskReviewChatError(`not_reviewable_${task.status}`, `review chat requires a task in Review; current status is ${task.status}`, { status: 409, exitCode: 1 });
   }
@@ -484,17 +489,26 @@ function appendTaskReviewChat(taskDb, db, taskId, { reviewer = 'codex-review', d
   }
   const contract = taskReviewChatContract(task, { reviewer: actor, allowCertified: true });
   let event = null;
-  if (!dryRun) {
-    const noted = taskDb.noteTask(db, {
-      id: taskId,
-      actor,
-      content: taskReviewChatNote(contract),
+  const checkReview = () => {
+    requireCurrent(task);
+    if (!taskDb.sameReviewedTask(db, taskId, task)) {
+      throw taskReviewChatError('task_changed', 'the task changed. open the review again.', { status: 409, exitCode: 1 });
+    }
+  };
+  if (dryRun) {
+    checkReview();
+  } else {
+    const content = taskReviewChatNote(contract);
+    const noted = taskDb.inWriteTransaction(db, () => {
+      checkReview();
+      return taskDb.noteTask(db, { id: taskId, actor, content });
     });
     if (!noted.noted) {
       throw taskReviewChatError(noted.reason || 'note_failed', `review chat failed: ${noted.reason || 'note_failed'}`, { status: 409, exitCode: 1 });
     }
     event = noted.event;
-    task = taskDetail(taskDb, db, taskId) || task;
+    task = taskDetail(taskDb, db, taskId);
+    requireCurrent(task);
   }
   const { projection: compactProjection, outPath } = writeDefaultProjection(taskDb, db);
   return {

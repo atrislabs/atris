@@ -6,6 +6,8 @@ API and auth in `utils/`, tests in `test/`. Workspace truth lives in `atris/`:
 tasks in the task DB rendered to `atris/TODO.md`, protocol in `atris/atris.md`,
 members in `atris/team/`, feature specs in `atris/features/`.
 
+Review chat checks the task’s project and latest instructions before posting. See [review chat](refs/map/review-and-receipts.md#review-chat).
+
 ## How it fits together
 
 1. `bin/atris.js` reads the command and hands it to one file in `commands/`.

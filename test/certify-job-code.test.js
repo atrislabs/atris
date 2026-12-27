@@ -277,3 +277,26 @@ test('switching only the linked project while its check runs discards the result
   assert.equal(task.metadata.machine_verified, undefined);
   assert.equal(task.status, 'review');
 });
+
+test('review chat neither previews nor posts another business’s linked proof', t => {
+  const { fx, id, copy, bind } = linkedReview(t);
+  const messages = () => fx.db.prepare("SELECT COUNT(*) AS n FROM task_events WHERE task_id = ? AND event_type = 'message'").get(id).n;
+  const before = messages();
+  const args = ['task', 'review-chat', id, '--json'];
+  bind(copy, 'cafe');
+  for (const extra of [['--dry-run'], []]) {
+    const result = spawnSync(process.execPath, [CLI, ...args, ...extra], {
+      cwd: fx.repo, encoding: 'utf8',
+      env: { ...process.env, ATRIS_TASKS_DB: fx.dbPath, ATRIS_SKIP_UPDATE_CHECK: '1' },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout + result.stderr, /not_found|task not found in this project/);
+    assert.doesNotMatch(result.stdout + result.stderr, /Branch-only check|branch-only.test.js/);
+    assert.equal(messages(), before);
+  }
+  bind(copy, 'bakery');
+  assert.equal(cli(fx, [...args, '--dry-run']).appended, false);
+  assert.equal(messages(), before);
+  assert.equal(cli(fx, args).appended, true);
+  assert.equal(messages(), before + 1);
+});
