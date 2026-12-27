@@ -119,18 +119,22 @@ test('linux scans read current folders, open and mapped files, and command lines
     const cwd = path.join(root, 'working');
     const alias = path.join(root, 'alias');
     const openFile = path.join(root, 'open.log');
+    const socketFile = path.join(root, 'service.sock');
     const library = path.join(root, 'libworker.so');
     const spacedLibrary = path.join(root, 'folder with spaces', 'libworker.so');
     const script = path.join(root, 'script.js');
     fs.mkdirSync(cwd);
     fs.mkdirSync(path.dirname(spacedLibrary), { recursive: true });
     fs.writeFileSync(openFile, 'open\n');
+    fs.writeFileSync(socketFile, 'socket\n');
     fs.writeFileSync(library, 'lib\n');
     fs.writeFileSync(spacedLibrary, 'lib\n');
     fs.symlinkSync(cwd, alias, 'dir');
+    fs.mkdirSync(path.join(proc, 'net'));
+    fs.writeFileSync(path.join(proc, 'net', 'unix'), `Num RefCount Protocol Flags Type St Inode Path\n0000000000000000: 00000003 00000000 00000000 0001 03 12345 ${socketFile}\n`);
     writeProcProcess(proc, '123', {
       cwd: alias,
-      fds: [openFile],
+      fds: [openFile, 'socket:[12345]', 'socket:[99999]'],
       maps: [library, spacedLibrary.replace(/ /g, '\\040')],
       cmdline: ['node', script],
     });
@@ -144,11 +148,11 @@ test('linux scans read current folders, open and mapped files, and command lines
     writeProcProcess(proc, '790', { cwd: helperCwd, cmdline: ['git', 'check-ignore', '--no-index', '--stdin', '-z'] });
 
     assert.deepStrictEqual(listLinuxProcessPaths(proc, { skip: new Set(['456']) }), {
-      files: [cwd, openFile, library, spacedLibrary],
+      files: [cwd, openFile, socketFile, library, spacedLibrary],
       args: [script],
     });
     if (process.platform === 'linux') {
-      assert.deepStrictEqual(listActiveProcessPaths({ procRoot: proc }), [cwd, openFile, library, spacedLibrary, otherCwd, script, otherScript]);
+      assert.deepStrictEqual(listActiveProcessPaths({ procRoot: proc }), [cwd, openFile, socketFile, library, spacedLibrary, otherCwd, script, otherScript]);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -161,6 +165,9 @@ test('linux scans fail closed when proc has no usable process evidence', () => {
     assert.strictEqual(listLinuxProcessPaths(root), null);
     const proc = path.join(root, 'proc');
     fs.mkdirSync(proc);
+    assert.strictEqual(listLinuxProcessPaths(proc), null, 'a missing unix socket table cannot prove a copy unused');
+    fs.mkdirSync(path.join(proc, 'net'));
+    fs.writeFileSync(path.join(proc, 'net', 'unix'), 'Num RefCount Protocol Flags Type St Inode Path\n');
     assert.strictEqual(listLinuxProcessPaths(proc), null);
     writeProcProcess(proc, '123', { cwd: root, cmdline: [] });
     assert.strictEqual(listLinuxProcessPaths(proc), null);
