@@ -1857,3 +1857,35 @@ test('worker exits do not transfer across claims, approvals, people or workspace
     assert.equal(row.review_next, undefined);
   }
 });
+
+test('an unidentified worker cannot replace a stopped claimant or inherit their last change', t => {
+  const { root, env, cli, write, add, db } = fixture(t);
+  const prior = add('Yesterday', 'agent:scout', { result: 'Checked deliveries' });
+  tasks.doneTask(db, { id: prior, status: 'done', actor: 'scout' });
+  const id = add('Check stock', 'agent:scout');
+  const worker = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  const stopped = { id: 'old', task_id: id, member: 'scout', status: 'running',
+    started_at: new Date().toISOString(), pid: worker.pid };
+  for (const member of [undefined, null, '', '   ', 'agent:', ['scout']]) {
+    write('feed/runs.json', { entries: [stopped,
+      { id: 'other', member, task_id: id, status: 'running', pid: process.pid }] });
+    const { members } = loopSnapshot(root, env);
+    assert.equal(members.length, 2);
+    assert.equal(members[0].worker_status, 'stopped');
+    assert.equal(members[0].landed_task_id, prior);
+    assert.equal(members[1].run_id, 'other');
+    assert.equal(members[1].owner, 'Unknown worker');
+    assert.equal(members[1].landed, null);
+    assert.equal(members[1].landed_task_id, undefined);
+  }
+  assert.match(cli(), /claimed · worker stopped · Check stock/);
+  assert.match(cli(), /Unknown worker · running · Check stock/);
+  assert.deepEqual(JSON.parse(cli('--json')).members, stateSnapshot(root, { env }).loops.members);
+  write('feed/runs.json', { entries: [stopped,
+    { id: 'foreign', task_id: id, approval_id: 'different', status: 'queued' }] });
+  const [claim, conflict] = loopSnapshot(root, env).members;
+  assert.equal(claim.worker_status, 'stopped');
+  assert.equal(conflict.owner, 'Unknown worker');
+  assert.equal(conflict.landed, null);
+  assert.equal(conflict.title, 'Unlinked worker');
+});
