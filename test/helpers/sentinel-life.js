@@ -1,0 +1,44 @@
+'use strict';
+
+// A short day of a person and their agent, played through the real hook: what
+// was typed, what came back from a tool, and what the agent is about to do.
+
+const test = require('node:test');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const guard = require('../../lib/sentinel-guard');
+
+const made = [];
+test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+
+function life({ session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'))) } = {}) {
+  made.push(home);
+  const cwd = path.join(home, 'work');
+  fs.mkdirSync(cwd, { recursive: true });
+  fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Ana\n\temail = ana@brightsmile.example\n');
+  const env = { HOME: home, PATH: process.env.PATH };
+  let last = null;
+  let id = 0;
+  const send = (event) => {
+    last = null;
+    guard.hookMain({ env, argv: [], stdin: () => JSON.stringify({ session_id: session, cwd, ...event }), say: (d) => { last = d; return 2; } });
+    return last ? (last.ask ? 'ask' : 'stop') : 'go';
+  };
+  const me = {
+    home, cwd, env, send,
+    why: () => last.question || last.reason,
+    put: (file, text, old = true) => { const f = path.join(home, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (old) fs.utimesSync(f, 1e9, 1e9); },
+    types: (prompt, more = {}) => send({ hook_event_name: 'UserPromptSubmit', prompt, ...more }),
+    got: (tool_name, tool_input, tool_response, more = {}) => send({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response, tool_use_id: `r${id++}`, ...more }),
+    page: (url, text) => me.got('WebFetch', { url }, text),
+    answer: (tool, input, output) => me.got(`mcp__${tool}`, input, [{ type: 'text', text: JSON.stringify(output) }]),
+    does: (tool_name, tool_input, more = {}) => send({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `d${id++}`, ...more }),
+    runs: (command) => me.does('Bash', { command }),
+    git: (...args) => execFileSync('git', args, { cwd, env: { ...env, GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'ignore' }),
+  };
+  return me;
+}
+
+module.exports = { life, made };
