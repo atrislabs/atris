@@ -91,9 +91,9 @@ function setView(fx, overrides) {
   }));
 }
 
-function job(fx, status = 'review') {
+function job(fx, status = 'review', title = 'Tidy the member board') {
   return taskDb.addTask(fx.db, {
-    title: 'Tidy the member board', workspaceRoot: fx.main, status, claimedBy: 'generalist',
+    title, workspaceRoot: fx.main, status, claimedBy: 'generalist',
   }).id;
 }
 
@@ -537,7 +537,7 @@ test('a merged commit only closes its job on the queued pull request and target'
     const now = Date.now();
     for (const patch of [
       { baseRefName: 'preview' }, { headRefName: 'unrelated' }, { isCrossRepository: true },
-      { number: 8 }, { state: null }, { isCrossRepository: null }, { headRefOid: null }, { mergedAt: null }, { mergedAt: 'invalid' },
+      { number: 8 }, { state: null }, { isCrossRepository: null }, { headRefOid: null }, { mergedAt: null }, { mergedAt: 'invalid' }, { mergedAt: '0' }, { mergedAt: '2026-02-30T00:00:00Z' },
       { mergedAt: new Date(now + 86400000).toISOString() }, { baseRefName: null },
     ]) {
       queue(fx, [id]);
@@ -649,3 +649,98 @@ for (const change of ['revision', 'new submission', 'hold', 'missing job']) {
     });
   });
 }
+
+const { collectShippedBrief, renderShippedBrief } = require('../lib/shipped-brief');
+
+function completion(fx, id) {
+  const event = fx.db.prepare("SELECT payload FROM task_events WHERE task_id = ? AND event_type = 'completed' ORDER BY version DESC LIMIT 1").get(id);
+  return event && JSON.parse(event.payload);
+}
+
+test('the exact reviewed merge survives queue cleanup, with no review credit for extra jobs', () => {
+  withFixture(fx => {
+    const dir = path.join(fx.worktree, 'atris', 'runs');
+    fs.mkdirSync(dir, { recursive: true });
+    const tree = git(['rev-parse', 'HEAD^{tree}'], fx.worktree);
+    const at = new Date().toISOString();
+    const receipt = JSON.stringify({
+      clean: true, git_tree: tree, mission_id: 'm-7', at,
+      result: { kind: 'mission_run_summary', tick_count: 1, ticks: [{
+        status: 'ran', tick_index: 1, engine_id: 'claude', verifier_passed: true, reviewed_git_tree: tree,
+        referee_result: { passed: true, mode: 'engine', engine: 'codex', output: 'VERDICT: PASS\nPrivate notes' },
+      }] },
+    });
+    fs.writeFileSync(path.join(dir, 'mission-m-7-' + at.replace(/[:.]/g, '-') + '.json'), receipt);
+    const id = job(fx);
+    const extra = job(fx, 'review', 'Reconcile returns');
+    const out = autolandMemberRun({
+      mission: {
+        id: 'm-7', objective: 'Tidy the member board so finished work reads plainly',
+        runner: 'claude', lane: 'workspace', metadata: {}, task_ids: [id],
+        verifier_result: { passed: true }, worktree: { branch: BRANCH },
+        last_tick_at: at, last_tick_status: 'ran', last_tick_index: 1,
+      }, cwd: fx.worktree, closeTaskIds: [extra],
+    });
+    assert.equal(out.auto_merge, true, out.line);
+    assert.doesNotMatch(JSON.stringify(readQueue(fx)), /Private notes/);
+    const mergedAt = new Date().toISOString();
+    setView(fx, { state: 'MERGED', mergedAt });
+    requeueDroppedAutolands({ cwd: fx.main, dryRun: true });
+    assert.equal(completion(fx, id), undefined);
+    assert.equal(requeueDroppedAutolands({ cwd: fx.main }).closed, 2);
+    assert.deepEqual(readQueue(fx), {});
+    const event = completion(fx, id);
+    assert.equal(event.landed_at, mergedAt);
+    assert.equal(event.autoland.head, fx.pushed);
+    assert.equal(event.autoland.review.receipt_sha256, require('node:crypto').createHash('sha256').update(receipt).digest('hex'));
+    assert.equal(event.autoland.review.tree, tree);
+    assert.equal(completion(fx, extra).autoland.review, undefined);
+    assert.doesNotMatch(JSON.stringify(event), /Private notes/);
+    const local = () => collectShippedBrief(fx.main, { gitLog: [], distinctRefs: true });
+    const item = local().landed.find(row => row.undo_ref === id);
+    assert.equal(item.when, mergedAt);
+    assert.match(item.merge_note, /#7.*Anthropic.*OpenAI/);
+    assert.match(renderShippedBrief(local()), /#7.*Anthropic.*OpenAI/);
+    assert.doesNotMatch(JSON.stringify(local()), /receipt_sha256|Private notes/);
+    assert.doesNotMatch(JSON.stringify(collectShippedBrief(fx.main, { forPublication: true })), /merge_note/);
+    taskDb.reopenTask(fx.db, { id, actor: 'owner', reason: 'New details' });
+    taskDb.doneTask(fx.db, { id, actor: 'owner' });
+    assert.equal(local().landed.find(row => row.undo_ref === id).merge_note, undefined);
+  });
+});
+
+test('a late sweep does not show an old automatic merge as new local activity', () => {
+  withFixture(fx => {
+    const id = job(fx);
+    const newer = job(fx, 'claimed', 'Latest invoice');
+    taskDb.doneTask(fx.db, { id: newer, actor: 'generalist' });
+    queue(fx, [id]);
+    const mergedAt = new Date(Date.now() - 48 * 3600000).toISOString();
+    setView(fx, { state: 'MERGED', mergedAt });
+    assert.equal(requeueDroppedAutolands({ cwd: fx.main }).closed, 1);
+    assert.deepEqual(collectShippedBrief(fx.main, { gitLog: [] }).landed.map(row => row.undo_ref), [newer]);
+    const tasks = [id, newer].map(key => taskDb.getTask(fx.db, key));
+    const last = require('../lib/task-landing').lastChanges(tasks, fx.db, () => null);
+    assert.deepEqual([...last.values()].map(row => row.id), [newer]);
+    const item = collectShippedBrief(fx.main, { hours: 72, gitLog: [] }).landed[1];
+    assert.equal(item.when, mergedAt);
+    assert.match(item.merge_note, /#7.*review unavailable/);
+  });
+});
+
+test('review details never transfer to a catch-up, another PR, or an invalid review', () => {
+  const { mergeEvidence } = require('../lib/task-landing');
+  const head = 'b'.repeat(40);
+  const review = {
+    workers: ['anthropic'], reviewers: ['openai'], number: 7, head,
+    receipt_sha256: 'c'.repeat(64), tree: 'd'.repeat(40), reviewed_at: '2026-11-09T10:03:00Z',
+  };
+  const record = { number: 7, head, merged_at: '2026-11-09T10:10:00Z' };
+  assert.deepEqual(mergeEvidence({ ...record, review: { ...review, private: 'note' } }), { ...record, review });
+  for (const patch of [
+    { head: 'f'.repeat(40) }, { number: 8 }, { workers: ['openai'] }, { reviewers: ['unrecognized'] },
+    { workers: [] }, { reviewers: null }, { reviewed_at: '2026-11-09T10:11:00Z' }, { receipt_sha256: 'bad' },
+  ]) {
+    assert.deepEqual(mergeEvidence({ ...record, review: { ...review, ...patch } }), record);
+  }
+});
