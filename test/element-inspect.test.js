@@ -438,6 +438,10 @@ test('the inspector reaches decisions after the first 50 even when an earlier re
   const capped = await (await fetch(url + '&cursor=' + sent.toString('base64url'))).json();
   assert.equal(capped.next_cursor, null);
   assert.equal(capped.cursor_limited, true);
+  const previous = url + '&cursor=' + encodeURIComponent(first.next_cursor);
+  const reset = await (await fetch(previous + '&cursor_room=another-workspace')).json();
+  assert.deepEqual(reset.cards.map(c => c.id), first.cards.map(c => c.id));
+  assert.equal(reset.next_cursor, first.next_cursor);
   const seen = new Set(first.cards.map(c => c.source.id));
   const last = expected.find(id => !seen.has(id));
   const decision = card => fetch(srv.url + '/api/decide', {
@@ -445,7 +449,7 @@ test('the inspector reaches decisions after the first 50 even when an earlier re
     body: JSON.stringify({ room_key: first.room_key, kind: 'revise', card_id: card.id, review_key: card.review_key, note: 'Check totals again' }),
   });
   assert.equal((await decision(first.cards[0])).status, 200);
-  const next = url + '&cursor=' + encodeURIComponent(first.next_cursor);
+  const next = previous + '&cursor_room=' + encodeURIComponent(first.room_key);
   const second = await (await fetch(next)).json();
   assert.equal(second.counts.needs_decision, 50);
   assert.deepEqual(second.cards.map(c => c.source.id), [last]);
@@ -665,7 +669,7 @@ function pollingPage(read) {
   const script = inspect.renderHtml().split('<script>')[1].split('</script>')[0];
   require('node:vm').runInNewContext(script, {
     document, setInterval(fn) { poll = fn; },
-    fetch: async () => ({ ok: true, json: async () => read() }),
+    fetch: async url => ({ ok: true, json: async () => read(url) }),
   });
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return { document, node, poll, tick };
@@ -779,4 +783,36 @@ test('polling updates worker warnings during a reply without replacing the focus
   assert.equal(worker.textContent, '');
   assert.equal(worker.badge.textContent, 'working');
   assert.doesNotMatch(original.textContent, /New approval/);
+});
+
+test('polling after a workspace switch starts at page one and retires the previous brief', async t => {
+  const { root, env } = project(t);
+  const base = inspect.stateSnapshot(root, { env });
+  let snapshot = { ...base, room_key: 'west', next_cursor: 'nextWest' };
+  const urls = [];
+  const { node, poll, tick } = pollingPage(url => { urls.push(url); return snapshot; });
+  node('pages').scrollIntoView = () => {};
+  node('pages').querySelector = () => ({ focus() {} });
+  await tick();
+  snapshot = { ...snapshot, next_cursor: null };
+  node('pages').onclick({ target: { dataset: { page: 'next' } } });
+  await tick();
+  assert.match(node('pages').innerHTML, /Page 2/);
+  node('member').innerHTML = 'West teammate';
+  node('proposal').dataset.key = 'west-plan';
+  node('proposal').hidden = false;
+  snapshot = { ...base, room_key: 'east', next_cursor: 'nextEast' };
+  poll();
+  await tick();
+  assert.match(urls.at(-1), /cursor=nextWest&cursor_room=west/);
+  assert.match(node('pages').innerHTML, /Page 1/);
+  assert.equal(node('member').innerHTML, '');
+  assert.equal(node('proposal').dataset.key, undefined);
+  assert.equal(node('proposal').hidden, true);
+  poll();
+  await tick();
+  assert.doesNotMatch(urls.at(-1), /cursor/);
+  node('pages').onclick({ target: { dataset: { page: 'next' } } });
+  await tick();
+  assert.match(urls.at(-1), /cursor=nextEast&cursor_room=east/);
 });
