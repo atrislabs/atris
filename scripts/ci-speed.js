@@ -10,6 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
+const zlib = require('node:zlib');
 
 const root = path.resolve(__dirname, '..');
 const REPO = 'atrislabs/atris';
@@ -23,10 +24,11 @@ function quantile(values, q) {
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null;
 }
 
-function gh(args) {
+function gh(args, { binary = false } = {}) {
   return new Promise((resolve, reject) => {
-    execFile('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (err) reject(new Error(`gh api ${args[0]}: ${(stderr || err.message).trim().split('\n')[0]}`));
+    execFile('gh', ['api', ...args], { encoding: binary ? 'buffer' : 'utf8', maxBuffer: 256 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const errorText = Buffer.isBuffer(stderr) ? stderr.toString('utf8') : stderr;
+      if (err) reject(new Error(`gh api ${args[0]}: ${(errorText || err.message).trim().split('\n')[0]}`));
       else resolve(stdout);
     });
   });
@@ -113,6 +115,78 @@ function readLog(text) {
   return { tests, files, wall };
 }
 
+// GitHub names each top-level job log <n>_<job name>.txt, with slashes flattened.
+function zipLogFileName(jobName) {
+  return `${jobName.replaceAll('/', '_')}.txt`;
+}
+
+function logFromZip(entries, jobName) {
+  const wanted = zipLogFileName(jobName);
+  for (const [name, text] of entries) {
+    if (name.includes('/')) continue;
+    if (name.replace(/^\d+_/, '') === wanted) return text;
+  }
+  return null;
+}
+
+// The run log archive is a small zip. Reading it inline keeps the measurement
+// tool dependency-free and costs one API call for the run, not one for every shard.
+function zipTextEntries(buffer) {
+  if (!Buffer.isBuffer(buffer)) throw new Error('the run log archive was not binary');
+  const END = 0x06054b50;
+  const CENTRAL = 0x02014b50;
+  const LOCAL = 0x04034b50;
+  let end = -1;
+  const firstPossibleEnd = Math.max(0, buffer.length - 22 - 65535);
+  for (let at = buffer.length - 22; at >= firstPossibleEnd; at -= 1) {
+    if (buffer.readUInt32LE(at) === END && at + 22 + buffer.readUInt16LE(at + 20) === buffer.length) {
+      end = at;
+      break;
+    }
+  }
+  if (end === -1) throw new Error('the run log archive is not a zip');
+  const count = buffer.readUInt16LE(end + 10);
+  const directorySize = buffer.readUInt32LE(end + 12);
+  let offset = buffer.readUInt32LE(end + 16);
+  if (offset + directorySize > end) throw new Error('the run log zip central directory is outside the archive');
+  const entries = new Map();
+  let uncompressedTotal = 0;
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > buffer.length || buffer.readUInt32LE(offset) !== CENTRAL) throw new Error('the run log zip central directory is corrupt');
+    const flags = buffer.readUInt16LE(offset + 8);
+    const method = buffer.readUInt16LE(offset + 10);
+    const compressedSize = buffer.readUInt32LE(offset + 20);
+    const uncompressedSize = buffer.readUInt32LE(offset + 24);
+    const nameSize = buffer.readUInt16LE(offset + 28);
+    const extraSize = buffer.readUInt16LE(offset + 30);
+    const commentSize = buffer.readUInt16LE(offset + 32);
+    const localOffset = buffer.readUInt32LE(offset + 42);
+    const recordEnd = offset + 46 + nameSize + extraSize + commentSize;
+    if (recordEnd > end) throw new Error('the run log zip central directory is corrupt');
+    if ((flags & 1) || compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+      throw new Error('the run log zip uses an encrypted or zip64 entry');
+    }
+    if (![0, 8].includes(method)) throw new Error(`the run log zip uses unsupported compression method ${method}`);
+    uncompressedTotal += uncompressedSize;
+    if (uncompressedTotal > 256 * 1024 * 1024) throw new Error('the run log zip is too large when inflated');
+    const name = buffer.toString('utf8', offset + 46, offset + 46 + nameSize);
+    if (!name.endsWith('/')) {
+      if (localOffset + 30 > buffer.length || buffer.readUInt32LE(localOffset) !== LOCAL) throw new Error(`the run log zip entry ${name} is corrupt`);
+      const localNameSize = buffer.readUInt16LE(localOffset + 26);
+      const localExtraSize = buffer.readUInt16LE(localOffset + 28);
+      const start = localOffset + 30 + localNameSize + localExtraSize;
+      const finish = start + compressedSize;
+      if (finish > buffer.length) throw new Error(`the run log zip entry ${name} ends outside the archive`);
+      const compressed = buffer.subarray(start, finish);
+      const data = method === 8 ? zlib.inflateRawSync(compressed) : compressed;
+      if (data.length !== uncompressedSize) throw new Error(`the run log zip entry ${name} is corrupt`);
+      entries.set(name, data.toString('utf8'));
+    }
+    offset = recordEnd;
+  }
+  return entries;
+}
+
 function unitSpans(jobs) {
   return jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped')
     .map((job) => ({ job, name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
@@ -143,18 +217,31 @@ function findings(jobs, logs) {
   return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
 }
 
-// findings reads only the slowest unit machine's log. Asking for every
-// shard's log costs one GitHub API call per shard and can hit the caller's rate limit.
+// findings reads only the slowest unit machine's log. weights needs every
+// shard's log, so readLogs first tries the whole-run archive before per-job fallback.
 function jobsNeedingLogs(jobs) {
   const [slowest] = unitSpans(jobs);
   return slowest ? [slowest.job] : [];
 }
 
-async function readLogs(repo, jobs) {
+async function readLogs(repo, jobs, runId, tools = {}) {
+  const call = tools.gh || gh;
   const logs = {};
-  const queue = jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion === 'success');
+  const wanted = jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion === 'success');
+  if (runId && wanted.length) {
+    try {
+      const entries = zipTextEntries(await call([`repos/${repo}/actions/runs/${runId}/logs`], { binary: true }));
+      for (const job of wanted) {
+        const text = logFromZip(entries, job.name);
+        if (text) logs[job.name] = readLog(text);
+      }
+    } catch {
+      // A missing or unreadable archive falls back to the per-job endpoints below.
+    }
+  }
+  const queue = wanted.filter((job) => !logs[job.name]);
   await Promise.all(Array.from({ length: 8 }, async () => {
-    for (let job = queue.shift(); job; job = queue.shift()) logs[job.name] = readLog(await gh([`repos/${repo}/actions/jobs/${job.id}/logs`]));
+    for (let job = queue.shift(); job; job = queue.shift()) logs[job.name] = readLog(await call([`repos/${repo}/actions/jobs/${job.id}/logs`]));
   }));
   return logs;
 }
@@ -213,7 +300,7 @@ async function main(args) {
   }
   if (action === 'next' && ids.length === 1) {
     const jobs = await listJobs(repo, ids[0]);
-    const report = findings(jobs, await readLogs(repo, jobsNeedingLogs(jobs)));
+    const report = findings(jobs, await readLogs(repo, jobsNeedingLogs(jobs), ids[0]));
     if (json) console.log(JSON.stringify(report, null, 2));
     else {
       for (const step of report.steps) console.log(`${step.job}: waited ${step.queued_s}s for a machine, ran ${step.ran_s}s`);
@@ -225,7 +312,7 @@ async function main(args) {
   if (action === 'weights' && ids.length) {
     const { discover, splitParent } = require('./ci-test-shard');
     const samples = [];
-    for (const id of ids) samples.push(...Object.values(await readLogs(repo, await listJobs(repo, id))).map((log) => log.files));
+    for (const id of ids) samples.push(...Object.values(await readLogs(repo, await listJobs(repo, id), id)).map((log) => log.files));
     const present = new Set(discover(root));
     const current = JSON.parse(fs.readFileSync(WEIGHTS, 'utf8'));
     const next = Object.fromEntries(Object.entries(mergeWeights(current, samples, splitParent)).filter(([file]) => present.has(file)));
@@ -252,4 +339,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, findings, jobsNeedingLogs, mergeWeights, verdict };
+module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict };
