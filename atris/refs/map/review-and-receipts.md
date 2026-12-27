@@ -1,5 +1,7 @@
 # Review and receipts
 
+`verificationScope` in `commands/task/landing/landing.js` checks the named work copy against the task repository, business and workspace. A negative control may use a plain fixture. `lib/task-receipt.js` rechecks the selection before running that control and saving evidence. Run `node --test test/task-ready-work-root.test.js test/task-control.test.js`.
+
 Verification, code review, receipts, scorecards and the auto-accept gate. Code refs and search shortcuts. Back to [MAP-NOTES.md](../MAP-NOTES.md).
 
 The task page keeps reviewed failures and closed tasks in the terminal column. `commands/task/card/card.js` labels these results Failed or Closed. `commands/task/review-evidence/review-evidence.js` and `commands/task/projection/projection.js` check approval before describing a result as accepted. See `test/task-explanation.test.js`.

@@ -265,6 +265,47 @@ function handInScope(taskDb, task) {
   };
 }
 
+// The task owner and the folder that runs a check can be different.
+// Pin each named copy independently, including when a subdirectory or
+// symlink was named. A negative control can be a plain, unlinked fixture.
+function verificationScope(taskDb, task, workRoot, controlRoot, label) {
+  const approval = handInScope(taskDb, task);
+  if (!approval.current(task)) failTask(label, 'not_found', 'task not found in this project');
+  if (!workRoot && !controlRoot) return approval;
+
+  const { checkoutScope, sameCheckoutScope, workspaceRoot } = require('../../../lib/workspace-root');
+  const owner = checkoutScope(task.workspace_root);
+  const checks = [];
+  function pin(dir, control) {
+    let real;
+    try { real = fs.realpathSync(dir); }
+    catch { failTask(label, control ? 'invalid_control' : 'wrong_checkout', 'choose a readable folder for the check'); }
+    const project = workspaceRoot(real);
+    const binding = checkoutScope(project);
+    const unlinked = binding && !binding.business_id && !binding.workspace_id && !binding.slug;
+    if (!(control && unlinked) && !sameCheckoutScope(owner, binding)) {
+      failTask(label, 'workspace_changed', 'choose a copy linked to this business and workspace');
+    }
+    checks.push(() => fs.realpathSync(dir) === real && workspaceRoot(real) === project
+      && sameCheckoutScope(binding, checkoutScope(project)));
+  }
+  if (workRoot) {
+    const { submittedCheckout } = require('../../../lib/task-receipt');
+    const source = submittedCheckout(task.workspace_root, false);
+    const copy = submittedCheckout(workRoot, false);
+    if (!source?.common || source.common !== copy?.common) {
+      failTask(label, 'wrong_checkout', 'choose a working copy of this project');
+    }
+    pin(workRoot, false);
+    if (workspaceRoot(workRoot) !== copy.top) pin(copy.top, false);
+  }
+  if (controlRoot) pin(controlRoot, true);
+  return { current(row) {
+    try { return approval.current(row) && checks.every(check => check()); }
+    catch { return false; }
+  } };
+}
+
 function cmdReady(args) {
   const pos = positional(args);
   const id = pos[0];
@@ -334,8 +375,7 @@ function cmdReady(args) {
     const db = taskDb.open();
     const taskId = requireTaskId(taskDb, db, id, 'atris task ready');
     const beforeTask = taskDetail(taskDb, db, taskId);
-    const approval = handInScope(taskDb, beforeTask);
-    if (!approval.current(beforeTask)) failTask('atris task ready', 'not_found', 'task not found in this project');
+    const approval = verificationScope(taskDb, beforeTask, workRoot, controlRoot, 'atris task ready');
     guardPlanApprovalForWorker(beforeTask);
     requireExplicitLandingDayOnePm('atris task ready', landing, beforeTask && beforeTask.title);
     readyTarget = { taskDb, db, taskId, beforeTask, approval };
@@ -647,12 +687,12 @@ function cmdTaskReceipt(args) {
   const db = taskDb.open();
   const taskId = requireTaskId(taskDb, db, id, 'atris task receipt');
   const task = taskDetail(taskDb, db, taskId);
-  const approval = handInScope(taskDb, task);
-  if (!approval.current(task)) failTask('atris task receipt', 'not_found', 'task not found in this project');
+  const workRoot = readyWorkRoot(args);
+  const approval = verificationScope(taskDb, task, workRoot, null, 'atris task receipt');
   const { writeTaskReceipt } = require('../../../lib/task-receipt');
   const receipt = writeTaskReceipt({
     changedSinceStart: () => changedReview(taskDb, db, task, approval),
-    taskId, command: verifyFlag, root: readyWorkRoot(args) || process.cwd(), receiptRoot: process.cwd(),
+    taskId, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
   });
   if (wantsJson(args)) {
     printJson({

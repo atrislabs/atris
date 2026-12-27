@@ -61,3 +61,31 @@ test('real task ready keeps the claim after a mock-only test and saves paired pr
   setTest("assert.equal(require('./price')(),42);");
   assert.equal(ready().task.status,'review');
 });
+
+test('a control that switches businesses before its turn never runs', t => {
+  const { base, root, controlRoot, command, setTest } = fixture(t);
+  const dbPath = path.join(base, 'tasks.db');
+  fs.mkdirSync(path.join(root, 'atris'));
+  fs.writeFileSync(path.join(root, 'atris/atris.md'), '# shop');
+  for (const dir of [root, controlRoot]) {
+    fs.mkdirSync(path.join(dir, '.atris'));
+    fs.writeFileSync(path.join(dir, '.atris/business.json'), '{"business_id":"bakery"}');
+  }
+  const cli = (...args) => spawnSync(process.execPath,
+    [path.resolve(__dirname,'../bin/atris.js'),'task',...args,'--json'],
+    { cwd:root, encoding:'utf8', env:{...process.env,HOME:base,ATRIS_TASKS_DB:dbPath,ATRIS_SKIP_UPDATE_CHECK:'1'} });
+  const id = JSON.parse(cli('add','Check the invoice total').stdout).task.id;
+  assert.equal(cli('claim', id, '--as', 'tester').status, 0);
+  const marker = path.join(controlRoot, 'ran');
+  setTest(`
+    const fs = require('fs');
+    if (require('./price')() === 42) {
+      fs.writeFileSync(${JSON.stringify(path.join(controlRoot,'.atris/business.json'))}, JSON.stringify({business_id:'cafe'}));
+    } else fs.writeFileSync(${JSON.stringify(marker)}, 'ran');
+    assert.equal(require('./price')(),42);
+  `);
+  const result = cli('ready', id, '--as', 'tester', '--verify', command, '--control-root', controlRoot,
+    '--result','Customers now see the correct invoice total before payment.');
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(JSON.parse(result.stdout).reason, 'workspace_changed');
+});

@@ -687,3 +687,56 @@ test('a linked teammate checkout cannot submit to a differently linked business'
   assert.equal(submit().status, 0);
   assert.equal(p.show().status, 'review');
 });
+
+function bindCopy(root, business_id, workspace_id = 'shop') {
+  fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id, workspace_id }));
+}
+
+test('explicit and inherited work roots check the copy before running any command', t => {
+  const p = makeProject(t);
+  const marker = path.join(p.copy, 'ran');
+  const cmd = 'node --test mark.test.cjs';
+  fs.writeFileSync(path.join(p.copy, 'mark.test.cjs'), "require('node:test')('runs',()=>require('fs').writeFileSync('ran','yes'));");
+  bindCopy(p.root, 'bakery');
+  bindCopy(p.copy, 'cafe');
+  const submit = () => p.ready(['--work-root', p.copy, '--verify', cmd, '--json']);
+  assert.notEqual(submit().status, 0);
+  assert.equal(fs.existsSync(marker), false);
+  assert.equal(p.show().status, 'claimed');
+  bindCopy(p.copy, 'bakery', 'office');
+  assert.notEqual(p.receipt(cmd, [], { ATRIS_WORK_ROOT: p.copy }).status, 0);
+  assert.equal(fs.existsSync(marker), false);
+  bindCopy(p.copy, 'bakery');
+  assert.equal(submit().status, 0);
+  assert.equal(fs.existsSync(marker), true);
+});
+
+test('a changed work root invalidates its receipt even when the main project stays selected', t => {
+  const p = makeProject(t);
+  bindCopy(p.root, 'bakery');
+  bindCopy(p.copy, 'bakery');
+  fs.writeFileSync(path.join(p.copy, 'switch.test.cjs'), `
+    require('node:test')('switch', () => {
+      require('fs').writeFileSync('.atris/business.json', JSON.stringify({business_id:'cafe'}));
+    });
+  `);
+  const r = p.receipt('node --test switch.test.cjs', ['--work-root', p.copy]);
+  assert.notEqual(r.status, 0);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.reason, 'workspace_changed');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(p.root, out.receipt_path))).result.passed, false);
+  assert.equal(p.show().status, 'claimed');
+});
+
+test('a standalone receipt refuses an unrelated git project before starting its tests', t => {
+  const p = makeProject(t);
+  const other = path.join(p.dir, 'other');
+  fs.mkdirSync(other);
+  p.git(['init','-q'], other);
+  p.git(['-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','initial','--allow-empty'], other);
+  fs.writeFileSync(path.join(other, 'mark.test.cjs'), "require('node:test')('runs',()=>require('fs').writeFileSync('ran','yes'));");
+  const r = p.receipt('node --test mark.test.cjs', ['--work-root', other]);
+  assert.notEqual(r.status, 0);
+  assert.equal(fs.existsSync(path.join(other, 'ran')), false);
+});
