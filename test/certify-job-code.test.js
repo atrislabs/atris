@@ -213,3 +213,67 @@ test('the landing pass checks and lands the job against its own code too', () =>
     fs.rmSync(fx.base, { recursive: true, force: true });
   }
 });
+
+function linkedReview(t) {
+  const fx = project();
+  t.after(() => {
+    taskDb.close();
+    fs.rmSync(fx.base, { recursive: true, force: true });
+  });
+  const copy = path.join(fx.base, 'linked');
+  git(['worktree', 'add', '-q', '--detach', copy, fx.work], fx.repo);
+  const bind = (dir, business_id, workspace_id = 'shop') => {
+    fs.mkdirSync(path.join(dir, '.atris'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.atris/business.json'), JSON.stringify({ business_id, workspace_id }));
+  };
+  bind(fx.repo, 'bakery');
+  bind(copy, 'bakery');
+  const id = reviewJob({ ...fx, repo: copy });
+  return { fx, id, copy, bind };
+}
+
+test('certification from main leaves another business’s linked review alone', t => {
+  const { fx, id, copy, bind } = linkedReview(t);
+  const run = (...args) => cli(fx, ['task', 'certify-verified', '--json', ...args]);
+  bind(copy, 'cafe');
+  assert.deepEqual(run('--dry-run').results, []);
+  assert.deepEqual(run().results, []);
+  assert.equal(taskDb.getTask(fx.db, id).metadata.verify_cache, undefined);
+  bind(copy, 'bakery', 'warehouse');
+  assert.deepEqual(run().results, []);
+  bind(copy, 'bakery');
+  assert.equal(run().certified, 1);
+});
+
+test('approval rechecks a linked task’s own project after the preview', t => {
+  const { fx, id, copy, bind } = linkedReview(t);
+  const task = taskDb.getTask(fx.db, id);
+  const approval = taskDb.approvalScope(fx.repo);
+  assert.equal(approval.current(task), true);
+  bind(copy, 'cafe');
+  assert.equal(approval.current(task), false);
+  fs.writeFileSync(path.join(copy, '.atris/business.json'), '{');
+  assert.equal(approval.current(task), false);
+  bind(copy, 'bakery');
+  assert.equal(approval.current(task), true);
+});
+
+test('switching only the linked project while its check runs discards the result', t => {
+  const { fx, id, copy } = linkedReview(t);
+  const binding = path.join(copy, '.atris/business.json');
+  fs.writeFileSync(path.join(copy, 'test/branch-only.test.js'), `
+    require('node:test')('record a change of project', () => {
+      require('fs').writeFileSync(${JSON.stringify(binding)}, JSON.stringify({business_id:'cafe'}));
+    });
+  `);
+  git(['commit', '-qam', 'switch project during verification'], copy);
+  const work = git(['rev-parse', 'HEAD'], copy);
+  taskDb.updateTaskMetadata(fx.db, id, m => ({ ...m, work_commit: work }));
+  const out = cli(fx, ['task', 'certify-verified', '--json']);
+  assert.equal(JSON.parse(fs.readFileSync(binding)).business_id, 'cafe');
+  assert.equal(out.results[0].reason, 'workspace_changed');
+  const task = taskDb.getTask(fx.db, id);
+  assert.equal(task.metadata.verify_cache, undefined);
+  assert.equal(task.metadata.machine_verified, undefined);
+  assert.equal(task.status, 'review');
+});

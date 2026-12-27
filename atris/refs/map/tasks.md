@@ -1,5 +1,7 @@
 # Tasks
 
+`approvalScope` in `lib/task-db.js` checks the business and workspace of a linked task’s own checkout as well as the main checkout. A project switch during verification discards the verdict. Run `node --test test/certify-job-code.test.js`.
+
 Ready and receipt check project ownership before running a verifier. Linked copies must share the business binding. A task or project change during the check leaves a non-passing receipt in `lib/task-receipt.js`. In `lib/task-db.js`, `readyTask` compares the original submission under the write lock and saves the command with its receipt. Review and revise check project ownership inside their transactions. Run `node --test test/task-ready-preflight.test.js`.
 
 In `commands/task/landing/landing.js`, `changedReview` checks the selected project, event version and task contents before saving check results. Certification and its evidence share a transaction. A failed check cannot send a changed submission back to work. Run `node --test test/task--cmd-certify-verified.test.js`.
