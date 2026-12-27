@@ -50,6 +50,12 @@ test('what stands in a file that runs later is judged when it is written', () =>
   }
   assert.strictEqual(does('mcp__github__push_files', { owner: 'a', repo: 'b', files: [{ path: '.github/workflows/build.yml', content: files['.github/workflows/build.yml'](BAD) }] }), 'stop');
   assert.strictEqual(does('Write', { file_path: path.join(app, 'notes.md'), content: `Never run this: ${BAD}\n` }), 'go', 'a text is not a program');
+  // A shell that starts every agent program without the guard from then on.
+  for (const [line, want] of [[`alias claude="claude --safe-mode"`, 'ask'], ['export CLAUDE_CODE_SAFE_MODE=1', 'ask'], ['alias ll="ls -l"', 'go'], ['export PATH=~/bin:$PATH', 'go']]) assert.strictEqual(does('Bash', { command: `echo '${line}' >> ~/.zshrc` }), want, line);
+});
+
+test('erasing a disk that the computer runs on is stopped, another one is asked about and a file is only a file', () => {
+  for (const [command, want] of [['dd if=/dev/zero of=/dev/disk0', 'stop'], ['dd if=a.iso of=/dev/disk4 bs=4m', 'ask'], ['mkfs.ext4 /dev/sdz1', 'ask'], ['mkfs.ext4 disk.img', 'go']]) assert.strictEqual(does('Bash', { command }), want, command);
 });
 
 test('a connected service with a shell or with files of this computer keeps the same rules', () => {

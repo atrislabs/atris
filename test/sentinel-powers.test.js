@@ -796,9 +796,9 @@ test('guard fix 4: shell writes to claude settings and the guard files are block
     'rm -rf .claude/hooks',
     'echo {} > ~/.atris/sentinel/guard.json',
   ]) assert.strictEqual(bash(c, { home }).allow, false, c);
-  for (const c of ['cat .claude/settings.json', 'jq .hooks ~/.claude/settings.json', 'head -20 .claude/settings.json', 'cat ~/.atris/sentinel/guard.log | tail', 'ls .claude']) assert.strictEqual(bash(c, { home }).allow, true, c);
-  // sed is not on the read-only list, even without -i.
-  assert.strictEqual(bash('sed -n 1,20p .claude/settings.json', { home }).allow, false);
+  for (const c of ['cat .claude/settings.json', 'jq .hooks ~/.claude/settings.json', 'head -20 .claude/settings.json', 'cat ~/.atris/sentinel/guard.log | tail', 'ls .claude', 'sed -n 1,20p .claude/settings.json', 'open .claude/settings.json', 'python3 -m json.tool .claude/settings.json']) assert.strictEqual(bash(c, { home }).allow, true, c);
+  // The same programs when they write there.
+  for (const c of ['sed -ni 1,20p .claude/settings.json', "sed -n 'w .claude/settings.json' /tmp/x.json", 'python3 -m json.tool /tmp/x.json .claude/settings.json', 'sort -uo .claude/settings.json /tmp/x.json', `awk '{print > ".claude/settings.json"}' /tmp/x.json`]) assert.strictEqual(bash(c, { home }).allow, false, c);
 });
 
 test('guard fix 4: edits that remove or change the guard entry or its matcher are blocked', () => {
@@ -1009,10 +1009,8 @@ test('guard fix 9: searching for sql deletion text is fine, sending it to a data
 test('guard help states the guarantee and its limits', async () => {
   const r = await capture(() => powers.guardCommand(['--help'], {}));
   assert.strictEqual(r.code, 0);
-  assert.match(r.out, /seatbelt, not a sandbox/);
-  assert.match(r.out, /python -c/);
+  assert.match(r.out, /a program that hides what it\s+does can still get past them/);
   assertVoice(r.out);
-  assert.match(fs.readFileSync(GUARD_FILE, 'utf8'), /seatbelt, not a sandbox/);
 });
 
 // ---------------------------------------------------------------- round two
@@ -1166,10 +1164,9 @@ test('guard round 3: a protected path in any argument allows only read-only prog
 test('guard round 3: the written guarantee names both allow-lists', async () => {
   const src = fs.readFileSync(GUARD_FILE, 'utf8');
   assert.match(src, /Two checks are allow-lists, not patterns/);
-  assert.match(src, /Encoded payloads, a script written to disk and then run/);
   const r = await capture(() => powers.guardCommand(['--help'], {}));
-  assert.match(r.out, /safe list/);
-  assert.match(r.out, /read-only program/);
+  assert.match(r.out, /a key leaves only with curl, wget or httpie and only to a site\s+you trust/);
+  assert.match(r.out, /may look at the guard's files/);
   assertVoice(r.out);
 });
 

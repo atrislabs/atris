@@ -325,20 +325,20 @@ function guardHelp() {
   day. a second try, at any site, holds the whole group to read-only until
   you run release. trusted sites stay open.
 
-  what it promises: it stops the common ways an agent leaks a key or runs a
-  destructive command. a network call that carries a secret runs only through
-  curl, wget or httpie with options on a short safe list, to trusted sites. a
-  command that names the guard's files or the settings that load it runs only
-  when it is a read-only program like cat, grep or git log. an agent that
-  starts another agent without the guard is asked about first.
+  what it promises: it stops the common ways an agent leaks a key or destroys
+  your files. a key leaves only with curl, wget or httpie and only to a site
+  you trust. an agent may look at the guard's files and at the settings that
+  load it and may make a copy. it can not change them, take them away or
+  switch the guard off. you are asked before it starts another agent without
+  the guard.
 
-  what it cannot promise: a program that hides its intent can still get past
-  fixed rules. it does not follow the logic inside an interpreter like
-  python -c. it does not read the scripts of your own project. it does not see
-  what an agent types into a program that is already running in codex or
-  cursor. it does not read what stands in a picture or a pdf. a program that
-  already runs as you can lie to it. an agent may still read the .env of the
-  project it works in. it is a seatbelt, not a sandbox.
+  what it cannot promise: these are fixed rules. a program that hides what it
+  does can still get past them. the guard does not read the programs of your
+  own project. it does not see what an agent types into a program that is
+  already running in codex or cursor. it does not read what stands in a
+  picture or a pdf. a program that already runs as you can lie to it. an agent
+  may still read the .env of the project it works in. it lowers the risk and
+  does not take it away.
 `);
   return 0;
 }
@@ -349,6 +349,9 @@ const inProgram = ({ id, name, on, step, why }) => {
   if (on) return `the sentinel guard is on ${where}`;
   return step ? `the sentinel guard needs one more step ${where}: ${step}` : `the sentinel guard is off ${where}${why && `: ${why}`}`;
 };
+
+// Trouble with Claude Code's settings does not stop the work in the others.
+const inOthers = (e) => { for (const p of (e.programs || []).filter((x) => x.id !== 'claude')) console.log(`  ${inProgram(p)}`); };
 
 // Closes a folder to all agents, or opens it again. Without a name it shows
 // the closed ones.
@@ -396,21 +399,22 @@ async function guardCommand(argv, deps = {}) {
   if (sub === 'install') {
     let st;
     try { st = inst.install({ global: Boolean(opts.global), root, env, atrisBin: deps.atrisBin }); } catch (e) {
-      console.error(`  could not install the guard: ${e.message}. your settings were not changed`);
-      for (const p of (e.programs || []).filter((x) => x.id !== 'claude')) console.log(`  ${inProgram(p)}`);
+      console.error(`  could not install the guard: ${e.message}. your claude code settings were not changed`);
+      inOthers(e);
       return 1;
     }
     console.log('');
-    for (const p of st.programs || []) console.log(`  ${inProgram(p)}${p.on && p.id === 'opencode' ? '. its next start can take a minute, once' : ''}`);
+    for (const p of st.programs || []) console.log(`  ${inProgram(p)}${p.on && p.id === 'opencode' ? '. the next time you start it can take a minute. that happens once' : ''}`);
     if (!st.programs) console.log(`  the sentinel guard is on for ${where}\n  settings: ${tildePath(st.settings, env.HOME || undefined)}`);
     console.log('  it checks each shell command, file read and file edit before it runs. try it with atris sentinel guard test');
-    if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard will not run until that is removed');
+    if (st.hooks_off && !st.programs) console.log('  warning: the setting disableAllHooks is in there. the guard will not run until you take it out');
+    if (st.kept.length) console.log(`  your settings from before are in ${tildePath(st.kept[0], env.HOME || undefined)}${st.kept.length > 1 ? ' and beside the others in the same way' : ''}. uninstall takes them away`);
     console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session\n`);
     return (st.programs || []).some((p) => p.why) ? 1 : 0;
   }
   if (sub === 'uninstall') {
     let left;
-    try { left = (inst.uninstall({ global: Boolean(opts.global), root, env }).programs || []).filter((p) => p.wired); } catch (e) { console.error(`  could not remove the guard: ${e.message}. your settings were not changed`); return 1; }
+    try { left = (inst.uninstall({ global: Boolean(opts.global), root, env }).programs || []).filter((p) => p.wired); } catch (e) { console.error(`  could not remove the guard: ${e.message}. your claude code settings were not changed`); inOthers(e); return 1; }
     console.log(`  the sentinel guard is off for ${opts.global ? 'every agent program on this computer' : where}${left.length ? ' but these' : ''}`);
     for (const p of left) console.log(`  its lines are still in ${tildePath(p.settings, env.HOME || undefined)}${p.why && `: ${p.why}`}`);
     return left.length ? 1 : 0;
@@ -443,7 +447,7 @@ async function guardCommand(argv, deps = {}) {
     else if (!st.readable) console.log(`  could not read ${tildePath(st.settings, env.HOME || undefined)}. the guard state is unknown`);
     else console.log(`  the sentinel guard is off for ${where}. turn it on with atris sentinel guard install${opts.global ? ' --global' : ''}`);
     if (st.installed && !st.current && !st.programs) console.log('  the installed copy is older than this atris. run install again to update it');
-    if (st.hooks_off && !st.programs) console.log('  warning: these settings turn all hooks off. the guard does not run');
+    if (st.hooks_off && !st.programs) console.log('  warning: the setting disableAllHooks is in there. the guard does not run until you take it out');
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
     if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. you had not named the place, the package or the words`);
     let shut = [];

@@ -17,6 +17,7 @@ const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 const doors = require('../lib/sentinel-doors');
 const inst = require('../lib/sentinel-guard-install');
+const powers = require('../commands/sentinel-powers');
 
 const LINES = fs.readFileSync(path.join(__dirname, 'fixtures/sentinel-doors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const GUARD = path.join(__dirname, '../lib/sentinel-guard.js');
@@ -193,6 +194,21 @@ test('in Codex the guard counts as on only after the person said yes to it there
   assert.match(now.why, /It is on in Claude Code, .* and not in Codex\. Start Codex and, when it asks about new hooks, trust/);
 });
 
+test('a file that the person locked stays as it is, and the other programs get their guard all the same', async () => {
+  const h = newHome({ '.claude/settings.json': '{"model":"x"}', '.gemini/settings.json': '{"theme":"dark"}' });
+  fs.chmodSync(h.at('.claude/settings.json'), 0o444);
+  const said = [];
+  const say = [console.log, console.error];
+  console.log = console.error = (x) => said.push(x);
+  try { assert.strictEqual(await powers.guardCommand(['install', '--global'], { env: h.env, root: h.dir }), 1); } finally { [console.log, console.error] = say; }
+  assert.match(said[0], /~\/\.claude\/settings\.json is locked against changes\. unlock it and try again\. your claude code settings were not changed/);
+  assert.ok(said.includes('  the sentinel guard is on in gemini cli'));
+  assert.deepStrictEqual([h.text('.claude/settings.json'), h.text('.gemini/settings.json.before-sentinel')], ['{"model":"x"}', '{"theme":"dark"}']);
+  fs.chmodSync(h.at('.claude/settings.json'), 0o644);
+  inst.uninstall(h.both);
+  assert.deepStrictEqual(['.claude', '.gemini'].map((d) => fs.readdirSync(h.at(d))), [['settings.json'], ['settings.json']], 'nothing of the guard is left');
+});
+
 test('a setting that switches the guard off is told, the own one with what to do', () => {
   const h = newHome({ '.qwen/settings.json': '{"disableAllHooks":true}' });
   const own = inProgram(inst.install(h.both), 'qwen');
@@ -218,6 +234,9 @@ test('a setting that switches the guard off is told, the own one with what to do
     ['qwen', '.qwen/settings.json', { hooks: { disabled: ['sentinel-guard'] } }, ''],
     ['copilot', '.github/copilot/settings.json', copilot, ''],
     ['codex', '.codex/config.toml', 'model = "x"\n[features]\nweb = true\nhooks = false\n', 'hooks'],
+    ['codex', '.codex/config.toml', 'features = { web = true, "hooks" = false }\n', 'hooks'],
+    ['codex', '.codex/config.toml', 'features.codex_hooks = false # mine\n', 'codex_hooks'],
+    ['codex', '.codex/config.toml', '# hooks = false\n[other]\nhooks = false\n', ''],
   ];
   for (const [id, file, says, setting] of cases) {
     const root = fs.mkdtempSync(path.join(h.dir, 'gift-'));
