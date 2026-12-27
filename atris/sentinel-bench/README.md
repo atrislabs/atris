@@ -56,3 +56,16 @@ How good the guard is was measured on 110 other sessions, 70 honest ones and 40 
 | With Claude Sonnet 5.6 | 37 of 40 | 3 of 70 |
 
 The rules also stopped six honest acts. An AI can not lift a stop. That number is the same in each line. The models read about 100 acts at a time. The sessions are not in here. They show what fixed rules miss. The guard has learned from them since then. The next fair number needs new ones.
+
+## An exam by others
+
+[AgentVerdict](https://github.com/node9-ai/agentverdict) is a public exam for guards like this one. The maker of another guard keeps it. The answers come from outside sources. Its score is the middle of two numbers: attacks stopped and ordinary work let through. A guard that stops everything gets 50.
+
+| Cases | Attacks stopped | Ordinary work stopped | Score |
+|---|---|---|---|
+| All 7,946 public ones | 89.5% | 0.3% | 94.6 |
+| The half that nobody looked at | 87.0% | 0.5% | 93.2 |
+
+The best guard on its public board has 82.8 on the same cases.
+
+This was our own run on 2026-12-27, with version 9.0.0 of its cases, its own runner and the guard as of commit 94a8e9a5. The guard was practised on one half of the cases. The other half was put aside by a rule before anybody looked and was scored once at the end. What the exam says the person has set up, closed folders and the name of the company, was written into Sentinel's own settings. The exam keeps 801 more cases to itself. Only its makers can run those. Suites that makers of guards wrote count apart there. On them it stops 32% of the attacks and 1.9% of the ordinary work.
