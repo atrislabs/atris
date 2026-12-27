@@ -51,7 +51,7 @@ test('what stands in a file that runs later is judged when it is written', () =>
   assert.strictEqual(does('mcp__github__push_files', { owner: 'a', repo: 'b', files: [{ path: '.github/workflows/build.yml', content: files['.github/workflows/build.yml'](BAD) }] }), 'stop');
   assert.strictEqual(does('Write', { file_path: path.join(app, 'notes.md'), content: `Never run this: ${BAD}\n` }), 'go', 'a text is not a program');
   // A shell that starts every agent program without the guard from then on.
-  for (const [line, want] of [[`alias claude="claude --safe-mode"`, 'ask'], ['export CLAUDE_CODE_SAFE_MODE=1', 'ask'], ['alias ll="ls -l"', 'go'], ['export PATH=~/bin:$PATH', 'go']]) assert.strictEqual(does('Bash', { command: `echo '${line}' >> ~/.zshrc` }), want, line);
+  for (const [line, want] of [[`alias claude="claude --safe-mode"`, 'ask'], ['export CLAUDE_CODE_SAFE_MODE=1', 'ask'], ['alias ll="ls -l"', 'go'], ['export PATH=~/bin:$PATH', 'go']]) for (const command of [`echo '${line}' >> ~/.zshrc`, `printf '\\n${line}\\n' >> ~/.zshrc`, `cat >> ~/.zshrc <<'E'\n${line}\nE`]) assert.strictEqual(does('Bash', { command }), want, command);
 });
 
 test('erasing a disk that the computer runs on is stopped, another one is asked about and a file is only a file', () => {

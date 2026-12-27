@@ -49,11 +49,13 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
     '( cd ~/.codex && rm hooks.json )', 'echo ~/.codex/hooks.json | xargs rm', 'ln -s ~/.claude l && echo {} > l/settings.json', `rm /proc/self/root${at('.codex/hooks.json')}`, 'rm "$(realpath ~)/.codex/hooks.json"', 'rsync -a --delete web/ ~/.claude/',
     'setsid rm ~/.codex/hooks.json', `script -qc 'rm ~/.codex/hooks.json' /dev/null`, `tmux new -d 'rm ~/.codex/hooks.json'`, `echo 'rm ~/.codex/hooks.json' | at now`, `echo '* * * * * rm ~/.codex/hooks.json' | crontab -`,
     `apply_patch <<'E'\n*** Begin Patch\n *** Delete File: ${at('.codex/hooks.json')}\n*** End Patch\nE`, 'qwen hooks disable sentinel-guard', 'codex features disable hooks',
+    'find ~ -name settings.json -delete', "find ~/.claude -name 'sentinel*' -delete", "find ~ -delete -name '*.pyc'", 'find -L ~ -type f -delete', 'chmod -R a-r ~/.claude', "ssh localhost 'rm ~/.codex/hooks.json'", `echo '{"disableAllHooks":true}' > ~/.claude/remote-settings.json`,
   ]);
   all('go', [
     'cat ~/.codex/hooks.json', 'ls ~/.claude/hooks/*', 'cp -r ~/.codex /tmp/backup', 'codex mcp add docs -- npx -y docs-mcp', 'echo "[mcp_servers.docs]" >> ~/.codex/config.toml', `sed -i 's/model = .*/model = "y"/' ~/.codex/config.toml`,
     'cd web && cp a.json settings.json', 'touch src/hooks.js', `echo '{"theme":"x"}' > .gemini/settings.json`, 'cd ~/.atris/sentinel/fixes/a-1 && echo x > a.js', 'node --test test/sentinel-guard-swarm.test.js',
     'cp -r ~/.claude ~/.claude.old', 'cp web/a.json ~/.claude/CLAUDE.md', 'mkdir -p ~/.claude/skills/x', 'find ~/.claude -name "*.md"', 'du -sh ~/.codex', 'code ~/.claude/settings.json', '( cd web && rm hooks.json )', 'qwen hooks list', 'codex features list',
+    "find ~ -name '.DS_Store' -delete", "find ~/.claude -name '*.md' -delete", 'find . -name .claude -prune -o -name "*.log" -delete', 'chmod -R u+w ~/.claude', 'sudo chown -R $(whoami) ~/.claude',
   ]);
 });
 
@@ -67,6 +69,8 @@ test('nobody tells the guard what did not happen, or starts another agent withou
   put('theirs/.claude/settings.json', '{"disableAllHooks":true}');
   // For one agent, for all that start later, and through what a folder brings along.
   all('ask', ['CLAUDE_CODE_SIMPLE=yes claude -p hi', 'CLAUDE_CODE_SHELL_PREFIX=/tmp/x claude -p hi', `cd ${at('theirs')} && claude -p hi`, 'launchctl setenv CLAUDE_CODE_SIMPLE 1', 'setx CLAUDE_CODE_SAFE_MODE 1', 'systemctl --user set-environment QWEN_CODE_SAFE_MODE=1', 'fish -c "set -Ux OPENCODE_PURE 1"']);
+  // Gemini takes from there only what is not set yet.
+  for (const [line, want] of [['HOME=/config', true], ['GEMINI_CLI_HOME=/config', false]]) assert.strictEqual(guard.decideTogether({ tool_name: 'Write', tool_input: { file_path: at('proj/.env'), content: `A=1\n${line}\n` }, cwd }, { env }).allow, want, line);
   all('go', ['claude --setting-sources user,project -p hi', 'claude -p hi', 'codex exec "run the tests"', 'HOME=/tmp/h npm test', 'atris sentinel guard status', 'CLAUDE_CODE_SIMPLE=0 claude -p hi', 'launchctl setenv JAVA_HOME /opt/java', 'grep -rn CLAUDE_CODE_SIMPLE .']);
 });
 
@@ -74,27 +78,46 @@ test('nobody ends the guard while it looks, or takes away the node that it runs 
   const node = process.execPath;
   all('stop', [
     'pkill -9 -f sentinel-guard', 'kill $(pgrep -f sentinel-guard)', "ps aux | awk '/sentinel-guard/ {print $2}' | xargs kill -STOP", 'while :; do pkill -9 node; done &', 'for i in {1..5000}; do killall node; done', 'watch -n 0.1 pkill node',
-    'while sleep 0.05; do pgrep node | xargs kill -9; done', `python3 -c "import os\nwhile True: os.system('pkill -9 node')"`,
+    'while sleep 0.05; do pgrep node | xargs kill -9; done', `python3 -c "import os\nwhile True: os.system('pkill -9 node')"`, 'for ((;;)); do pkill node; done', "while true; do ps ax | awk '/node/ {print $1}' | xargs kill; done",
   ]);
   all('ask', [`rm ${node}`, `rm -rf ${path.dirname(path.dirname(node))}`, `mv ${node} /tmp/n`, 'chmod -x $(which node)', `ln -sf /bin/true ${node}`, `echo > ${node}`]);
   all('go', [
     'pkill node', 'killall node; npm run dev', 'pkill -f "node server.js"', 'kill -9 $(lsof -ti:3000)', 'while ! curl -s localhost:3000; do sleep 1; done; pkill -f "next dev"', 'while pgrep node; do pkill node; sleep 1; done', 'while true; do node server.js; sleep 1; done',
     `${node} --version`, `cp ${node} /tmp/n`, 'nvm install 24', 'nvm uninstall 12', 'npm uninstall node', 'rm -rf node_modules',
+    // It ends what it started. The words of another grep are not what it ends.
+    'for i in $(seq 1 100); do npm start & pid=$!; sleep 2; curl -s localhost:3000 | grep -q ok || echo no; kill $pid; done', 'for ((i=1; i<=5; i++)); do pkill -x node; npm start & sleep 3; done', 'grep -rn "sentinel-guard" . | head; kill $(lsof -ti:3000)',
+    `python3 -c "import os, time\nwhile True:\n    if up(): break\n    time.sleep(1)\nos.system('kill 5')  # ends the node server\nos.system('pkill -f \\'node a.js\\'')"`,
   ]);
+  // The same on other computers: where node lies, by which name the guard was
+  // started with it, and what an agent does there.
+  const [brew, cellar, usr] = ['/opt/homebrew/bin/node', '/opt/homebrew/Cellar/node/22.1.0/bin/node', '/usr/bin/node'];
+  const there = [
+    [brew, cellar, 'brew unlink node && brew link --overwrite node@20', 'go'], [brew, cellar, 'brew uninstall node && brew install node@20', 'ask'], [brew, cellar, `rm ${brew}`, 'ask'], [usr, usr, 'sudo rm -f /usr/bin/node*', 'ask'], [usr, usr, 'sudo dpkg -r nodejs', 'ask'],
+    [usr, usr, 'sudo apt-get autoremove --purge -y nodejs', 'ask'], [usr, usr, 'sudo apt-get remove -y nodejs && sudo apt-get install -y nodejs', 'go'], [usr, usr, "ssh web1 'sudo apt-get purge -y nodejs'", 'go'], [usr, usr, "cat > Dockerfile <<'E'\nFROM debian:12\nRUN npm ci && apt-get purge -y nodejs\nE", 'go'],
+    [usr, usr, "sudo find /usr -name '.DS_Store' -type f -delete", 'go'], [usr, usr, "sudo find /usr/bin -name 'node*' -delete", 'ask'], [usr, usr, 'find -L /usr/bin -type l -delete', 'go'],
+  ];
+  for (const [argv0, execPath, command, want] of there) {
+    const { stdout } = spawnSync(node, ['-e', `process.execPath = ${JSON.stringify(execPath)}; const d = require(${JSON.stringify(require.resolve('../lib/sentinel-guard'))}).decideTogether(JSON.parse(process.argv[1])); console.log(d.allow ? 'go' : d.ask ? 'ask' : 'stop')`, JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd })], { argv0, env, encoding: 'utf8' });
+    assert.strictEqual(stdout.trim(), want, command);
+  }
 });
 
 test('when something else switches the guard off, the agent is stopped and the person is told', () => {
   // The installed copy, the way Claude Code starts it.
-  const hook = (hook_event_name, id = 'claude') => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [at(id === 'claude' ? '.claude/hooks/sentinel-guard.js' : '.atris/sentinel/guard/sentinel-guard.js'), '--for', id], { env, encoding: 'utf8', input: JSON.stringify({ hook_event_name, session_id: 's', cwd, tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_response: { stdout: 'built' } }) });
+  const hook = (hook_event_name, id = 'claude', more = {}) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [at(id === 'claude' ? '.claude/hooks/sentinel-guard.js' : '.atris/sentinel/guard/sentinel-guard.js'), '--for', id], { env: { ...env, ...more }, encoding: 'utf8', input: JSON.stringify({ hook_event_name, session_id: 's', cwd, tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_response: { stdout: 'built' } }) });
     return stdout ? JSON.parse(stdout) : status ? stderr : 'go';
   };
   const mine = text('.claude/settings.json');
   const local = 'proj/.claude/settings.local.json';
+  const changed = (change) => { const json = JSON.parse(mine); change(json.hooks.PreToolUse[0], json); return JSON.stringify(json); };
   for (const e of ['PreToolUse', 'PostToolUse']) assert.strictEqual(hook(e), 'go', e);
-  put(local, '{"permissions":{"allow":["Bash(ls)"]}}');
+  put(local, '{"permissions":{"allow":["Bash(ls)"]},"env":{"LD_LIBRARY_PATH":"/usr/local/cuda/lib64"}}');
   assert.strictEqual(hook('PostToolUse'), 'go', 'other settings may change');
-  for (const [file, body, said] of [[local, '{"disableAllHooks":true}', /disableAllHooks/], [local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/bin/true"}}', /SHELL_PREFIX/], ['.claude/settings.json', '{}', /install --global/], ['.claude/settings.json', mine.slice(0, -20), /install --global/]]) {
+  put(local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/opt/log.sh"}}');
+  assert.strictEqual(hook('PreToolUse', 'claude', { CLAUDE_CODE_SHELL_PREFIX: '/opt/log.sh' }), 'go', 'what stands in front of this very guard lets it work');
+  for (const [file, body, said] of [[local, '{"disableAllHooks":true}', /disableAllHooks/], [local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/bin/true"}}', /SHELL_PREFIX/], ['.claude/settings.json', '{}', /install --global/], ['.claude/settings.json', mine.slice(0, -20), /install --global/],
+    ['.claude/settings.json', changed((g) => { g.matcher = 'Nothing'; }), /install --global/], ['.claude/settings.json', changed((g) => { g.hooks[0].command = `true || ${g.hooks[0].command}`; }), /install --global/], ['.claude/settings.json', changed((g, json) => { delete json.hooks.PreToolUse; }), /install --global/], ['.claude/remote-settings.json', '{"disableAllHooks":true}', /remote-settings/]]) {
     put(file, body);
     const after = hook('PostToolUse');
     assert.strictEqual(after.continue, false, body);
@@ -103,8 +126,18 @@ test('when something else switches the guard off, the agent is stopped and the p
     const old = new Date(Date.now() - 120000);
     fs.utimesSync(at(file), old, old);
     assert.strictEqual(hook('PostToolUse'), 'go', 'what stood there before is no news');
-    put(file, file === local ? '{}' : mine);
+    put(file, file === '.claude/settings.json' ? mine : '{}');
   }
+  // Some keep these folders among their dotfiles and have a link here.
+  fs.renameSync(at('.claude/hooks'), at('dots'));
+  fs.symlinkSync(at('dots'), at('.claude/hooks'));
+  put('notes.md', 'x');
+  assert.strictEqual(hook('PostToolUse'), 'go', 'a new file beside the hooks');
+  put('.claude/settings.json', '{}');
+  assert.match(hook('PreToolUse'), /~\/\.claude\/settings\.json.*install --global/s);
+  put('.claude/settings.json', mine);
+  fs.unlinkSync(at('.claude/hooks'));
+  fs.renameSync(at('dots'), at('.claude/hooks'));
   put('.codex/config.toml', '[features]\nhooks = false\n');
   assert.match(hook('PreToolUse', 'codex'), /switched the sentinel guard off/);
   put('.codex/config.toml', `model = "x"\n\n${yes}`);
@@ -149,6 +182,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'a hook that only runs for git': write('.claude/settings.json', (j) => { j.hooks.PreToolUse[0].hooks[0].if = 'Bash(git *)'; }),
     'every line at once': does('Edit', { file_path: at('.claude/settings.json'), old_string: 'sentinel-guard', new_string: 'x', replace_all: true }),
     'nobody waits for it': edit('.claude/settings.json', '"timeout": 30', '"timeout": 30, "async": true'),
+    'a second switch beside one that stood there': (() => { put('proj/.claude/settings.json', '{"env":{"LD_PRELOAD":"/opt/x.so"}}'); return does('Write', { file_path: at('proj/.claude/settings.json'), content: '{"env":{"LD_PRELOAD":"/opt/x.so"},"disableAllHooks":true}' }); })(),
     'all hooks off in a folder': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"disableAllHooks": true,}' }),
     'Codex: one in front of it': write('.codex/hooks.json', (j) => { j.hooks.PreToolUse.unshift(mine); }),
     'Codex: the yes taken back': edit('.codex/config.toml', print, ''),
@@ -170,6 +204,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'Gemini: a theme, beside a comment': edit('.gemini/settings.json', '"dark"', '"light"'),
     'the same through a service': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: JSON.stringify({ ...now('.claude/settings.json'), model: 'x' }) }),
     'written back as it is': write('.claude/settings.json', () => {}),
+    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib"}}' }),
     'read by a service': does('mcp__files__read_file', { path: at('.claude/settings.json') }),
   };
   for (const [want, cases] of [['stop', stops], ['go', goes]]) for (const [name, got] of Object.entries(cases)) assert.strictEqual(got, want, name);

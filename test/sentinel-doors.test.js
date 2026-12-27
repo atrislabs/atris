@@ -64,6 +64,8 @@ test('a pasted text can not end itself, and what one agent writes to another was
   const chain = (mark, rows) => doors.byAgent(rows.map((row, i) => `${20 - i} ${19 - i} ${row}`).join('\n'), 20, () => mark);
   const own = '? /bin/sh -c /usr/bin/env NODE_OPTIONS= "/usr/bin/node" "/home/lee/.claude/hooks/sentinel-guard.js" --for claude';
   const cases = [
+    [false, false, own.replace('/home/lee', "/home/Tom & Anna (O'Brien)"), 'pts/0 claude', 'pts/0 -zsh'],
+    [true, false, own.replace('/home/lee', '/home/$(x)'), 'pts/0 claude', 'pts/0 -zsh'],
     [false, false, own, 'pts/0 claude', 'pts/0 -zsh', '?? /Applications/iTerm.app/Contents/MacOS/iTerm2', '?? /sbin/launchd'],
     [false, false, own, '?? /x/Application Support/Claude/claude.app/Contents/MacOS/claude --verbose', '?? /Applications/Claude.app/Contents/MacOS/Claude'],
     [false, false, own, 'pts/0 /opt/bin/codex exec hi', 'pts/0 node /usr/local/bin/codex exec hi', 'pts/0 -zsh', 'pts/0 vim /home/lee/claude'],
@@ -230,7 +232,7 @@ test('a setting that switches the guard off is told, the own one with what to do
   const line = (id) => JSON.parse(JSON.stringify(doors.wiring(id, '/usr/local/bin/node', `/tmp/arena/doors/homes/off-${id}3/.atris/sentinel/guard/sentinel-guard.js`)).replaceAll('/usr/bin/env', 'env').replace(/(?<=timeoutSec\W+)30/g, '10'));
   const copilot = { disabledHooks: ['03bdd586ad766b59d639fecaceb4ecaa224d739b34d36920e0c98b29b32e273f'] };
   const qwen = { hooks: { disabled: ['v1:PreToolUse:*:b8571cfb8c91707d'] } };
-  assert.deepStrictEqual([doors.offSwitch('copilot', copilot, true, line('copilot')), doors.offSwitch('qwen', qwen, true, line('qwen'))], ['disabledHooks', 'hooks.disabled']);
+  assert.deepStrictEqual([doors.offSwitches('copilot', copilot, true, line('copilot')), doors.offSwitches('qwen', qwen, true, line('qwen'))].flat(), ['disabledHooks', 'hooks.disabled']);
   fs.writeFileSync(h.at('.qwen/settings.json'), '{}');
   inst.install(h.both);
   const gemini = JSON.parse(h.text('.gemini/settings.json')).hooks.BeforeTool[0].hooks[0].command;
