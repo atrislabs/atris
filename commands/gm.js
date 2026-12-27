@@ -151,6 +151,7 @@ function showHelp() {
   console.log('  --port <n>        gm phone port. Defaults to 7777.');
   console.log('  --send            gm phone: text the link to your saved number.');
   console.log('  --new-link        gm phone: make a new link; the old one stops working.');
+  console.log('                    after switching teams, restart gm phone for a fresh link.');
   console.log('  --no-seed         Do not create a starter player mission.');
   console.log('  --json            Print machine-readable mode state.');
   console.log('  --help, -h        Show this help.');
@@ -1522,7 +1523,7 @@ async function gmPhone(args = []) {
   // filled in once a port is open; the handler reads it on every request
   const hosts = [];
   const stateDir = path.join(atrisHome(), 'state');
-  // the same link across restarts, until --new-link
+  // the same link across restarts for this business and workspace
   const { token, reused } = phone.phoneToken(workspaceRoot, { stateDir, rotate: hasExactFlag(args, '--new-link') });
   const rotated = hasExactFlag(args, '--new-link');
   const handler = phone.createPhoneHandler({
@@ -1536,9 +1537,10 @@ async function gmPhone(args = []) {
     snapshotTarget: () => phone.targetSnapshot(workspaceRoot),
     logPath: path.join(stateDir, 'gm-phone-actions.jsonl'),
     page: phonePage,
-    makeBetDesk: (log) => {
+    makeBetDesk: (log, currentTeam) => {
       const gmBet = require('../lib/gm-bet');
       return gmBet.createBetDesk({
+        currentTeam,
         workspaceRoot,
         ledgerFile: gmBet.ledgerPath(stateDir),
         attemptsFile: gmBet.attemptsPath(stateDir),

@@ -215,7 +215,7 @@ async function startHandler(over = {}) {
   let restored = 0;
   const hosts = [];
   const handler = phone.createPhoneHandler({
-    workspaceRoot: '/tmp/shop',
+    workspaceRoot: over.workspaceRoot || '/tmp/shop',
     token: over.token || TOKEN,
     hosts,
     tally,
@@ -1801,4 +1801,146 @@ test('orb model selection requires the phone key and same origin', async t => {
   assert.equal((await server.call('POST', route, { body })).status, 200);
   assert.deepEqual(writes, [body]);
   assert.equal((await server.call('POST', route, { body: { model: 'invalid' } })).status, 409);
+});
+
+function phoneProject(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-phone-scope-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const stateDir = path.join(root, 'local');
+  const file = path.join(root, '.atris', 'business.json');
+  fs.mkdirSync(path.dirname(file));
+  const bind = (business_id, workspace_id = 'shop') =>
+    fs.writeFileSync(file, JSON.stringify({ business_id, workspace_id }));
+  bind('bakery');
+  return { root, stateDir, file, bind };
+}
+
+test('phone scope: a saved link belongs to one business and workspace across restarts', t => {
+  const { root, stateDir, file, bind } = phoneProject(t);
+  const mint = () => phone.phoneToken(root, { stateDir });
+  const read = () => phone.readPhoneToken(root, { stateDir });
+  const original = mint().token;
+  assert.equal(read(), original);
+  bind('bakery', 'annex');
+  assert.equal(read(), null);
+  const annex = mint();
+  assert.equal(annex.reused, false);
+  assert.notEqual(annex.token, original);
+  bind('cafe', 'annex');
+  assert.equal(read(), null);
+  const cafe = mint();
+  assert.equal(cafe.reused, false);
+  assert.equal(read(), cafe.token);
+  fs.writeFileSync(file, '{');
+  assert.equal(read(), null);
+  assert.throws(mint, /business/);
+  fs.unlinkSync(file);
+  assert.equal(read(), null);
+  assert.equal(mint().reused, false);
+  assert.equal(mint().reused, true);
+  bind('bakery');
+  assert.equal(read(), null);
+});
+
+test('phone scope: a new link cannot use the previous team’s running desk', async t => {
+  const { root, stateDir, bind } = phoneProject(t);
+  const issue = rotate => phone.phoneToken(root, { stateDir, rotate }).token;
+  const original = issue(false);
+  const h = await startHandler({ workspaceRoot: root, token: () => phone.readPhoneToken(root, { stateDir }) });
+  t.after(h.close);
+  assert.equal((await h.call('GET', '/state', { token: original })).status, 200);
+  bind('cafe');
+  const token = issue(true);
+  for (const route of ['/', '/state', '/card', '/orb-model']) {
+    assert.equal((await h.call('GET', route, { token })).status, 403);
+  }
+  const body = { card: 'stuck', choice: 'free', confirm: true };
+  assert.equal((await h.call('POST', '/action', { token, body })).status, 403);
+  assert.equal(h.ran.length, 0);
+});
+
+test('phone scope: a changed team stops later commands in an approved batch', async t => {
+  const { root, bind } = phoneProject(t);
+  const calls = [];
+  const h = await startHandler({ workspaceRoot: root, runStep: async args => {
+    calls.push(args);
+    bind('cafe');
+    return { code: 0 };
+  } });
+  t.after(h.close);
+  await h.call('POST', '/action', { body: { card: 'stuck', choice: 'free', confirm: true } });
+  await Promise.all(h.handler.actions.map(a => a.done));
+  assert.equal(calls.length, 1);
+  assert.equal(h.handler.actions[0].status, 'failed');
+});
+
+test('phone scope: relinking during discovery suppresses the reply and the model save', async t => {
+  const { root, bind, stateDir } = phoneProject(t);
+  const prefs = require('../lib/orb-model');
+  const h = await startHandler({ workspaceRoot: root, makeBetDesk: () => require('../lib/gm-bet').createBetDesk({
+    workspaceRoot: root, ledgerFile: path.join(stateDir, 'gm-bets.jsonl'), warmOnCreate: false,
+    readTeam: () => [], readMissions: () => ({}), readHandoffs: () => [],
+    modelCatalog: {
+      registry: () => ({ engines: [{ id: 'codex', installed: true, models: [] }] }),
+      signedIn: () => true,
+      codexModels: async () => { bind('cafe'); return ['private-choice']; },
+    },
+  }) });
+  t.after(h.close);
+  const result = await h.call('POST', '/orb-model', { body: { engine: 'codex', model: 'private-choice' } });
+  assert.equal(result.status, 403);
+  assert.doesNotMatch(result.text, /private-choice/);
+  assert.equal(prefs.readPick(root), null);
+});
+
+test('phone scope: an older unscoped link is replaced once and a broken binding stays closed', t => {
+  const { root, stateDir, file } = phoneProject(t);
+  fs.mkdirSync(stateDir);
+  fs.writeFileSync(path.join(stateDir, 'gm-phone-links.json'), JSON.stringify({ [root]: { token: TOKEN } }));
+  assert.equal(phone.readPhoneToken(root, { stateDir }), null);
+  const fresh = phone.phoneToken(root, { stateDir });
+  assert.equal(fresh.reused, false);
+  assert.notEqual(fresh.token, TOKEN);
+  assert.equal(phone.phoneToken(root, { stateDir }).token, fresh.token);
+  for (const bad of ['{}', 'null', '{"business_id":[]}', '[]']) {
+    fs.writeFileSync(file, bad);
+    assert.equal(phone.readPhoneToken(root, { stateDir }), null);
+    assert.throws(() => phone.phoneToken(root, { stateDir }), /business/);
+  }
+});
+
+test('phone scope: a slow request must still have the same link when its body arrives', async t => {
+  const { root } = phoneProject(t);
+  let token = TOKEN;
+  let started;
+  const reading = new Promise(resolve => { started = resolve; });
+  const h = await startHandler({ workspaceRoot: root, token: () => { started(); return token; } });
+  t.after(h.close);
+  const status = await new Promise((resolve, reject) => {
+    const req = http.request('http://' + h.base + '/action', {
+      method: 'POST', headers: { 'x-gm-token': TOKEN, origin: 'http://' + h.base, 'content-type': 'application/json' },
+    }, res => { res.resume(); resolve(res.statusCode); });
+    req.on('error', reject);
+    req.flushHeaders();
+    reading.then(() => {
+      token = 'n'.repeat(43);
+      req.end(JSON.stringify({ card: 'stuck', choice: 'free', confirm: true }));
+    });
+  });
+  assert.equal(status, 403);
+  assert.equal(h.ran.length, 0);
+});
+
+test('phone scope: a late card result cannot reach the next team', async t => {
+  const { root, bind } = phoneProject(t);
+  const h = await startHandler({ workspaceRoot: root, makeBetDesk: () => ({
+    act: async () => {
+      bind('cafe');
+      return { status: 200, body: { ok: true, ack: 'private bakery update' } };
+    },
+  }) });
+  t.after(h.close);
+  const result = await h.call('POST', '/act', { body: { orb: true } });
+  assert.equal(result.status, 403);
+  assert.doesNotMatch(result.text, /private bakery update/);
 });

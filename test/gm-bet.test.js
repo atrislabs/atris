@@ -960,6 +960,7 @@ function desk(root, over = {}) {
     suggestScoreboard: over.suggest || (() => new Promise(() => {})),
     readSaid: over.readSaid || READ_PLAIN,
     ...(over.sayTimeoutMs ? { sayTimeoutMs: over.sayTimeoutMs } : {}),
+    currentTeam: over.currentTeam,
     runCli: over.runCli || (async (args) => {
       cli.push(args);
       if (args[1] === 'start') return { code: 0, stdout: JSON.stringify({ ok: true, action: 'mission_started', mission: { id: 'mission-2026-10-21-write-a-getting-abc', owner: 'launcher', status: 'planning' } }, null, 2), stderr: '' };
@@ -2104,6 +2105,24 @@ test('send back: a job whose process is still alive is never resent, even when i
   await h2.d.settle();
   assert.equal(h2.cli.filter(a => a[1] === 'start').length, 0);
   assert.equal(h2.ledger().find(r => r.id === 'b2').mission_result, null);
+});
+
+test('phone scope: a mission created during a team change cannot continue in the new team', async () => {
+  let current = true;
+  const calls = [];
+  const h = await filled(workspace(), {
+    currentTeam: () => current,
+    runCli: async args => {
+      calls.push(args.slice(0, 2));
+      current = false;
+      return { code: 0, stdout: JSON.stringify({ mission: { id: 'old-team-job', owner: 'launcher' } }) };
+    },
+  });
+  h.d.next();
+  const out = await h.d.doIt();
+  assert.deepEqual(calls, [['mission', 'start']]);
+  assert.equal(out.ok, false);
+  assert.ok(!h.ledger().some(r => r.mission_id === 'old-team-job'));
 });
 
 test('do it: starts a real mission with every step and the your-yes rule, then runs it', async () => {

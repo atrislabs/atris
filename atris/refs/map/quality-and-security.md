@@ -49,6 +49,8 @@ Design/MCP test isolation: `test/mcp.test.js:66` starts the CLI from its disposa
 
 ## Local HTTP server security
 
+- Orb phone links in `lib/gm-phone.js` are scoped to the project, business and workspace. A link issued before scope tracking rotates on the first restart. Restart `atris gm phone` when switching teams. The phone checks pending commands and model saves again before continuing. Verify with `node --test --test-name-pattern="phone scope:|phone link:" test/gm-phone.test.js test/gm-bet.test.js`.
+
 - Phone request parsing and credentials: `lib/gm-phone.js:305`; bounded body reader: `lib/gm-phone.js:332`; handler: `lib/gm-phone.js:368`; listener rejection fallback: `commands/gm.js:1536`. Wifi pairing stays available on the selected network interface plus loopback.
 - Static preview: `lib/site.js:104`, GET/HEAD only, loopback Host checks and binding, rejects malformed URLs and request bodies.
 - Credential gateway: `lib/secret-gateway.js:240`, unchanged read-only grant, placeholder credential, local Host checks, body rejection and loopback binding.
