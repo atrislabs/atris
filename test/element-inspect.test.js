@@ -816,3 +816,45 @@ test('polling after a workspace switch starts at page one and retires the previo
   await tick();
   assert.match(urls.at(-1), /cursor=nextEast&cursor_room=east/);
 });
+
+test('a delayed brief cannot restore an old plan after leaving and returning to a workspace', async t => {
+  const { root, env } = project(t);
+  const base = inspect.stateSnapshot(root, { env });
+  let room = 'west';
+  const pending = [];
+  const { node, poll, tick } = pollingPage(url => url === '/api/brief'
+    ? new Promise((resolve, reject) => pending.push({ resolve, reject }))
+    : { ...base, room_key: room });
+  await tick();
+  const load = node('loadBrief');
+  const change = async next => { room = next; poll(); await tick(); };
+  const old = load.onclick();
+  await change('east');
+  assert.equal(load.disabled, false);
+  const east = load.onclick();
+  await change('west');
+  const current = load.onclick();
+  await tick();
+  pending[0].resolve({ business: { name: 'Old plan' }, decisions: [], networks: [] });
+  await old;
+  assert.doesNotMatch(node('brief').innerHTML || '', /Old plan/);
+  assert.equal(load.disabled, true);
+  pending[1].reject(new Error('Old workspace error'));
+  await east;
+  assert.equal(load.disabled, true);
+  assert.doesNotMatch(node('brief').textContent, /Old workspace error/);
+  pending[2].resolve({ business: { name: 'Current plan' }, decisions: [], networks: [] });
+  await current;
+  assert.match(node('brief').innerHTML, /Current plan/);
+  assert.equal(load.disabled, false);
+  node('proposal').dataset.key = 'old-key';
+  node('member').innerHTML = 'Old assignment';
+  const retry = load.onclick();
+  await tick();
+  pending[3].reject(new Error('Brief unavailable'));
+  await retry;
+  assert.equal(node('proposal').dataset.key, undefined);
+  assert.equal(node('member').innerHTML, '');
+  assert.equal(node('proposal').hidden, true);
+  assert.equal(node('brief').textContent, 'Brief unavailable');
+});
