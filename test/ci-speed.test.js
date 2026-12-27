@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { summarize, criticalPath, readLog, findings, mergeWeights, verdict } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, findings, jobsNeedingLogs, mergeWeights, verdict } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -38,6 +38,18 @@ test('findings tell one slow test from an uneven split, with the seconds each wo
   ]);
   const many = { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 75 };
   assert.match(findings(jobs, { 'unit (1/3)': many }).findings[0].what, /has more work than the others.*refresh the weights/);
+});
+
+test('next reads only the slowest unit machine log findings can use', () => {
+  const jobs = [
+    job('decks', 0, 5, 12),
+    job('unit (1/3)', 16, 20, 60),
+    job('unit (2/3)', 16, 20, 100),
+    job('unit (3/3)', 16, 20, 120, 'skipped'),
+    job('test', 101, 105, 107),
+  ];
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (2/3)']);
+  assert.deepEqual(jobsNeedingLogs([jobs[0], jobs[4]]), []);
 });
 
 test('a hosted log gives file times, top-level tests and the machine total', () => {
