@@ -359,21 +359,24 @@ const inProgram = ({ id, name, folder, on, step, why, again }, here = '') => {
   const where = id !== 'claude' ? `in ${name.replace(/ \(.*/, '').toLowerCase()}${folder ? ` with its settings in ${folder}` : ''}` : here ? `for claude code in ${here}` : folder ? `for claude code with its settings in ${folder}` : 'for claude code on this computer';
   if (on) return `the sentinel guard is on ${where}`;
   if (step) return `the sentinel guard needs one more step ${where}: ${step}`;
-  return `the sentinel guard ${again && !/gone/.test(why) ? 'may not work' : 'is off'} ${where}${why && `: ${why}`}`;
+  return `the sentinel guard ${(again && !/gone/.test(why)) || /\bcan switch\b/.test(why) ? 'may not work' : 'is off'} ${where}${why && `: ${why}`}`;
 };
 
 // Is the guard on, in each program or in this one folder, and what to do.
-// Gives back the lines it told about.
-function tellGuard(st, { inst, root, env, home }) {
+// here: what the person typed behind the command. Gives back the lines it
+// told about.
+function tellGuard(st, { inst, root, env, home, here }) {
   // A folder has the guard of the computer when its own does not work.
   const state = st.programs || st.installed ? null : inst.guardState({ root, env });
   const borrowed = state && state.where === 'computer';
   const all = borrowed ? state.programs : st.programs && st.programs.length ? st.programs : [{ id: 'claude', name: 'Claude Code', ...st, on: st.installed }];
-  const where = st.programs || borrowed ? ' --global' : '';
+  const wide = ' --global';
+  const where = st.programs || borrowed ? wide : here;
+  const again = (to) => `to put that right run ${atris()} sentinel guard install${to} again`;
   for (const p of all) console.log(`  ${inProgram(p, borrowed ? 'this folder' : st.programs ? '' : tildePath(path.resolve(root), home))}`);
-  if (borrowed && st.wired) console.log(`  the copy that this folder has of its own does not count: ${st.why || st.step}`);
-  if (all.some((p) => p.again)) console.log(`  to put that right run ${atris()} sentinel guard install${where} again`);
-  else if (all.some((p) => !p.on && !p.step && !p.why)) console.log(`  turn it on${where && ' everywhere'} with ${atris()} sentinel guard install${where}`);
+  if (borrowed && st.wired) console.log(`  the copy that this folder has of its own does not count: ${st.why || st.step}${st.again ? `. ${again(here)}` : ''}`);
+  if (all.some((p) => p.again)) console.log(`  ${again(where)}`);
+  else if (all.some((p) => !p.on && !p.step && !p.why)) console.log(`  turn it on${where === wide ? ' everywhere' : ''} with ${atris()} sentinel guard install${where}`);
   else if (all.some((p) => p.wired && !p.current)) console.log(`  an installed copy is from another version of atris. to update it run ${atris()} sentinel guard install${where} again`);
   return all;
 }
@@ -439,6 +442,7 @@ async function guardCommand(argv, deps = {}) {
   // The same to be typed. A command that named no folder is meant for this one.
   const typed = folder.replace(/[\s'"$`\\!*?()[\]{}<>|;&#]/g, '\\$&');
   const here = opts.global ? ' --global' : opts.paths.length ? ` ${typed}` : '';
+  about.here = here;
   if (sub === 'install') {
     let st;
     try { st = inst.install({ global: Boolean(opts.global), root, env, atrisBin: deps.atrisBin }); } catch (e) { return failed('install', e); }

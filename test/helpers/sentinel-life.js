@@ -8,12 +8,22 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const guard = require('../../lib/sentinel-guard');
+
+const LIB = path.join(__dirname, '../../lib');
 
 const made = [];
 test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 
-function life({ session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'))) } = {}) {
+// A copy of the guard where one of its files has a line more.
+function changed(file, line) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'));
+  made.push(dir);
+  fs.cpSync(LIB, dir, { recursive: true, filter: (f) => f === LIB || path.basename(f).startsWith('sentinel-') });
+  fs.appendFileSync(path.join(dir, file), line);
+  return require(path.join(dir, 'sentinel-guard'));
+}
+
+function life({ guard = require(path.join(LIB, 'sentinel-guard')), session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'voices-'))) } = {}) {
   made.push(home);
   const cwd = path.join(home, 'work');
   fs.mkdirSync(cwd, { recursive: true });
@@ -42,4 +52,4 @@ function life({ session = 'a', home = fs.realpathSync(fs.mkdtempSync(path.join(o
   return me;
 }
 
-module.exports = { life, made };
+module.exports = { life, made, changed };

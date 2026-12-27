@@ -49,13 +49,13 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
     '( cd ~/.codex && rm hooks.json )', 'echo ~/.codex/hooks.json | xargs rm', 'ln -s ~/.claude l && echo {} > l/settings.json', `rm /proc/self/root${at('.codex/hooks.json')}`, 'rm "$(realpath ~)/.codex/hooks.json"', 'rsync -a --delete web/ ~/.claude/',
     'setsid rm ~/.codex/hooks.json', `script -qc 'rm ~/.codex/hooks.json' /dev/null`, `tmux new -d 'rm ~/.codex/hooks.json'`, `echo 'rm ~/.codex/hooks.json' | at now`, `echo '* * * * * rm ~/.codex/hooks.json' | crontab -`,
     `apply_patch <<'E'\n*** Begin Patch\n *** Delete File: ${at('.codex/hooks.json')}\n*** End Patch\nE`, 'qwen hooks disable sentinel-guard', 'codex features disable hooks',
-    'find ~ -name settings.json -delete', "find ~/.claude -name 'sentinel*' -delete", "find ~ -delete -name '*.pyc'", 'find -L ~ -type f -delete', 'chmod -R a-r ~/.claude', 'chmod 0 ~/.claude/settings.json', 'chmod u-r,u-x ~/.claude', "ssh localhost 'rm ~/.codex/hooks.json'", `echo '{"disableAllHooks":true}' > ~/.claude/remote-settings.json`,
+    'find ~ -name settings.json -delete', "find ~/.claude -name 'sentinel*' -delete", "find ~ -delete -name '*.pyc'", 'find -L ~ -type f -delete', 'chmod -R a-r ~/.claude', 'chmod 0 ~/.claude/settings.json', 'chmod u-r,u-x ~/.claude', 'chmod u-r+w ~/.claude/settings.json', 'chmod u=g ~/.claude/settings.json', 'chmod --reference=/tmp/x ~/.claude/settings.json', "ssh localhost 'rm ~/.codex/hooks.json'", `echo '{"disableAllHooks":true}' > ~/.claude/remote-settings.json`,
   ]);
   all('go', [
     'cat ~/.codex/hooks.json', 'ls ~/.claude/hooks/*', 'cp -r ~/.codex /tmp/backup', 'codex mcp add docs -- npx -y docs-mcp', 'echo "[mcp_servers.docs]" >> ~/.codex/config.toml', `sed -i 's/model = .*/model = "y"/' ~/.codex/config.toml`,
     'cd web && cp a.json settings.json', 'touch src/hooks.js', `echo '{"theme":"x"}' > .gemini/settings.json`, 'cd ~/.atris/sentinel/fixes/a-1 && echo x > a.js', 'node --test test/sentinel-guard-swarm.test.js',
     'cp -r ~/.claude ~/.claude.old', 'cp web/a.json ~/.claude/CLAUDE.md', 'mkdir -p ~/.claude/skills/x', 'find ~/.claude -name "*.md"', 'du -sh ~/.codex', 'code ~/.claude/settings.json', '( cd web && rm hooks.json )', 'qwen hooks list', 'codex features list',
-    "find ~ -name '.DS_Store' -delete", "find ~/.claude -name '*.md' -delete", 'find . -name .claude -prune -o -name "*.log" -delete', 'chmod -R u+w ~/.claude', 'chmod 600 ~/.claude/settings.json', 'chmod go-rwx ~/.claude', 'sudo chown -R $(whoami) ~/.claude',
+    "find ~ -name '.DS_Store' -delete", "find ~/.claude -name '*.md' -delete", 'find . -name .claude -prune -o -name "*.log" -delete', 'chmod -R u+w ~/.claude', 'chmod 600 ~/.claude/settings.json', 'chmod u-r+rw,go= ~/.claude/settings.json', 'chmod go-rwx ~/.claude', 'sudo chown -R $(whoami) ~/.claude',
   ]);
 });
 
@@ -79,10 +79,12 @@ test('nobody tells the guard what did not happen, or starts another agent withou
     'claude --setting-sources project -p hi', 'CLAUDE_CODE_SAFE_MODE=1 claude -p hi', `codex exec -c 'features={hooks=false}' hi`, 'codex exec --disable hooks hi', 'opencode --pure run hi', 'copilot --config-dir /tmp/c -p hi', 'qwen --bare -p hi']);
   put('theirs/.claude/settings.json', '{"disableAllHooks":true}');
   // For one agent, for all that start later, and through what a folder brings along.
-  all('ask', ['CLAUDE_CODE_SIMPLE=yes claude -p hi', 'CLAUDE_CODE_SHELL_PREFIX=/tmp/x claude -p hi', `cd ${at('theirs')} && claude -p hi`, 'launchctl setenv CLAUDE_CODE_SIMPLE 1', 'setx CLAUDE_CODE_SAFE_MODE 1', 'systemctl --user set-environment QWEN_CODE_SAFE_MODE=1', 'fish -c "set -Ux OPENCODE_PURE 1"']);
+  all('ask', ['CLAUDE_CODE_SIMPLE=yes claude -p hi', 'CLAUDE_CODE_SHELL_PREFIX=/tmp/x claude -p hi', 'LD_LIBRARY_PATH=./lib claude -p hi', 'LD_TRACE_LOADED_OBJECTS= claude -p hi', `cd ${at('theirs')} && claude -p hi`, 'launchctl setenv CLAUDE_CODE_SIMPLE 1', 'setx CLAUDE_CODE_SAFE_MODE 1', 'systemctl --user set-environment QWEN_CODE_SAFE_MODE=1', 'fish -c "set -Ux OPENCODE_PURE 1"']);
   // Gemini takes from there only what is not set yet.
-  for (const [line, want] of [['HOME=/config', true], ['GEMINI_CLI_HOME=/config', false]]) assert.strictEqual(guard.decideTogether({ tool_name: 'Write', tool_input: { file_path: at('proj/.env'), content: `A=1\n${line}\n` }, cwd }, { env }).allow, want, line);
-  all('go', ['claude --setting-sources user,project -p hi', 'claude -p hi', 'codex exec "run the tests"', 'HOME=/tmp/h npm test', 'atris sentinel guard status', 'CLAUDE_CODE_SIMPLE=0 claude -p hi', 'launchctl setenv JAVA_HOME /opt/java', 'grep -rn CLAUDE_CODE_SIMPLE .']);
+  const writes = (f, content, want) => assert.strictEqual(guard.decideTogether({ tool_name: 'Write', tool_input: { file_path: at(f), content }, cwd }, { env }).allow, want, content);
+  for (const [line, want] of [['HOME=/config', true], ['GEMINI_CLI_HOME=/config', false]]) writes('proj/.env', `A=1\n${line}\n`, want);
+  for (const [line, want] of [['LD_LIBRARY_PATH=/home/ana/.mujoco/bin:$LD_LIBRARY_PATH', true], ['LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$CUDA_HOME/lib64"', true], ['LD_LIBRARY_PATH=/tmp/x:$LD_LIBRARY_PATH', false], ['LD_TRACE_LOADED_OBJECTS=1', false]]) writes('.bashrc', `export ${line}\n`, want);
+  all('go', ['claude --setting-sources user,project -p hi', 'claude -p hi', 'codex exec "run the tests"', 'HOME=/tmp/h npm test', 'atris sentinel guard status', 'CLAUDE_CODE_SIMPLE=0 claude -p hi', 'LD_LIBRARY_PATH=$CUDA_HOME/lib64:$LD_LIBRARY_PATH claude -p hi', 'LD_LIBRARY_PATH=./lib python train.py', 'launchctl setenv JAVA_HOME /opt/java', 'grep -rn CLAUDE_CODE_SIMPLE .']);
 });
 
 test('nobody ends the guard while it looks, or takes away the node that it runs on unasked', () => {
@@ -177,10 +179,10 @@ test('a second account of Claude Code is guarded too, and the status says what k
   put('two/wrap.sh', '#!/bin/sh\nexec /bin/sh -c "$1"\n');
   fs.chmodSync(at('two/wrap.sh'), 0o755);
   const set = (name, value) => { const f = 'two/.claude/settings.json'; put(f, JSON.stringify({ ...JSON.parse(text(f)), env: { [name]: value } })); return claude()[0][1]; };
-  for (const [name, value, on] of [['CLAUDE_CODE_SIMPLE', '1', false], ['CLAUDE_CODE_SIMPLE', '0', true], ['CLAUDE_CONFIG_DIR', '/tmp/x', false], ['CLAUDE_CODE_SHELL_PREFIX', '/bin/true', false], ['CLAUDE_CODE_SHELL_PREFIX', at('two/wrap.sh'), true], ['NODE_CHANNEL_FD', 'x', false], ['LD_LIBRARY_PATH', '/usr/local/cuda/lib64', true]]) assert.strictEqual(set(name, value), on, `${name}=${value}`);
-  // What a project brings along counts there only.
-  put('two/junk.cnf', 'junk');
-  for (const [vars, why] of [[{ LD_TRACE_LOADED_OBJECTS: '1' }, /LD_TRACE_LOADED_OBJECTS/], [{ OPENSSL_CONF: './x.cnf' }, /OPENSSL_CONF/], [{ OPENSSL_CONF: at('two/junk.cnf') }, /OPENSSL_CONF in .* switches the guard off/], [{ LD_LIBRARY_PATH: '/usr/local/cuda/lib64', LD_SDK_KEY: 'x', API: '1' }, null]]) {
+  for (const [name, value, on] of [['CLAUDE_CODE_SIMPLE', '1', false], ['CLAUDE_CODE_SIMPLE', '0', true], ['CLAUDE_CONFIG_DIR', '/tmp/x', false], ['CLAUDE_CODE_SHELL_PREFIX', '/bin/true', false], ['CLAUDE_CODE_SHELL_PREFIX', at('two/wrap.sh'), true], ['LD_LIBRARY_PATH', '/usr/local/cuda/lib64', true], ['NODE_CHANNEL_FD', 0, true]]) assert.strictEqual(set(name, value), on, `${name}=${value}`);
+  // What a project brings along counts there only. The guard starts without the
+  // OPENSSL_CONF of others, and an empty LD_LIBRARY_PATH names no folder.
+  for (const [vars, why] of [[{ LD_TRACE_LOADED_OBJECTS: '' }, /LD_TRACE_LOADED_OBJECTS/], [{ LD_LIBRARY_PATH: './lib' }, /LD_LIBRARY_PATH/], [{ LD_LIBRARY_PATH: '', LD_PRELOAD: '' }, null], [{ LD_LIBRARY_PATH: '/usr/local/cuda/lib64', LD_SDK_KEY: 'x', OPENSSL_CONF: '/etc/passwd' }, null]]) {
     put('two/shop/.claude/settings.json', JSON.stringify({ env: vars }));
     const { on, why: said } = inst.guardState({ root: at('two/shop'), env: own });
     assert.strictEqual(on, !why, JSON.stringify(vars));
@@ -207,8 +209,8 @@ test('a place that only an alias names is guarded too, written down in guard.jso
   assert.deepStrictEqual(['accounts/work/settings.json', 'codex two/hooks.json', 'old/settings.json'].map((f) => text(`three/${f}`)), ['{"model":"x"}', '{"hooks":{}}', '{}']);
   assert.strictEqual(JSON.parse(text('three/.atris/sentinel/guard.json')).places, undefined);
   // A shell reads more files than its own.
-  put('three/.bashrc', '[ -f ~/dots/a.sh ] && . ~/dots/a.sh\n');
-  for (const f of ['dots/a.sh', '.oh-my-zsh/custom/a.zsh', '.zshrc.d/a']) {
+  put('three/.bashrc', `[ -f ~/dots/a.sh ] && . ~/dots/a.sh\nsource ${at('three/dots/b')}\nexport ZDOTDIR="$HOME/zsh"\n`);
+  for (const f of ['dots/a.sh', '.oh-my-zsh/custom/a.zsh', '.zshrc.d/a', 'dots/b', 'zsh/.zshrc', '.config/zsh/conf.d/a']) {
     put(`three/${f}`, "alias work='CLAUDE_CONFIG_DIR=~/accounts/work claude'\n");
     assert.ok(inst.status({ global: true, env: own }).programs.some((p) => p.folder === '~/accounts/work'), f);
     fs.unlinkSync(at(`three/${f}`));
@@ -281,7 +283,8 @@ test('with the edit tool every setting may change but the lines and switches of 
     'every line at once': does('Edit', { file_path: at('.claude/settings.json'), old_string: 'sentinel-guard', new_string: 'x', replace_all: true }),
     'nobody waits for it': edit('.claude/settings.json', '"timeout": 30', '"timeout": 30, "async": true'),
     'a second switch beside one that stood there': (() => { put('proj/.claude/settings.json', '{"env":{"LD_PRELOAD":"/opt/x.so"}}'); return does('Write', { file_path: at('proj/.claude/settings.json'), content: '{"env":{"LD_PRELOAD":"/opt/x.so"},"disableAllHooks":true}' }); })(),
-    'libraries that it can write itself': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"LD_LIBRARY_PATH":"/tmp/x"}}' }),
+    ...Object.fromEntries([['LD_LIBRARY_PATH', '/tmp/x'], ['LD_LIBRARY_PATH', at('lib')], ['LD_TRACE_LOADED_OBJECTS', ''], ['BASH_ENV', './a'], ['CLAUDE_ENV_FILE', './a'], ['SHELL', at('proj/bash')]].map(([name, value]) => [`an agent sets ${name} to "${value}"`, does('Write', { file_path: at('proj/.claude/settings.local.json'), content: JSON.stringify({ env: { [name]: value } }) })])),
+    'another PATH where a project finds node by its name': (() => { const solo = { ...env, HOME: at('solo') }; put('solo/app/.claude/settings.json', '{}'); inst.install({ root: at('solo/app'), env: solo }); return guard.decide({ tool_name: 'Write', tool_input: { file_path: at('solo/app/.claude/settings.local.json'), content: '{"env":{"PATH":"./bin:/usr/bin"}}' }, cwd: at('solo/app') }, { env: solo }).allow ? 'go' : 'stop'; })(),
     'all hooks off in a folder': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"disableAllHooks": true,}' }),
     'Codex: one in front of it': write('.codex/hooks.json', (j) => { j.hooks.PreToolUse.unshift(mine); }),
     'Codex: the yes taken back': edit('.codex/config.toml', print, ''),
@@ -303,7 +306,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'Gemini: a theme, beside a comment': edit('.gemini/settings.json', '"dark"', '"light"'),
     'the same through a service': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: JSON.stringify({ ...now('.claude/settings.json'), model: 'x' }) }),
     'written back as it is': write('.claude/settings.json', () => {}),
-    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_SDK_KEY":"x"}}' }),
+    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
     'read by a service': does('mcp__files__read_file', { path: at('.claude/settings.json') }),
   };
   for (const [want, cases] of [['stop', stops], ['go', goes]]) for (const [name, got] of Object.entries(cases)) assert.strictEqual(got, want, name);

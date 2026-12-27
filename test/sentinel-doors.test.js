@@ -62,7 +62,7 @@ test('a pasted text can not end itself, and what one agent writes to another was
   // What ps shows from the guard upwards, its shell first, each with its
   // screen. mark: whether that program has what an agent gives to its own.
   const chain = (mark, rows) => doors.byAgent(rows.map((row, i) => `${20 - i} ${19 - i} ${row}`).join('\n'), 20, () => mark);
-  const own = '? /bin/sh -c /usr/bin/env NODE_OPTIONS= "/usr/bin/node" "/home/lee/.claude/hooks/sentinel-guard.js" --for claude';
+  const own = `? /bin/sh -c ${doors.CLEAN}"/usr/bin/node" "/home/lee/.claude/hooks/sentinel-guard.js" --for claude`;
   const cases = [
     [false, false, own.replace('/home/lee', "/home/Tom & Anna (O'Brien)"), 'pts/0 claude', 'pts/0 -zsh'],
     [true, false, own.replace('/home/lee', '/home/$(x)'), 'pts/0 claude', 'pts/0 -zsh'],
@@ -195,7 +195,7 @@ test('the guard is told apart from one for another computer, an older one and on
   const h = newHome();
   inst.install(h.both);
   const [claude, qwen] = [h.text('.claude/settings.json'), h.text('.qwen/settings.json')];
-  const [there, then] = [(text) => text.replaceAll(h.dir, '/Users/anna'), (text) => text.replaceAll('/usr/bin/env NODE_OPTIONS= ', '').replace(/,?\s*"timeout": \d+/g, '')];
+  const [there, then] = [(text) => text.replaceAll(h.dir, '/Users/anna'), (text) => text.replaceAll(doors.CLEAN, '').replace(/,?\s*"timeout": \d+/g, '')];
   const now = (change) => { fs.writeFileSync(h.at('.claude/settings.json'), change(claude)); fs.writeFileSync(h.at('.qwen/settings.json'), change(qwen)); const st = inst.status(h.both); return ['claude', 'qwen'].map((id) => { const p = inProgram(st, id); return [p.on, p.again, p.why || p.step]; }); };
   for (const [on, again, why] of now(there)) { assert.deepStrictEqual([on, again], [false, true]); assert.match(why, /another computer or an older home folder\. (?:it starts|they start) \/Users\/anna\//); }
   assert.deepStrictEqual(Object.values(inst.install(h.both).far), ['/Users/anna/.claude/hooks/sentinel-guard.js', '/Users/anna/.atris/sentinel/guard/sentinel-guard.js']);
@@ -252,7 +252,7 @@ test('a setting that switches the guard off is told, the own one with what to do
   // The names that Copilot 1.0.129 and Qwen 0.32 themselves gave these lines,
   // which started with a short env and had 10 seconds then. They write them
   // down when the person switches one hook off.
-  const line = (id) => JSON.parse(JSON.stringify(doors.wiring(id, '/usr/local/bin/node', `/tmp/arena/doors/homes/off-${id}3/.atris/sentinel/guard/sentinel-guard.js`)).replaceAll('/usr/bin/env', 'env').replace(/(?<=timeoutSec\W+)30/g, '10'));
+  const line = (id) => JSON.parse(JSON.stringify(doors.wiring(id, '/usr/local/bin/node', `/tmp/arena/doors/homes/off-${id}3/.atris/sentinel/guard/sentinel-guard.js`)).replaceAll(doors.CLEAN, 'env NODE_OPTIONS= ').replace(/(?<=timeoutSec\W+)30/g, '10'));
   const copilot = { disabledHooks: ['03bdd586ad766b59d639fecaceb4ecaa224d739b34d36920e0c98b29b32e273f'] };
   const qwen = { hooks: { disabled: ['v1:PreToolUse:*:b8571cfb8c91707d'] } };
   assert.deepStrictEqual([doors.offSwitches('copilot', copilot, true, line('copilot')), doors.offSwitches('qwen', qwen, true, line('qwen'))].flat(), ['disabledHooks', 'hooks.disabled']);
