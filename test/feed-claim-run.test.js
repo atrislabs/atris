@@ -74,10 +74,26 @@ test('a post reports a stopped worker without offering to rerun an outstanding c
   const idea = cards(ctx, 'working').find(c => c.source.id === run.task_id);
   assert.match(idea.run_issue, /worker stopped/i);
   assert.equal(link.message, idea.run_issue);
+  const source = feed.readCard(root, post.id, { env });
+  assert.match(require('../commands/decision-feed').textCard(source), /@writer · The worker stopped/);
+  const snapshot = require('../lib/element-inspect').stateSnapshot(root, { env });
+  assert.equal(snapshot.cards.find(c => c.id === post.id).decision_note, '@writer · ' + idea.run_issue);
+  assert.equal(feed.decisionNote({ work: [{ message: 'private draft', next_action: 'inspect_work' }] }), '');
   assert.equal(link.receipt_state, 'blocked');
   assert.equal(link.next_action, 'inspect_work');
   assert.ok(!link.can_retry);
   assert.equal(work.startWork(root, post.id, { ...opts, retry: true }).replayed, true);
   assert.equal(ctx.spawned.length, 1);
   assert.equal(tasks.latestClaimRun(db, run.task_id), run.id);
+});
+
+test('linked work notices keep approval blockers, omit private messages and group repeated warnings', () => {
+  const warning = { member: 'writer', run_issue: 'Check the claim.', next_action: 'inspect_work' };
+  const card = {
+    needs_decision: true, can_decide: false, cannot_decide_reason: 'Check the budget.',
+    work: [warning, warning, { ...warning, member: 'scout' },
+      { ...warning, member: 'other', next_action: 'review_result' },
+      { member: 'private', message: 'draft', next_action: 'inspect_work' }],
+  };
+  assert.equal(feed.decisionNote(card), 'Check the budget. @writer · Check the claim. @scout · Check the claim.');
 });
