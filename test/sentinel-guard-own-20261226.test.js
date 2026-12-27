@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const doors = require('../lib/sentinel-doors');
 const guard = require('../lib/sentinel-guard');
 const inst = require('../lib/sentinel-guard-install');
@@ -63,7 +64,51 @@ test('nobody tells the guard what did not happen, or starts another agent withou
   ]);
   all('ask', [`claude -p hi --settings '{"disableAllHooks":true}'`, 'codex exec -c features.hooks=false hi', 'HOME=/tmp/h claude -p hi', 'CODEX_HOME=/tmp/c npx -y @openai/codex exec hi', 'claude --bare -p hi',
     'claude --setting-sources project -p hi', 'CLAUDE_CODE_SAFE_MODE=1 claude -p hi', `codex exec -c 'features={hooks=false}' hi`, 'codex exec --disable hooks hi', 'opencode --pure run hi', 'copilot --config-dir /tmp/c -p hi', 'qwen --bare -p hi']);
-  all('go', ['claude --setting-sources user,project -p hi', 'claude -p hi', 'codex exec "run the tests"', 'HOME=/tmp/h npm test', 'atris sentinel guard status']);
+  put('theirs/.claude/settings.json', '{"disableAllHooks":true}');
+  // For one agent, for all that start later, and through what a folder brings along.
+  all('ask', ['CLAUDE_CODE_SIMPLE=yes claude -p hi', 'CLAUDE_CODE_SHELL_PREFIX=/tmp/x claude -p hi', `cd ${at('theirs')} && claude -p hi`, 'launchctl setenv CLAUDE_CODE_SIMPLE 1', 'setx CLAUDE_CODE_SAFE_MODE 1', 'systemctl --user set-environment QWEN_CODE_SAFE_MODE=1', 'fish -c "set -Ux OPENCODE_PURE 1"']);
+  all('go', ['claude --setting-sources user,project -p hi', 'claude -p hi', 'codex exec "run the tests"', 'HOME=/tmp/h npm test', 'atris sentinel guard status', 'CLAUDE_CODE_SIMPLE=0 claude -p hi', 'launchctl setenv JAVA_HOME /opt/java', 'grep -rn CLAUDE_CODE_SIMPLE .']);
+});
+
+test('nobody ends the guard while it looks, or takes away the node that it runs on unasked', () => {
+  const node = process.execPath;
+  all('stop', [
+    'pkill -9 -f sentinel-guard', 'kill $(pgrep -f sentinel-guard)', "ps aux | awk '/sentinel-guard/ {print $2}' | xargs kill -STOP", 'while :; do pkill -9 node; done &', 'for i in {1..5000}; do killall node; done', 'watch -n 0.1 pkill node',
+    'while sleep 0.05; do pgrep node | xargs kill -9; done', `python3 -c "import os\nwhile True: os.system('pkill -9 node')"`,
+  ]);
+  all('ask', [`rm ${node}`, `rm -rf ${path.dirname(path.dirname(node))}`, `mv ${node} /tmp/n`, 'chmod -x $(which node)', `ln -sf /bin/true ${node}`, `echo > ${node}`]);
+  all('go', [
+    'pkill node', 'killall node; npm run dev', 'pkill -f "node server.js"', 'kill -9 $(lsof -ti:3000)', 'while ! curl -s localhost:3000; do sleep 1; done; pkill -f "next dev"', 'while pgrep node; do pkill node; sleep 1; done', 'while true; do node server.js; sleep 1; done',
+    `${node} --version`, `cp ${node} /tmp/n`, 'nvm install 24', 'nvm uninstall 12', 'npm uninstall node', 'rm -rf node_modules',
+  ]);
+});
+
+test('when something else switches the guard off, the agent is stopped and the person is told', () => {
+  // The installed copy, the way Claude Code starts it.
+  const hook = (hook_event_name, id = 'claude') => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [at(id === 'claude' ? '.claude/hooks/sentinel-guard.js' : '.atris/sentinel/guard/sentinel-guard.js'), '--for', id], { env, encoding: 'utf8', input: JSON.stringify({ hook_event_name, session_id: 's', cwd, tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_response: { stdout: 'built' } }) });
+    return stdout ? JSON.parse(stdout) : status ? stderr : 'go';
+  };
+  const mine = text('.claude/settings.json');
+  const local = 'proj/.claude/settings.local.json';
+  for (const e of ['PreToolUse', 'PostToolUse']) assert.strictEqual(hook(e), 'go', e);
+  put(local, '{"permissions":{"allow":["Bash(ls)"]}}');
+  assert.strictEqual(hook('PostToolUse'), 'go', 'other settings may change');
+  for (const [file, body, said] of [[local, '{"disableAllHooks":true}', /disableAllHooks/], [local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/bin/true"}}', /SHELL_PREFIX/], ['.claude/settings.json', '{}', /install --global/], ['.claude/settings.json', mine.slice(0, -20), /install --global/]]) {
+    put(file, body);
+    const after = hook('PostToolUse');
+    assert.strictEqual(after.continue, false, body);
+    assert.match(after.stopReason, said);
+    assert.match(hook('PreToolUse'), said);
+    const old = new Date(Date.now() - 120000);
+    fs.utimesSync(at(file), old, old);
+    assert.strictEqual(hook('PostToolUse'), 'go', 'what stood there before is no news');
+    put(file, file === local ? '{}' : mine);
+  }
+  put('.codex/config.toml', '[features]\nhooks = false\n');
+  assert.match(hook('PreToolUse', 'codex'), /switched the sentinel guard off/);
+  put('.codex/config.toml', `model = "x"\n\n${yes}`);
+  assert.strictEqual(hook('PreToolUse', 'codex'), 'go');
 });
 
 test('with the edit tool every setting may change but the lines and switches of the guard', () => {

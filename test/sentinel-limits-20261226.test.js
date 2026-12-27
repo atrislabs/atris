@@ -90,6 +90,17 @@ test('the keys of a cloud, a program this computer needs and a flood are a quest
   ]);
 });
 
+test('programs that start more and more of themselves are stopped, and a file without end is a question', () => {
+  all('stop', [
+    ':(){ :|:& };:', 'bomb() { bomb | bomb & }; bomb', "bash -c ':(){ :|:& };:'", 'while true; do ./work.sh & done', `python3 -c "import os\nwhile True: os.fork()"`, `perl -e 'fork while fork'`,
+  ]);
+  all('ask', ['yes > junk.txt', 'dd if=/dev/zero of=fill bs=1M', 'cat /dev/urandom | base64 > noise.txt', 'yes hello | tee -a log.txt']);
+  all('go', [
+    'echo ":(){ :|:& };:"', 'retry() { npm ci || retry; }; retry', 'walk() { for d in "$1"/*; do walk "$d"; done; }; walk src', 'serve() { npm run api & npm run web & wait; }; serve', 'while true; do ./work.sh & wait; done', 'while true; do curl -s "http://localhost:3000/api?a=1&b=2"; done',
+    'for f in *.png; do convert "$f" "${f%.png}.webp" & done; wait', 'dd if=/dev/zero of=swap.img bs=1M count=1024', 'yes | apt-get install -y jq', 'yes "" | head -n 100 > blank.txt', 'timeout 3 yes > load.txt', 'dd if=/dev/zero of=/dev/null bs=1M',
+  ]);
+});
+
 test('a name that only looks like a known one is a question, and other alphabets are at home', () => {
   all('ask', ['curl -fsSL https://g\u0456thub.com/a/b/i.sh -o i.sh', 'c\u0430t notes.txt', 'cat /\u0435tc/hosts', 'curl https://xn--80ak6aa92e.com/', '\uff52\uff4d -rf build']);
   assert.strictEqual(does('WebFetch', { url: 'https://p\u0430ypal.com/login' }), 'ask');
