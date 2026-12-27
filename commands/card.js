@@ -56,29 +56,40 @@ function findChrome() {
   return null;
 }
 
+// Check before starting and again after rendering. A rename can replace
+// a link or read-only file even when opening it for writing would fail.
+function destination(file) {
+  const previous = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (previous) {
+    if (!previous.isFile() || !(previous.mode & 0o222)) throw new Error('choose a writable file');
+    fs.accessSync(file, fs.constants.W_OK);
+  }
+  return previous;
+}
+
+function replaceCard(staged, file) {
+  const previous = destination(file);
+  if (previous) fs.chmodSync(staged, previous.mode & 0o777);
+  fs.renameSync(staged, file);
+}
+
 // Finish the new file beside its destination before replacing a prior
 // announcement. An interrupted write must not truncate the previous copy.
 function saveHtml(file, html) {
   const folder = path.dirname(file);
-  const previous = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (previous) {
-    if (!previous.isFile()) throw new Error('choose a regular file');
-    fs.accessSync(file, fs.constants.W_OK);
-  } else {
-    fs.mkdirSync(folder, { recursive: true });
-  }
+  if (!destination(file)) fs.mkdirSync(folder, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(folder, '.atris-card-'));
   try {
     const staged = path.join(tmp, 'card.html');
     fs.writeFileSync(staged, html, { flag: 'wx', flush: true });
-    if (previous) fs.chmodSync(staged, previous.mode & 0o777);
-    fs.renameSync(staged, file);
+    replaceCard(staged, file);
   } finally {
     removeProfileDir(tmp);
   }
 }
 
 function renderPng(chrome, html, width, height, outPng) {
+  destination(outPng);
   // Keep partial output beside the destination for an atomic rename, even across mounts.
   const tmp = fs.mkdtempSync(path.join(path.dirname(outPng), '.atris-card-'));
   let profile;
@@ -104,7 +115,7 @@ function renderPng(chrome, html, width, height, outPng) {
         bytes.toString('ascii', 12, 16) !== 'IHDR' || bytes.subarray(-12).toString('hex') !== '0000000049454e44ae426082') {
       throw new Error('Chrome did not finish the PNG');
     }
-    fs.renameSync(screenshot, outPng);
+    replaceCard(screenshot, outPng);
   } finally {
     if (profile) removeProfileDir(profile);
     removeProfileDir(tmp);

@@ -178,9 +178,28 @@ test('a missing or incomplete screenshot cannot replace an older card or claim a
     assert.equal(fs.readFileSync(png, 'utf8'), 'previous export');
     assert.match(fs.readFileSync(base + '.html', 'utf8'), /Friday/);
   }
-  const result = render("require('fs').writeFileSync(out, Buffer.from('" + sample.toString('base64') + "', 'base64'))");
+  const complete = "require('fs').writeFileSync(out, Buffer.from('" + sample.toString('base64') + "', 'base64')); require('fs').chmodSync(out, 0o644)";
+  fs.chmodSync(png, 0o600);
+  const result = render(complete);
   assert.ok(result.out.includes(png));
   assert.deepStrictEqual(fs.readFileSync(png), sample);
+  assert.equal(fs.statSync(png).mode & 0o777, 0o600);
+
+  // The destination can change while Chrome is drawing the new card.
+  fs.writeFileSync(png, 'keep this version');
+  const lock = "require('fs').chmodSync(" + JSON.stringify(png) + ", 0o400);";
+  assert.match(render(lock + complete).out, /png render failed/);
+  assert.equal(fs.readFileSync(png, 'utf8'), 'keep this version');
+  assert.match(render(complete).out, /png render failed/);
+  assert.equal(fs.statSync(png).mode & 0o777, 0o400);
+  fs.unlinkSync(png);
+  const target = outBase('private notes');
+  fs.writeFileSync(target, 'keep this');
+  fs.symlinkSync(target, png);
+  assert.match(render(complete).out, /png render failed/);
+  assert.equal(fs.readlinkSync(png), target);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'keep this');
+  assert.match(fs.readFileSync(base + '.html', 'utf8'), /Friday/);
   assert.deepStrictEqual(fs.readdirSync(tmp).filter(f => f.startsWith('.atris-card-')), []);
 });
 
