@@ -264,3 +264,93 @@ test('standing yes leaves a returned assignment for the person after a release',
   assert.equal(ctx.spawned.length, 1);
   assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).needs_decision, true);
 });
+
+for (const status of ['open', 'claimed', 'review']) {
+  test('standing yes waits for the owner when another task has the same title and is ' + status, t => {
+    const ctx = project(t);
+    const card = backedIdea(ctx, 'Check the Friday totals');
+    const other = tasks.addTask(ctx.db, { workspaceRoot: ctx.root, title: 'CHECK   the Friday totals',
+      status, claimedBy: 'writer' }).id;
+    turnOn(ctx, 1);
+    const out = apply(ctx);
+    assert.deepEqual(out.started, []);
+    assert.match(out.skipped.find(s => s.id === card.id).reason, /same title/i);
+    assert.equal(ctx.spawned.length, 0);
+    assert.equal(standing.standingView(ctx.root).started_today, 0);
+    assert.equal(feed.readCard(ctx.root, card.id, { env: ctx.env }).decision, null);
+    assert.equal(tasks.getTask(ctx.db, other).status, status);
+    // An explicit decision can distinguish two jobs with the same name.
+    feed.decide(ctx.root, card.id, 'approve', { env: ctx.env, deps: ctx.deps });
+    assert.equal(ctx.spawned.length, 1);
+  });
+}
+
+for (const fields of [{ kind: 'question' }, { lane: 'external' }]) {
+  test('standing yes cannot count a separate card as support for a proposal (' + (fields.kind || fields.lane) + ')', t => {
+    const ctx = project(t);
+    const post = (as, extra) => feed.proposeCard(ctx.root, {
+      as, title: 'Compare the weekly totals', env: ctx.env, ...extra,
+    });
+    const first = post('scout');
+    const second = post('writer', fields);
+    assert.notEqual(second.card.id, first.card.id);
+    assert.equal(second.created, true);
+    assert.equal(second.card.kind, fields.kind || 'proposal');
+    if (fields.lane) assert.equal(second.card.guarded_lane, fields.lane);
+    turnOn(ctx);
+    assert.equal(apply(ctx).started.length, 0);
+    assert.equal(feed.readCard(ctx.root, first.card.id, { env: ctx.env }).backer_count, 0);
+  });
+}
+
+test('standing yes keeps protected details on their own proposal, including a repeat by its author', t => {
+  const ctx = project(t);
+  const post = (as, detail) => feed.proposeCard(ctx.root, {
+    as, title: 'Compare the weekly totals', detail, env: ctx.env,
+  }).card;
+  const ordinary = post('scout');
+  const guarded = post('scout', 'Check Stripe before comparing.');
+  assert.notEqual(guarded.id, ordinary.id);
+  assert.equal(guarded.guarded_lane, 'billing');
+  assert.equal(post('writer', 'Check Stripe before comparing.').id, guarded.id);
+  turnOn(ctx);
+  assert.equal(apply(ctx).started.length, 0);
+  assert.equal(feed.readCard(ctx.root, ordinary.id, { env: ctx.env }).backer_count, 0);
+});
+
+test('standing yes rechecks the proposal and active titles after the model check', t => {
+  for (const edit of [false, true]) {
+    const ctx = project(t);
+    const card = backedIdea(ctx, 'Check the Friday totals');
+    turnOn(ctx);
+    const original = team.memberEngine;
+    let changed = false;
+    const hook = t.mock.method(team, 'memberEngine', function(root, slug, options) {
+      if (!changed && options?.purpose === 'work') {
+        changed = true;
+        if (edit) tasks.updateTaskMetadata(ctx.db, card.source.id, meta => ({ ...meta, objective: 'New instructions' }));
+        else tasks.addTask(ctx.db, { title: card.title, workspaceRoot: root, status: 'claimed', claimedBy: 'writer' });
+      }
+      return original.call(this, root, slug, options);
+    });
+    const result = apply(ctx);
+    hook.mock.restore();
+    assert.equal(changed, true);
+    assert.equal(result.started.length, 0);
+    assert.match(result.skipped[0].reason, edit ? /proposal changed/i : /same title/i);
+    assert.equal(standing.standingView(ctx.root).started_today, 0);
+    assert.equal(ctx.spawned.length, 0);
+  }
+});
+
+test('standing yes leaves unrelated teams, closed jobs and near matches out of the title hold', t => {
+  const ctx = project(t);
+  const card = backedIdea(ctx, 'Check the Friday totals');
+  for (const [status, metadata] of [['claimed', { business_id: 'other' }], ['review', { workspace_id: 'other' }], ['done', {}], ['failed', {}]]) {
+    tasks.addTask(ctx.db, { title: card.title, workspaceRoot: ctx.root, status, metadata });
+  }
+  tasks.addTask(ctx.db, { title: 'Verify Friday totals', workspaceRoot: ctx.root, status: 'claimed' });
+  turnOn(ctx);
+  assert.equal(apply(ctx).started.length, 1);
+  assert.equal(ctx.spawned.length, 1);
+});
