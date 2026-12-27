@@ -505,7 +505,7 @@ test('guard install: project and global, keeps other hooks, never clobbers bad s
   assert.match(status.out, /the sentinel guard is on for every claude code session/);
   assert.match(status.out, /stopped 1 action in the last day/);
   const t = await capture(() => powers.guardCommand(['test'], { root, env }));
-  assert.strictEqual(t.code, 0);
+  assert.strictEqual(t.code, 0, t.out);
   assertVoice(t.out);
 });
 
