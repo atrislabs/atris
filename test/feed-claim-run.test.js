@@ -97,3 +97,34 @@ test('linked work notices keep approval blockers, omit private messages and grou
   };
   assert.equal(feed.decisionNote(card), 'Check the budget. @writer · Check the claim. @scout · Check the claim.');
 });
+
+test('a stopped or mismatched worker stays on the working shelf without inflating active totals', t => {
+  const { root, env, db } = project(t);
+  const id = tasks.addTask(db, { workspaceRoot: root, title: 'Count orders' }).id;
+  const run = { id: '333333333333', task_id: id, member: 'scout', status: 'running',
+    pid: 2147483647, started_at: new Date().toISOString() };
+  assert.ok(tasks.claimTask(db, { id, claimedBy: 'agent:scout', feedRunId: run.id }).claimed);
+  const file = path.join(root, '.atris', 'state', 'feed', 'runs.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const show = (patch, active, check) => {
+    fs.writeFileSync(file, JSON.stringify({ entries: [{ ...run, ...patch }] }));
+    const { cards, counts } = feed.listCards(root, { env, filter: 'working' });
+    assert.equal(counts.working, active);
+    assert.equal(counts.needs_check, check || undefined);
+    assert.equal(cards.length, active + check);
+    const card = cards.find(c => c.source.id === id);
+    assert.equal(card.state, 'working');
+    assert.equal(card.can_decide, false);
+    const snapshot = require('../lib/element-inspect').stateSnapshot(root, { env });
+    assert.equal(snapshot.counts.working, active);
+    assert.equal(snapshot.counts.needs_check, check || undefined);
+    const text = require('../commands/decision-feed').textCard(card);
+    assert.match(text, check ? /^check / : /^working /);
+  };
+  show({}, 0, 1);
+  tasks.addTask(db, { workspaceRoot: root, title: 'Count returns', status: 'claimed', claimedBy: 'writer' });
+  show({}, 1, 1);
+  show({ member: 'other', pid: process.pid }, 1, 1);
+  show({ pid: process.pid }, 2, 0);
+  assert.equal(tasks.latestClaimRun(db, id), run.id);
+});

@@ -213,7 +213,7 @@ function textCard(card) {
   const note = card.kind === 'post' || card.kind === 'ask';
   const waiting = card.source.type === 'session';
   const campaign = card.source.type === 'campaign' ? card.campaign : null;
-  const mark = waiting ? 'waiting' : note ? card.kind : card.needs_decision ? (campaign ? 'answer' : 'decide') : campaign ? 'campaign' : card.state;
+  const mark = waiting ? 'waiting' : note ? card.kind : card.needs_decision ? (campaign ? 'answer' : 'decide') : campaign ? 'campaign' : card.run_issue ? 'check' : card.state;
   const lines = [`${mark.length < 8 ? mark.padEnd(8) : `${mark} `}${card.title}`];
   if (waiting || campaign) lines.push(`        ${card.body}`);
   // A campaign's card carries what happened last, newest at the bottom.
@@ -267,7 +267,8 @@ function printText(command, out, { streamed = false } = {}) {
   if (command === 'cards') {
     const theme = out.theme.text ? `goal: ${out.theme.text}` : 'goal: not set. set it: atris feed theme set "<sentence>"';
     console.log(theme);
-    console.log(`${out.counts.needs_decision} waiting for you, ${out.counts.working} being worked on, ${out.counts.new_results} new results, ${out.counts.parked} parked, ${out.counts.done_today} done today`);
+    const check = out.counts.needs_check ? `, ${out.counts.needs_check} to check` : '';
+    console.log(`${out.counts.needs_decision} waiting for you, ${out.counts.working} being worked on${check}, ${out.counts.new_results} new results, ${out.counts.parked} parked, ${out.counts.done_today} done today`);
     for (const card of out.cards) console.log(`\n${textCard(card)}`);
     if (out.next_cursor) console.log(`\nmore: atris feed cards --cursor ${out.next_cursor}`);
     return;
