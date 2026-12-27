@@ -214,18 +214,23 @@ function cmdReview(args) {
   }
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task review');
-  const currentTask = taskDb.getTask(db, taskId);
-  const result = taskDb.reviewTask(db, {
-    id: taskId,
-    actor: String(actor),
-    reward: rewardValue,
-    lesson: typeof lesson === 'string' ? lesson : '',
-    nextTask: nextTaskInput.nextTask,
-    proof,
-    verify,
-    careerXpEligible: false,
-    clearedFields,
+  let currentTask;
+  const result = taskDb.inWriteTransaction(db, () => {
+    currentTask = taskDb.getTask(db, taskId);
+    if (!approval.current(currentTask)) return { reason: 'not_found' };
+    return taskDb.reviewTask(db, {
+      id: taskId,
+      actor: String(actor),
+      reward: rewardValue,
+      lesson: typeof lesson === 'string' ? lesson : '',
+      nextTask: nextTaskInput.nextTask,
+      proof,
+      verify,
+      careerXpEligible: false,
+      clearedFields,
+    });
   });
   if (!result.reviewed) {
     if (result.reason === 'judge_equals_worker') {

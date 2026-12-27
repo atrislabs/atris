@@ -672,3 +672,18 @@ test('the flag wins over ATRIS_WORK_ROOT', (t) => {
   assert.equal(ready.status, 0, ready.stderr + ready.stdout);
   assert.equal(p.show().metadata.work_commit, otherHead);
 });
+
+test('a linked teammate checkout cannot submit to a differently linked business', t => {
+  const p = makeProject(t);
+  const id = p.show().id;
+  for (const [root, business_id] of [[p.root, 'bakery'], [p.copy, 'cafe']]) {
+    fs.mkdirSync(path.join(root, '.atris'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.atris/business.json'), JSON.stringify({ business_id }));
+  }
+  const submit = () => p.atris(['task', 'ready', id, '--as', 'builder', '--result', RESULT, '--proof', PROOF], {}, p.copy);
+  assert.notEqual(submit().status, 0);
+  assert.equal(p.show().status, 'claimed');
+  fs.writeFileSync(path.join(p.copy, '.atris/business.json'), '{"business_id":"bakery"}');
+  assert.equal(submit().status, 0);
+  assert.equal(p.show().status, 'review');
+});

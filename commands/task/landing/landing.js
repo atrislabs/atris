@@ -247,6 +247,24 @@ function warnStaleMemberExport(actor, useStderr) {
   } catch {}
 }
 
+// A teammate can submit the main project's task from its linked copy.
+// Check the reverse link even when Git cannot list worktrees. readyTask
+// independently confirms the revision and shared Git directory.
+function handInScope(taskDb, task) {
+  const root = taskDb.workspaceRoot();
+  const owner = task?.workspace_root;
+  if (!owner || owner === root) return taskDb.approvalScope(root);
+  const { linkedWorktreeRootsFromDisk, checkoutScope, sameCheckoutScope } = require('../../../lib/workspace-root');
+  const linked = () => linkedWorktreeRootsFromDisk(owner).includes(root)
+    || linkedWorktreeRootsFromDisk(root).includes(owner);
+  if (!linked()) return { current: () => false };
+  const approval = taskDb.approvalScope(owner);
+  return {
+    current: row => row?.workspace_root === owner && approval.current(row)
+      && sameCheckoutScope(checkoutScope(root), checkoutScope(owner)) && linked(),
+  };
+}
+
 function cmdReady(args) {
   const pos = positional(args);
   const id = pos[0];
@@ -316,9 +334,11 @@ function cmdReady(args) {
     const db = taskDb.open();
     const taskId = requireTaskId(taskDb, db, id, 'atris task ready');
     const beforeTask = taskDetail(taskDb, db, taskId);
-    guardPlanApprovalForWorker(beforeTask || taskDb.getTask(db, taskId));
+    const approval = handInScope(taskDb, beforeTask);
+    if (!approval.current(beforeTask)) failTask('atris task ready', 'not_found', 'task not found in this project');
+    guardPlanApprovalForWorker(beforeTask);
     requireExplicitLandingDayOnePm('atris task ready', landing, beforeTask && beforeTask.title);
-    readyTarget = { taskDb, db, taskId, beforeTask };
+    readyTarget = { taskDb, db, taskId, beforeTask, approval };
     return readyTarget;
   };
   function rejectCheck(reason, detail, receipt, ...lines) {
@@ -370,10 +390,21 @@ function cmdReady(args) {
     // folder ready ran from, because that is where a reviewer looks for the path in the proof.
     const receipt = writeTaskReceipt({
       taskId: readyTarget.taskId, command: verifyFlag, root: workRoot || process.cwd(), receiptRoot: process.cwd(),
+      changedSinceStart: () => changedReview(readyTarget.taskDb, readyTarget.db, readyTarget.beforeTask, readyTarget.approval),
       controlRoot: controlRoot || undefined, checkCanFail: !hasFlag(args, '--no-falsify-check'),
     });
     checked = { ...receipt.checked, command: receipt.cmd,
       handInReceipt: { path: receipt.receiptPath, digest: receipt.receiptDigest } };
+    if (['task_changed', 'workspace_changed'].includes(receipt.reason)) {
+      if (receipt.reason === 'task_changed') {
+        const current = readyTarget.taskDb.getTask(readyTarget.db, readyTarget.taskId);
+        if (readyTarget.approval.current(current)) {
+          guardPlanApprovalForWorker(current);
+          requireExplicitLandingDayOnePm('atris task ready', landing, current.title);
+        }
+      }
+      rejectCheck(receipt.reason, receipt.error, receipt, receipt.error);
+    }
     if (receipt.reason === 'verifier_no_tests' || receipt.reason === 'verifier_selection_unconfirmed') {
       rejectCheck(receipt.reason, receipt.error, receipt, receipt.error,
         receipt.reason === 'verifier_no_tests' && 'use --work-root to check the copy where you added the test.');
@@ -428,6 +459,8 @@ function cmdReady(args) {
     guardPlanApprovalForWorker(beforeTask || taskDb.getTask(db, taskId));
     requireExplicitLandingDayOnePm('atris task ready', landing, beforeTask && beforeTask.title);
   }
+  const changed = changedReview(taskDb, db, readyTarget.beforeTask, readyTarget.approval);
+  if (changed) failTask('atris task ready', changed, 'the task or project changed. check it again before handing it in');
   const missionXpIssue = missionXpEndToEndProofIssue(beforeTask, proof, taskDb.workspaceRoot());
   if (missionXpIssue) {
     failTask('atris task ready', MISSION_XP_END_TO_END_REASON, missionXpIssue);
@@ -453,6 +486,8 @@ function cmdReady(args) {
   try {
     result = taskDb.readyTask(db, {
       id: taskId,
+      expectedTask: readyTarget.beforeTask,
+      approval: readyTarget.approval,
       actor,
       proof: String(proof),
       lesson: typeof lesson === 'string' ? lesson : '',
@@ -476,14 +511,12 @@ function cmdReady(args) {
     process.exit(3);
   }
   if (!result.ready) {
+    if (['task_changed', 'workspace_changed'].includes(result.reason)) {
+      failTask('atris task ready', result.reason, 'the task or project changed. check it again before handing it in');
+    }
     console.error(`ready failed: ${result.reason}`);
     process.exit(1);
   }
-  // Store the exact verifier command on the task itself (not just baked into
-  // proof prose) so sweep --auto-accept and certify-verified can re-run it
-  // live against the current checkout later, instead of re-deriving it from
-  // text or trusting a receipt file that may no longer exist.
-  if (usedVerify) stampReadyVerifyMetadata(taskDb, db, taskId, usedVerify);
   // --result already said it. The advice stays in the JSON for tools that write landings.
   const landingAdvisory = warnIfLandingNeedsDayOnePm(landing, result.row && result.row.title, { print: false });
   const { projection, outPath } = writeDefaultProjection(taskDb, db);
@@ -613,8 +646,12 @@ function cmdTaskReceipt(args) {
   const taskDb = getTaskDb();
   const db = taskDb.open();
   const taskId = requireTaskId(taskDb, db, id, 'atris task receipt');
+  const task = taskDetail(taskDb, db, taskId);
+  const approval = handInScope(taskDb, task);
+  if (!approval.current(task)) failTask('atris task receipt', 'not_found', 'task not found in this project');
   const { writeTaskReceipt } = require('../../../lib/task-receipt');
   const receipt = writeTaskReceipt({
+    changedSinceStart: () => changedReview(taskDb, db, task, approval),
     taskId, command: verifyFlag, root: readyWorkRoot(args) || process.cwd(), receiptRoot: process.cwd(),
   });
   if (wantsJson(args)) {
@@ -1014,24 +1051,6 @@ function submittedFailure(result, mainSha) {
     detail.next_step = `The check failed on the submitted commit ${result.code_sha.slice(0, 10)}. If you fixed it later, submit the corrected version for review.`;
   }
   return detail;
-}
-
-// `atris task ready --verify "<cmd>"` already runs the command live and
-// gates on exit 0, but that alone leaves no machine re-runnable trace once
-// the proof text scrolls out of easy reach: storing the exact command on
-// metadata.verify is what lets sweep --auto-accept (and certify-verified)
-// re-run it later against the current checkout instead of re-parsing prose.
-function stampReadyVerifyMetadata(taskDb, db, taskId, verify) {
-  taskDb.updateTaskMetadata(db, taskId, (metadata) => {
-    metadata.verify = verify;
-    // A real verify stamped at ready means the creation-time degraded flag is
-    // stale: clear it so `task show` stops warning about a missing check. A
-    // diff-only verify keeps the flag; it still cannot fail on real breakage.
-    if (verify.toLowerCase() !== 'git diff --check') {
-      delete metadata.verification_status;
-      delete metadata.verification_degraded_reason;
-    }
-  });
 }
 
 function landingVerifyFailureNote(verify, result) {
@@ -1981,7 +2000,7 @@ module.exports = {
   bindMain, stampAcceptGroupMetadata, cmdAcceptGroup, readyWorkRoot, cmdReady, cmdTaskReceipt,
   cmdAccept, landingProofVerify, stampAutoAcceptMetadata, acceptReviewTask, certifyVerifyCandidate,
   verifyIsOnlyFileChecks, stampCertifyVerifyMetadata, currentHeadSha, stampVerifyCacheMetadata,
-  lastCheckedMs, failedOnSameCode, stampReadyVerifyMetadata, landingVerifyFailureNote,
+  lastCheckedMs, failedOnSameCode, landingVerifyFailureNote,
   reverifyBeforeLanding, createRunBudget, acceptOrder, markAcceptDeferred, cmdCertifyVerified,
   cmdLanding, cmdAutoAcceptCertified, autoAcceptSweepLabelValues, autoAcceptSweepNormalizedTokens,
   autoAcceptSweepLane, autoAcceptSweepDeniedReason, autoAcceptSweepLatestProof,

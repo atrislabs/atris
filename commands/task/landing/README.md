@@ -12,7 +12,7 @@ Uses code from: [projection](../projection/README.md), [review-evidence](../revi
 
 ### landing.js
 
-Functions (35): `stampAcceptGroupMetadata`, `cmdAcceptGroup`, `readyWorkRoot`, `cmdReady`, `cmdTaskReceipt`, `cmdAccept`, `landingProofVerify`, `stampAutoAcceptMetadata`, `acceptReviewTask`, `certifyVerifyCandidate`, `verifyIsOnlyFileChecks`, `stampCertifyVerifyMetadata`, `currentHeadSha`, `stampVerifyCacheMetadata`, `lastCheckedMs`, `failedOnSameCode`, `stampReadyVerifyMetadata`, `landingVerifyFailureNote`, `reverifyBeforeLanding`, `createRunBudget`, `acceptOrder`, `markAcceptDeferred`, `cmdCertifyVerified`, `cmdLanding`, `cmdAutoAcceptCertified`, `autoAcceptSweepLabelValues`, `autoAcceptSweepNormalizedTokens`, `autoAcceptSweepLane`, `autoAcceptSweepDeniedReason`, `autoAcceptSweepLatestProof`, `autoAcceptSweepVerifierEvidence`, `autoAcceptSweepHappened`, `evaluateSweepAutoAccept`, `cmdSweepHeld`, `cmdSweep`
+Functions (34): `stampAcceptGroupMetadata`, `cmdAcceptGroup`, `readyWorkRoot`, `cmdReady`, `cmdTaskReceipt`, `cmdAccept`, `landingProofVerify`, `stampAutoAcceptMetadata`, `acceptReviewTask`, `certifyVerifyCandidate`, `verifyIsOnlyFileChecks`, `stampCertifyVerifyMetadata`, `currentHeadSha`, `stampVerifyCacheMetadata`, `lastCheckedMs`, `failedOnSameCode`, `landingVerifyFailureNote`, `reverifyBeforeLanding`, `createRunBudget`, `acceptOrder`, `markAcceptDeferred`, `cmdCertifyVerified`, `cmdLanding`, `cmdAutoAcceptCertified`, `autoAcceptSweepLabelValues`, `autoAcceptSweepNormalizedTokens`, `autoAcceptSweepLane`, `autoAcceptSweepDeniedReason`, `autoAcceptSweepLatestProof`, `autoAcceptSweepVerifierEvidence`, `autoAcceptSweepHappened`, `evaluateSweepAutoAccept`, `cmdSweepHeld`, `cmdSweep`
 
 ## How this folder works
 

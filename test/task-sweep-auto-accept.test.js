@@ -250,8 +250,8 @@ test('task sweep --auto-accept skips review tasks with no verifier, no receipt, 
 });
 
 // CLI-862: `atris task ready --verify` stores the exact command on
-// metadata.verify (lib/task-db readyTask + stampReadyVerifyMetadata in
-// commands/task.js). Sweep must prefer re-running that stored command live
+// metadata.verify in the readyTask transaction.
+// Sweep must prefer re-running that stored command live
 // over hunting for a receipt file, so a task readied with --verify
 // auto-accepts on the very next sweep with no receipt involved at all.
 test('a task readied with --verify auto-accepts on the next sweep via the stored metadata.verify command', () => {

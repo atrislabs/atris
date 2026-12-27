@@ -528,8 +528,12 @@ function cmdRevise(args) {
   const actor = String(flag(args, '--as') || DEFAULT_OWNER);
   const taskDb = getTaskDb();
   const db = taskDb.open();
+  const approval = taskDb.approvalScope();
   const taskId = requireTaskId(taskDb, db, id, 'atris task revise');
-  const result = taskDb.reviseTask(db, { id: taskId, actor, note: String(note) });
+  const result = taskDb.inWriteTransaction(db, () => {
+    if (!approval.current(taskDb.getTask(db, taskId))) return { reason: 'not_found' };
+    return taskDb.reviseTask(db, { id: taskId, actor, note: String(note) });
+  });
   if (!result.revised) {
     console.error(`revise failed: ${result.reason}`);
     process.exit(1);

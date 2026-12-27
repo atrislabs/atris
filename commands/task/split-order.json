@@ -384,7 +384,6 @@
   "fn:lastCheckedMs",
   "line:const FAILED_CHECK_TRUSTED_MS = 24 * 60 * 60 * 1000;",
   "fn:failedOnSameCode",
-  "fn:stampReadyVerifyMetadata",
   "fn:landingVerifyFailureNote",
   "fn:reverifyBeforeLanding",
   "fn:createRunBudget",

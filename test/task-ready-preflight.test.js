@@ -208,3 +208,89 @@ test('a verifier that fails still writes its receipt and leaves the task claimed
   assert.equal(f.receipts().length, 1);
   assert.equal(f.status(ref), 'claimed');
 });
+
+function selectBusiness(f, business_id) {
+  fs.mkdirSync(path.join(f.dir, '.atris'), { recursive: true });
+  fs.writeFileSync(path.join(f.dir, '.atris/business.json'), JSON.stringify({ business_id }));
+}
+
+function bakeryJob(t, status) {
+  const f = fixture(t);
+  const store = require('../lib/task-db');
+  const db = store.open(path.join(f.dir, 'tasks.db'));
+  t.after(() => store.close());
+  const { id } = store.addTask(db, { title: 'Check bread totals', status,
+    workspaceRoot: fs.realpathSync(f.dir), claimedBy: 'tester', metadata: { business_id: 'bakery' } });
+  selectBusiness(f, 'cafe');
+  return { f, id, read: () => store.getTask(db, id) };
+}
+
+test('ready refuses another business before running the verifier', t => {
+  const { f, id, read } = bakeryJob(t, 'claimed');
+  const args = ['task', 'ready', id, '--verify', VERIFY, '--landing', LANDING, '--result', RESULT, '--as', 'tester'];
+  assert.notEqual(f.run(args).status, 0);
+  assert.equal(f.markerLines(), 0);
+  assert.deepEqual(f.receipts(), []);
+  assert.equal(read().status, 'claimed');
+  selectBusiness(f, 'bakery');
+  const res = f.run(args);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(read().metadata.verify, VERIFY);
+  assert.equal(read().status, 'review');
+  assert.equal(f.markerLines(), 1);
+});
+
+for (const change of ['workspace', 'task']) {
+  test('ready discards a passing result after a change to the ' + change, t => {
+    const f = fixture(t);
+    const ref = f.claimed('Check the invoice totals');
+    selectBusiness(f, 'bakery');
+    if (change === 'workspace') {
+      fs.appendFileSync(path.join(f.dir, 'write-marker.js'),
+        "\nrequire('fs').writeFileSync('.atris/business.json', JSON.stringify({business_id:'cafe'}));\n");
+    }
+    const cmd = change === 'workspace' ? VERIFY : 'git diff --check && node rename-task.js ' + ref + ' "Check the order totals"';
+    const res = f.run(['task', 'ready', ref, '--verify', cmd, '--landing', LANDING, '--result', RESULT, '--as', 'tester', '--json']);
+    assert.notEqual(res.status, 0, res.stderr);
+    assert.equal(JSON.parse(res.stdout).reason, change + '_changed');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir, 'atris/runs', f.receipts()[0]))).result.passed, false);
+    assert.equal(f.receipts().length, 1);
+    selectBusiness(f, 'bakery');
+    const task = f.shownTask(ref);
+    assert.equal(task.status, 'claimed');
+    assert.equal(task.metadata.hand_in_receipt, undefined);
+    assert.notEqual(task.metadata.verify, cmd);
+  });
+}
+
+for (const action of ['review', 'revise']) {
+  test(action + ' checks ownership of the review before writing', t => {
+    const { f, id, read } = bakeryJob(t, 'review');
+    const args = ['task', action, id, '--json', ...(action === 'review'
+      ? ['--reward', '0', '--lesson', 'Check the totals'] : ['--note', 'Check the totals'])];
+    const before = read();
+    const denied = f.run(args);
+    assert.notEqual(denied.status, 0);
+    assert.deepEqual(read(), before);
+    selectBusiness(f, 'bakery');
+    const allowed = f.run(args);
+    assert.equal(allowed.status, 0, allowed.stderr + allowed.stdout);
+    assert.equal(JSON.parse(allowed.stdout).ok, true);
+  });
+}
+
+test('standalone receipts require the original business before and after the check', t => {
+  const { f, id } = bakeryJob(t, 'claimed');
+  const args = ['task', 'receipt', id, '--verify', VERIFY, '--json'];
+  assert.notEqual(f.run(args).status, 0);
+  assert.equal(f.markerLines(), 0);
+  selectBusiness(f, 'bakery');
+  fs.appendFileSync(path.join(f.dir, 'write-marker.js'),
+    "\nrequire('fs').writeFileSync('.atris/business.json', JSON.stringify({business_id:'cafe'}));\n");
+  const res = f.run(args);
+  assert.notEqual(res.status, 0);
+  const out = JSON.parse(res.stdout);
+  assert.equal(out.reason, 'workspace_changed');
+  assert.equal(f.markerLines(), 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.dir, out.receipt_path))).result.passed, false);
+});
