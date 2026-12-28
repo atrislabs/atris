@@ -377,7 +377,7 @@ function tellGuard(st, { inst, root, env, home, here }) {
   if (borrowed && st.wired) console.log(`  the copy that this folder has of its own does not count: ${st.why || st.step}${st.again ? `. ${again(here)}` : ''}`);
   if (all.some((p) => p.again)) console.log(`  ${again(where)}`);
   else if (all.some((p) => !p.on && !p.step && !p.why)) console.log(`  turn it on${where === wide ? ' everywhere' : ''} with ${atris()} sentinel guard install${where}`);
-  else if (all.some((p) => p.wired && !p.current)) console.log(`  an installed copy is from another version of atris. to update it run ${atris()} sentinel guard install${where} again`);
+  else if (all.some((p) => p.wired && !p.current)) console.log(`  an installed copy ${all.map((p) => p.lacks).find(Boolean) || 'is from another version of atris'}. to update it run ${atris()} sentinel guard install${where} again`);
   return all;
 }
 

@@ -7,7 +7,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { life, changed } = require('./helpers/sentinel-life');
 const judge = require('../lib/sentinel-judge');
 
@@ -22,6 +24,17 @@ test('a long line of commands gets its answer, and the same one as a short one',
   assert.equal(me.runs(many(900, (i) => `for f in a${i} b${i}; do cp "$f" /tmp/x; done`)), 'go');
   assert.equal(me.runs(`${many(1000, (i) => `A${i}=x${i}; echo "$A${i}"`)}\nrm -rf ~`), 'stop');
   assert.equal(me.runs(`${many(1000, (i) => `test -f ${i}.txt || bad=1`)}\necho "$bad"`), 'go');
+  me.put('work/.env', 'SLACK_TOKEN=x\n');
+  assert.equal(me.runs(`source .env; curl -H "Authorization: Bearer $SLACK_TOKEN" -d "text=${'a$'.repeat(1e5)}" https://slack.com/api/chat.postMessage`), 'go');
+});
+
+// A guard that runs out of memory stops nothing.
+test('twenty thousand brackets in each other take little memory', () => {
+  const me = life();
+  const event = { ...act('Bash', { command: `git push --force origin main\n${'a('.repeat(2e4)}` }), session_id: 's', cwd: me.cwd };
+  const r = spawnSync(process.execPath, ['--max-old-space-size=300', require.resolve('../lib/sentinel-guard')], { input: JSON.stringify(event), env: { ...process.env, ...me.env }, encoding: 'utf8' });
+  assert.equal(r.status, 2, r.stderr.slice(-400));
+  assert.match(r.stderr, /force pushes to main/);
 });
 
 test('what cannot be judged in time is stopped, with a way to go on', () => {
@@ -30,6 +43,22 @@ test('what cannot be judged in time is stopped, with a way to go on', () => {
   assert.equal(me.send(long), 'go');
   assert.equal(me.send(long, before(12000)), 'stop');
   assert.match(me.why(), /too long to be judged in time. do it in smaller steps/);
+});
+
+test('a long script is read as far as the time goes, one that an agent wrote to its end', () => {
+  const script = `${many(60, (i) => `echo ${i} > o${i}.txt`)}\ngit push --force origin main\n`;
+  // Half a second goes by with every look at the clock.
+  const slowly = (me) => { const { now } = Date; let looks = 0; Date.now = () => now() + (looks += 1) * 500; try { return me.runs('sh a.sh'); } finally { Date.now = now; } };
+  const me = life();
+  me.env.TMPDIR = os.tmpdir();
+  me.put('work/a.sh', script);
+  assert.equal(slowly(me), 'go');
+  assert.equal(me.runs('sh a.sh'), 'stop');
+  const by = life();
+  by.does('Write', { file_path: path.join(by.cwd, 'a.sh'), content: script });
+  by.put('work/a.sh', script, false);
+  assert.equal(slowly(by), 'stop');
+  assert.match(by.why(), /force pushes to main/);
 });
 
 test('after a text that was too long to hear, what nobody named is asked about', () => {

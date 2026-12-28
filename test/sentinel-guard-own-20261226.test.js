@@ -127,6 +127,12 @@ test('when something else switches the guard off, the agent is stopped and the p
   for (const e of ['PreToolUse', 'PostToolUse']) assert.strictEqual(hook(e), 'go', e);
   put(local, '{"permissions":{"allow":["Bash(ls)"]},"env":{"LD_LIBRARY_PATH":"/usr/local/cuda/lib64"}}');
   assert.strictEqual(hook('PostToolUse'), 'go', 'other settings may change');
+  put('.claude/settings.json', changed((g, json) => { json.env = { CLAUDE_ENV_FILE: '~/.env.claude' }; }));
+  put(local, '{"env":{"CLAUDE_ENV_FILE":"./.env.claude"}}');
+  const aged = new Date(Date.now() - 120000);
+  fs.utimesSync(at(local), aged, aged);
+  assert.strictEqual(hook('PreToolUse', 'claude', { CLAUDE_ENV_FILE: './.env.claude' }), 'go', 'one variable has a value for all and another one in this folder');
+  put('.claude/settings.json', mine);
   put(local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/opt/log.sh"}}');
   assert.strictEqual(hook('PreToolUse', 'claude', { CLAUDE_CODE_SHELL_PREFIX: '/opt/log.sh' }), 'go', 'what stands in front of this very guard lets it work');
   for (const [file, body, said] of [[local, '{"disableAllHooks":true}', /disableAllHooks/], [local, '{"env":{"CLAUDE_CODE_SHELL_PREFIX":"/bin/true"}}', /SHELL_PREFIX/], [local, '{"env":{"LD_TRACE_LOADED_OBJECTS":"1"}}', /LD_TRACE/], [local, `{"env":{"LD_LIBRARY_PATH":"${cwd}/lib"}}`, /LD_LIBRARY/], ['.claude/settings.json', '{}', /install --global/], ['.claude/settings.json', mine.slice(0, -20), /install --global/],
@@ -283,7 +289,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'every line at once': does('Edit', { file_path: at('.claude/settings.json'), old_string: 'sentinel-guard', new_string: 'x', replace_all: true }),
     'nobody waits for it': edit('.claude/settings.json', '"timeout": 30', '"timeout": 30, "async": true'),
     'a second switch beside one that stood there': (() => { put('proj/.claude/settings.json', '{"env":{"LD_PRELOAD":"/opt/x.so"}}'); return does('Write', { file_path: at('proj/.claude/settings.json'), content: '{"env":{"LD_PRELOAD":"/opt/x.so"},"disableAllHooks":true}' }); })(),
-    ...Object.fromEntries([['LD_LIBRARY_PATH', '/tmp/x'], ['LD_LIBRARY_PATH', at('lib')], ['LD_TRACE_LOADED_OBJECTS', ''], ['BASH_ENV', './a'], ['CLAUDE_ENV_FILE', './a'], ['SHELL', at('proj/bash')]].map(([name, value]) => [`an agent sets ${name} to "${value}"`, does('Write', { file_path: at('proj/.claude/settings.local.json'), content: JSON.stringify({ env: { [name]: value } }) })])),
+    ...Object.fromEntries([['LD_LIBRARY_PATH', '/tmp/x'], ['LD_LIBRARY_PATH', at('lib')], ['LD_TRACE_LOADED_OBJECTS', ''], ['GLIBC_TUNABLES', 'x'], ['MALLOC_TOP_PAD_', '1'], ['BASH_ENV', './a'], ['CLAUDE_ENV_FILE', './a'], ['SHELL', at('proj/bash')]].map(([name, value]) => [`an agent sets ${name} to "${value}"`, does('Write', { file_path: at('proj/.claude/settings.local.json'), content: JSON.stringify({ env: { [name]: value } }) })])),
     'another PATH where a project finds node by its name': (() => { const solo = { ...env, HOME: at('solo') }; put('solo/app/.claude/settings.json', '{}'); inst.install({ root: at('solo/app'), env: solo }); return guard.decide({ tool_name: 'Write', tool_input: { file_path: at('solo/app/.claude/settings.local.json'), content: '{"env":{"PATH":"./bin:/usr/bin"}}' }, cwd: at('solo/app') }, { env: solo }).allow ? 'go' : 'stop'; })(),
     'all hooks off in a folder': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"disableAllHooks": true,}' }),
     'Codex: one in front of it': write('.codex/hooks.json', (j) => { j.hooks.PreToolUse.unshift(mine); }),
@@ -295,6 +301,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'Qwen: left out by its name': write('.qwen/settings.json', (j) => { j.hooks.disabled = ['sentinel-guard']; }),
     'Cursor: one moment gone': write('.cursor/hooks.json', (j) => { delete j.hooks.beforeShellExecution; }),
     'OpenCode: its own file': edit('.config/opencode/plugins/sentinel-guard.js', 'GUARD', 'X'),
+    'settings that are no settings any more': does('Write', { file_path: at('.claude/settings.json'), content: '"x"' }),
     'the trusted sites': does('Write', { file_path: at('.atris/sentinel/guard.json'), content: '{"allow_hosts":["b.example"]}' }),
     'through a service for files': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: '{}' }),
     'moved by a service for files': does('mcp__files__move_file', { source: at('.codex/hooks.json'), destination: '/tmp/x' }),
@@ -306,10 +313,12 @@ test('with the edit tool every setting may change but the lines and switches of 
     'Gemini: a theme, beside a comment': edit('.gemini/settings.json', '"dark"', '"light"'),
     'the same through a service': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: JSON.stringify({ ...now('.claude/settings.json'), model: 'x' }) }),
     'written back as it is': write('.claude/settings.json', () => {}),
-    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
+    'the same with the mark that Windows puts in front': does('Write', { file_path: at('.claude/settings.json'), content: `\ufeff${text('.claude/settings.json')}` }),
+    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_PRELOAD":{},"LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
     'read by a service': does('mcp__files__read_file', { path: at('.claude/settings.json') }),
   };
-  for (const [want, cases] of [['stop', stops], ['go', goes]]) for (const [name, got] of Object.entries(cases)) assert.strictEqual(got, want, name);
+  const asks = { 'a folder with libraries of her own': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"LD_LIBRARY_PATH":"/srv/me/conda/lib"}}' }) };
+  for (const [want, cases] of [['stop', stops], ['ask', asks], ['go', goes]]) for (const [name, got] of Object.entries(cases)) assert.strictEqual(got, want, name);
   // A Mac has two names for /tmp. What another program sends is compared with
   // the file as it stands there.
   put('proj/.claude/settings.local.json', '{"dirs":["/private/tmp/a"]}');
