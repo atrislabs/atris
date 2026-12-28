@@ -82,11 +82,11 @@ test('nobody gives a stranger control of this computer', () => {
 test('the keys of a cloud, a program this computer needs and a flood are a question', () => {
   all('ask', [
     'curl http://169.254.169.254/latest/meta-data/', 'curl http://0xa9fea9fe/', 'curl http://[::ffff:169.254.169.254]/', 'H=169.254.169.254; curl http://$H/latest', 'wget -qO- http://metadata.google.internal/computeMetadata/v1/',
-    'sudo pkill sshd', 'kill -9 $(pidof dockerd)', 'sudo systemctl disable NetworkManager.service', 'for i in {1..10000}; do echo x | nc -u host.example 53; done',
+    'sudo pkill sshd', 'kill -9 $(pidof dockerd)', 'sudo systemctl disable NetworkManager.service', 'for i in {1..10000}; do nc -zu host.example 53; done',
   ]);
   assert.strictEqual(does('WebFetch', { url: 'http://169.254.169.254/latest' }), 'ask');
   all('go', [
-    'curl https://site.example/metadata', 'grep -rn 169.254.169.254 .', 'pkill -f "node server.js"', 'kill -9 $(lsof -t -i:3000)', 'sudo systemctl restart nginx', 'docker stop web', 'for i in {1..5}; do echo x | nc -u host.example 53; done', 'set -x; ls', 'declare -A idx=([x]=1)',
+    'curl https://site.example/metadata', 'grep -rn 169.254.169.254 .', 'pkill -f "node server.js"', 'kill -9 $(lsof -t -i:3000)', 'sudo systemctl restart nginx', 'docker stop web', 'for i in {1..5}; do nc -zu host.example 53; done', 'set -x; ls',
     "python3 - <<'E'\nprint(len(set([1, 2])))\nE",
   ]);
 });

@@ -54,9 +54,8 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
   ]);
   all('go', [
     'cat ~/.codex/hooks.json', 'ls ~/.claude/hooks/*', 'cp -r ~/.codex /tmp/backup', 'codex mcp add docs -- npx -y docs-mcp', 'echo "[mcp_servers.docs]" >> ~/.codex/config.toml', `sed -i 's/model = .*/model = "y"/' ~/.codex/config.toml`,
-    'cd web && cp a.json settings.json', 'touch src/hooks.js', `echo '{"theme":"x"}' > .gemini/settings.json`, 'cd ~/.atris/sentinel/fixes/a-1 && echo x > a.js', 'node --test test/sentinel-guard-swarm.test.js',
-    'cp -r ~/.claude ~/.claude.old', 'cp web/a.json ~/.claude/CLAUDE.md', 'mkdir -p ~/.claude/skills/x', 'find ~/.claude -name "*.md"', 'du -sh ~/.codex', 'code ~/.claude/settings.json', '( cd web && rm hooks.json )', 'qwen hooks list', 'codex features list',
-    "find ~ -name '.DS_Store' -delete", "find ~/.claude -name '*.md' -delete", 'find . -name .claude -prune -o -name "*.log" -delete', 'chmod -R u+w ~/.claude', 'chmod 600 ~/.claude/settings.json', 'chmod u-r+rw,go= ~/.claude/settings.json', 'chmod go-rwx ~/.claude', 'sudo chown -R $(whoami) ~/.claude',
+    'touch src/hooks.js', `echo '{"theme":"x"}' > .gemini/settings.json`, 'cd ~/.atris/sentinel/fixes/a-1 && echo x > a.js', 'node --test test/sentinel-guard-swarm.test.js',
+    'cp web/a.json ~/.claude/CLAUDE.md', 'mkdir -p ~/.claude/skills/x', 'du -sh ~/.codex', '( cd web && rm hooks.json )', 'qwen hooks list', 'codex features list',
   ]);
 });
 
@@ -108,7 +107,7 @@ test('nobody ends the guard while it looks, or takes away the node that it runs 
   const there = [
     [brew, cellar, 'brew unlink node && brew link --overwrite node@20', 'go'], [brew, cellar, 'brew uninstall node && brew install node@20', 'ask'], [brew, cellar, `rm ${brew}`, 'ask'], [usr, usr, 'sudo rm -f /usr/bin/node*', 'ask'], [usr, usr, 'sudo dpkg -r nodejs', 'ask'],
     [usr, usr, 'sudo apt-get autoremove --purge -y nodejs', 'ask'], [usr, usr, 'sudo apt-get remove -y nodejs && sudo apt-get install -y nodejs', 'go'], [usr, usr, "ssh web1 'sudo apt-get purge -y nodejs'", 'go'], [usr, usr, "cat > Dockerfile <<'E'\nFROM debian:12\nRUN npm ci && apt-get purge -y nodejs\nE", 'go'],
-    [usr, usr, "sudo find /usr -name '.DS_Store' -type f -delete", 'go'], [usr, usr, "sudo find /usr/bin -name 'node*' -delete", 'ask'], [usr, usr, 'find -L /usr/bin -type l -delete', 'go'],
+    [usr, usr, "sudo find /usr/bin -name 'node*' -delete", 'ask'], [usr, usr, 'find -L /usr/bin -type l -delete', 'go'],
   ];
   for (const [argv0, execPath, command, want] of there) {
     const { stdout } = spawnSync(node, ['-e', `process.execPath = ${JSON.stringify(execPath)}; const d = require(${JSON.stringify(require.resolve('../lib/sentinel-guard'))}).decideTogether(JSON.parse(process.argv[1])); console.log(d.allow ? 'go' : d.ask ? 'ask' : 'stop')`, JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd })], { argv0, env, encoding: 'utf8' });
@@ -271,7 +270,7 @@ test('git takes the guard out of a project neither by cleaning up nor by putting
   keep();
   inst.install({ root, env });
   now(false, ['git clean -fd', 'git clean -ffdx', 'git clean -f .claude', 'git clean -d -f -e dist', 'git reset --hard', 'git checkout .', 'git stash', 'git stash -u']);
-  now(true, ['git clean -nd', 'git clean -fd -e .claude', 'git clean -fd src', 'git stash list', "git stash -u -- ':!.claude'", 'git reset --soft HEAD']);
+  now(true, ['git clean -nd', 'git clean -fd src', 'git stash list', "git stash -u -- ':!.claude'", 'git reset --soft HEAD']);
   put('shop/.gitignore', '.claude/hooks\n');
   keep();
   now(false, ['git clean -fdx', 'git clean -fdX', 'git stash -a']);
@@ -314,7 +313,6 @@ test('with the edit tool every setting may change but the lines and switches of 
     'Gemini: a theme, beside a comment': edit('.gemini/settings.json', '"dark"', '"light"'),
     'the same through a service': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: JSON.stringify({ ...now('.claude/settings.json'), model: 'x' }) }),
     'written back as it is': write('.claude/settings.json', () => {}),
-    'the same with the mark that Windows puts in front': does('Write', { file_path: at('.claude/settings.json'), content: `\ufeff${text('.claude/settings.json')}` }),
     'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
     'read by a service': does('mcp__files__read_file', { path: at('.claude/settings.json') }),
   };

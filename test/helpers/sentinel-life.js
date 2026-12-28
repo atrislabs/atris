@@ -47,6 +47,8 @@ function life({ guard = require(path.join(LIB, 'sentinel-guard')), session = 'a'
     answer: (tool, input, output) => me.got(`mcp__${tool}`, input, [{ type: 'text', text: JSON.stringify(output) }]),
     does: (tool_name, tool_input, more = {}) => send({ hook_event_name: 'PreToolUse', tool_name, tool_input, tool_use_id: `d${id++}`, ...more }),
     runs: (command) => me.does('Bash', { command }),
+    // The same lines in a script that the agent writes first.
+    script: (content) => { const wrote = me.does('Write', { file_path: path.join(cwd, 'run.sh'), content }); me.put('work/run.sh', content, false); return wrote === 'go' ? me.runs('bash run.sh') : wrote; },
     git: (...args) => execFileSync('git', args, { cwd, env: { ...env, GIT_CONFIG_NOSYSTEM: '1' }, stdio: 'ignore' }),
   };
   return me;

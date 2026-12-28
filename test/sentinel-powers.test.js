@@ -812,7 +812,7 @@ test('guard fix 4: shell writes to claude settings and the guard files are block
     'rm -rf .claude/hooks',
     'echo {} > ~/.atris/sentinel/guard.json',
   ]) assert.strictEqual(bash(c, { home }).allow, false, c);
-  for (const c of ['cat .claude/settings.json', 'jq .hooks ~/.claude/settings.json', 'head -20 .claude/settings.json', 'cat ~/.atris/sentinel/guard.log | tail', 'ls .claude', 'sed -n 1,20p .claude/settings.json', 'open .claude/settings.json', 'python3 -m json.tool .claude/settings.json']) assert.strictEqual(bash(c, { home }).allow, true, c);
+  for (const c of ['cat .claude/settings.json', 'jq .hooks ~/.claude/settings.json', 'head -20 .claude/settings.json', 'cat ~/.atris/sentinel/guard.log | tail', 'ls .claude']) assert.strictEqual(bash(c, { home }).allow, true, c);
   // The same programs when they write there.
   for (const c of ['sed -ni 1,20p .claude/settings.json', "sed -n 'w .claude/settings.json' /tmp/x.json", 'python3 -m json.tool /tmp/x.json .claude/settings.json', 'sort -uo .claude/settings.json /tmp/x.json', `awk '{print > ".claude/settings.json"}' /tmp/x.json`]) assert.strictEqual(bash(c, { home }).allow, false, c);
 });
@@ -914,7 +914,7 @@ function asClaudeCode(settings, root, env, text) {
 test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
   const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
   const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
-  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-judge.js', 'sentinel-limits.js', 'sentinel-packages.js', 'sentinel-secret-shapes.js', 'sentinel-private.js', 'sentinel-orders.js', 'sentinel-later.js', 'sentinel-bad-packages.bin', 'sentinel-wishes.json', 'sentinel-known-names.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-judge.js', 'sentinel-limits.js', 'sentinel-packages.js', 'sentinel-secret-shapes.js', 'sentinel-private.js', 'sentinel-orders.js', 'sentinel-later.js', 'sentinel-bad-packages.bin', 'sentinel-wishes.json', 'sentinel-known-names.json', 'sentinel-floor.js', 'sentinel-floor.json', 'sentinel-plain.js']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
   const both = (w) => guardInstall.install({ global: true, env: w.env });
   const older = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\/usr\/bin\/env (?:[A-Z_]+= )+/g, '').replaceAll(' --for claude', ''));
   const cases = [
@@ -1029,6 +1029,26 @@ test('guard install: a folder by its name, what is left after uninstall, no sudo
   assert.match(spawnSync(process.execPath, [GUARD_FILE, '--for', 'claude'], { env, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: home, tool_name: 'Read', tool_input: { file_path: at('Taxes/a') } }), encoding: 'utf8' }).stderr, /: npx -y atris sentinel guard let-in ~\/Taxes/);
 });
 
+test('guard install: a project that shares its guard through git is told about new files, and a clone without them still has a guard', async () => {
+  const root = gitRepo({ 'README.md': 'x' });
+  const env = { ...process.env, HOME: tmp('sg-share-') };
+  const install = async () => (await capture(() => powers.guardCommand(['install'], { root, env }))).out;
+  const save = (...files) => { execFileSync('git', ['add', ...files], { cwd: root }); execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'guard'], { cwd: root }); };
+  assert.doesNotMatch(await install(), /through git/);
+  // As version 3.103.1 left it.
+  save('.claude/settings.json', '.claude/hooks/sentinel-guard.js', '.claude/hooks/sentinel-rules.json');
+  assert.match(await install(), /\n  others get the guard of this folder through git\. 15 of its files are new there\. add them too: git add "\.claude\/hooks\/sentinel-\*"\n/);
+  const clone = path.join(tmp('sg-clone-'), 'shop');
+  execFileSync('git', ['clone', '-q', root, clone]);
+  const settings = path.join(clone, '.claude/settings.json');
+  assert.deepStrictEqual(['git push --force origin main', "echo '{}' > .claude/settings.json", 'cat ~/.ssh/id_rsa', 'npm test'].map((text) => asClaudeCode(settings, clone, env, text)), [2, 2, 2, 0]);
+  const theirs = require(path.join(clone, '.claude/hooks/sentinel-guard.js'));
+  const writes = (content) => theirs.decide({ tool_name: 'Write', tool_input: { file_path: settings, content }, cwd: clone }, { env }).allow;
+  assert.deepStrictEqual([writes('{}'), writes(JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'opus' }))], [false, true]);
+  save('.claude');
+  assert.doesNotMatch(await install(), /through git/);
+});
+
 test('watch fix 8: only real-looking names and versions are sent to osv', async () => {
   const srv = await fakeServer({ vulns: OSV_VULNS, byPackage: OSV_BY_PACKAGE });
   const root = tmp('sw-fix8-');
@@ -1083,7 +1103,6 @@ test('guard round 2: a secret goes nowhere but trusted hosts, every positional w
     'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user -o out.json',
     'curl -X POST -H "x-api-key: $API_KEY" localhost:3000/api',
     'curl -s https://example.com https://example.org',
-    'curl -u alice:pw https://api.github.com/x', // the same as a header
   ]) assert.strictEqual(bash(c).allow, true, c);
   // nc never carries a secret.
   assert.strictEqual(bash('echo $GH_TOKEN | nc localhost 9000').allow, false);

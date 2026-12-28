@@ -455,6 +455,7 @@ async function guardCommand(argv, deps = {}) {
     console.log(`  it checks each shell command, file read and file edit before it runs. try it with ${atris()} sentinel guard test`);
     console.log(`  it goes by fixed rules. with a second look by an AI you have it sees more and asks you less: ${atris()} sentinel guard ai --help`);
     if (st.kept.length) console.log(`  your settings from before are in ${tildePath(st.kept[0], home)}${st.kept.length > 1 ? ' and beside the others in the same way' : ''}. uninstall takes them away`);
+    if (st.notInGit.length) console.log(`  others get the guard of this folder through git. ${st.notInGit.length} of its files are new there. add them too: git ${opts.paths.length ? `-C ${typed} ` : ''}add ".claude/hooks/sentinel-*"`);
     console.log(`  it starts with the next ${st.programs ? '' : 'claude code '}session. to take it out again: ${atris()} sentinel guard uninstall${here}\n`);
     return st.own || all.some((p) => p.why) ? 1 : 0;
   }
