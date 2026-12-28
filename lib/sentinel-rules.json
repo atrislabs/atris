@@ -259,6 +259,22 @@
           "--trace",
           "--trace-ascii"
         ],
+        "hands_over": [
+          "-F",
+          "--form",
+          "-T",
+          "--upload-file",
+          "-b",
+          "--cookie",
+          "-u",
+          "--user",
+          "-n",
+          "--netrc",
+          "--netrc-optional",
+          "--oauth2-bearer",
+          "--aws-sigv4",
+          "--url-query"
+        ],
         "short_flags": "sSfLOivG#N460123IgJRZjnqB",
         "short_values": "HdXowmAerbuFTDcyYzC",
         "items": false
@@ -349,6 +365,15 @@
           "--append-output",
           "--save-cookies"
         ],
+        "hands_over": [
+          "--post-file",
+          "--body-file",
+          "--load-cookies",
+          "--user",
+          "--password",
+          "--http-user",
+          "--http-password"
+        ],
         "short_flags": "qScN46",
         "short_values": "OTtUwPoa",
         "items": false
@@ -404,6 +429,10 @@
         "local_values": [
           "-o",
           "--output"
+        ],
+        "hands_over": [
+          "-a",
+          "--auth"
         ],
         "short_flags": "jfhbvFSdcqIx",
         "short_values": "poaAs",

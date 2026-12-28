@@ -496,7 +496,7 @@ async function guardCommand(argv, deps = {}) {
     console.log('');
     const all = tellGuard(st, about);
     console.log(`  stopped ${blocks.length} action${blocks.length === 1 ? '' : 's'} in the last day${blocks.length ? `. latest: ${blocks[blocks.length - 1].reason.replace(/^blocked: /, '')}` : ''}`);
-    if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. you had not named the place, the package or the words`);
+    if (asked) console.log(`  asked you about ${asked} action${asked === 1 ? '' : 's'} in the last day. it asks less when you name the place, the package or the words yourself`);
     let shut = [];
     try { shut = inst.keptOut({ env }); } catch (e) { console.log(`  ${e.message}. your closed folders and trusted sites do not count until then`); }
     if (shut.length) console.log(`  closed to agents: ${shut.join(', ')}${all.some((p) => p.on) ? '' : '. that does not hold while the guard is off'}`);

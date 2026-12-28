@@ -521,6 +521,8 @@ test('guard: a line to type names its folder, and a folder whose own copy does n
   const { out } = await run('status', 'my shop');
   assert.match(out, /the sentinel guard is on for claude code in this folder\n.*this folder has of its own does not count: its copy .* another version.*\. to put that right run atris sentinel guard install ~\/my\\ shop again/);
   assertVoice(out);
+  fs.unlinkSync(path.join(home, '.claude/hooks/sentinel-bad-packages.bin'));
+  assert.match((await run('status', '--global')).out, /an installed copy lacks its list of bad packages .*\. to update it run atris sentinel guard install --global again/);
 });
 
 test('guard flush: queued blocked events are sent later and kept when the server fails', async () => {
@@ -926,6 +928,7 @@ test('guard state: on only when the hook really stops a dangerous command, and a
     ['the local file of the folder has the last word', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); write(w.root, '.claude/settings.local.json', '{"disableAllHooks":false}'); }, true, 'computer', /^$/],
     ['a folder that loads its own code into node', (w) => { both(w); write(w.root, 'x.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, true, 'computer', /^$/],
     ['the same, and the line of an older version', (w) => { older(both(w).settings); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
+    ['a list for OpenSSL that is none, and the line of an older version', (w) => { older(both(w).settings); write(w.root, '.claude/settings.json', '{"env":{"OPENSSL_CONF":"/etc/passwd"}}'); }, false, 'computer', /OPENSSL_CONF/],
     ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/(FD= )\S+/g, '$1/gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
     ['a fake that the folder brings', (w) => { write(w.root, '.claude/hooks/sentinel-guard.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', wired('node .claude/hooks/sentinel-guard.js')); }, false, 'folder', /from another version of atris or from somebody else/],
     ['the real file, wired to skip most commands', (w) => { real(w); write(w.root, '.claude/settings.json', wired(OURS, { if: 'Bash(git *)' })); }, false, 'folder', /line in .* was changed/],

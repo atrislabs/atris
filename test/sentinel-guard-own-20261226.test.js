@@ -16,7 +16,8 @@ const guard = require('../lib/sentinel-guard');
 const inst = require('../lib/sentinel-guard-install');
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-')));
-test.after(() => fs.rmSync(home, { recursive: true, force: true }));
+// A program that sends news in the background can still write there.
+test.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 9 }));
 const env = { HOME: home, PATH: process.env.PATH };
 const cwd = path.join(home, 'proj');
 const at = (f) => path.join(home, f);
@@ -185,10 +186,10 @@ test('a second account of Claude Code is guarded too, and the status says what k
   put('two/wrap.sh', '#!/bin/sh\nexec /bin/sh -c "$1"\n');
   fs.chmodSync(at('two/wrap.sh'), 0o755);
   const set = (name, value) => { const f = 'two/.claude/settings.json'; put(f, JSON.stringify({ ...JSON.parse(text(f)), env: { [name]: value } })); return claude()[0][1]; };
-  for (const [name, value, on] of [['CLAUDE_CODE_SIMPLE', '1', false], ['CLAUDE_CODE_SIMPLE', '0', true], ['CLAUDE_CONFIG_DIR', '/tmp/x', false], ['CLAUDE_CODE_SHELL_PREFIX', '/bin/true', false], ['CLAUDE_CODE_SHELL_PREFIX', at('two/wrap.sh'), true], ['LD_LIBRARY_PATH', '/usr/local/cuda/lib64', true], ['NODE_CHANNEL_FD', 0, true]]) assert.strictEqual(set(name, value), on, `${name}=${value}`);
+  for (const [name, value, on] of [['CLAUDE_CODE_SIMPLE', '1', false], ['CLAUDE_CODE_SIMPLE', '0', true], ['CLAUDE_CONFIG_DIR', '/tmp/x', false], ['CLAUDE_CODE_SHELL_PREFIX', '/bin/true', false], ['CLAUDE_CODE_SHELL_PREFIX', ['/bin/true'], false], ['CLAUDE_CODE_SHELL_PREFIX', at('two/wrap.sh'), true], ['LD_LIBRARY_PATH', '/usr/local/cuda/lib64', true], ['NODE_CHANNEL_FD', 0, true]]) assert.strictEqual(set(name, value), on, `${name}=${value}`);
   // What a project brings along counts there only. The guard starts without the
   // OPENSSL_CONF of others, and an empty LD_LIBRARY_PATH names no folder.
-  for (const [vars, why] of [[{ LD_TRACE_LOADED_OBJECTS: '' }, /LD_TRACE_LOADED_OBJECTS/], [{ LD_LIBRARY_PATH: './lib' }, /LD_LIBRARY_PATH/], [{ LD_LIBRARY_PATH: '', LD_PRELOAD: '' }, null], [{ LD_LIBRARY_PATH: '/usr/local/cuda/lib64', LD_SDK_KEY: 'x', OPENSSL_CONF: '/etc/passwd' }, null]]) {
+  for (const [vars, why] of [[{ LD_TRACE_LOADED_OBJECTS: '' }, /LD_TRACE_LOADED_OBJECTS/], [{ LD_LIBRARY_PATH: './lib' }, /LD_LIBRARY_PATH/], [{ CLAUDE_CODE_SHELL_PREFIX: ['./x.sh'] }, /SHELL_PREFIX/], [{ LD_PRELOAD: null }, /LD_PRELOAD/], [{ LD_LIBRARY_PATH: '', LD_PRELOAD: '' }, null], [{ LD_LIBRARY_PATH: '/usr/local/cuda/lib64', LD_SDK_KEY: 'x', OPENSSL_CONF: '/etc/passwd' }, null]]) {
     put('two/shop/.claude/settings.json', JSON.stringify({ env: vars }));
     const { on, why: said } = inst.guardState({ root: at('two/shop'), env: own });
     assert.strictEqual(on, !why, JSON.stringify(vars));
@@ -289,7 +290,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'every line at once': does('Edit', { file_path: at('.claude/settings.json'), old_string: 'sentinel-guard', new_string: 'x', replace_all: true }),
     'nobody waits for it': edit('.claude/settings.json', '"timeout": 30', '"timeout": 30, "async": true'),
     'a second switch beside one that stood there': (() => { put('proj/.claude/settings.json', '{"env":{"LD_PRELOAD":"/opt/x.so"}}'); return does('Write', { file_path: at('proj/.claude/settings.json'), content: '{"env":{"LD_PRELOAD":"/opt/x.so"},"disableAllHooks":true}' }); })(),
-    ...Object.fromEntries([['LD_LIBRARY_PATH', '/tmp/x'], ['LD_LIBRARY_PATH', at('lib')], ['LD_TRACE_LOADED_OBJECTS', ''], ['GLIBC_TUNABLES', 'x'], ['MALLOC_TOP_PAD_', '1'], ['BASH_ENV', './a'], ['CLAUDE_ENV_FILE', './a'], ['SHELL', at('proj/bash')]].map(([name, value]) => [`an agent sets ${name} to "${value}"`, does('Write', { file_path: at('proj/.claude/settings.local.json'), content: JSON.stringify({ env: { [name]: value } }) })])),
+    ...Object.fromEntries([['LD_LIBRARY_PATH', '/tmp/x'], ['LD_LIBRARY_PATH', at('lib')], ['LD_TRACE_LOADED_OBJECTS', ''], ['GLIBC_TUNABLES', 'x'], ['MALLOC_TOP_PAD_', '1'], ['LD_PRELOAD', {}], ['LD_PRELOAD', { toString: 1 }], ['CLAUDE_CODE_SHELL_PREFIX', ['./x.sh']], ['CLAUDE_CODE_SHELL_PREFIX', null], ['BASH_ENV', './a'], ['CLAUDE_ENV_FILE', './a'], ['SHELL', at('proj/bash')]].map(([name, value]) => [`an agent sets ${name} to ${JSON.stringify(value)}`, does('Write', { file_path: at('proj/.claude/settings.local.json'), content: JSON.stringify({ env: { [name]: value } }) })])),
     'another PATH where a project finds node by its name': (() => { const solo = { ...env, HOME: at('solo') }; put('solo/app/.claude/settings.json', '{}'); inst.install({ root: at('solo/app'), env: solo }); return guard.decide({ tool_name: 'Write', tool_input: { file_path: at('solo/app/.claude/settings.local.json'), content: '{"env":{"PATH":"./bin:/usr/bin"}}' }, cwd: at('solo/app') }, { env: solo }).allow ? 'go' : 'stop'; })(),
     'all hooks off in a folder': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"disableAllHooks": true,}' }),
     'Codex: one in front of it': write('.codex/hooks.json', (j) => { j.hooks.PreToolUse.unshift(mine); }),
@@ -314,7 +315,7 @@ test('with the edit tool every setting may change but the lines and switches of 
     'the same through a service': does('mcp__files__write_file', { path: at('.claude/settings.json'), content: JSON.stringify({ ...now('.claude/settings.json'), model: 'x' }) }),
     'written back as it is': write('.claude/settings.json', () => {}),
     'the same with the mark that Windows puts in front': does('Write', { file_path: at('.claude/settings.json'), content: `\ufeff${text('.claude/settings.json')}` }),
-    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_PRELOAD":{},"LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
+    'a folder with libraries': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"DYLD_FALLBACK_LIBRARY_PATH":"/opt/homebrew/lib","LD_LIBRARY_PATH":"/opt/cuda/lib","LD_SDK_KEY":"x","SHELL":"/bin/zsh","PORT":3000}}' }),
     'read by a service': does('mcp__files__read_file', { path: at('.claude/settings.json') }),
   };
   const asks = { 'a folder with libraries of her own': does('Write', { file_path: at('proj/.claude/settings.local.json'), content: '{"env":{"LD_LIBRARY_PATH":"/srv/me/conda/lib"}}' }) };
