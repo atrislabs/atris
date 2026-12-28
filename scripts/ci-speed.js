@@ -98,13 +98,18 @@ const stripped = (line) => line.replace(/^\uFEFF?\d{4}-\S+Z /, '');
 function readLog(text) {
   const tests = [];
   const files = {};
+  const fileEnds = {};
   let wall = null;
   for (const raw of text.split('\n')) {
+    const stamp = /^\uFEFF?(\d{4}-\S+Z) /.exec(raw);
     const line = stripped(raw);
     const timing = /^ci-file-timing (\[.*\])$/.exec(line);
     if (timing) {
       const [file, ms, ok] = JSON.parse(timing[1]);
-      if (ok) files[file] = ms;
+      if (ok) {
+        files[file] = ms;
+        if (stamp) fileEnds[file] = at(stamp[1]);
+      }
       continue;
     }
     const test = /^[✔✖] (.*) \((\d+(?:\.\d+)?)ms\)$/.exec(line);
@@ -112,7 +117,7 @@ function readLog(text) {
     const total = /^ℹ duration_ms (\d+(?:\.\d+)?)/.exec(line);
     if (total) wall = Number(total[1]) / 1000;
   }
-  return { tests, files, wall };
+  return { tests, files, fileEnds, wall };
 }
 
 // GitHub names each top-level job log <n>_<job name>.txt, with slashes flattened.
@@ -219,9 +224,23 @@ function parallelSlack(spans, span) {
 }
 
 function fileSlack(log) {
-  const times = Object.values(log.files || {}).map((ms) => ms / 1000).sort((a, b) => b - a);
-  if (times.length < 2) return Number.POSITIVE_INFINITY;
+  const files = Object.keys(log.files || {});
+  if (files.length < 2) return Number.POSITIVE_INFINITY;
+  const ends = files.map((file) => log.fileEnds?.[file]).filter((end) => Number.isFinite(end)).sort((a, b) => b - a);
+  if (ends.length === files.length) return Math.max(0, ends[0] - ends[1]);
+  const times = files.map((file) => log.files[file] / 1000).sort((a, b) => b - a);
   return Math.max(0, times[0] - times[1]);
+}
+
+function rebalancedSlack(spans, typical) {
+  const overloaded = new Set(spans.filter((span) => span.ran > typical * 1.2));
+  if (!overloaded.size) return 0;
+  const currentEnd = Math.max(...spans.map((span) => span.jobEnded));
+  const rebalancedEnd = Math.max(...spans.map((span) => {
+    const reduction = overloaded.has(span) ? Math.max(0, span.ran - typical) : 0;
+    return span.jobEnded - reduction;
+  }));
+  return Math.max(0, currentEnd - rebalancedEnd);
 }
 
 function setupOutliers(spans) {
@@ -262,8 +281,7 @@ function findings(jobs, logs) {
       const saves = Math.min(longest.seconds, fileSlack(log), slack);
       if (saves > 0) out.push({ saves_s: round(saves), what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
     } else if (critical.ran > typical * 1.2) {
-      const overloaded = spans.filter((span) => span.ran > typical * 1.2);
-      const saves = Math.min(critical.ran - typical, groupSlack(spans, overloaded));
+      const saves = Math.min(critical.ran - typical, rebalancedSlack(spans, typical));
       if (saves > 0) out.push({ saves_s: round(saves), what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
     }
   }

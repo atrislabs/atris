@@ -149,6 +149,8 @@ test('findings count the finish lead of a late-starting dominant test', () => {
   assert.match(report.findings[0].what, /one test sets the pace of unit \(1\/3\): long/);
   const overlapped = { ...log, files: { 'slow.test.js': 40000, 'other.test.js': 39000 } };
   assert.equal(findings(jobs, { 'unit (1/3)': overlapped }).findings[0].saves_s, 1);
+  const staggered = { ...log, files: { 'slow.test.js': 40000, 'other.test.js': 40000 }, fileEnds: { 'slow.test.js': 155, 'other.test.js': 100 } };
+  assert.equal(findings(jobs, { 'unit (1/3)': staggered }).findings[0].saves_s, 40);
 });
 
 test('findings refresh weights when overloaded shards tie', () => {
@@ -163,13 +165,22 @@ test('findings refresh weights when overloaded shards tie', () => {
   const report = findings(jobs, { 'unit (1/4)': log });
   assert.equal(report.findings[0].saves_s, 40);
   assert.match(report.findings[0].what, /unit \(1\/4\) has more work than the others/);
+
+  const staggeredJobs = [
+    job('unit (1/4)', 0, 20, 100),
+    job('unit (2/4)', 20, 40, 100),
+    job('unit (3/4)', 0, 20, 60),
+    job('unit (4/4)', 0, 20, 60),
+  ];
+  assert.equal(findings(staggeredJobs, { 'unit (1/4)': log }).findings[0].saves_s, 20);
 });
 
 test('a hosted log gives file times, top-level tests and the machine total', () => {
   const stamp = '2026-12-25T02:18:05.1418546Z ';
   const log = readLog(['ci-file-timing ["test/a.test.js",1200.4,true]', 'ci-file-timing ["test/broken.test.js",9,false]', '✔ outer (1500.5ms)', '  ✔ inner (3ms)', 'ℹ duration_ms 2000.5']
     .map(line => stamp + line).join('\n'));
-  assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, wall: 2.0005 });
+  const ended = Date.parse(stamp.trim()) / 1000;
+  assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, fileEnds: { 'test/a.test.js': ended }, wall: 2.0005 });
 });
 
 test('a run log zip inflates a deflated top-level job log and ignores nested step copies', () => {
@@ -185,6 +196,7 @@ test('a run log zip inflates a deflated top-level job log and ignores nested ste
   assert.deepEqual(readLog(logFromZip(entries, 'unit (2/3)')), {
     tests: [{ name: 'outer', seconds: 1.4 }],
     files: { 'test/a.test.js': 1200 },
+    fileEnds: { 'test/a.test.js': Date.parse(stamp.trim()) / 1000 },
     wall: 2,
   });
 });
@@ -209,8 +221,8 @@ test('readLogs takes one archive request for a run and falls back only for a mis
     ['repos/owner/repo/actions/jobs/22/logs', false],
   ]);
   assert.deepEqual(logs, {
-    'unit (1/2)': { tests: [], files: { 'test/a.test.js': 1200 }, wall: 2 },
-    'unit (2/2)': { tests: [], files: { 'test/b.test.js': 1300 }, wall: 2.1 },
+    'unit (1/2)': { tests: [], files: { 'test/a.test.js': 1200 }, fileEnds: {}, wall: 2 },
+    'unit (2/2)': { tests: [], files: { 'test/b.test.js': 1300 }, fileEnds: {}, wall: 2.1 },
   });
 });
 
