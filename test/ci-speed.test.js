@@ -95,7 +95,7 @@ test('findings tell one slow test from an uneven split, with the seconds each wo
   assert.match(findings(jobs, { 'unit (1/3)': many }).findings[0].what, /has more work than the others.*refresh the weights/);
 });
 
-test('next reads only the slowest unit machine log findings can use', () => {
+test('next reads only the wall-critical unit machine log findings can use', () => {
   const jobs = [
     job('decks', 0, 5, 12),
     job('unit (1/3)', 16, 20, 60),
@@ -129,18 +129,24 @@ test('findings name a slow checkout instead of blaming tests for setup time', ()
     unitJob('unit (3/3)', 2, 30),
     job('test', 220, 226, 228),
   ];
-  const logs = { 'unit (2/3)': { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 45 } };
-  const oneLongTest = { 'unit (2/3)': { tests: [{ name: 'long', seconds: 40 }], files: {}, wall: 45 } };
-  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (2/3)']);
-  const oneTest = findings(jobs, oneLongTest).findings;
-  assert.equal(oneTest[0].saves_s, 150);
-  assert.equal(oneTest[1].saves_s, 18);
-  assert.match(oneTest[1].what, /one test sets the pace of unit \(2\/3\): long/);
+  const logs = { 'unit (1/3)': { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 32 } };
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (1/3)']);
   const report = findings(jobs, logs);
-  assert.equal(report.findings[0].saves_s, 150);
-  assert.equal(report.findings[0].what, 'unit (1/3) spent 172s outside its test step, mostly Run actions/checkout@v6 (170s)');
-  assert.equal(report.findings[1].saves_s, 18);
-  assert.match(report.findings[1].what, /unit \(2\/3\) has more work than the others/);
+  assert.deepEqual(report.findings, [
+    { saves_s: 150, what: 'unit (1/3) spent 172s outside its test step, mostly Run actions/checkout@v6 (170s)' },
+  ]);
+});
+
+test('findings count the finish lead of a late-starting dominant test', () => {
+  const jobs = [
+    job('unit (1/3)', 100, 105, 155),
+    job('unit (2/3)', 0, 5, 50),
+    job('unit (3/3)', 0, 5, 50),
+  ];
+  const log = { tests: [{ name: 'long', seconds: 40 }], files: {}, wall: 45 };
+  const report = findings(jobs, { 'unit (1/3)': log });
+  assert.equal(report.findings[0].saves_s, 40);
+  assert.match(report.findings[0].what, /one test sets the pace of unit \(1\/3\): long/);
 });
 
 test('a hosted log gives file times, top-level tests and the machine total', () => {

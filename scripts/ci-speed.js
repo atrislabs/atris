@@ -200,9 +200,15 @@ function unitSpans(jobs) {
       const outsideSteps = testStep ? steps.filter((step) => step !== testStep) : [];
       const slowestOutside = outsideSteps.sort((a, b) => b.ran - a.ran)[0] || null;
       const ran = ended - workStarted;
-      return { job, name: job.name, ran, ended, jobEnded, outside: Math.max(0, jobEnded - started - ran), slowestOutside };
+      return { job, name: job.name, ran, jobEnded, outside: Math.max(0, jobEnded - started - ran), slowestOutside };
     })
-    .sort((a, b) => b.ran - a.ran || b.ended - a.ended);
+    .sort((a, b) => b.jobEnded - a.jobEnded || b.ran - a.ran);
+}
+
+function parallelSlack(spans, span) {
+  const others = spans.filter((other) => other !== span);
+  if (!others.length) return Number.POSITIVE_INFINITY;
+  return Math.max(0, span.jobEnded - Math.max(...others.map((other) => other.jobEnded)));
 }
 
 function setupOutliers(spans) {
@@ -223,15 +229,9 @@ function findings(jobs, logs) {
     if (!/^unit \(/.test(step.job)) out.push({ saves_s: round(step.queued_s + step.ran_s), what: `every test machine waits for ${step.job}` });
   }
   const spans = unitSpans(jobs);
-  const finishers = [...spans].sort((a, b) => b.jobEnded - a.jobEnded);
   for (const setup of setupOutliers(spans)) {
     const excess = setup.span.outside - setup.typical;
-    const latest = finishers[0] === setup.span;
-    const following = finishers.find((finisher) => finisher !== setup.span);
-    let slack = 0;
-    if (latest && following) slack = setup.span.jobEnded - following.jobEnded;
-    else if (latest) slack = excess;
-    const saves = Math.min(excess, slack);
+    const saves = Math.min(excess, parallelSlack(spans, setup.span));
     if (saves <= 0) continue;
     out.push({
       saves_s: round(saves),
@@ -240,25 +240,28 @@ function findings(jobs, logs) {
     break;
   }
   if (spans.length) {
-    const slowest = spans[0];
+    const critical = spans[0];
     const typical = quantile(spans.map((span) => span.ran), 0.5);
-    const log = logs[slowest.name];
+    const log = logs[critical.name];
     const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
-    const next = spans[1] ? slowest.ran - spans[1].ran : slowest.ran;
+    const slack = parallelSlack(spans, critical);
     if (longest && log.wall && longest.seconds > log.wall * 0.8) {
-      out.push({ saves_s: round(Math.max(next, slowest.ran - typical)), what: `one test sets the pace of ${slowest.name}: ${longest.name} (${round(longest.seconds)}s)` });
-    } else if (slowest.ran > typical * 1.2) {
-      out.push({ saves_s: round(slowest.ran - typical), what: `${slowest.name} has more work than the others (${round(slowest.ran)}s, typical ${round(typical)}s); refresh the weights` });
+      const saves = Math.min(longest.seconds, slack);
+      if (saves > 0) out.push({ saves_s: round(saves), what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
+    } else if (critical.ran > typical * 1.2) {
+      const saves = Math.min(critical.ran - typical, slack);
+      if (saves > 0) out.push({ saves_s: round(saves), what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
     }
   }
   return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
 }
 
-// findings reads only the slowest unit machine's log. weights needs every
+// findings reads only the wall-critical unit machine's log. weights needs every
 // shard's log, so readLogs first tries the whole-run archive before per-job fallback.
 function jobsNeedingLogs(jobs) {
-  const [slowest] = unitSpans(jobs);
-  return slowest ? [slowest.job] : [];
+  const spans = unitSpans(jobs);
+  const [critical] = spans;
+  return critical && parallelSlack(spans, critical) > 0 ? [critical.job] : [];
 }
 
 async function readLogs(repo, jobs, runId, tools = {}) {
