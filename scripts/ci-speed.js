@@ -98,13 +98,18 @@ const stripped = (line) => line.replace(/^\uFEFF?\d{4}-\S+Z /, '');
 function readLog(text) {
   const tests = [];
   const files = {};
+  const fileEnds = {};
   let wall = null;
   for (const raw of text.split('\n')) {
+    const stamp = /^\uFEFF?(\d{4}-\S+Z) /.exec(raw);
     const line = stripped(raw);
     const timing = /^ci-file-timing (\[.*\])$/.exec(line);
     if (timing) {
       const [file, ms, ok] = JSON.parse(timing[1]);
-      if (ok) files[file] = ms;
+      if (ok) {
+        files[file] = ms;
+        if (stamp) fileEnds[file] = at(stamp[1]);
+      }
       continue;
     }
     const test = /^[✔✖] (.*) \((\d+(?:\.\d+)?)ms\)$/.exec(line);
@@ -112,7 +117,7 @@ function readLog(text) {
     const total = /^ℹ duration_ms (\d+(?:\.\d+)?)/.exec(line);
     if (total) wall = Number(total[1]) / 1000;
   }
-  return { tests, files, wall };
+  return { tests, files, fileEnds, wall };
 }
 
 // GitHub names each top-level job log <n>_<job name>.txt, with slashes flattened.
@@ -189,8 +194,62 @@ function zipTextEntries(buffer) {
 
 function unitSpans(jobs) {
   return jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped')
-    .map((job) => ({ job, name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
-    .sort((a, b) => b.ended - a.ended);
+    .map((job) => {
+      const started = at(job.started_at);
+      const jobEnded = at(job.completed_at);
+      const steps = (job.steps || []).filter((step) => step.started_at && step.completed_at)
+        .map((step) => ({ name: step.name, started: at(step.started_at), ended: at(step.completed_at), ran: at(step.completed_at) - at(step.started_at) }));
+      const testStep = steps.find((step) => step.name === 'Run selected tests');
+      const workStarted = testStep ? testStep.started : started;
+      const ended = testStep ? testStep.ended : jobEnded;
+      const outsideSteps = testStep ? steps.filter((step) => step !== testStep) : [];
+      const slowestOutside = outsideSteps.sort((a, b) => b.ran - a.ran)[0] || null;
+      const ran = ended - workStarted;
+      return { job, name: job.name, ran, jobEnded, outside: Math.max(0, jobEnded - started - ran), slowestOutside };
+    })
+    .sort((a, b) => b.jobEnded - a.jobEnded || b.ran - a.ran);
+}
+
+function groupSlack(spans, members) {
+  const memberSet = new Set(members);
+  const others = spans.filter((span) => !memberSet.has(span));
+  if (!others.length) return Number.POSITIVE_INFINITY;
+  const memberEnd = Math.max(...members.map((span) => span.jobEnded));
+  const otherEnd = Math.max(...others.map((span) => span.jobEnded));
+  return Math.max(0, memberEnd - otherEnd);
+}
+
+function parallelSlack(spans, span) {
+  return groupSlack(spans, [span]);
+}
+
+function fileSlack(log) {
+  const files = Object.keys(log.files || {});
+  if (files.length < 2) return Number.POSITIVE_INFINITY;
+  const ends = files.map((file) => log.fileEnds?.[file]).filter((end) => Number.isFinite(end)).sort((a, b) => b - a);
+  if (ends.length === files.length) return Math.max(0, ends[0] - ends[1]);
+  const times = files.map((file) => log.files[file] / 1000).sort((a, b) => b - a);
+  return Math.max(0, times[0] - times[1]);
+}
+
+function rebalancedSlack(spans, typical) {
+  const overloaded = new Set(spans.filter((span) => span.ran > typical * 1.2));
+  if (!overloaded.size) return 0;
+  const currentEnd = Math.max(...spans.map((span) => span.jobEnded));
+  const rebalancedEnd = Math.max(...spans.map((span) => {
+    const reduction = overloaded.has(span) ? Math.max(0, span.ran - typical) : 0;
+    return span.jobEnded - reduction;
+  }));
+  return Math.max(0, currentEnd - rebalancedEnd);
+}
+
+function setupOutliers(spans) {
+  const typical = quantile(spans.map((span) => span.outside), 0.5) || 0;
+  // Recent green runs stay under 13s outside the test step unless checkout stalls.
+  const limit = Math.max(15, typical + 10);
+  return spans.filter((span) => span.slowestOutside && span.outside >= limit)
+    .map((span) => ({ span, typical }))
+    .sort((a, b) => b.span.outside - a.span.outside);
 }
 
 // What to fix first. Each finding says how many seconds the run would lose if
@@ -202,26 +261,38 @@ function findings(jobs, logs) {
     if (!/^unit \(/.test(step.job)) out.push({ saves_s: round(step.queued_s + step.ran_s), what: `every test machine waits for ${step.job}` });
   }
   const spans = unitSpans(jobs);
+  for (const setup of setupOutliers(spans)) {
+    const excess = setup.span.outside - setup.typical;
+    const saves = round(Math.min(excess, parallelSlack(spans, setup.span)));
+    if (saves <= 0) continue;
+    out.push({
+      saves_s: saves,
+      what: `${setup.span.name} spent ${round(setup.span.outside)}s outside its test step, mostly ${setup.span.slowestOutside.name} (${round(setup.span.slowestOutside.ran)}s)`,
+    });
+    break;
+  }
   if (spans.length) {
-    const slowest = spans[0];
+    const critical = spans[0];
     const typical = quantile(spans.map((span) => span.ran), 0.5);
-    const log = logs[slowest.name];
+    const log = logs[critical.name];
     const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
-    const next = spans[1] ? slowest.ended - spans[1].ended : slowest.ran;
+    const slack = parallelSlack(spans, critical);
     if (longest && log.wall && longest.seconds > log.wall * 0.8) {
-      out.push({ saves_s: round(Math.max(next, slowest.ran - typical)), what: `one test sets the pace of ${slowest.name}: ${longest.name} (${round(longest.seconds)}s)` });
-    } else if (slowest.ran > typical * 1.2) {
-      out.push({ saves_s: round(slowest.ran - typical), what: `${slowest.name} has more work than the others (${round(slowest.ran)}s, typical ${round(typical)}s); refresh the weights` });
+      const saves = round(Math.min(longest.seconds, fileSlack(log), slack));
+      if (saves > 0) out.push({ saves_s: saves, what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
+    } else if (critical.ran > typical * 1.2) {
+      const saves = round(Math.min(critical.ran - typical, rebalancedSlack(spans, typical)));
+      if (saves > 0) out.push({ saves_s: saves, what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
     }
   }
   return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
 }
 
-// findings reads only the slowest unit machine's log. weights needs every
+// findings reads only the wall-critical unit machine's log. weights needs every
 // shard's log, so readLogs first tries the whole-run archive before per-job fallback.
 function jobsNeedingLogs(jobs) {
-  const [slowest] = unitSpans(jobs);
-  return slowest ? [slowest.job] : [];
+  const [critical] = unitSpans(jobs);
+  return critical ? [critical.job] : [];
 }
 
 async function readLogs(repo, jobs, runId, tools = {}) {

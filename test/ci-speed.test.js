@@ -95,7 +95,7 @@ test('findings tell one slow test from an uneven split, with the seconds each wo
   assert.match(findings(jobs, { 'unit (1/3)': many }).findings[0].what, /has more work than the others.*refresh the weights/);
 });
 
-test('next reads only the slowest unit machine log findings can use', () => {
+test('next reads only the wall-critical unit machine log findings can use', () => {
   const jobs = [
     job('decks', 0, 5, 12),
     job('unit (1/3)', 16, 20, 60),
@@ -107,11 +107,80 @@ test('next reads only the slowest unit machine log findings can use', () => {
   assert.deepEqual(jobsNeedingLogs([jobs[0], jobs[4]]), []);
 });
 
+test('findings name a slow checkout instead of blaming tests for setup time', () => {
+  const unitJob = (name, checkoutSeconds, testSeconds) => {
+    let atSecond = 16;
+    const step = (stepName, seconds) => {
+      const started = atSecond;
+      atSecond += seconds;
+      return { name: stepName, started_at: time(started), completed_at: time(atSecond) };
+    };
+    const steps = [
+      step('Set up job', 1),
+      step('Run actions/checkout@v6', checkoutSeconds),
+      step('Run selected tests', testSeconds),
+      step('Complete job', 1),
+    ];
+    return { name, conclusion: 'success', created_at: time(16), started_at: time(16), completed_at: time(atSecond), steps };
+  };
+  const jobs = [
+    unitJob('unit (1/3)', 170, 32),
+    unitJob('unit (2/3)', 2, 50),
+    unitJob('unit (3/3)', 2, 30),
+    job('test', 220, 226, 228),
+  ];
+  const logs = { 'unit (1/3)': { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 32 } };
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (1/3)']);
+  const report = findings(jobs, logs);
+  assert.deepEqual(report.findings, [
+    { saves_s: 150, what: 'unit (1/3) spent 172s outside its test step, mostly Run actions/checkout@v6 (170s)' },
+  ]);
+});
+
+test('findings count the finish lead of a late-starting dominant test', () => {
+  const jobs = [
+    job('unit (1/3)', 100, 105, 155),
+    job('unit (2/3)', 0, 5, 50),
+    job('unit (3/3)', 0, 5, 50),
+  ];
+  const log = { tests: [{ name: 'long', seconds: 40 }], files: {}, wall: 45 };
+  const report = findings(jobs, { 'unit (1/3)': log });
+  assert.equal(report.findings[0].saves_s, 40);
+  assert.match(report.findings[0].what, /one test sets the pace of unit \(1\/3\): long/);
+  const overlapped = { ...log, files: { 'slow.test.js': 40000, 'other.test.js': 39000 } };
+  assert.equal(findings(jobs, { 'unit (1/3)': overlapped }).findings[0].saves_s, 1);
+  const staggered = { ...log, files: { 'slow.test.js': 40000, 'other.test.js': 40000 }, fileEnds: { 'slow.test.js': 155, 'other.test.js': 100 } };
+  assert.equal(findings(jobs, { 'unit (1/3)': staggered }).findings[0].saves_s, 40);
+});
+
+test('findings refresh weights when overloaded shards tie', () => {
+  const jobs = [
+    job('unit (1/4)', 0, 20, 100),
+    job('unit (2/4)', 0, 20, 100),
+    job('unit (3/4)', 0, 20, 60),
+    job('unit (4/4)', 0, 20, 60),
+  ];
+  const log = { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 75 };
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (1/4)']);
+  const report = findings(jobs, { 'unit (1/4)': log });
+  assert.equal(report.findings[0].saves_s, 40);
+  assert.match(report.findings[0].what, /unit \(1\/4\) has more work than the others/);
+
+  const staggeredJobs = [
+    job('unit (1/4)', 0, 20, 100),
+    job('unit (2/4)', 20, 40, 100),
+    job('unit (3/4)', 0, 20, 60),
+    job('unit (4/4)', 0, 20, 60),
+  ];
+  assert.equal(findings(staggeredJobs, { 'unit (1/4)': log }).findings[0].saves_s, 20);
+});
+
 test('a hosted log gives file times, top-level tests and the machine total', () => {
   const stamp = '2026-12-25T02:18:05.1418546Z ';
   const log = readLog(['ci-file-timing ["test/a.test.js",1200.4,true]', 'ci-file-timing ["test/broken.test.js",9,false]', '✔ outer (1500.5ms)', '  ✔ inner (3ms)', 'ℹ duration_ms 2000.5']
     .map(line => stamp + line).join('\n'));
-  assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, wall: 2.0005 });
+  const ended = Date.parse(stamp.trim()) / 1000;
+  assert.deepEqual(log, { tests: [{ name: 'outer', seconds: 1.5005 }], files: { 'test/a.test.js': 1200.4 }, fileEnds: { 'test/a.test.js': ended }, wall: 2.0005 });
 });
 
 test('a run log zip inflates a deflated top-level job log and ignores nested step copies', () => {
@@ -127,6 +196,7 @@ test('a run log zip inflates a deflated top-level job log and ignores nested ste
   assert.deepEqual(readLog(logFromZip(entries, 'unit (2/3)')), {
     tests: [{ name: 'outer', seconds: 1.4 }],
     files: { 'test/a.test.js': 1200 },
+    fileEnds: { 'test/a.test.js': Date.parse(stamp.trim()) / 1000 },
     wall: 2,
   });
 });
@@ -151,8 +221,8 @@ test('readLogs takes one archive request for a run and falls back only for a mis
     ['repos/owner/repo/actions/jobs/22/logs', false],
   ]);
   assert.deepEqual(logs, {
-    'unit (1/2)': { tests: [], files: { 'test/a.test.js': 1200 }, wall: 2 },
-    'unit (2/2)': { tests: [], files: { 'test/b.test.js': 1300 }, wall: 2.1 },
+    'unit (1/2)': { tests: [], files: { 'test/a.test.js': 1200 }, fileEnds: {}, wall: 2 },
+    'unit (2/2)': { tests: [], files: { 'test/b.test.js': 1300 }, fileEnds: {}, wall: 2.1 },
   });
 });
 
