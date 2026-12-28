@@ -263,10 +263,10 @@ function findings(jobs, logs) {
   const spans = unitSpans(jobs);
   for (const setup of setupOutliers(spans)) {
     const excess = setup.span.outside - setup.typical;
-    const saves = Math.min(excess, parallelSlack(spans, setup.span));
+    const saves = round(Math.min(excess, parallelSlack(spans, setup.span)));
     if (saves <= 0) continue;
     out.push({
-      saves_s: round(saves),
+      saves_s: saves,
       what: `${setup.span.name} spent ${round(setup.span.outside)}s outside its test step, mostly ${setup.span.slowestOutside.name} (${round(setup.span.slowestOutside.ran)}s)`,
     });
     break;
@@ -278,11 +278,11 @@ function findings(jobs, logs) {
     const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
     const slack = parallelSlack(spans, critical);
     if (longest && log.wall && longest.seconds > log.wall * 0.8) {
-      const saves = Math.min(longest.seconds, fileSlack(log), slack);
-      if (saves > 0) out.push({ saves_s: round(saves), what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
+      const saves = round(Math.min(longest.seconds, fileSlack(log), slack));
+      if (saves > 0) out.push({ saves_s: saves, what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
     } else if (critical.ran > typical * 1.2) {
-      const saves = Math.min(critical.ran - typical, rebalancedSlack(spans, typical));
-      if (saves > 0) out.push({ saves_s: round(saves), what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
+      const saves = round(Math.min(critical.ran - typical, rebalancedSlack(spans, typical)));
+      if (saves > 0) out.push({ saves_s: saves, what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
     }
   }
   return { steps, findings: out.sort((a, b) => b.saves_s - a.saves_s) };
