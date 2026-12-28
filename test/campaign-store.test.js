@@ -107,15 +107,23 @@ test('sqlite: a corrupt row fails closed instead of being skipped', () => {
   reopened.close();
 });
 
-test('sqlite: the origin id survives reopening the file', () => {
+test('sqlite: the origin id survives reopening beside a writer', () => {
   const file = path.join(tempDir(), 'atris.db');
   const first = createSqliteStore(file, { now });
   const origin = first.origin;
   first.close();
-  const second = createSqliteStore(file, { now });
-  assert.equal(second.origin, origin);
-  assert.match(origin, /^c-[0-9a-f]{8}$/);
-  second.close();
+  const locker = new (require('node:sqlite').DatabaseSync)(file);
+  locker.exec('BEGIN IMMEDIATE');
+  let second;
+  try {
+    second = createSqliteStore(file, { now });
+    assert.deepEqual([second.origin, second.readOnly], [origin, false]);
+    assert.match(origin, /^c-[0-9a-f]{8}$/);
+  } finally {
+    if (second) second.close();
+    locker.exec('ROLLBACK');
+    locker.close();
+  }
 });
 
 test('sqlite: two processes appending at once lose nothing', async () => {
