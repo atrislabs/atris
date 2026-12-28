@@ -130,9 +130,16 @@ test('findings name a slow checkout instead of blaming tests for setup time', ()
     job('test', 220, 226, 228),
   ];
   const logs = { 'unit (2/3)': { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 45 } };
+  const oneLongTest = { 'unit (2/3)': { tests: [{ name: 'long', seconds: 40 }], files: {}, wall: 45 } };
   assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (2/3)']);
+  const oneTest = findings(jobs, oneLongTest).findings;
+  assert.equal(oneTest[0].saves_s, 150);
+  assert.equal(oneTest[1].saves_s, 18);
+  assert.match(oneTest[1].what, /one test sets the pace of unit \(2\/3\): long/);
   const report = findings(jobs, logs);
+  assert.equal(report.findings[0].saves_s, 150);
   assert.equal(report.findings[0].what, 'unit (1/3) spent 172s outside its test step, mostly Run actions/checkout@v6 (170s)');
+  assert.equal(report.findings[1].saves_s, 18);
   assert.match(report.findings[1].what, /unit \(2\/3\) has more work than the others/);
 });
 
