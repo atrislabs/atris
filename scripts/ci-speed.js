@@ -205,10 +205,23 @@ function unitSpans(jobs) {
     .sort((a, b) => b.jobEnded - a.jobEnded || b.ran - a.ran);
 }
 
-function parallelSlack(spans, span) {
-  const others = spans.filter((other) => other !== span);
+function groupSlack(spans, members) {
+  const memberSet = new Set(members);
+  const others = spans.filter((span) => !memberSet.has(span));
   if (!others.length) return Number.POSITIVE_INFINITY;
-  return Math.max(0, span.jobEnded - Math.max(...others.map((other) => other.jobEnded)));
+  const memberEnd = Math.max(...members.map((span) => span.jobEnded));
+  const otherEnd = Math.max(...others.map((span) => span.jobEnded));
+  return Math.max(0, memberEnd - otherEnd);
+}
+
+function parallelSlack(spans, span) {
+  return groupSlack(spans, [span]);
+}
+
+function fileSlack(log) {
+  const times = Object.values(log.files || {}).map((ms) => ms / 1000).sort((a, b) => b - a);
+  if (times.length < 2) return Number.POSITIVE_INFINITY;
+  return Math.max(0, times[0] - times[1]);
 }
 
 function setupOutliers(spans) {
@@ -246,10 +259,11 @@ function findings(jobs, logs) {
     const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
     const slack = parallelSlack(spans, critical);
     if (longest && log.wall && longest.seconds > log.wall * 0.8) {
-      const saves = Math.min(longest.seconds, slack);
+      const saves = Math.min(longest.seconds, fileSlack(log), slack);
       if (saves > 0) out.push({ saves_s: round(saves), what: `one test sets the pace of ${critical.name}: ${longest.name} (${round(longest.seconds)}s)` });
     } else if (critical.ran > typical * 1.2) {
-      const saves = Math.min(critical.ran - typical, slack);
+      const overloaded = spans.filter((span) => span.ran > typical * 1.2);
+      const saves = Math.min(critical.ran - typical, groupSlack(spans, overloaded));
       if (saves > 0) out.push({ saves_s: round(saves), what: `${critical.name} has more work than the others (${round(critical.ran)}s, typical ${round(typical)}s); refresh the weights` });
     }
   }
@@ -259,9 +273,8 @@ function findings(jobs, logs) {
 // findings reads only the wall-critical unit machine's log. weights needs every
 // shard's log, so readLogs first tries the whole-run archive before per-job fallback.
 function jobsNeedingLogs(jobs) {
-  const spans = unitSpans(jobs);
-  const [critical] = spans;
-  return critical && parallelSlack(spans, critical) > 0 ? [critical.job] : [];
+  const [critical] = unitSpans(jobs);
+  return critical ? [critical.job] : [];
 }
 
 async function readLogs(repo, jobs, runId, tools = {}) {

@@ -147,6 +147,22 @@ test('findings count the finish lead of a late-starting dominant test', () => {
   const report = findings(jobs, { 'unit (1/3)': log });
   assert.equal(report.findings[0].saves_s, 40);
   assert.match(report.findings[0].what, /one test sets the pace of unit \(1\/3\): long/);
+  const overlapped = { ...log, files: { 'slow.test.js': 40000, 'other.test.js': 39000 } };
+  assert.equal(findings(jobs, { 'unit (1/3)': overlapped }).findings[0].saves_s, 1);
+});
+
+test('findings refresh weights when overloaded shards tie', () => {
+  const jobs = [
+    job('unit (1/4)', 0, 20, 100),
+    job('unit (2/4)', 0, 20, 100),
+    job('unit (3/4)', 0, 20, 60),
+    job('unit (4/4)', 0, 20, 60),
+  ];
+  const log = { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 75 };
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (1/4)']);
+  const report = findings(jobs, { 'unit (1/4)': log });
+  assert.equal(report.findings[0].saves_s, 40);
+  assert.match(report.findings[0].what, /unit \(1\/4\) has more work than the others/);
 });
 
 test('a hosted log gives file times, top-level tests and the machine total', () => {
