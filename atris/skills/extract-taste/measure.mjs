@@ -538,10 +538,40 @@ async function image(file, out) {
   await gridImage(file, join(out, 'grid.png'))
 }
 
+// A piece is ready once its fonts, pictures and finite animations are. The cap keeps a long-running
+// piece from costing more than the fixed wait this replaces.
+const piecesReady = (limit) => `(async () => {
+  const frames = () => new Promise((done) => {
+    const timer = setTimeout(done, 100)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      clearTimeout(timer)
+      done()
+    }))
+  })
+  await frames()
+  const roots = [...document.querySelectorAll('.tc-preview')].map((host) => host.shadowRoot).filter(Boolean)
+  const images = roots.flatMap((root) => [...root.querySelectorAll('img')])
+  const animations = roots.flatMap((root) => root.getAnimations ? root.getAnimations() : [])
+  const loaded = images.map((img) => img.decode().catch(() => undefined))
+  const finished = animations.map((animation) => animation.finished.catch(() => undefined))
+  await new Promise((done) => {
+    let ended = false
+    const end = () => {
+      if (ended) return
+      ended = true
+      clearTimeout(timer)
+      done()
+    }
+    const timer = setTimeout(end, ${limit})
+    Promise.all([document.fonts.ready, ...loaded, ...finished]).then(end, end)
+  })
+  await frames()
+  return true
+})()`
+
 // The gate before a canvas is done: what it finds is what reviewers kept finding by eye
 const CHECK = `(async () => {
   await document.fonts.ready
-  await new Promise((r) => setTimeout(r, 600))
   const problems = [], warnings = []
   const tpls = [...document.querySelectorAll('template[data-name]')]
   const header = [...document.body.childNodes].find((n) => n.nodeType === 8 && /Rules:/.test(n.textContent))?.textContent ?? ''
@@ -668,17 +698,18 @@ async function check(file, out) {
     })()` })
     await viewport(send, 1440, 900)
     await go(send, events, url + '?check')
+    await evaluate(send, piecesReady(600))
     const r = await evaluate(send, CHECK)
     const shots = []
     for (const it of r.items) {
       await viewport(send, Math.max(it.w, 320), 900, false, 2)
       await go(send, events, `${url}?solo=${encodeURIComponent(it.id)}`)
-      await sleep(900)
+      await evaluate(send, piecesReady(900))
       let box = await evaluate(send, `(() => { const r = document.querySelector('.tc-frame').getBoundingClientRect(); return { x: r.x, y: r.y, width: Math.ceil(r.width), height: Math.ceil(r.height) } })()`)
       if (box.height > 900) {
         // a tall item gets a viewport as tall as itself, so nothing is cut at the fold
         await viewport(send, Math.max(it.w, 320), box.height, false, 2)
-        await sleep(300)
+        await evaluate(send, piecesReady(300))
         box = await evaluate(send, `(() => { const r = document.querySelector('.tc-frame').getBoundingClientRect(); return { x: r.x, y: r.y, width: Math.ceil(r.width), height: Math.ceil(r.height) } })()`)
       }
       const f = join(out, `${it.id}.png`)
@@ -723,7 +754,7 @@ async function check(file, out) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await viewport(send, 1440, 900)
     await go(send, events, url + '?check')
-    await sleep(800)
+    await evaluate(send, piecesReady(800))
     await evaluate(send, WATCH_START)
     const readings = [await evaluate(send, WATCH_READ)]
     for (const gap of gaps) {
