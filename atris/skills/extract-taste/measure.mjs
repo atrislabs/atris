@@ -540,7 +540,8 @@ async function image(file, out) {
 
 // A piece is ready once its fonts, pictures and finite animations are. The cap keeps a long-running
 // piece from costing more than the fixed wait this replaces.
-const piecesReady = (limit) => `(async () => {
+const piecesReady = (limit, { motion = true } = {}) => `(async () => {
+  const waitForMotion = ${motion ? 'true' : 'false'}
   const frames = () => new Promise((done) => {
     const timer = setTimeout(done, 100)
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -551,7 +552,7 @@ const piecesReady = (limit) => `(async () => {
   await frames()
   const roots = [...document.querySelectorAll('.tc-preview')].map((host) => host.shadowRoot).filter(Boolean)
   const images = roots.flatMap((root) => [...root.querySelectorAll('img')])
-  const animations = roots.flatMap((root) => root.getAnimations ? root.getAnimations() : [])
+  const animations = waitForMotion ? roots.flatMap((root) => root.getAnimations ? root.getAnimations() : []) : []
   const loaded = images.map((img) => img.decode().catch(() => undefined))
   const finished = animations.map((animation) => animation.finished.catch(() => undefined))
   await new Promise((done) => {
@@ -754,7 +755,8 @@ async function check(file, out) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     await viewport(send, 1440, 900)
     await go(send, events, url + '?check')
-    await evaluate(send, piecesReady(800))
+    // Waiting for a finite animation here would let it end before the observer starts.
+    await evaluate(send, piecesReady(800, { motion: false }))
     await evaluate(send, WATCH_START)
     const readings = [await evaluate(send, WATCH_READ)]
     for (const gap of gaps) {
