@@ -189,8 +189,29 @@ function zipTextEntries(buffer) {
 
 function unitSpans(jobs) {
   return jobs.filter((job) => /^unit \(/.test(job.name) && job.conclusion !== 'skipped')
-    .map((job) => ({ job, name: job.name, ran: at(job.completed_at) - at(job.started_at), ended: at(job.completed_at) }))
-    .sort((a, b) => b.ended - a.ended);
+    .map((job) => {
+      const started = at(job.started_at);
+      const jobEnded = at(job.completed_at);
+      const steps = (job.steps || []).filter((step) => step.started_at && step.completed_at)
+        .map((step) => ({ name: step.name, started: at(step.started_at), ended: at(step.completed_at), ran: at(step.completed_at) - at(step.started_at) }));
+      const testStep = steps.find((step) => step.name === 'Run selected tests');
+      const workStarted = testStep ? testStep.started : started;
+      const ended = testStep ? testStep.ended : jobEnded;
+      const outsideSteps = testStep ? steps.filter((step) => step !== testStep) : [];
+      const slowestOutside = outsideSteps.sort((a, b) => b.ran - a.ran)[0] || null;
+      const ran = ended - workStarted;
+      return { job, name: job.name, ran, ended, outside: Math.max(0, jobEnded - started - ran), slowestOutside };
+    })
+    .sort((a, b) => b.ran - a.ran || b.ended - a.ended);
+}
+
+function setupOutliers(spans) {
+  const typical = quantile(spans.map((span) => span.outside), 0.5) || 0;
+  // Recent green runs stay under 13s outside the test step unless checkout stalls.
+  const limit = Math.max(15, typical + 10);
+  return spans.filter((span) => span.slowestOutside && span.outside >= limit)
+    .map((span) => ({ span, typical }))
+    .sort((a, b) => b.span.outside - a.span.outside);
 }
 
 // What to fix first. Each finding says how many seconds the run would lose if
@@ -202,12 +223,20 @@ function findings(jobs, logs) {
     if (!/^unit \(/.test(step.job)) out.push({ saves_s: round(step.queued_s + step.ran_s), what: `every test machine waits for ${step.job}` });
   }
   const spans = unitSpans(jobs);
+  const [setup] = setupOutliers(spans);
+  if (setup) {
+    out.push({
+      saves_s: round(setup.span.outside - setup.typical),
+      what: `${setup.span.name} spent ${round(setup.span.outside)}s outside its test step, mostly ${setup.span.slowestOutside.name} (${round(setup.span.slowestOutside.ran)}s)`,
+    });
+  }
   if (spans.length) {
     const slowest = spans[0];
     const typical = quantile(spans.map((span) => span.ran), 0.5);
     const log = logs[slowest.name];
     const longest = log && [...log.tests].sort((a, b) => b.seconds - a.seconds)[0];
-    const next = spans[1] ? slowest.ended - spans[1].ended : slowest.ran;
+    const finishers = [...spans].sort((a, b) => b.ended - a.ended);
+    const next = finishers[1] ? finishers[0].ended - finishers[1].ended : slowest.ran;
     if (longest && log.wall && longest.seconds > log.wall * 0.8) {
       out.push({ saves_s: round(Math.max(next, slowest.ran - typical)), what: `one test sets the pace of ${slowest.name}: ${longest.name} (${round(longest.seconds)}s)` });
     } else if (slowest.ran > typical * 1.2) {

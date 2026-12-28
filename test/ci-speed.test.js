@@ -107,6 +107,35 @@ test('next reads only the slowest unit machine log findings can use', () => {
   assert.deepEqual(jobsNeedingLogs([jobs[0], jobs[4]]), []);
 });
 
+test('findings name a slow checkout instead of blaming tests for setup time', () => {
+  const unitJob = (name, checkoutSeconds, testSeconds) => {
+    let atSecond = 16;
+    const step = (stepName, seconds) => {
+      const started = atSecond;
+      atSecond += seconds;
+      return { name: stepName, started_at: time(started), completed_at: time(atSecond) };
+    };
+    const steps = [
+      step('Set up job', 1),
+      step('Run actions/checkout@v6', checkoutSeconds),
+      step('Run selected tests', testSeconds),
+      step('Complete job', 1),
+    ];
+    return { name, conclusion: 'success', created_at: time(16), started_at: time(16), completed_at: time(atSecond), steps };
+  };
+  const jobs = [
+    unitJob('unit (1/3)', 170, 32),
+    unitJob('unit (2/3)', 2, 50),
+    unitJob('unit (3/3)', 2, 30),
+    job('test', 220, 226, 228),
+  ];
+  const logs = { 'unit (2/3)': { tests: [{ name: 'short', seconds: 9 }], files: {}, wall: 45 } };
+  assert.deepEqual(jobsNeedingLogs(jobs).map((row) => row.name), ['unit (2/3)']);
+  const report = findings(jobs, logs);
+  assert.equal(report.findings[0].what, 'unit (1/3) spent 172s outside its test step, mostly Run actions/checkout@v6 (170s)');
+  assert.match(report.findings[1].what, /unit \(2\/3\) has more work than the others/);
+});
+
 test('a hosted log gives file times, top-level tests and the machine total', () => {
   const stamp = '2026-12-25T02:18:05.1418546Z ';
   const log = readLog(['ci-file-timing ["test/a.test.js",1200.4,true]', 'ci-file-timing ["test/broken.test.js",9,false]', '✔ outer (1500.5ms)', '  ✔ inner (3ms)', 'ℹ duration_ms 2000.5']
