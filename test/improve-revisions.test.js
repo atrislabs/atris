@@ -441,7 +441,7 @@ function countGitCalls(fn) {
   }
 }
 
-function buildBusyRepo({ atris }) {
+function buildBusyRepo({ atris, pairs = 6 }) {
   const cwd = initRepo();
   const now = Date.now();
   const base = now - 3 * 24 * HOUR;
@@ -449,7 +449,7 @@ function buildBusyRepo({ atris }) {
     fs.appendFileSync(path.join(cwd, '.git', 'info', 'exclude'), '.atris/\n');
     fs.mkdirSync(path.join(cwd, '.atris', 'state'), { recursive: true });
   }
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < pairs; i++) {
     commitFile(cwd, `f${i}.js`, 'v1\n', `bot lands f${i}`, { bot: true, atMs: base + i * 2 * HOUR });
     commitFile(cwd, `f${i}.js`, 'v2\n', `human fixes f${i}`, { atMs: base + (i * 2 + 1) * HOUR });
   }
@@ -495,6 +495,27 @@ test('a second read reuses saved commit files and only asks git for history', ()
     const third = countGitCalls(() => collectRevisionSignals(cwd, { days: 14, now }));
     assert.deepStrictEqual(third.calls, ['log', 'diff-tree']);
     assert.strictEqual(third.value.landings, 7);
+  } finally {
+    cleanup(cwd);
+  }
+});
+
+
+
+test('a busy cold read batches line checks into one worker with the same result', () => {
+  const { cwd, now } = buildBusyRepo({ atris: true, pairs: 8 });
+  try {
+    const first = countGitCalls(() => collectRevisionSignals(cwd, { days: 14, now }));
+    assert.deepStrictEqual(first.calls, ['log', 'diff-tree'], 'line checks run inside the worker, not serially here');
+    assert.strictEqual(first.value.landings, 8);
+    assert.strictEqual(first.value.revised, 8);
+    assert.deepStrictEqual(first.value.revisions.map((r) => r.files), [
+      ['f7.js'], ['f6.js'], ['f5.js'], ['f4.js'], ['f3.js'], ['f2.js'], ['f1.js'], ['f0.js'],
+    ]);
+
+    const second = countGitCalls(() => collectRevisionSignals(cwd, { days: 14, now }));
+    assert.deepStrictEqual(second.calls, ['log']);
+    assert.deepStrictEqual(second.value, first.value);
   } finally {
     cleanup(cwd);
   }

@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const gitSpawn = require('../lib/git-spawn');
 const ignoredCache = require('../lib/ignored-cache');
 const { localDay } = require('../lib/local-day');
@@ -1332,6 +1332,31 @@ function mainlineArrivals(commits) {
   return arrival;
 }
 
+function lineCheckRanges(diff) {
+  const ranges = [];
+  for (const m of String(diff || '').matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)) {
+    const start = Number(m[1]);
+    const count = m[2] === undefined ? 1 : Number(m[2]);
+    if (count > 0) ranges.push('-L', `${start},${start + count - 1}`);
+    else ranges.push('-L', `${Math.max(start, 1)},${Math.max(start, 1)}`);
+  }
+  return ranges;
+}
+
+function lineCheckAuthors(blame) {
+  const authors = new Set();
+  for (const m of String(blame || '').matchAll(/^([0-9a-f]{40,64}) \d+ \d+/gm)) authors.add(m[1]);
+  return [...authors];
+}
+
+function lineCheckDiffArgs(commit, file) {
+  return [...NAME_ARGS, 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', commit.parents[0], commit.hash, '--', file];
+}
+
+function lineCheckBlameArgs(parent, ranges, file) {
+  return [...NAME_ARGS, 'blame', '--porcelain', ...ranges, parent, '--', file];
+}
+
 /**
  * Commits that wrote the lines a plain commit changed in one file, read with
  * blame on its parent. A pure insertion counts the line it went in under, so
@@ -1343,22 +1368,98 @@ function linesAuthoredBefore(cwdRoot, commit, file) {
   const parent = commit.parents[0];
   if (!parent) return null;
   try {
-    const diff = gitLines(cwdRoot, [...NAME_ARGS, 'diff', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', parent, commit.hash, '--', file]);
-    const ranges = [];
-    for (const m of diff.matchAll(/^@@ -(\d+)(?:,(\d+))? /gm)) {
-      const start = Number(m[1]);
-      const count = m[2] === undefined ? 1 : Number(m[2]);
-      if (count > 0) ranges.push('-L', `${start},${start + count - 1}`);
-      else ranges.push('-L', `${Math.max(start, 1)},${Math.max(start, 1)}`);
-    }
+    const diff = gitLines(cwdRoot, lineCheckDiffArgs(commit, file));
+    const ranges = lineCheckRanges(diff);
     if (!ranges.length) return null;
-    const blame = gitLines(cwdRoot, [...NAME_ARGS, 'blame', '--porcelain', ...ranges, parent, '--', file]);
-    const authors = new Set();
-    for (const m of blame.matchAll(/^([0-9a-f]{40,64}) \d+ \d+/gm)) authors.add(m[1]);
-    return [...authors];
+    const blame = gitLines(cwdRoot, lineCheckBlameArgs(parent, ranges, file));
+    return lineCheckAuthors(blame);
   } catch {
     return null;
   }
+}
+
+// One worker starts the machine's width of read-only git processes, so a
+// busy repo's hundreds of independent line checks finish in parallel while
+// the caller keeps its synchronous API. Tiny repos stay serial because the
+// worker's own Node start costs more than their handful of checks. Eight is
+// a conservative performance floor for batching, not a cap on work.
+const PARALLEL_LINE_CHECK_MIN = 8;
+const LINE_CHECK_WORKER_ARG = '--line-check-worker';
+const LINE_CHECK_GIT_OUTPUT_LIMIT = 1024 * 1024;
+
+function lineAuthorsBeforeBatch(cwdRoot, jobs) {
+  if (!jobs.length) return {};
+  const run = spawnSync(process.execPath, [__filename, LINE_CHECK_WORKER_ARG], {
+    input: JSON.stringify({ root: cwdRoot, jobs }),
+    encoding: 'utf8',
+    maxBuffer: Math.max(1024 * 1024, jobs.length * 8192),
+  });
+  if (run.error || run.status !== 0) return null;
+  try {
+    const parsed = JSON.parse(String(run.stdout || '{}'));
+    return parsed && parsed.version === 1 && parsed.results && typeof parsed.results === 'object' ? parsed.results : null;
+  } catch {
+    return null;
+  }
+}
+
+async function lineCheckWorkerMain() {
+  let input = '';
+  process.stdin.setEncoding('utf8');
+  for await (const chunk of process.stdin) input += chunk;
+  const payload = JSON.parse(input || '{}');
+  const root = typeof payload.root === 'string' ? payload.root : '';
+  const jobs = Array.isArray(payload.jobs) ? payload.jobs : [];
+  if (!root || jobs.some((job) => !job || typeof job.key !== 'string' || typeof job.commit !== 'string' || typeof job.file !== 'string')) {
+    throw new Error('bad line-check worker input');
+  }
+
+  const runGit = (args) => new Promise((resolve, reject) => {
+    const child = spawn('git', args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    let size = 0;
+    let failed = false;
+    child.stdout.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > LINE_CHECK_GIT_OUTPUT_LIMIT) {
+        failed = true;
+        child.kill('SIGKILL');
+      } else {
+        chunks.push(chunk);
+      }
+    });
+    child.stderr.on('data', () => {});
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (!failed && code === 0) resolve(Buffer.concat(chunks).toString('utf8'));
+      else reject(new Error(`git ${args[1] || args[0]} failed`));
+    });
+  });
+
+  const check = async (job) => {
+    try {
+      if (!job.parent) return null;
+      const diff = await runGit(lineCheckDiffArgs({ parents: [job.parent], hash: job.commit }, job.file));
+      const ranges = lineCheckRanges(diff);
+      if (!ranges.length) return null;
+      const blame = await runGit(lineCheckBlameArgs(job.parent, ranges, job.file));
+      return lineCheckAuthors(blame);
+    } catch {
+      return null;
+    }
+  };
+
+  const results = {};
+  let next = 0;
+  const width = Math.max(1, Math.min(jobs.length, os.availableParallelism()));
+  const worker = async () => {
+    while (next < jobs.length) {
+      const job = jobs[next++];
+      results[job.key] = await check(job);
+    }
+  };
+  await Promise.all(Array.from({ length: width }, worker));
+  process.stdout.write(JSON.stringify({ version: 1, results }));
 }
 
 /**
@@ -1445,8 +1546,9 @@ function collectRevisionSignals(root, options = {}) {
     return cache.used[commit.hash];
   };
   // Saved beside the file lists under a key no commit hash can take.
+  const lineKey = (commit, file) => `lines:${commit.hash}:${file}`;
   const authorsOf = (commit, file) => {
-    const key = `lines:${commit.hash}:${file}`;
+    const key = lineKey(commit, file);
     if (!(key in cache.used)) {
       const hit = cache.entries[key];
       cache.used[key] = Array.isArray(hit) ? hit : linesAuthoredBefore(root, commit, file);
@@ -1454,6 +1556,51 @@ function collectRevisionSignals(root, options = {}) {
     }
     return cache.used[key];
   };
+
+  // Find the independent line checks before judging revisions. On a busy
+  // repo there can be hundreds, so the large case resolves them together in
+  // parallel; the small case still uses authorsOf's serial path below.
+  const pendingLineChecks = new Map();
+  const rememberLineCheck = (commit, file) => {
+    const key = lineKey(commit, file);
+    if (key in cache.used) return;
+    const hit = cache.entries[key];
+    if (Array.isArray(hit)) {
+      cache.used[key] = hit;
+      return;
+    }
+    if (!commit.parents[0]) {
+      cache.used[key] = null;
+      return;
+    }
+    if (!pendingLineChecks.has(key)) {
+      pendingLineChecks.set(key, { key, commit: commit.hash, parent: commit.parents[0], file });
+    }
+  };
+  for (const landing of landings) {
+    const landedFiles = new Set(filesOf(landing).filter(isRevisionSignalFile));
+    if (!landedFiles.size) continue;
+    const landedWith = arrival.get(landing.hash);
+    for (const human of humans) {
+      if (human.ms <= landing.ms || human.ms > landing.ms + REVISION_WINDOW_MS) continue;
+      if (landedWith && arrival.get(human.hash) === landedWith) continue;
+      for (const file of filesOf(human)) {
+        if (landedFiles.has(file)) rememberLineCheck(human, file);
+      }
+    }
+  }
+  if (pendingLineChecks.size >= PARALLEL_LINE_CHECK_MIN) {
+    const jobs = [...pendingLineChecks.values()];
+    const resolved = lineAuthorsBeforeBatch(root, jobs);
+    if (resolved) {
+      for (const job of jobs) {
+        if (!Object.prototype.hasOwnProperty.call(resolved, job.key)) continue;
+        const authors = resolved[job.key];
+        cache.used[job.key] = Array.isArray(authors) ? authors : null;
+        if (Array.isArray(authors)) cache.dirty = true;
+      }
+    }
+  }
 
   // A squash-merged pull request keeps no branch name in git, so ask GitHub,
   // only for a commit that would otherwise count as a fix, and remember it.
@@ -1824,6 +1971,12 @@ async function run(argv = [], deps = {}) {
     console.log(formatImproveReport(result));
   }
   return result.ok ? 0 : 1;
+}
+
+if (require.main === module && process.argv[2] === LINE_CHECK_WORKER_ARG) {
+  lineCheckWorkerMain().catch(() => {
+    process.exitCode = 1;
+  });
 }
 
 module.exports = {
