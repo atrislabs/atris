@@ -359,7 +359,9 @@ function verdict(runs, targets, jobsByRun = new Map()) {
       if (!gateJob) return at(run.updated_at) - at(run.run_started_at);
       const jobs = jobsByRun.get(run.id);
       const gate = (jobs || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.completed_at);
-      return gate ? at(gate.completed_at) - at(run.run_started_at) : null;
+      if (!gate) return null;
+      const wall = at(gate.completed_at) - at(run.run_started_at);
+      return wall >= 0 ? wall : null;
     }).filter((wall) => Number.isFinite(wall));
     const median = quantile(walls, 0.5);
     return { lane: `${workflow} / ${events.join(', ')}${gateJob ? ` through ${gateJob}` : ''}`, target_s: target, median_s: median, runs: walls.length, pass: walls.length === wanted && median <= target };

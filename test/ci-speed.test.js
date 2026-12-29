@@ -262,6 +262,10 @@ test('a gate-job lane measures the answer to the release, not later asynchronous
   const missing = verdict(runs, targets)[0];
   assert.equal(missing.runs, 0);
   assert.equal(missing.pass, false, 'a missing gate job is no evidence of speed');
+  const retryLane = { lanes: [{ ...targets.lanes[0], runs: 1 }] };
+  const retried = publishRun(3, 300, 400);
+  const reused = new Map([[3, [job('publish', 100, 101, 200)]]]);
+  assert.equal(verdict([retried], retryLane, reused)[0].pass, false, 'a gate reused from before a retry is no evidence of speed');
 });
 
 test('a workflow run read stops as soon as its lane has enough green runs', async () => {
