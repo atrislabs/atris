@@ -84,6 +84,12 @@ test('the critical path names each job the next one waited for, and a skipped jo
   assert.deepEqual(criticalPath([jobs[0], job('unit (1/1)', 0, 5, 40), job('test', 40, 46, 48)]).map(s => s.job), ['unit (1/1)', 'test']);
 });
 
+test('the critical path does not walk sibling jobs when a rerun resets their creation times', () => {
+  const siblings = [job('unit (1/3)', 100, 0, 50), job('unit (2/3)', 100, 0, 60)];
+  const path = criticalPath([...siblings, job('unit (3/3)', 100, 114, 160), job('test', 161, 165, 167)]);
+  assert.deepEqual(path.map((step) => step.job), ['unit (3/3)', 'test']);
+});
+
 test('findings tell one slow test from an uneven split, with the seconds each would save', () => {
   const jobs = [job('plan', 0, 6, 16), job('unit (1/3)', 16, 20, 100), job('unit (2/3)', 16, 20, 60), job('unit (3/3)', 16, 20, 58), job('test', 101, 105, 107)];
   const one = { tests: [{ name: 'a long one', seconds: 74 }], files: {}, wall: 75 };
