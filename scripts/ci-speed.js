@@ -34,14 +34,15 @@ function gh(args, { binary = false } = {}) {
   });
 }
 
-async function listRuns(repo, days, now = Date.now()) {
+async function listRuns(repo, days, now = Date.now(), { workflow = '', enough = null, read = gh } = {}) {
   const since = new Date(now - days * 86400000).toISOString().slice(0, 10);
   const runs = [];
+  const route = workflow ? `repos/${repo}/actions/workflows/${encodeURIComponent(workflow)}/runs` : `repos/${repo}/actions/runs`;
   for (let page = 1; ; page++) {
-    const found = JSON.parse(await gh([`repos/${repo}/actions/runs?per_page=100&page=${page}&created=>=${since}`])).workflow_runs;
+    const found = JSON.parse(await read([`${route}?per_page=100&page=${page}&created=>=${since}`])).workflow_runs;
     runs.push(...found);
     // GitHub serves at most 1,000 runs for one search.
-    if (found.length < 100 || page === 10) return runs;
+    if ((enough && enough(runs)) || found.length < 100 || page === 10) return runs;
   }
 }
 
@@ -357,7 +358,7 @@ function verdict(runs, targets, jobsByRun = new Map()) {
     const walls = chosen.map((run) => {
       if (!gateJob) return at(run.updated_at) - at(run.run_started_at);
       const jobs = jobsByRun.get(run.id);
-      const gate = (jobs || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.created_at && job.completed_at);
+      const gate = (jobs || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.completed_at);
       return gate ? at(gate.completed_at) - at(run.run_started_at) : null;
     }).filter((wall) => Number.isFinite(wall));
     const median = quantile(walls, 0.5);
@@ -365,14 +366,29 @@ function verdict(runs, targets, jobsByRun = new Map()) {
   });
 }
 
-async function gateJobsByRun(repo, runs, targets, { readJobs = listJobs } = {}) {
+async function runsForJudge(repo, targets, days, { readRuns = listRuns } = {}) {
+  const lanesByWorkflow = new Map();
+  for (const lane of targets.lanes) {
+    const workflow = lane.workflow_file || '';
+    if (!lanesByWorkflow.has(workflow)) lanesByWorkflow.set(workflow, []);
+    lanesByWorkflow.get(workflow).push(lane);
+  }
+  const now = Date.now();
+  const parts = await Promise.all([...lanesByWorkflow].map(async ([workflow, lanes]) => readRuns(repo, days, now, {
+    workflow,
+    enough: (runs) => lanes.every(({ workflow: name, events, runs: wanted }) => latestGreen(runs, name, events, wanted).length === wanted),
+  })));
+  return parts.flat();
+}
+
+async function gateJobsByRun(repo, runs, targets) {
   const ids = new Set();
   for (const { workflow, events, runs: wanted, gate_job: gateJob } of targets.lanes) {
     if (!gateJob) continue;
     for (const run of latestGreen(runs, workflow, events, wanted)) ids.add(run.id);
   }
   const jobs = new Map();
-  await Promise.all([...ids].map(async (id) => jobs.set(id, await readJobs(repo, id))));
+  await Promise.all([...ids].map(async (id) => jobs.set(id, await listJobs(repo, id))));
   return jobs;
 }
 
@@ -421,7 +437,7 @@ async function main(args) {
   }
   if (action === 'judge') {
     const targets = JSON.parse(fs.readFileSync(TARGETS, 'utf8'));
-    const runs = await listRuns(repo, days);
+    const runs = await runsForJudge(repo, targets, days);
     const lanes = verdict(runs, targets, await gateJobsByRun(repo, runs, targets));
     for (const lane of lanes) console.log(`${lane.pass ? 'pass' : 'fail'} ${lane.lane}: median ${lane.median_s ?? '-'}s over ${lane.runs} runs, target ${lane.target_s}s`);
     console.log(`ℹ pass ${lanes.filter((lane) => lane.pass).length}\nℹ fail ${lanes.filter((lane) => !lane.pass).length}`);
@@ -437,4 +453,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, gateJobsByRun };
+module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge };

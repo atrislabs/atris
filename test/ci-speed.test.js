@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, gateJobsByRun } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -262,18 +262,30 @@ test('a gate-job lane measures the answer to the release, not later asynchronous
   assert.equal(missing.pass, false, 'a missing gate job is no evidence of speed');
 });
 
-test('gate jobs are read only for the newest green gate-lane runs', async () => {
-  const targets = { lanes: [
-    { workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 2 },
-    { workflow: 'CI', events: ['pull_request'], target_s: 45, runs: 1 },
-  ] };
-  const publishRun = (id, start, conclusion = 'success') => ({ ...run(10, conclusion, 'push', start), id, name: 'Publish atris' });
-  const runs = [publishRun(1, 100), publishRun(3, 300), publishRun(2, 200), publishRun(4, 400, 'failure')];
+test('a workflow run read stops as soon as its lane has enough green runs', async () => {
+  const page = Array.from({ length: 100 }, (_, id) => ({ ...run(10, id < 2 ? 'success' : 'failure'), id }));
   const calls = [];
-  const jobs = await gateJobsByRun('owner/repo', runs, targets, { readJobs: async (repo, id) => {
-    calls.push(id);
-    return [{ name: 'publish' }];
+  const read = async (args) => {
+    calls.push(args[0]);
+    return JSON.stringify({ workflow_runs: page });
+  };
+  await listRuns('owner/repo', 30, Date.UTC(2026, 11, 29), { workflow: 'publish.yml', read, enough: (rows) => rows.filter((row) => row.conclusion === 'success').length === 2 });
+  assert.deepEqual(calls, ['repos/owner/repo/actions/workflows/publish.yml/runs?per_page=100&page=1&created=>=2026-11-29']);
+});
+
+test('the judge reads each workflow once and waits for every lane using it', async () => {
+  const targets = { lanes: [
+    { workflow: 'CI', workflow_file: 'ci.yml', events: ['pull_request'], target_s: 45, runs: 1 },
+    { workflow: 'CI', workflow_file: 'ci.yml', events: ['workflow_dispatch'], target_s: 60, runs: 1 },
+    { workflow: 'Publish atris', workflow_file: 'publish.yml', events: ['push'], target_s: 90, runs: 1 },
+  ] };
+  const calls = [];
+  await runsForJudge('owner/repo', targets, 30, { readRuns: async (repo, days, now, options) => {
+    calls.push(options);
+    return [];
   } });
-  assert.deepEqual(calls.sort((a, b) => a - b), [2, 3]);
-  assert.deepEqual([...jobs.keys()].sort((a, b) => a - b), [2, 3]);
+  assert.deepEqual(calls.map((call) => call.workflow).sort(), ['ci.yml', 'publish.yml']);
+  const ci = calls.find((call) => call.workflow === 'ci.yml');
+  assert.equal(ci.enough([run(10), run(10, 'success', 'workflow_dispatch')]), true);
+  assert.equal(ci.enough([run(10)]), false);
 });

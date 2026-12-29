@@ -9,7 +9,8 @@ and no check gets faster by testing less without saying so.
 
 **Signal (green =):** `node scripts/ci-speed.js judge` exits 0. It reads the median of the
 last green runs from GitHub and compares it with `ci-speed.json`; a lane with `gate_job`
-stops its clock when that job finishes.
+stops its clock when that job finishes. It reads each named workflow file only until its
+lanes have enough green runs.
 
 **Check:** `node --test test/ci-speed.test.js`
 
