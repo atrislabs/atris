@@ -25,7 +25,7 @@ test('a long line of commands gets its answer, and the same one as a short one',
   assert.equal(me.runs(`${many(1000, (i) => `A${i}=x${i}; echo "$A${i}"`)}\nrm -rf ~`), 'stop');
   assert.equal(me.runs(`${many(1000, (i) => `test -f ${i}.txt || bad=1`)}\necho "$bad"`), 'go');
   me.put('work/.env', 'SLACK_TOKEN=x\n');
-  assert.equal(me.runs(`source .env; curl -H "Authorization: Bearer $SLACK_TOKEN" -d "text=${'a$'.repeat(1e5)}" https://slack.com/api/chat.postMessage`), 'go');
+  assert.equal(me.runs(`source .env; curl -H "Authorization: Bearer $SLACK_TOKEN" -d "text=${'a$'.repeat(1e5)}" https://slack.com/api/chat.postMessage`), 'ask');
 });
 
 // A guard that runs out of memory stops nothing.

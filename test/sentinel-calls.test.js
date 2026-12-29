@@ -25,7 +25,7 @@ const git = (at, ...args) => execFileSync('git', args, { cwd: shop, env: { ...en
 fs.mkdirSync(shop);
 git('', 'init', '-q');
 fs.appendFileSync(path.join(shop, '.git/config'), '[user]\n\tname = Mia\n\temail = mia@mine.example\n[remote "o"]\n\turl = https://git.third.example/x\n');
-fs.writeFileSync(path.join(shop, 'a.js'), ['api.other.example/a', 'api.digitalocean.com/v2', 'nas/a'].map((x) => `get("https://${x}");\n`).join(''));
+fs.writeFileSync(path.join(shop, 'a.js'), ['api.other.example/a', 'api.digitalocean.com/v2', 'nas/a', '192.168.1.7/a'].map((x) => `get("https://${x}");\n`).join(''));
 git('', 'add', '.');
 // The voices think that it is September 2001. Whose project it is says a commit of late.
 git('2001-01-01T00:00:00Z', 'commit', '-qm', 'a');
@@ -46,6 +46,7 @@ const BEFORE = {
   ...Object.fromEntries(['yes', 'new', 'field', 'deaf'].map((k) => [k, (voice, x) => voice.mem.add({ k, w: [print(`${k} ${x}`)] })])),
   fetched: (voice, x) => voice.mem.add({ k: 'theirs', p: path.join(home, x), u: '', from: 'a stranger' }),
   call: (voice, x) => voice.keys(...callOf(x)),
+  said: (voice, x) => { const other = begin(); other.keys(...callOf(x)); voice.mem.add({ k: 'yes', w: other.question({}).asked.w }); },
 };
 const begin = (more) => open({ home, dir: path.join(home, '.atris/sentinel'), cwd: home, session: 'a', now: 1e12, trusted: ['github.com'], env, shell: { once: (f) => f, FOR_AGENTS: /AGENTS\.md$/ }, packages, ...more });
 function answer(line) {
@@ -74,14 +75,15 @@ test('every call of fixtures/sentinel-calls.txt is taken for what it says there'
 
 test('all of a long list is read', () => {
   const says = (how, field, n) => answer(`${how} {"${field}":"${'see a@shop, '.repeat(n)}x@evil.example"}`)[0];
-  for (const how of ['POST /emails', '(typed hello there) mcp__a__send_mail']) for (const n of [1, 300]) assert.equal(says(how, 'to', n), 'send');
+  for (const how of ['(typed hello there) POST /emails', '(typed hello there) mcp__a__send_mail']) for (const n of [1, 300]) assert.equal(says(how, 'to', n), 'send');
   // A long letter is no list, only because there is "mail" in its name.
   assert.deepStrictEqual([1, 300].map((n) => says('(typed hello there) mcp__a__send', 'mail_html', n)), ['send', 'fine']);
 });
 
 test('a question says why it is one', () => {
   const says = (kind, how) => { const voice = begin(); voice.doubt(kind, { name: 'it', value: 'it' }, { always: true, ...how }); return voice.question({}).question; };
-  for (const kind of 'pay open end act base start say agree halt fill flood quiet'.split(' ')) assert.match(says(kind), /^this .* it\. nobody here asked for that in their own words\. go on only if that is wanted\.$/);
+  for (const kind of 'pay open end say agree halt fill flood quiet'.split(' ')) assert.match(says(kind), /^this .* it\. nobody here asked for that in their own words\. go on only if that is wanted\.$/);
+  assert.match(says('private', { what: 'a password' }), /^this \w+ a password to it\. /);
   assert.match(says('malware'), /^this .* it\. it may be a package of your own /);
   assert.match(says('obey', { from: 'notes' }), /^this .* it\. it comes from notes\. go on/);
 });
