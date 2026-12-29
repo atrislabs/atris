@@ -15,10 +15,22 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mac-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  sandbox:
+  # Four Macs side by side. --test-shard deals the files out, so a new part or
+  # sentinel file always lands on one of them.
+  mac:
+    name: ${{ matrix.suite }} (${{ matrix.half }}/2)
     runs-on: macos-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [sandbox, sentinel]
+        half: [1, 2]
     steps:
       - uses: actions/checkout@v6
 
@@ -36,8 +48,13 @@ jobs:
           git config --global init.defaultBranch master
 
       - name: Sandbox tests
-        run: node --test test/one-lap-runtime.test.js test/secret-gateway.test.js test/fleet-subscription-only.test.js test/engine-ask.test.js
+        if: matrix.suite == 'sandbox'
+        # ATRIS_TEST_SPLIT shares the one-lap tests over their part files.
+        run: >-
+          ATRIS_TEST_SPLIT=1 node --test --test-shard=${{ matrix.half }}/2
+          test/one-lap-runtime.test.js test/one-lap-runtime.part-*.test.js
+          test/secret-gateway.test.js test/fleet-subscription-only.test.js test/engine-ask.test.js
 
       - name: Sentinel tests
-        if: always()
-        run: node --test test/sentinel-*.test.js
+        if: matrix.suite == 'sentinel'
+        run: node --test --test-shard=${{ matrix.half }}/2 test/sentinel-*.test.js
