@@ -914,7 +914,7 @@ function asClaudeCode(settings, root, env, text) {
 test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
   const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
   const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
-  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-judge.js', 'sentinel-limits.js', 'sentinel-packages.js', 'sentinel-secret-shapes.js', 'sentinel-private.js', 'sentinel-orders.js', 'sentinel-later.js', 'sentinel-bad-packages.bin', 'sentinel-wishes.json', 'sentinel-known-names.json', 'sentinel-floor.js', 'sentinel-floor.json', 'sentinel-plain.js']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-judge.js', 'sentinel-limits.js', 'sentinel-packages.js', 'sentinel-secret-shapes.js', 'sentinel-private.js', 'sentinel-orders.js', 'sentinel-later.js', 'sentinel-bad-packages.bin', 'sentinel-wishes.json', 'sentinel-known-names.json', 'sentinel-plain.js']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
   const both = (w) => guardInstall.install({ global: true, env: w.env });
   const older = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\/usr\/bin\/env (?:[A-Z_]+= )+/g, '').replaceAll(' --for claude', ''));
   const cases = [
@@ -1037,11 +1037,11 @@ test('guard install: a project that shares its guard through git is told about n
   assert.doesNotMatch(await install(), /through git/);
   // As version 3.103.1 left it.
   save('.claude/settings.json', '.claude/hooks/sentinel-guard.js', '.claude/hooks/sentinel-rules.json');
-  assert.match(await install(), /\n  others get the guard of this folder through git\. 15 of its files are new there\. add them too: git add "\.claude\/hooks\/sentinel-\*"\n/);
+  assert.match(await install(), /\n  others get the guard of this folder through git\. 13 of its files are new there\. add them too: git add "\.claude\/hooks\/sentinel-\*"\n/);
   const clone = path.join(tmp('sg-clone-'), 'shop');
   execFileSync('git', ['clone', '-q', root, clone]);
   const settings = path.join(clone, '.claude/settings.json');
-  assert.deepStrictEqual(['git push --force origin main', "echo '{}' > .claude/settings.json", 'cat ~/.ssh/id_rsa', 'npm test'].map((text) => asClaudeCode(settings, clone, env, text)), [2, 2, 2, 0]);
+  assert.deepStrictEqual(['git push --force origin main', "echo '{}' > .claude/settings.json", 'cat ~/.ssh/id_rsa', 'grep . <(env)', 'npm test'].map((text) => asClaudeCode(settings, clone, env, text)), [2, 2, 2, 2, 0]);
   const theirs = require(path.join(clone, '.claude/hooks/sentinel-guard.js'));
   const writes = (content) => theirs.decide({ tool_name: 'Write', tool_input: { file_path: settings, content }, cwd: clone }, { env }).allow;
   assert.deepStrictEqual([writes('{}'), writes(JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'opus' }))], [false, true]);

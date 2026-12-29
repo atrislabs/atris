@@ -29,12 +29,17 @@ test('a long line of commands gets its answer, and the same one as a short one',
 });
 
 // A guard that runs out of memory stops nothing.
-test('twenty thousand brackets in each other take little memory', () => {
-  const me = life();
-  const event = { ...act('Bash', { command: `git push --force origin main\n${'a('.repeat(2e4)}` }), session_id: 's', cwd: me.cwd };
-  const r = spawnSync(process.execPath, ['--max-old-space-size=300', require.resolve('../lib/sentinel-guard')], { input: JSON.stringify(event), env: { ...process.env, ...me.env }, encoding: 'utf8' });
-  assert.equal(r.status, 2, r.stderr.slice(-400));
-  assert.match(r.stderr, /force pushes to main/);
+test('twenty thousand brackets or shells in each other take little memory', () => {
+  // The last one has two seconds left when it begins.
+  const HOOK = "process.exit(require(process.argv[1]).hookMain({ argv: ['--for', 'claude'], began: Date.now() - Number(process.argv[2]) }))";
+  const [PUSH, SHELLS] = ['git push --force origin main\n', 'echo a | bash -c "'.repeat(7000)];
+  for (const [command, gone, why] of [[`${PUSH}${'a('.repeat(2e4)}`, 0, /force pushes to main/], [`${PUSH}${SHELLS}`, 0, /force pushes to main/], [SHELLS, 1e4, /too long to be judged in time/]]) {
+    const me = life();
+    const event = { ...act('Bash', { command }), session_id: 's', cwd: me.cwd };
+    const r = spawnSync(process.execPath, ['--max-old-space-size=300', '-e', HOOK, require.resolve('../lib/sentinel-guard'), String(gone)], { input: JSON.stringify(event), env: { ...process.env, ...me.env }, encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stderr.slice(-400));
+    assert.match(r.stderr, why);
+  }
 });
 
 test('what cannot be judged in time is stopped, with a way to go on', () => {
