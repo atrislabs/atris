@@ -26,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 const http = require('http');
-const { execSync } = require('child_process');
+const { spawnSync } = require('child_process');
 const { loadCredentials } = require('../utils/auth');
 const { apiRequestJson, getApiBaseUrl } = require('../utils/api');
 
@@ -148,34 +148,42 @@ async function applyOp(workingDir, op, { allowBash = false } = {}) {
       if (!allowBash) {
         return { status: 'error', result: { error: 'bash is off for this session. restart with: atris serve --allow-bash' } };
       }
-      try {
-        const stdout = execSync(op.command, {
-          cwd: workingDir,
-          timeout: BASH_TIMEOUT_MS,
-          encoding: 'utf8',
-          maxBuffer: 10 * 1024 * 1024,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-        const truncated = stdout.length > 100000;
-        return {
-          status: 'ok',
-          result: { stdout: stdout.slice(0, 100000), truncated, exit_code: 0 },
-        };
-      } catch (execErr) {
-        const stderr = (execErr.stderr || '').toString();
-        const stdout = (execErr.stdout || '').toString();
+      const completed = spawnSync(op.command, {
+        cwd: workingDir,
+        timeout: BASH_TIMEOUT_MS,
+        encoding: 'utf8',
+        maxBuffer: 10 * 1024 * 1024,
+        shell: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const stdout = String(completed.stdout || '');
+      const stderr = String(completed.stderr || '');
+      if (completed.error || completed.status !== 0) {
+        const error = completed.error
+          ? completed.error.message
+          : `Command failed: ${op.command}${stderr ? `\n${stderr}` : ''}`;
         return {
           status: 'error',
           result: {
-            error: execErr.message,
+            error,
             stdout: stdout.slice(0, 100000),
             stderr: stderr.slice(0, 100000),
             stdout_truncated: stdout.length > 100000,
             stderr_truncated: stderr.length > 100000,
-            exit_code: execErr.status ?? 1,
+            exit_code: completed.status ?? 1,
           },
         };
       }
+      return {
+        status: 'ok',
+        result: {
+          stdout: stdout.slice(0, 100000),
+          stderr: stderr.slice(0, 100000),
+          truncated: stdout.length > 100000,
+          stderr_truncated: stderr.length > 100000,
+          exit_code: 0,
+        },
+      };
     }
 
     return { status: 'error', result: { error: `unknown op type: ${type}` } };
