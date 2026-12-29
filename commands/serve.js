@@ -154,6 +154,7 @@ async function applyOp(workingDir, op, { allowBash = false } = {}) {
           timeout: BASH_TIMEOUT_MS,
           encoding: 'utf8',
           maxBuffer: 10 * 1024 * 1024,
+          stdio: ['ignore', 'pipe', 'pipe'],
         });
         const truncated = stdout.length > 100000;
         return {
