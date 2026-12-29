@@ -8,7 +8,9 @@
 and no check gets faster by testing less without saying so.
 
 **Signal (green =):** `node scripts/ci-speed.js judge` exits 0. It reads the median of the
-last green runs from GitHub and compares it with `ci-speed.json`.
+last green runs from GitHub and compares it with `ci-speed.json`; a lane with `gate_job`
+stops its clock when that job finishes. It reads each named workflow file only until its
+lanes have enough green runs.
 
 **Check:** `node --test test/ci-speed.test.js`
 
@@ -74,3 +76,8 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   and 129s. The one-lap file ran 22 tests one after another and held a Mac for 246s; its halves now take 75s and 96s.
   Lesson: `judge` watches only the Linux lanes, so the longest wait on a pull request was in a workflow it never
   looks at. Read every line of `measure` before asking `next`.
+- 2026-12-29: PR 2403. Guess: measuring the publish gate makes the release lane honest without weakening its target,
+  and direct lane reads avoid the broad scan. Real: the lane reads 226s through `publish` instead of 1606s of workflow
+  wall, so it still fails the 90s target and names the real publish job as the next speed work; `judge` used 6 GitHub
+  reads instead of 13. Lesson: measure the job that answers the person, and page only until the latest green evidence
+  is present.

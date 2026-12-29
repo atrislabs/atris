@@ -3,12 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
 const run = (seconds, conclusion = 'success', event = 'pull_request', start = 0) => ({
-  name: 'CI', event, status: 'completed', conclusion, run_started_at: time(start), updated_at: time(start + seconds),
+  name: 'CI', event, status: 'completed', conclusion, created_at: time(start), run_started_at: time(start), updated_at: time(start + seconds),
 });
 const job = (name, created, started, completed, conclusion = 'success') => ({
   name, conclusion, created_at: time(created), started_at: time(started), completed_at: time(completed),
@@ -246,6 +246,52 @@ test('the judge wants enough recent green runs, and only the newest count', () =
   const targets = { lanes: [{ workflow: 'CI', events: ['pull_request'], target_s: 45, runs: 3 }] };
   const fast = [run(40, 'success', 'pull_request', 3000), run(44, 'success', 'pull_request', 2000), run(60, 'success', 'pull_request', 1000)];
   assert.equal(verdict([run(200, 'success', 'pull_request', 0), ...fast], targets)[0].pass, true);
+  const rerun = { ...run(5, 'success', 'pull_request', 4000), created_at: time(500) };
+  assert.equal(verdict([rerun, ...fast], targets)[0].median_s, 44, 'a rerun keeps its original place in the page order');
   assert.equal(verdict(fast.slice(0, 2), targets)[0].pass, false, 'two runs prove nothing');
   assert.equal(verdict([run(50, 'success', 'pull_request', 4000), run(50, 'success', 'pull_request', 5000), ...fast], targets)[0].pass, false);
+});
+
+test('a gate-job lane measures the answer to the release, not later asynchronous work', () => {
+  const targets = { lanes: [{ workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 2 }] };
+  const publishRun = (id, start, end) => ({ ...run(end - start, 'success', 'push', start), id, name: 'Publish atris' });
+  const runs = [publishRun(1, 100, 1000), publishRun(2, 200, 2000)];
+  const jobsByRun = new Map([[1, [job('publish', 101, 102, 155), job('mcp-registry', 155, 156, 995)]],
+    [2, [job('publish', 201, 202, 260), job('mcp-registry', 260, 261, 1995)]]]);
+  assert.deepEqual(verdict(runs, targets, jobsByRun), [{ lane: 'Publish atris / push through publish', target_s: 60, median_s: 55, runs: 2, pass: true }]);
+  const missing = verdict(runs, targets)[0];
+  assert.equal(missing.runs, 0);
+  assert.equal(missing.pass, false, 'a missing gate job is no evidence of speed');
+  const retryLane = { lanes: [{ ...targets.lanes[0], runs: 1 }] };
+  const retried = publishRun(3, 300, 400);
+  const reused = new Map([[3, [job('publish', 100, 101, 200)]]]);
+  assert.equal(verdict([retried], retryLane, reused)[0].pass, false, 'a gate reused from before a retry is no evidence of speed');
+});
+
+test('a workflow run read stops as soon as its lane has enough green runs', async () => {
+  const page = Array.from({ length: 100 }, (_, id) => ({ ...run(10, id < 2 ? 'success' : 'failure'), id }));
+  const calls = [];
+  const read = async (args) => {
+    calls.push(args[0]);
+    return JSON.stringify({ workflow_runs: page });
+  };
+  await listRuns('owner/repo', 30, Date.UTC(2026, 11, 29), { workflow: 'publish.yml', read, enough: (rows) => rows.filter((row) => row.conclusion === 'success').length === 2 });
+  assert.deepEqual(calls, ['repos/owner/repo/actions/workflows/publish.yml/runs?per_page=100&page=1&created=>=2026-11-29']);
+});
+
+test('the judge reads each workflow once and waits for every lane using it', async () => {
+  const targets = { lanes: [
+    { workflow: 'CI', workflow_file: 'ci.yml', events: ['pull_request'], target_s: 45, runs: 1 },
+    { workflow: 'CI', workflow_file: 'ci.yml', events: ['workflow_dispatch'], target_s: 60, runs: 1 },
+    { workflow: 'Publish atris', workflow_file: 'publish.yml', events: ['push'], target_s: 90, runs: 1 },
+  ] };
+  const calls = [];
+  await runsForJudge('owner/repo', targets, 30, { readRuns: async (repo, days, now, options) => {
+    calls.push(options);
+    return [];
+  } });
+  assert.deepEqual(calls.map((call) => call.workflow).sort(), ['ci.yml', 'publish.yml']);
+  const ci = calls.find((call) => call.workflow === 'ci.yml');
+  assert.equal(ci.enough([run(10), run(10, 'success', 'workflow_dispatch')]), true);
+  assert.equal(ci.enough([run(10)]), false);
 });

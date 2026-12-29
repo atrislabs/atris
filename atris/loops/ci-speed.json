@@ -1,9 +1,9 @@
 {
-  "about": "What the CI speed loop must reach. Only tighten these. Baselines are the 30 days before 2026-12-25.",
+  "about": "What the CI speed loop must reach. Only tighten these. Baselines are the 30 days before 2026-12-25. workflow_file names the file judge reads; a gate_job lane measures from workflow start until that job finishes.",
   "lanes": [
-    { "workflow": "CI", "events": ["pull_request"], "baseline_s": 94, "target_s": 45, "runs": 5 },
-    { "workflow": "CI", "events": ["merge_group", "schedule", "workflow_dispatch"], "baseline_s": 217, "target_s": 60, "runs": 5 },
-    { "workflow": "Publish atris", "events": ["push"], "baseline_s": 1606, "target_s": 90, "runs": 3 },
-    { "workflow": "Mac sandbox tests", "events": ["pull_request", "schedule"], "baseline_s": 286, "target_s": 120, "runs": 3 }
+    { "workflow": "CI", "workflow_file": "ci.yml", "events": ["pull_request"], "baseline_s": 94, "target_s": 45, "runs": 5 },
+    { "workflow": "CI", "workflow_file": "ci.yml", "events": ["merge_group", "schedule", "workflow_dispatch"], "baseline_s": 217, "target_s": 60, "runs": 5 },
+    { "workflow": "Publish atris", "workflow_file": "publish.yml", "events": ["push"], "gate_job": "publish", "baseline_s": 1606, "target_s": 90, "runs": 3 },
+    { "workflow": "Mac sandbox tests", "workflow_file": "macos-sandbox.yml", "events": ["pull_request", "schedule"], "baseline_s": 286, "target_s": 120, "runs": 3 }
   ]
 }
