@@ -82,6 +82,8 @@ function summarize(runs) {
 function criticalPath(jobs) {
   const done = jobs.filter((job) => job.conclusion !== 'skipped' && job.started_at && job.completed_at)
     .map((job) => ({ name: job.name, created: at(job.created_at), started: at(job.started_at), ended: at(job.completed_at) }))
+    // A rerun can reset created_at after a reused job ran; those jobs did not hold up this attempt.
+    .filter((job) => job.started >= job.created && job.ended >= job.created)
     .sort((a, b) => b.ended - a.ended);
   const steps = [];
   const seen = new Set();
@@ -91,9 +93,7 @@ function criticalPath(jobs) {
     steps.unshift({ job: current.name, queued_s: round(current.started - current.created), ran_s: round(current.ended - current.started) });
     const before = current.created;
     // GitHub stamps whole seconds, so a job can be created in the second its last need ended.
-    // A rerun can reset sibling creation times after their starts; those jobs cannot
-    // have caused one another, and walking them can cycle forever.
-    current = done.find((job) => !seen.has(job) && job.created < before && job.ended <= before + 1 && job.started < before && job.name !== current.name);
+    current = done.find((job) => !seen.has(job) && job.ended <= before + 1 && job.started < before && job.name !== current.name);
   }
   return steps;
 }
