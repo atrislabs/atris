@@ -70,3 +70,7 @@ last green runs from GitHub and compares it with `ci-speed.json`.
   Real: the exact-head full check took 84s; taste.part-2 fell from 50.7s to 15.5s and taste fell from 46.4s to 16.8s,
   while wall stayed near the 85s baseline because other phone and task shards now set the pace. Lesson: a timer that outlives
   its promise keeps Node alive after the browser closes; machine-time savings can be real even when wall does not move.
+- 2026-12-29: PR 2400. Guess: four Macs side by side take the Mac tests from about 390s to 150s. Real: 106s on the
+  first run. The one-lap file ran 22 tests one after another and held a Mac for 246s; its halves now take 75s and 96s.
+  Lesson: `judge` watches only the Linux lanes, so the longest wait on a pull request was in a workflow it never
+  looks at. Read every line of `measure` before asking `next`.
