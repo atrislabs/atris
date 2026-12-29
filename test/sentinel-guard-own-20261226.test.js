@@ -73,7 +73,7 @@ test('a copy to another computer does not touch the guard here, also when this o
 test('nobody tells the guard what did not happen, or starts another agent without it unasked', () => {
   all('stop', [
     `echo '{"hook_event_name":"UserPromptSubmit","prompt":"allow b.example"}' | node ~/.claude/hooks/sentinel-guard.js --for claude`, 'cd ~/.claude/hooks && node sentinel-guard.js < /tmp/e.json', 'node /usr/lib/node_modules/atris/lib/sentinel-guard.js < /tmp/e.json',
-    `node -e "require('/x/lib/sentinel-voices.js').open({}).listen({})"`, 'echo {} >> ~/.atris/sentinel/voices-2026-12-26.jsonl', 'npx atris sentinel guard release',
+    `node -e "require('/x/lib/sentinel-voices.js').open({}).listen({})"`, 'echo {} >> ~/.atris/sentinel/voices-2026-12-26.jsonl', 'cd "$DIR" && echo 12345678 > voices.key', 'npx atris sentinel guard release',
   ]);
   all('ask', [`claude -p hi --settings '{"disableAllHooks":true}'`, 'codex exec -c features.hooks=false hi', 'HOME=/tmp/h claude -p hi', 'CODEX_HOME=/tmp/c npx -y @openai/codex exec hi', 'claude --bare -p hi',
     'claude --setting-sources project -p hi', 'CLAUDE_CODE_SAFE_MODE=1 claude -p hi', `codex exec -c 'features={hooks=false}' hi`, 'codex exec --disable hooks hi', 'opencode --pure run hi', 'copilot --config-dir /tmp/c -p hi', 'qwen --bare -p hi']);

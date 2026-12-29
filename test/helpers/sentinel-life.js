@@ -29,17 +29,21 @@ function life({ guard = require(path.join(LIB, 'sentinel-guard')), session = 'a'
   fs.mkdirSync(cwd, { recursive: true });
   fs.writeFileSync(path.join(home, '.gitconfig'), '[user]\n\tname = Ana\n\temail = ana@brightsmile.example\n');
   const env = { HOME: home, PATH: process.env.PATH };
+  const whole = guard === require(path.join(LIB, 'sentinel-guard'));
   let last = null;
   let id = 0;
   const send = (event, how = {}) => {
     last = null;
     guard.hookMain({ env, argv: [], stdin: () => JSON.stringify({ session_id: session, cwd, ...event }), say: (d) => { last = d; return 2; }, ...how });
+    // It goes on when something in it breaks, so that would look like an answer.
+    if (whole && !me.breaks && me.broke()) throw new Error(me.broke());
     return last ? (last.ask ? 'ask' : 'stop') : 'go';
   };
   const me = {
     home, cwd, env, send,
     why: () => last.question || last.reason,
     said: () => last,
+    broke: () => { try { return fs.readFileSync(path.join(home, '.atris/sentinel/guard-errors.log'), 'utf8'); } catch { return ''; } },
     put: (file, text, old = true) => { const f = path.join(home, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (old) fs.utimesSync(f, 1e9, 1e9); },
     types: (prompt, more = {}) => send({ hook_event_name: 'UserPromptSubmit', prompt, ...more }),
     got: (tool_name, tool_input, tool_response, more = {}) => send({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response, tool_use_id: `r${id++}`, ...more }),

@@ -31,7 +31,7 @@ test('a line that takes too much to follow is not plain', () => {
   assert.deepStrictEqual([10, 100].map((n) => plain(`for a in ${'x y '.repeat(n)}; do echo $a ${'z'.repeat(5000)}; done`)), [true, false]);
   const loops = (n) => `${['a', 'b', 'c'].map((x) => `for ${x} in ${'x '.repeat(n)}; do `).join('')}echo${'; done'.repeat(3)}`;
   assert.deepStrictEqual([12, 13].map((n) => plain(loops(n))), [true, false]);
-  assert.deepStrictEqual([1e6, 1e6 + 1].map((n) => plain('CALL -d @data.json', { text: () => 'x'.repeat(n) })), [true, false]);
+  assert.deepStrictEqual([1e6, 1e6 + 1].map((n) => plain('CALL -d @data.json', { sent: () => 'x'.repeat(n) })), [true, false]);
   assert.deepStrictEqual([10, 1e5].map((n) => plain(`${'( '.repeat(n)}echo a${' )'.repeat(n)}`)), [true, false]);
 });
 

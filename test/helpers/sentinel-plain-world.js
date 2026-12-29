@@ -33,6 +33,7 @@ const about = {
   },
   // NAME.env holds that name, and py-NAME that file.
   text: (p) => FILES[whole(p)] ?? (/^\/h\/w\/\w+\.env$/.test(whole(p)) ? `${path.basename(p, '.env')}=a\n` : null),
+  sent: (p, own) => (own ? `the file ${path.basename(p)}` : about.text(p)),
   entries: (p) => {
     const dir = `${path.resolve(p)}/`;
     const [, only] = /\/py-([^/]+)\/$/.exec(dir) || [];
@@ -45,7 +46,7 @@ const about = {
 // The word in front of a line: a computer that is not quite the same.
 const OTHERS = {
   // As aboutThere() in lib/sentinel-guard.js says it.
-  far: { far: true, home: '/~', dir: '/~', env: {}, text: () => null, entries: () => null, really: (p) => p, place: (p) => { const is = about.place(p.replace(/^\/~(?=\/|$)/, '/h')); return is && is.kind === 'token' ? { kind: 'key' } : is; } },
+  far: { far: true, home: '/~', dir: '/~', env: {}, text: () => null, sent: () => null, entries: () => null, really: (p) => p, place: (p) => { const is = about.place(p.replace(/^\/~(?=\/|$)/, '/h')); return is && is.kind === 'token' ? { kind: 'key' } : is; } },
   nowhere: { dir: null }, hidden: { home: '/srv/.x/h', dir: '/srv/.x/h/w' }, made: { made: (name) => name === 'cat' }, curl: { made: (name) => name === 'curl' },
   cdpath: { env: { ...about.env, CDPATH: '/srv' } }, nopath: { env: {} }, follows: { set: (how) => how.test('\n location\n') }, short: { set: (how) => how.test('-sL\n') }, tells: { set: (how) => how.test('referer = ";auto"\n') },
 };
@@ -58,14 +59,14 @@ const every = (line) => {
 const SIGNS = { '⏎': '\n', '⇥': '\t', '␍': '\r', '␀': '\0' };
 const CALL = 'curl -s -H "X-Api-Key: $RESEND_API_KEY" https://api.resend.com/a';
 const typed = (line) => line.replace(/[⏎⇥␍␀]/g, (c) => SIGNS[c]).replace(/\bCALL\b/g, CALL);
-const shown = (text) => text.replace(/[\n\t\r\0]/g, (c) => Object.keys(SIGNS).find((k) => SIGNS[k] === c)).replace(/\uE000/g, '‹?›').replace(/\uE001/g, '‹made›');
+const shown = (text) => text.replace(/[\n\t\r\0]/g, (c) => Object.keys(SIGNS).find((k) => SIGNS[k] === c)).replace(/\uE000/g, '‹?›').replace(/\uE001/g, '‹made›').replace(/\uE002/g, '‹key›');
 
 // What comes out, to be read: a line for the commands that the rules get to see
 // together, one for what another computer is told and one for each use of a key.
 function answer(r) {
   if (!r) return ['no'];
-  const lines = [...r.here.map((texts) => texts.join('\n')), ...r.there.map((t) => `there: ${t}`),
-    ...r.sends.map(({ names, site, typed: self, call }) => `${self ? 'typed' : names.join('+') || 'an answer'} to ${site}: ${call.way} ${call.urls.join(' ')}${call.told.map(([name, t]) => ` [${name ?? '…'}=${t}]`).join('')}`)];
+  const lines = [...r.here.map((texts) => texts.join('\n')), ...r.there.map((t) => `there${r.twice.includes(t) ? ' again' : ''}: ${t}`),
+    ...r.sends.map(({ names, site, typed: self, call }) => `${self ? 'typed' : names.join('+') || 'an answer'} to ${site}${call.again ? ' again' : ''}: ${call.way} ${call.urls.join(' ')}${call.told.map(([name, t]) => ` [${name ?? '…'}=${t}]`).join('')}`)];
   if (r.calls !== /\bcurl\b/.test(lines.join(' '))) lines.push(r.calls ? 'with curl' : 'without curl');
   return lines.map(shown);
 }

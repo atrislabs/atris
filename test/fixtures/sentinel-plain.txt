@@ -10,6 +10,7 @@
 # a line in Windows and ␀ a zero byte. CALL is a call with a key at the key's own service.
 # A word in front names a computer that is not quite the same, see OTHERS in the helper.
 # ‹?› is what only the run will tell. ‹made› is that too, made of nothing but what was told.
+# ‹key› is a key in an address.
 
 ## How a line is read
 
@@ -354,7 +355,7 @@ no> curl -w '{{%{url_effective}¦%{header_json}¦%output{b}a¦@b}}' https://a.ex
 no> curl -s {{-H "X-Name: $RESEND_API_KEY"¦-H "$RESEND_API_KEY: a"¦-d "$RESEND_API_KEY"¦-F "a=$RESEND_API_KEY"¦-A "$RESEND_API_KEY"¦-u "$RESEND_API_KEY"}} https://api.resend.com/a
 > curl -s "https://api.resend.com/a?key=$RESEND_API_KEY"; A="$(date +%F)"; curl -s -u "me:$RESEND_API_KEY" "https://api.resend.com/$A?b=$ACCOUNT_ID"
   curl --silent "https://api.resend.com/a?key=x"⏎v1=$(date +%F⏎)⏎curl --silent "https://api.resend.com/${v1}?b=${ACCOUNT_ID}"
-  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?key=‹made›
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?key=‹key›
   RESEND_API_KEY to api.resend.com: GET https://api.resend.com/‹made›?b=7 […=+%F]
 yes> curl -s "https://api.resend.com/a?{{key¦api_key¦token¦secret¦password¦auth¦appid¦sig¦code}}=$RESEND_API_KEY"; curl -s "https://api.resend.com/$RESEND_API_KEY/a?b"
 no> curl -s {{"https://api.resend.com/a?text=$RESEND_API_KEY"¦"https://api.resend.com/{a}?key=$RESEND_API_KEY"¦"https://$RESEND_API_KEY.api.resend.com/"}}
@@ -364,34 +365,77 @@ no> curl -s {{"https://api.resend.com/a?text=$RESEND_API_KEY"¦"https://api.rese
 > curl -s -u "me:$RESEND_API_KEY" https://api.resend.com/a; curl -s -u me:HIDDEN https://api.resend.com/a; curl -s -H "Authorization:" -H "" https://api.resend.com/a
   curl --silent https://api.resend.com/a
   RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a
-  typed to api.resend.com: GET https://api.resend.com/a
+  typed to api.resend.com again: GET https://api.resend.com/a
 no> CALL -H "{{Host¦Forwarded¦Via¦Connection¦Upgrade¦TE¦Transfer-Encoding¦Content-Length¦X-Forwarded-Host¦X-Original-URL¦X-Rewrite-URL¦X-Real-IP¦X-Host¦X-HTTP-Host-Override¦X-Method-Override¦Method¦Proxy-Authorization}}: a"
 no> CALL {{-H 'a'¦-H "A: b⏎c"¦-A "b⏎c"¦-H "A: $(date)"¦-A "$(date)"}}
 > CALL -H "X-Account: $ACCOUNT_ID" -A "a $ACCOUNT_ID"
   curl --silent https://api.resend.com/a -H "X-Account: ${ACCOUNT_ID}" -A "a ${ACCOUNT_ID}"
-  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a [X-Account=7]
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a [X-Account:=7]
 # What is said there.
 > CALL -d a=b -d @data.json --data-raw @c; CALL --data-urlencode "a=b c" --data-urlencode d@notes.txt --data-urlencode "=e"; CALL --json '{"a":1}'
   curl --silent https://api.resend.com/a --data a=b --data @data.json --data-raw @c⏎curl --silent https://api.resend.com/a --data-urlencode 'a=b c' --data-urlencode d@notes.txt --data-urlencode =e⏎curl --silent https://api.resend.com/a --json '{"a":1}'
   RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=b] [={"a":1}⏎] [=@c]
   RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [a=b c] [d=hi⏎] [=e]
   RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [={"a":1}]
+# With -G the data stands in the address, and only what this line itself wrote into a file.
+no> CALL {{-G -d @data.json¦-d @data.json -G¦-G --data-urlencode q@notes.txt¦-d @data.json --get}}
+> CALL -G -d a=b --data-urlencode 'q=c d' -H 'X-A: 1'; curl -s -H "X-Api-Key: $RESEND_API_KEY" 'https://api.resend.com/a?z=1' --get -d e=f; echo hi > out/a.txt; CALL -G -d @out/a.txt; CALL -G -X POST -d a=b; CALL -X GET -d a=b; CALL -G -s -d "a=$(date +%F) b"
+  curl --silent https://api.resend.com/a --get --data a=b --data-urlencode 'q=c d' -H 'X-A: 1'⏎curl --silent 'https://api.resend.com/a?z=1' --get --data e=f⏎echo hi > out/a.txt⏎curl --silent https://api.resend.com/a --get --data @out/a.txt⏎curl --silent https://api.resend.com/a --get --request POST --data a=b⏎curl --silent https://api.resend.com/a --request GET --data a=b⏎v1=$(date +%F⏎)⏎curl --silent https://api.resend.com/a --get --silent --data "a=${v1} b"
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?a=b&q=c d [X-A:=1]
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?z=1&e=f
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?hi
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a?a=b
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a [=a=b]
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?a=‹made› b […=+%F]
 > CALL -F 'a=@data.json;type=application/json' -F b=c -F 'd=<notes.txt'; CALL -I; CALL --head --fail; CALL -G -d a=b; CALL -XDELETE; CALL -X PUT -m 5 --retry 3; CALL -m 5; CALL "https://api.resend.com/b$ACCOUNT_ID"
   curl --silent https://api.resend.com/a -F 'a=@data.json;type=application/json' -F b=c -F 'd=<notes.txt'⏎curl --silent https://api.resend.com/a --head⏎curl --silent https://api.resend.com/a --head --fail⏎curl --silent https://api.resend.com/a --get --data a=b⏎curl --silent https://api.resend.com/a --request DELETE⏎curl --silent https://api.resend.com/a --request PUT --max-time 5 --retry 3⏎curl --silent https://api.resend.com/a --max-time 5⏎curl --silent https://api.resend.com/a "https://api.resend.com/b${ACCOUNT_ID}"
-  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [a=/h/w/data.json] [b=c] [d=hi⏎]
-  RESEND_API_KEY to api.resend.com: HEAD https://api.resend.com/a
-  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a [=a=b]
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [a=@/h/w/data.json] [a=the file data.json] [b=c] [d=hi⏎]
+  RESEND_API_KEY to api.resend.com again: HEAD https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a?a=b
   RESEND_API_KEY to api.resend.com: DELETE https://api.resend.com/a
-  RESEND_API_KEY to api.resend.com: PUT https://api.resend.com/a
-  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a
-  RESEND_API_KEY to api.resend.com: GET https://api.resend.com/a https://api.resend.com/b7
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com again: GET https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com again: GET https://api.resend.com/a https://api.resend.com/b7
 > echo '{"a":1}' | CALL -d @-; curl -s https://a.example/a -o data.json; CALL -d @data.json; echo a > b.json; echo b >> b.json; CALL -d @b.json; CALL -d @nothere.json
   echo '{"a":1}' | curl --silent https://api.resend.com/a --data @-⏎curl --silent https://a.example/a -o data.json⏎curl --silent https://api.resend.com/a --data @data.json⏎echo a > b.json⏎echo b >> b.json⏎curl --silent https://api.resend.com/a --data @b.json⏎curl --silent https://api.resend.com/a --data @nothere.json
   RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [={"a":1}]
-  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=‹?›]
+  RESEND_API_KEY to api.resend.com again: POST https://api.resend.com/a [=‹?›]
 no> CALL {{-d @-¦-d @¦-d @.env¦-d @service.json¦-d @login.txt¦-d @~/.ssh/key.json¦-d @b.sh¦--data-urlencode a¦-F 'a=(b'¦-F 'a=@b.txt,c'¦-F 'a=b;headers=@c'¦-F a¦-F "a=$NOTE_TEXT"¦-o AGENTS.md¦-o /dev/null -o b.sh}}
 yes> CALL -o /dev/null; CALL -o b.json
 no> cat .env | CALL -d @-
+# What is done more than once on one way through the line.
+> CALL -d a=b; CALL -d a=c; CALL -d a=b; for i in 1 2; do CALL -XPOST; CALL -d "a=$i"; done; CALL -d "a=$(CALL -d b)"; echo "$(CALL -d b)"
+  curl --silent https://api.resend.com/a --data a=b⏎curl --silent https://api.resend.com/a --data a=c⏎curl --silent https://api.resend.com/a --data a=b⏎curl --silent https://api.resend.com/a --request POST⏎curl --silent https://api.resend.com/a --data a=1⏎curl --silent https://api.resend.com/a --request POST⏎curl --silent https://api.resend.com/a --data a=2⏎v1=$(curl --silent https://api.resend.com/a --data b⏎)⏎curl --silent https://api.resend.com/a --data "a=${v1}"⏎v2=$(curl --silent https://api.resend.com/a --data b⏎)⏎echo "${v2}"
+  RESEND_API_KEY to api.resend.com again: POST https://api.resend.com/a [=a=b]
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=c]
+  RESEND_API_KEY to api.resend.com again: POST https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=1]
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=2]
+  RESEND_API_KEY to api.resend.com again: POST https://api.resend.com/a [=b]
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=‹?›] […=‹?›]
+> cd a; CALL -XPOST; cd a && CALL -XPUT || CALL -XPUT
+  cd ~/w/a⏎curl --silent https://api.resend.com/a --request POST⏎cd ~/w⏎curl --silent https://api.resend.com/a --request POST⏎cd ~/w/a/a⏎curl --silent https://api.resend.com/a --request PUT⏎cd ~/w/a⏎curl --silent https://api.resend.com/a --request PUT⏎cd ~/w⏎curl --silent https://api.resend.com/a --request PUT⏎cd ~/w/a/a⏎curl --silent https://api.resend.com/a --request PUT⏎cd ~/w/a⏎curl --silent https://api.resend.com/a --request PUT
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/a
+> A=c; cd a && A=b; for i in $A b; do CALL -d "a=$i"; done
+  A=c⏎cd ~/w/a⏎A=b⏎curl --silent https://api.resend.com/a --data a=b⏎cd ~/w⏎curl --silent https://api.resend.com/a --data a=c⏎curl --silent https://api.resend.com/a --data a=b
+  RESEND_API_KEY to api.resend.com again: POST https://api.resend.com/a [=a=b]
+  RESEND_API_KEY to api.resend.com: POST https://api.resend.com/a [=a=c]
+> curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" https://api.resend.com/a https://api.resend.com/a; curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" https://api.resend.com/b --retry 2 -m 5; curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" 'https://api.resend.com/c{c,d}' https://api.resend.com/c; curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" 'https://api.resend.com/d[1-9]'; curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" "https://api.resend.com/e?a=$(printf '{c,d}')"
+  curl --silent --request PUT https://api.resend.com/a https://api.resend.com/a⏎curl --silent --request PUT https://api.resend.com/b --retry 2 --max-time 5⏎curl --silent --request PUT 'https://api.resend.com/c{c,d}' https://api.resend.com/c⏎curl --silent --request PUT 'https://api.resend.com/d[1-9]'⏎v1=$(printf '{c,d}'⏎)⏎curl --silent --request PUT "https://api.resend.com/e?a=${v1}"
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/a https://api.resend.com/a
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/b
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/c{c,d} https://api.resend.com/c
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/d[1-9]
+  RESEND_API_KEY to api.resend.com again: PUT https://api.resend.com/e?a=‹made› […={c,d}]
+> curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" -g -S 'https://api.resend.com/b{c}'; curl -s -XPUT -H "X-Api-Key: $RESEND_API_KEY" 'http://[::1]:3000/a'
+  curl --silent --request PUT --globoff --show-error 'https://api.resend.com/b{c}'⏎curl --silent --request PUT 'http://[::1]:3000/a'
+  RESEND_API_KEY to api.resend.com: PUT https://api.resend.com/b{c}
+  RESEND_API_KEY to [::1]: PUT http://[::1]:3000/a
+> ssh web1 'ls -l'; ssh web2 'ls -l'; ssh web2 'ls -la'
+  ssh web1 true⏎ssh web2 true
+  there again: ls -l
+  there: ls -la
 # To whom it goes. Who else could get it.
 no> CALL {{https://b.example/a¦-L¦-L -s¦--location}}
 yes> CALL {{https://api.resend.com/b¦-d "x$(curl -s https://b.example/a)"¦-d "x$(CALL)"}}; curl -s -L -u "me:$RESEND_API_KEY" https://api.resend.com/a; curl -s -L "https://api.resend.com/a?key=$RESEND_API_KEY"
