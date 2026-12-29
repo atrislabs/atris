@@ -343,15 +343,37 @@ function mergeWeights(current, samples, splitParent) {
   return Object.fromEntries(Object.entries(next).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-// Enough recent green runs, and their median at or under the target.
-function verdict(runs, targets) {
-  return targets.lanes.map(({ workflow, events, target_s: target, runs: wanted }) => {
-    const walls = runs.filter((run) => run.name === workflow && events.includes(run.event) && run.conclusion === 'success')
-      .sort((a, b) => at(b.run_started_at) - at(a.run_started_at)).slice(0, wanted)
-      .map((run) => at(run.updated_at) - at(run.run_started_at));
+function latestGreen(runs, workflow, events, wanted) {
+  return runs.filter((run) => run.name === workflow && events.includes(run.event) && run.conclusion === 'success')
+    .sort((a, b) => at(b.run_started_at) - at(a.run_started_at)).slice(0, wanted);
+}
+
+// Enough recent green runs, and their median at or under the target. A lane
+// that names a gate job measures until that job finishes: later asynchronous
+// work in the same workflow is not what the person releasing is waiting for.
+function verdict(runs, targets, jobsByRun = new Map()) {
+  return targets.lanes.map(({ workflow, events, target_s: target, runs: wanted, gate_job: gateJob }) => {
+    const chosen = latestGreen(runs, workflow, events, wanted);
+    const walls = chosen.map((run) => {
+      if (!gateJob) return at(run.updated_at) - at(run.run_started_at);
+      const jobs = jobsByRun.get(run.id);
+      const gate = (jobs || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.created_at && job.completed_at);
+      return gate ? at(gate.completed_at) - at(run.run_started_at) : null;
+    }).filter((wall) => Number.isFinite(wall));
     const median = quantile(walls, 0.5);
-    return { lane: `${workflow} / ${events.join(', ')}`, target_s: target, median_s: median, runs: walls.length, pass: walls.length === wanted && median <= target };
+    return { lane: `${workflow} / ${events.join(', ')}${gateJob ? ` through ${gateJob}` : ''}`, target_s: target, median_s: median, runs: walls.length, pass: walls.length === wanted && median <= target };
   });
+}
+
+async function gateJobsByRun(repo, runs, targets, { readJobs = listJobs } = {}) {
+  const ids = new Set();
+  for (const { workflow, events, runs: wanted, gate_job: gateJob } of targets.lanes) {
+    if (!gateJob) continue;
+    for (const run of latestGreen(runs, workflow, events, wanted)) ids.add(run.id);
+  }
+  const jobs = new Map();
+  await Promise.all([...ids].map(async (id) => jobs.set(id, await readJobs(repo, id))));
+  return jobs;
 }
 
 function options(args) {
@@ -399,7 +421,8 @@ async function main(args) {
   }
   if (action === 'judge') {
     const targets = JSON.parse(fs.readFileSync(TARGETS, 'utf8'));
-    const lanes = verdict(await listRuns(repo, days), targets);
+    const runs = await listRuns(repo, days);
+    const lanes = verdict(runs, targets, await gateJobsByRun(repo, runs, targets));
     for (const lane of lanes) console.log(`${lane.pass ? 'pass' : 'fail'} ${lane.lane}: median ${lane.median_s ?? '-'}s over ${lane.runs} runs, target ${lane.target_s}s`);
     console.log(`ℹ pass ${lanes.filter((lane) => lane.pass).length}\nℹ fail ${lanes.filter((lane) => !lane.pass).length}`);
     return lanes.every((lane) => lane.pass) ? 0 : 1;
@@ -414,4 +437,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict };
+module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, gateJobsByRun };

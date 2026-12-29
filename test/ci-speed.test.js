@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, gateJobsByRun } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -248,4 +248,32 @@ test('the judge wants enough recent green runs, and only the newest count', () =
   assert.equal(verdict([run(200, 'success', 'pull_request', 0), ...fast], targets)[0].pass, true);
   assert.equal(verdict(fast.slice(0, 2), targets)[0].pass, false, 'two runs prove nothing');
   assert.equal(verdict([run(50, 'success', 'pull_request', 4000), run(50, 'success', 'pull_request', 5000), ...fast], targets)[0].pass, false);
+});
+
+test('a gate-job lane measures the answer to the release, not later asynchronous work', () => {
+  const targets = { lanes: [{ workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 2 }] };
+  const publishRun = (id, start, end) => ({ ...run(end - start, 'success', 'push', start), id, name: 'Publish atris' });
+  const runs = [publishRun(1, 100, 1000), publishRun(2, 200, 2000)];
+  const jobsByRun = new Map([[1, [job('publish', 101, 102, 155), job('mcp-registry', 155, 156, 995)]],
+    [2, [job('publish', 201, 202, 260), job('mcp-registry', 260, 261, 1995)]]]);
+  assert.deepEqual(verdict(runs, targets, jobsByRun), [{ lane: 'Publish atris / push through publish', target_s: 60, median_s: 55, runs: 2, pass: true }]);
+  const missing = verdict(runs, targets)[0];
+  assert.equal(missing.runs, 0);
+  assert.equal(missing.pass, false, 'a missing gate job is no evidence of speed');
+});
+
+test('gate jobs are read only for the newest green gate-lane runs', async () => {
+  const targets = { lanes: [
+    { workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 2 },
+    { workflow: 'CI', events: ['pull_request'], target_s: 45, runs: 1 },
+  ] };
+  const publishRun = (id, start, conclusion = 'success') => ({ ...run(10, conclusion, 'push', start), id, name: 'Publish atris' });
+  const runs = [publishRun(1, 100), publishRun(3, 300), publishRun(2, 200), publishRun(4, 400, 'failure')];
+  const calls = [];
+  const jobs = await gateJobsByRun('owner/repo', runs, targets, { readJobs: async (repo, id) => {
+    calls.push(id);
+    return [{ name: 'publish' }];
+  } });
+  assert.deepEqual(calls.sort((a, b) => a - b), [2, 3]);
+  assert.deepEqual([...jobs.keys()].sort((a, b) => a - b), [2, 3]);
 });
