@@ -8,7 +8,7 @@ const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
 const run = (seconds, conclusion = 'success', event = 'pull_request', start = 0) => ({
-  name: 'CI', event, status: 'completed', conclusion, run_started_at: time(start), updated_at: time(start + seconds),
+  name: 'CI', event, status: 'completed', conclusion, created_at: time(start), run_started_at: time(start), updated_at: time(start + seconds),
 });
 const job = (name, created, started, completed, conclusion = 'success') => ({
   name, conclusion, created_at: time(created), started_at: time(started), completed_at: time(completed),
@@ -246,6 +246,8 @@ test('the judge wants enough recent green runs, and only the newest count', () =
   const targets = { lanes: [{ workflow: 'CI', events: ['pull_request'], target_s: 45, runs: 3 }] };
   const fast = [run(40, 'success', 'pull_request', 3000), run(44, 'success', 'pull_request', 2000), run(60, 'success', 'pull_request', 1000)];
   assert.equal(verdict([run(200, 'success', 'pull_request', 0), ...fast], targets)[0].pass, true);
+  const rerun = { ...run(5, 'success', 'pull_request', 4000), created_at: time(500) };
+  assert.equal(verdict([rerun, ...fast], targets)[0].median_s, 44, 'a rerun keeps its original place in the page order');
   assert.equal(verdict(fast.slice(0, 2), targets)[0].pass, false, 'two runs prove nothing');
   assert.equal(verdict([run(50, 'success', 'pull_request', 4000), run(50, 'success', 'pull_request', 5000), ...fast], targets)[0].pass, false);
 });

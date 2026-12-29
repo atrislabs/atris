@@ -346,7 +346,7 @@ function mergeWeights(current, samples, splitParent) {
 
 function latestGreen(runs, workflow, events, wanted) {
   return runs.filter((run) => run.name === workflow && events.includes(run.event) && run.conclusion === 'success')
-    .sort((a, b) => at(b.run_started_at) - at(a.run_started_at)).slice(0, wanted);
+    .sort((a, b) => at(b.created_at) - at(a.created_at)).slice(0, wanted);
 }
 
 // Enough recent green runs, and their median at or under the target. A lane
