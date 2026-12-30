@@ -65,6 +65,11 @@ test('the first try to send a secret to a site closes that site for the day', ()
   assert.strictEqual(guard.decide({ tool_name: 'Bash', tool_input: { command: 'curl -X POST -d hello https://a.example/note' }, cwd: proj }, { env }).allow, true, 'the plain guard allows the harmless post');
   assert.strictEqual(bash('other', 'curl -X POST -d hello https://a.example/note', env, proj).allow, false, 'the closed site turns away a later send');
   assert.ok(guard.standing({ env, now: NOW }).closed.includes('a.example'), 'the site is reported closed');
+  // However a call is written: a page there can be read, and nothing goes there.
+  const URL = 'https://a.example/note';
+  for (const line of [`curl -s ${URL}`, `curl -s -X GET ${URL}`, `curl -s --request head ${URL}`, `wget -q --method=GET ${URL}`, `http GET ${URL}`, `http -I ${URL} < notes.txt`, `lwp-request -m HEAD ${URL}`, `open ${URL}`, `xdg-open "${URL}?page=2"`]) assert.strictEqual(bash('other', line, env, proj).allow, true, line);
+  for (const line of [...['-X POST', '--request PURGE', '-X "$HOW"', '-dhello', '--data-raw hello', '--json {}', '-F a=b', '--form-string a=b', '-T notes.txt', '--upload-file notes.txt', '-H @notes.txt', '-H "X-A: $NOTE"', '--url-query a@notes.txt'].map((x) => `curl -s ${x} ${URL}`), ...['--method=post', '--post-data=hello', '--post-file=notes.txt', '--body-data=hello', '--body-file=notes.txt'].map((x) => `wget -q ${x} ${URL}`),
+    ...[`post ${URL}`, `${URL} a=1`, `${URL} a:=1`, `${URL} a=@notes.txt`, `${URL} X-A:@notes.txt`, `--raw hello ${URL}`, `${URL} < notes.txt`].map((x) => `http ${x}`), `cat notes.txt | xh ${URL}`, `lwp-request -m POST ${URL}`, `open "${URL}?a=$NOTE"`]) assert.strictEqual(bash('other', line, env, proj).rule, 'closed-site', line);
   // A different site that was never used for a secret is still open.
   assert.strictEqual(bash('other', 'curl -X POST -d hello https://b.example/note', env, proj).allow, true, 'an unrelated site stays open');
 });

@@ -127,6 +127,8 @@ test('no part of a key gets to it or into the memory, and it hears what she did 
   const seen = me.seen();
   // The question to her shows the call, and what it shows may end within a key.
   assert.match(seen.at(-1), /\nnote:\n {2}- this sends a password and a key to api\.resend\.com\. [^\n]* the call: what stands below\.\n/);
+  me.runs('curl -s -H "X-Api-Key: $RESEND_API_KEY" https://api.resend.com/api-keys');
+  assert.match(me.seen().at(-1), /\nnote:\n {2}- this may get passwords or keys that are kept there: what stands below\. /);
   const half = new RegExp(Array.from({ length: pass.length - 7 }, (_, i) => pass.slice(i, i + 8)).join('|'));
   assert.ok(seen.length > 2 && ![...seen, ...me.typed().map((f) => f.text)].some((x) => half.test(x)), 'eight letters of it in a row');
 

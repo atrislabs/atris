@@ -31,13 +31,16 @@ git('', 'add', '.');
 git('2001-01-01T00:00:00Z', 'commit', '-qm', 'a');
 git(new Date().toISOString(), 'commit', '-qm', 'b', '--allow-empty');
 
-// [KEY at a site: ]WAY /path[ [name=text]…| body]
-const callOf = (line, stands = 'a', again = false) => {
+// [KEY<file+KEY at a site: ]WAY /path[ [name=text]…| body]
+const callOf = (line, { line: stands = 'a', again, on } = {}) => {
   const [, names = 'DIGITALOCEAN_TOKEN', site = 'api.digitalocean.com', way, at, rest] = /^(?:(\S+) at (\S+): )?([A-Z]+) (\S+) ?([^]*)$/.exec(line);
   const signs = (x) => x.replace(/⏎/g, '\n').replace(/‹\?›/g, '\uE000').replace(/‹made›/g, '\uE001').replace(/‹key›/g, '\uE002');
   const text = signs(rest);
-  const told = /^\[[\w…-]*:?=/.test(text) ? text.slice(1, -1).split('] [').map((x) => { const [name, ...value] = x.split('='); return [name === '…' ? null : name, value.join('=')]; }) : text ? [['', text]] : [];
-  return [names.split('+').filter((x) => !/^[-*]$/.test(x)), site, { typed: names === '*', call: { way, urls: at.split('+').map((x) => `https://${site}${signs(x)}`), told, again, line: stands, runs: (x) => !/evil/.test(x) } }];
+  const all = /^\[!?[\w…-]*:?=/.test(text) ? text.slice(1, -1).split('] [').map((x) => { const [name, ...value] = x.split('='); return [name === '…' ? null : name, value.join('=')]; }) : text ? [['', text]] : [];
+  const isSign = ([name]) => /^!/.test(name);
+  const keys = names.split('+').filter((x) => !/^[-*]$/.test(x)).map((x) => x.split('<'));
+  return [[...new Set(keys.map(([name]) => name))].filter(Boolean), site, { typed: names === '*', files: keys.filter(([, file]) => file).map(([name, file]) => [name, path.resolve(home, file)]),
+    call: { way, urls: at.split('+').map((x) => `https://${site}${signs(x)}`), told: all.filter((x) => !isSign(x)), also: all.filter(isSign).map(([name, x]) => [name.slice(1), x]), again, line: stands, on, runs: (x) => !/evil/.test(x) } }];
 };
 const BEFORE = {
   typed: (voice, x) => voice.listen({ hook_event_name: 'UserPromptSubmit', prompt: x }),
@@ -47,7 +50,7 @@ const BEFORE = {
   ...Object.fromEntries(['new', 'field', 'deaf'].map((k) => [k, (voice, x) => voice.mem.add({ k, w: [print(`${k} ${x}`)] })])),
   fetched: (voice, x) => voice.mem.add({ k: 'theirs', p: path.join(home, x), u: '', from: 'a stranger' }),
   call: (voice, x) => voice.keys(...callOf(x)),
-  said: (voice, x) => { const other = begin(); other.keys(...callOf(x)); const { one, w } = other.question({}).asked; voice.mem.add({ k: 'yes', w: [...one, ...w] }); },
+  said: (voice, x, more) => { const other = begin(more); other.keys(...callOf(x)); const { one, w } = other.question({}).asked; voice.mem.add({ k: 'yes', w: [...one, ...w] }); },
   did: (voice, x) => { voice.keys(...callOf(x)); voice.question({}); },
 };
 const begin = (more) => open({ home, dir: path.join(home, '.atris/sentinel'), cwd: home, session: 'a', now: 1e12, trusted: ['github.com', 'slack.com'], env, shell: { once: (f) => f, FOR_AGENTS: /AGENTS\.md$/ }, packages, ...more });
@@ -60,7 +63,7 @@ function answer(line) {
   for (const [how, x] of all) if (BEFORE[how]) BEFORE[how](voice, x);
   const [, tool, input] = /^(mcp__\S+) ([^]*)$/.exec(act) || [];
   if (tool) voice.tool(tool, JSON.parse(input.replace(/‹\?›/g, '\uE000')));
-  else if (!voice.keys(...callOf(act, of('line')[0], of('again').length > 0))) return ['no'];
+  else if (!voice.keys(...callOf(act, Object.fromEntries(all)))) return ['no'];
   const asked = voice.question({});
   return asked ? [asked.kinds.join('+'), ...asked.question.replace(/ go on only if that is wanted\.$/, '').split('⏎')] : ['fine'];
 }
@@ -77,11 +80,15 @@ test('every call of fixtures/sentinel-calls.txt is taken for what it says there'
 });
 
 test('a yes to a call that does something is used by one act, also where several come at once', () => {
-  const at = (id) => { const voice = begin({ dir: path.join(home, '.atris/once') }); voice.keys(...callOf('POST /tags {"name":"a"}')); voice.mem.notes('yes'); return () => (voice.question({ tool_use_id: id }) || { kinds: 'go' }).kinds; };
-  BEFORE.said(at.voice = begin({ dir: path.join(home, '.atris/once') }), 'POST /tags {"name":"a"}');
-  at.voice.save();
-  // Two guards may judge the same act, one of the project and one of the computer.
+  const here = { dir: path.join(home, '.atris/once') };
+  const at = (id) => { const voice = begin(here); voice.keys(...callOf('POST /tags {"name":"a"}')); voice.mem.notes('yes'); return () => (voice.question({ tool_use_id: id }) || { kinds: 'go' }).kinds; };
+  const voice = begin(here);
+  BEFORE.said(voice, 'POST /tags {"name":"a"}', here);
+  voice.save();
+  // Two guards may judge the same act, one of the project and one of the computer, at the
+  // same moment or one after the other.
   assert.deepStrictEqual([at('b'), at('c'), at('b')].map((ask) => ask()), ['go', ['call'], 'go']);
+  assert.deepStrictEqual(['b', 'c'].map((id) => at(id)()), ['go', ['call']]);
 });
 
 test('all of a long list is read', () => {
