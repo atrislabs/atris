@@ -55,23 +55,45 @@ async function listJobs(repo, id) {
   }
 }
 
+// A lane can name the job that answers the person. Later asynchronous work in
+// the same workflow still matters, but it is not time that person spent waiting.
+function gateForRun(run, targets = { lanes: [] }) {
+  const lane = (targets.lanes || []).find(({ workflow, workflow_file: file, events, gate_job: gateJob }) => gateJob
+    && workflow === run.name
+    && events.includes(run.event)
+    && (!file || !run.path || run.path === `.github/workflows/${file}`));
+  return lane?.gate_job || '';
+}
+
+function measuredWall(run, gateJob, jobsByRun = new Map()) {
+  if (!gateJob) return at(run.updated_at) - at(run.run_started_at);
+  const gate = (jobsByRun.get(run.id) || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.completed_at);
+  if (!gate) return null;
+  const wall = at(gate.completed_at) - at(run.run_started_at);
+  return wall >= 0 ? wall : null;
+}
+
 // Wall time by workflow and trigger. Only green runs set the speed: a run that
 // failed or was replaced can stop early and would read as fast.
-function summarize(runs) {
+function summarize(runs, { targets = { lanes: [] }, jobsByRun = new Map() } = {}) {
   const lanes = new Map();
   for (const run of runs) {
     if (run.status !== 'completed') continue;
     const key = `${run.name} / ${run.event}`;
     const lane = lanes.get(key) || { lane: key, runs: 0, green: 0, walls: [] };
+    const gateJob = gateForRun(run, targets);
+    if (gateJob) lane.gate_job = gateJob;
     lane.runs += 1;
     if (run.conclusion === 'success') {
       lane.green += 1;
-      lane.walls.push(at(run.updated_at) - at(run.run_started_at));
+      const wall = measuredWall(run, gateJob, jobsByRun);
+      if (Number.isFinite(wall)) lane.walls.push(wall);
     }
     lanes.set(key, lane);
   }
   return [...lanes.values()].map(({ walls, ...lane }) => ({
     ...lane,
+    ...(lane.gate_job ? { timed: walls.length } : {}),
     median_s: quantile(walls, 0.5),
     p90_s: quantile(walls, 0.9),
     waited_hours: round(walls.reduce((sum, wall) => sum + wall, 0) / 3600),
@@ -355,14 +377,7 @@ function latestGreen(runs, workflow, events, wanted) {
 function verdict(runs, targets, jobsByRun = new Map()) {
   return targets.lanes.map(({ workflow, events, target_s: target, runs: wanted, gate_job: gateJob }) => {
     const chosen = latestGreen(runs, workflow, events, wanted);
-    const walls = chosen.map((run) => {
-      if (!gateJob) return at(run.updated_at) - at(run.run_started_at);
-      const jobs = jobsByRun.get(run.id);
-      const gate = (jobs || []).find((job) => job.name === gateJob && job.conclusion === 'success' && job.completed_at);
-      if (!gate) return null;
-      const wall = at(gate.completed_at) - at(run.run_started_at);
-      return wall >= 0 ? wall : null;
-    }).filter((wall) => Number.isFinite(wall));
+    const walls = chosen.map((run) => measuredWall(run, gateJob, jobsByRun)).filter((wall) => Number.isFinite(wall));
     const median = quantile(walls, 0.5);
     return { lane: `${workflow} / ${events.join(', ')}${gateJob ? ` through ${gateJob}` : ''}`, target_s: target, median_s: median, runs: walls.length, pass: walls.length === wanted && median <= target };
   });
@@ -383,14 +398,17 @@ async function runsForJudge(repo, targets, days, { readRuns = listRuns } = {}) {
   return parts.flat();
 }
 
-async function gateJobsByRun(repo, runs, targets) {
+async function gateJobsByRun(repo, runs, targets, { allGreen = false, readJobs = listJobs } = {}) {
   const ids = new Set();
   for (const { workflow, events, runs: wanted, gate_job: gateJob } of targets.lanes) {
     if (!gateJob) continue;
-    for (const run of latestGreen(runs, workflow, events, wanted)) ids.add(run.id);
+    const chosen = allGreen
+      ? runs.filter((run) => run.name === workflow && events.includes(run.event) && run.conclusion === 'success')
+      : latestGreen(runs, workflow, events, wanted);
+    for (const run of chosen) ids.add(run.id);
   }
   const jobs = new Map();
-  await Promise.all([...ids].map(async (id) => jobs.set(id, await listJobs(repo, id))));
+  await Promise.all([...ids].map(async (id) => jobs.set(id, await readJobs(repo, id))));
   return jobs;
 }
 
@@ -408,9 +426,15 @@ async function main(args) {
   const ids = run.split(',').filter(Boolean);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !(days > 0) || ids.some((id) => !/^\d+$/.test(id))) throw new Error('check --repo owner/name, --days N and --run ID.');
   if (action === 'measure') {
-    const lanes = summarize(await listRuns(repo, days));
+    const targets = JSON.parse(fs.readFileSync(TARGETS, 'utf8'));
+    const runs = await listRuns(repo, days);
+    const lanes = summarize(runs, { targets, jobsByRun: await gateJobsByRun(repo, runs, targets, { allGreen: true }) });
     if (json) console.log(JSON.stringify(lanes, null, 2));
-    else for (const lane of lanes) console.log(`${lane.lane}: ${lane.green} of ${lane.runs} green, median ${lane.median_s ?? '-'}s, slow end ${lane.p90_s ?? '-'}s, ${lane.waited_hours} hours waited`);
+    else for (const lane of lanes) {
+      const name = `${lane.lane}${lane.gate_job ? ` through ${lane.gate_job}` : ''}`;
+      const timed = lane.gate_job ? `, ${lane.timed} timed` : '';
+      console.log(`${name}: ${lane.green} of ${lane.runs} green${timed}, median ${lane.median_s ?? '-'}s, slow end ${lane.p90_s ?? '-'}s, ${lane.waited_hours} hours waited`);
+    }
     return 0;
   }
   if (action === 'next' && ids.length === 1) {
@@ -455,4 +479,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge };
+module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge, gateJobsByRun };

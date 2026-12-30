@@ -10,7 +10,8 @@ and no check gets faster by testing less without saying so.
 **Signal (green =):** `node scripts/ci-speed.js judge` exits 0. It reads the median of the
 last green runs from GitHub and compares it with `ci-speed.json`; a lane with `gate_job`
 stops its clock when that job finishes. It reads each named workflow file only until its
-lanes have enough green runs.
+lanes have enough green runs. `measure` uses the same gate when it adds up waiting and
+says how many green runs had gate evidence.
 
 **Check:** `node --test test/ci-speed.test.js`
 
@@ -81,3 +82,8 @@ lanes have enough green runs.
   wall, so it still fails the 90s target and names the real publish job as the next speed work; `judge` used 6 GitHub
   reads instead of 13. Lesson: measure the job that answers the person, and page only until the latest green evidence
   is present.
+- 2026-12-30: PR 2405. Guess: measuring publish through its gate makes `measure` report the wait a person feels
+  without changing the workflow. Real: the publish push lane read 225s median through `publish` over 12 timed runs
+  instead of 814s of workflow wall; slow end fell from 1658s to 228s and counted waiting from 4.2h to 0.7h.
+  Lesson: a waiting report and its target must share the same gate, or asynchronous follow-up work sends the loop
+  after the wrong bottleneck.

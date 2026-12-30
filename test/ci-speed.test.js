@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge, gateJobsByRun } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -71,6 +71,44 @@ function makeZip(rows) {
 test('only green runs set the speed: a failed or replaced run stops early and would read as fast', () => {
   const [lane] = summarize([run(90), run(100), run(110), run(5, 'failure'), run(3, 'cancelled')]);
   assert.deepEqual(lane, { lane: 'CI / pull_request', runs: 5, green: 3, median_s: 100, p90_s: 110, waited_hours: 0.1 });
+});
+
+test('measure stops a gate-job lane at the job a person waits for', () => {
+  const targets = { lanes: [{ workflow: 'Publish atris', workflow_file: 'publish.yml', events: ['push'], gate_job: 'publish', target_s: 60, runs: 2 }] };
+  const publishRun = (id, start, end) => ({ ...run(end - start, 'success', 'push', start), id, name: 'Publish atris', path: '.github/workflows/publish.yml' });
+  const runs = [publishRun(1, 100, 1000), publishRun(2, 200, 2000)];
+  const jobsByRun = new Map([
+    [1, [job('publish', 101, 102, 155), job('mcp-registry', 155, 156, 995)]],
+    [2, [job('publish', 201, 202, 260), job('mcp-registry', 260, 261, 1995)]],
+  ]);
+  assert.deepEqual(summarize(runs, { targets, jobsByRun }), [{
+    lane: 'Publish atris / push', gate_job: 'publish', timed: 2, runs: 2, green: 2, median_s: 55, p90_s: 60, waited_hours: 0,
+  }]);
+
+  const missing = summarize(runs, { targets })[0];
+  assert.equal(missing.timed, 0);
+  assert.equal(missing.median_s, null, 'a missing gate job is no evidence of speed');
+  const retried = publishRun(3, 300, 400);
+  const reused = summarize([retried], { targets, jobsByRun: new Map([[3, [job('publish', 100, 101, 200)]]]) })[0];
+  assert.equal(reused.timed, 0, 'a gate reused from before a retry is no evidence of speed');
+});
+
+test('measure reads gate jobs for every green run in the window', async () => {
+  const targets = { lanes: [{ workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 1 }] };
+  const publishRun = (id, start, end) => ({ ...run(end - start, 'success', 'push', start), id, name: 'Publish atris' });
+  const failed = { ...publishRun(3, 300, 400), conclusion: 'failure' };
+  const manual = { ...publishRun(4, 400, 500), event: 'workflow_dispatch' };
+  const runs = [publishRun(1, 100, 1000), publishRun(2, 200, 2000), failed, manual];
+  const calls = [];
+  const readJobs = async (repo, id) => {
+    calls.push(id);
+    return [];
+  };
+  await gateJobsByRun('owner/repo', runs, targets, { allGreen: true, readJobs });
+  assert.deepEqual(calls, [1, 2], 'measure needs evidence for every green run it totals');
+  calls.length = 0;
+  await gateJobsByRun('owner/repo', runs, targets, { readJobs });
+  assert.deepEqual(calls, [2], 'judge still reads only the latest evidence it uses');
 });
 
 test('the critical path names each job the next one waited for, and a skipped job is not on it', () => {
