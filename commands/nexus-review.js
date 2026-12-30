@@ -21,6 +21,7 @@
 // and holds, for each filter, a short fingerprint of the filter and one person id. Never a
 // name, an email, a company or a city, and not the search words either. Nothing here logs.
 
+const { localDay: dayString } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -113,13 +114,6 @@ function describeFilter(filter) {
     filter.q ? `matching "${filter.q}"` : '',
     filter.due ? 'follow-up due' : '',
   ].filter(Boolean).join(', ');
-}
-
-const pad2 = (n) => String(n).padStart(2, '0');
-
-/** A date as YYYY-MM-DD on this computer's calendar. */
-function dayString(date) {
-  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 
 function daysFrom(now, n) {

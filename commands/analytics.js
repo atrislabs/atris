@@ -1,3 +1,4 @@
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 
@@ -29,9 +30,7 @@ function analyticsAtris() {
   dates.forEach((date, index) => {
     const year = date.getFullYear();
     // Use local timezone, not UTC (fixes timezone bug)
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const dateFormatted = `${year}-${month}-${day}`;
+    const dateFormatted = localDay(date);
     const logPath = path.join(targetDir, 'logs', year.toString(), `${dateFormatted}.md`);
 
     if (!fs.existsSync(logPath)) {
@@ -101,10 +100,7 @@ function analyticsAtris() {
 
   // Display analytics
   // Use local timezone, not UTC (fixes timezone bug)
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  const dateFormatted = `${year}-${month}-${day}`;
+  const dateFormatted = localDay(today);
   console.log('');
   console.log('┌─────────────────────────────────────────────────────────────┐');
   console.log(`│ Atris Analytics, ${dateFormatted}${' '.repeat(35 - dateFormatted.length)}│`);

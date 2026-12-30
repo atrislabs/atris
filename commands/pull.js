@@ -1,3 +1,4 @@
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { ensureFreshCredentials, abortOnAuthFailure } = require('../utils/auth');
@@ -1098,7 +1099,7 @@ async function pullGeneralJournal(token, agentId) {
     d.setDate(d.getDate() - i);
     // Local calendar day, the same day log sync files the journal under.
     // toISOString() is the UTC day, already tomorrow in the evening here.
-    dates.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+    dates.push(localDay(d));
   }
 
   let synced = 0;

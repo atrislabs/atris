@@ -1,3 +1,4 @@
+const { localDay: formatLocalDate } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { hasRenderedSections, isOpenSection } = require('../lib/todo-sections');
@@ -15,13 +16,6 @@ const { hasLiveKeepWorkingRun } = require('./status');
 const MISSION_RUNS_PATH = path.join('atris', 'runs');
 const EXECUTABLE_TASK_STATUSES = new Set(['open', 'claimed']);
 const TASK_RECEIPT_EVENTS = new Set(['proof_ready', 'reviewed', 'completed']);
-
-function formatLocalDate(date = new Date()) {
-  const year = String(date.getFullYear());
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
 
 function formatLocalTimestamp(date = new Date()) {
   const hours = String(date.getHours()).padStart(2, '0');

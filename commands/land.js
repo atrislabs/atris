@@ -1,3 +1,4 @@
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const gitSpawn = require('../lib/git-spawn');
@@ -515,8 +516,7 @@ function landSummary(cwd = process.cwd(), ttlDays = DEFAULT_TTL_DAYS) {
 function salvageDir(root) {
   // Local calendar day; toISOString is UTC and files an evening backup
   // under tomorrow anywhere west of Greenwich.
-  const now = new Date();
-  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const stamp = localDay();
   const dir = path.join(root, '.atris', 'salvage', stamp);
   fs.mkdirSync(dir, { recursive: true });
   return dir;

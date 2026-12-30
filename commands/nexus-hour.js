@@ -24,6 +24,7 @@
 // Search words and note text travel in request bodies, never in a web address. Errors name
 // counts and ids only; the owner's own screen may show names.
 
+const { localDay } = require('../lib/local-day');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -84,9 +85,6 @@ const NOT_LIVE = {
 };
 
 const short = (id) => String(id || '').replace(/-/g, '').slice(0, 8).toLowerCase();
-const pad2 = (n) => String(n).padStart(2, '0');
-const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-
 class NotLive extends Error {}
 
 // ---------------------------------------------------------------------------------------------

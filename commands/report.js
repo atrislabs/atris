@@ -1,5 +1,6 @@
 'use strict';
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 
@@ -59,10 +60,7 @@ function lowerText(value, fallback = 'untitled') {
 function localDateKey(value) {
   const date = value instanceof Date ? value : new Date(value);
   if (!Number.isFinite(date.getTime())) return null;
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return localDay(date);
 }
 
 function lastDateKeys(days, now) {

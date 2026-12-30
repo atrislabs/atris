@@ -5,6 +5,8 @@
 // Owner: shared, see README.md. Moved out of commands/task.js on 2026-11-16 by lib/split-file.js;
 // read README.md first.
 
+const { localDay } = require('../../../lib/local-day');
+
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let reviewIntegrity, scopedWorkspaceRoot, failTask, readProjectionFile;
 function bindMain(deps) {
@@ -73,12 +75,6 @@ function requireTaskId(taskDb, db, ref, label) {
 
 function workspaceRefRows(taskDb, db, options = {}) {
   return taskDb.listTasks(db, { workspaceRoot: scopedWorkspaceRoot(taskDb, [], options) });
-}
-
-// Local calendar day; toISOString is UTC and calls the evening tomorrow
-// anywhere west of Greenwich.
-function localDay(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 // judge != worker support: reserved system names (autoland-verifier and co)

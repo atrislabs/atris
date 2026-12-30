@@ -1,3 +1,4 @@
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -602,8 +603,7 @@ function recordExperimentRun(experimentId) {
   const state = daily.readDailyState(root);
   // Local calendar day; toISOString is UTC and records an evening run as
   // tomorrow's anywhere west of Greenwich.
-  const now = new Date();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = localDay();
   state.last_run_date = today;
   if (!Array.isArray(state.history)) state.history = [];
   if (!state.history.includes(experimentId)) {

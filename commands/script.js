@@ -8,6 +8,7 @@
 // per run in atris/storylines/<code-name>/script.json, plus the storyline page
 // atris/storylines/<code-name>.md that `atris game --storyline` reads.
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { loadScripts, SCRIPTS_DIR } = require('../lib/script-registry');
@@ -61,11 +62,6 @@ function toYou(text) {
     [/\bI\b/g, 'you'], [/\bmyself\b/gi, 'yourself'], [/\bmine\b/gi, 'yours'], [/\bmy\b/gi, 'your'], [/\bme\b/gi, 'you'],
   ];
   return swaps.reduce((words, [pattern, swap]) => words.replace(pattern, swap), String(text || ''));
-}
-
-function localDay(date) {
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
 function firstSentence(text) {
