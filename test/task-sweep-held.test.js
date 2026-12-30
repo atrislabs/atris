@@ -22,7 +22,7 @@
 // Anyone may run it, agents included, because GitHub is the only source. These tests use a
 // fake gh on the PATH, the real task store, the real command line and the real rating.
 
-const test = require('node:test');
+const test = require('./helpers/test-part').splitTests('1/8');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
