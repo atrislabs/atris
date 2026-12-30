@@ -766,6 +766,7 @@ function showHelpAll() {
   console.log('  business room [slug]   - Show the live room from the production API');
   console.log('  business store on      - Enable the room store with its current catalog');
   console.log('  business remove <slug> - Disconnect a business');
+  console.log('  business invite <slug> <email> - Preview a team invite, add --yes to send');
   console.log('  business team [slug]   - Show members, roles, and admin access');
   console.log('  business health <slug> - Health report (members, workspace, issues)');
   console.log('  business audit         - One-line health summary of all businesses');

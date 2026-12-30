@@ -196,3 +196,87 @@ test('refusals name the next step, and odd words never reach a URL', async (t) =
   assert.match((await network(s, 'add', 'india-trip', 'acme', '--business', 'x')).err, /there is no --business here/);
   assert.match((await network(s, 'add', 'india-trip', 'acme', '--everone', 'read')).err, /unknown option --everone\nnext: atris network --help\n$/);
 });
+
+test('a business invite previews first, then uses the resolved team and member role only', async (t) => {
+  const s = await server(t);
+  const biz = { id: ACME, slug: 'acme', name: 'Acme', members: [] };
+  const email = 'sam@example.org';
+  const invite = (...args) => atris(s.url, 'business', 'invite', 'acme', email, '--account', '--json', ...args);
+  s.refuse(/^GET \/business\/acme$/, 200, biz);
+  s.refuse(/^GET .*\/ai-computer\/status$/, 200, { status: 'not_provisioned' });
+  const preview = await invite();
+  assert.equal(preview.code, 0, preview.err);
+  assert.equal(JSON.parse(preview.out).status, 'preview');
+  assert.equal(JSON.parse(preview.out).computer_status, 'not_provisioned');
+  assert.deepEqual(s.seen.map(r => r.path), ['/business/acme', '/business/' + ACME + '/ai-computer/status']);
+  for (const status of ['added', 'invited']) {
+    s.refuse(/^GET \/business\/acme$/, 200, biz);
+    s.refuse(/^POST .*\/members$/, 200, { status, email, is_existing_user: status === 'added', invite_token: status === 'added' ? null : 'ABCD1234' });
+    const result = await invite('--yes');
+    assert.equal(result.code, 0, result.err);
+    const data = JSON.parse(result.out);
+    assert.equal(data.status, status);
+    assert.equal(data.computer_status, 'unknown');
+    assert.equal(data.invite_url, status === 'added' ? null : 'https://atris.ai/invite/ABCD1234');
+    assert.deepEqual(last(s), ['POST /business/' + ACME + '/members', { email, role: 'member' }]);
+  }
+  s.refuse(/^GET \/business\/acme$/, 200, { ...biz, members: [{ email: email.toUpperCase(), role: 'operator' }] });
+  assert.equal(JSON.parse((await invite('--yes')).out).status, 'already_member');
+  assert.equal(s.seen.filter(r => r.method === 'POST').length, 2);
+});
+
+test('bad arguments, help and a lost response never send an extra business invite', async (t) => {
+  const s = await server(t);
+  const run = (...args) => atris(s.url, 'business', 'invite', 'acme', '--account', ...args);
+  for (const args of [['bad'], ['a@b.co', '--role', 'admin'], ['a@b.co', '--yes=false'], ['a@b.co', '--dry-run']]) {
+    assert.notEqual((await run(...args, '--yes')).code, 0);
+  }
+  assert.match((await run('a@b.co', '--yes', '--help')).out, /business invite/);
+  assert.equal(s.seen.length, 0);
+  s.refuse(/^GET \/business\/acme$/, 200, { id: ACME, slug: 'acme', name: 'Acme', members: [] });
+  s.refuse(/^POST .*\/members$/, 0);
+  const result = await run('a@b.co', '--yes');
+  assert.notEqual(result.code, 0);
+  assert.match(result.err, /business team/);
+  assert.equal(s.seen.filter(r => r.method === 'POST').length, 1);
+});
+
+test('network invites list reusable links, create one-use links and never grant business access', async (t) => {
+  const s = await server(t);
+  const link = 'https://atris.ai/invite/ABCDEFGH2';
+  const entry = { link, uses: 0, max_uses: 1, expires_at: '2099-01-01T00:00:00Z' };
+  s.refuse(/^GET .*\/invites$/, 200, { invites: [entry, { ...entry, uses: 1 }, { ...entry, expires_at: '2000-01-01' }] });
+  const active = await atris(s.url, 'network', 'invites', 'india-trip', '--json');
+  assert.equal(active.code, 0, active.err);
+  assert.deepEqual(JSON.parse(active.out).invites, [entry]);
+  assert.equal(s.seen.some(r => r.method === 'POST'), false);
+  s.refuse(/^POST .*\/invites$/, 201, entry);
+  const created = await atris(s.url, 'network', 'invite', 'India Trip', '--yes', '--json');
+  assert.equal(created.code, 0, created.err);
+  assert.equal(JSON.parse(created.out).link, link);
+  assert.deepEqual(last(s), ['POST /networks/india-trip/invites', { max_uses: 1, days: 7 }]);
+  for (const args of [[], ['--yes=false'], ['--yes', '--email', 'a@b.co']]) {
+    assert.notEqual((await network(s, 'invite', 'india-trip', ...args)).code, 0);
+  }
+  assert.equal(s.seen.filter(r => r.method === 'POST').length, 1);
+});
+
+test('business invites respect the selected team, member limits and send restrictions', async (t) => {
+  const s = await server(t);
+  const run = (...args) => atris(s.url, 'business', 'invite', 'acme', 'sam@example.org', '--yes', '--json', ...args);
+  assert.equal((await run()).code, 2);
+  assert.equal(s.seen.length, 0);
+  s.refuse(/^GET \/business\/acme$/, 200, { id: ACME, slug: 'elsewhere' });
+  assert.equal((await run('--account')).code, 1);
+  assert.equal(s.seen.length, 1);
+  s.refuse(/^GET \/business\/acme$/, 200, { id: ACME, slug: 'acme', members: [] });
+  s.refuse(/^POST .*\/members$/, 402, { detail: { message: 'team is full' } });
+  const result = await run('--account');
+  assert.equal(result.code, 1);
+  assert.equal(JSON.parse(result.out).status, 402);
+  assert.equal(s.seen.filter(r => r.method === 'POST').length, 1);
+  const { analyze } = require('../lib/yes-lock');
+  for (const words of [['business', 'invite'], ['business', '--account', 'invite'], ['network', 'invite']]) {
+    assert.ok(analyze('atris', [...words, 'acme', '--yes']).cats.includes('send'));
+  }
+});
