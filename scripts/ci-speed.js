@@ -398,7 +398,7 @@ async function runsForJudge(repo, targets, days, { readRuns = listRuns } = {}) {
   return parts.flat();
 }
 
-async function gateJobsByRun(repo, runs, targets, { allGreen = false } = {}) {
+async function gateJobsByRun(repo, runs, targets, { allGreen = false, readJobs = listJobs } = {}) {
   const ids = new Set();
   for (const { workflow, events, runs: wanted, gate_job: gateJob } of targets.lanes) {
     if (!gateJob) continue;
@@ -408,7 +408,7 @@ async function gateJobsByRun(repo, runs, targets, { allGreen = false } = {}) {
     for (const run of chosen) ids.add(run.id);
   }
   const jobs = new Map();
-  await Promise.all([...ids].map(async (id) => jobs.set(id, await listJobs(repo, id))));
+  await Promise.all([...ids].map(async (id) => jobs.set(id, await readJobs(repo, id))));
   return jobs;
 }
 
@@ -479,4 +479,4 @@ if (require.main === module) {
     process.exitCode = 1;
   });
 }
-module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge };
+module.exports = { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge, gateJobsByRun };

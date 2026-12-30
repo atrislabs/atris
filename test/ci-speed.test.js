@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge } = require('../scripts/ci-speed');
+const { summarize, criticalPath, readLog, zipLogFileName, logFromZip, zipTextEntries, findings, jobsNeedingLogs, readLogs, mergeWeights, verdict, listRuns, runsForJudge, gateJobsByRun } = require('../scripts/ci-speed');
 const { splitParent } = require('../scripts/ci-test-shard');
 
 const time = (seconds) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString();
@@ -91,6 +91,24 @@ test('measure stops a gate-job lane at the job a person waits for', () => {
   const retried = publishRun(3, 300, 400);
   const reused = summarize([retried], { targets, jobsByRun: new Map([[3, [job('publish', 100, 101, 200)]]]) })[0];
   assert.equal(reused.timed, 0, 'a gate reused from before a retry is no evidence of speed');
+});
+
+test('measure reads gate jobs for every green run in the window', async () => {
+  const targets = { lanes: [{ workflow: 'Publish atris', events: ['push'], gate_job: 'publish', target_s: 60, runs: 1 }] };
+  const publishRun = (id, start, end) => ({ ...run(end - start, 'success', 'push', start), id, name: 'Publish atris' });
+  const failed = { ...publishRun(3, 300, 400), conclusion: 'failure' };
+  const manual = { ...publishRun(4, 400, 500), event: 'workflow_dispatch' };
+  const runs = [publishRun(1, 100, 1000), publishRun(2, 200, 2000), failed, manual];
+  const calls = [];
+  const readJobs = async (repo, id) => {
+    calls.push(id);
+    return [];
+  };
+  await gateJobsByRun('owner/repo', runs, targets, { allGreen: true, readJobs });
+  assert.deepEqual(calls, [1, 2], 'measure needs evidence for every green run it totals');
+  calls.length = 0;
+  await gateJobsByRun('owner/repo', runs, targets, { readJobs });
+  assert.deepEqual(calls, [2], 'judge still reads only the latest evidence it uses');
 });
 
 test('the critical path names each job the next one waited for, and a skipped job is not on it', () => {
