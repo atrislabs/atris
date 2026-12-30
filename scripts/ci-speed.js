@@ -432,7 +432,7 @@ async function main(args) {
     if (json) console.log(JSON.stringify(lanes, null, 2));
     else for (const lane of lanes) {
       const name = `${lane.lane}${lane.gate_job ? ` through ${lane.gate_job}` : ''}`;
-      const timed = lane.gate_job ? ` (${lane.timed} timed)` : '';
+      const timed = lane.gate_job ? `, ${lane.timed} timed` : '';
       console.log(`${name}: ${lane.green} of ${lane.runs} green${timed}, median ${lane.median_s ?? '-'}s, slow end ${lane.p90_s ?? '-'}s, ${lane.waited_hours} hours waited`);
     }
     return 0;
