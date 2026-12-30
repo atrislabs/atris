@@ -1311,12 +1311,17 @@ test('a store opened with a short wait is a connection of its own, leaves the ca
   assert.equal(tasks.open(d.dbPath), cached, 'the cached connection is still the one everything else gets');
   mine.close();
   assert.doesNotThrow(() => cached.prepare('SELECT 1').get(), 'and closing the short one leaves it open');
+  tasks.close();
 
   const locker = storeLocker(t, d.dbPath);
   locker.lock();
   const started = Date.now();
   assert.throws(() => tasks.open(d.dbPath, { shortWait: true }), (err) => tasks.isBusyError(err));
   assert.ok(Date.now() - started < 3000, `waited ${Date.now() - started} ms`);
+  let reader;
+  assert.doesNotThrow(() => { reader = tasks.open(d.dbPath); }, 'an ordinary connection can read beside a writer');
+  assert.equal(reader.prepare('PRAGMA user_version').get().user_version, 2);
+  tasks.close();
   await locker.release();
   assert.doesNotThrow(() => tasks.open(d.dbPath, { shortWait: true }).close(), 'the next one opens');
 });
