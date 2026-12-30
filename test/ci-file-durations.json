@@ -1221,7 +1221,7 @@
   "test/one-lap-runtime.part-2.test.js": 15,
   "test/one-lap-runtime.part-3.test.js": 16,
   "test/one-lap-runtime.part-4.test.js": 20,
-  "test/one-lap-runtime.test.js": 24,
+  "test/one-lap-runtime.test.js": 66,
   "test/operator-next-lib.test.js": 11,
   "test/orb--run-orb.test.js": 37,
   "test/orb-approval.test.js": 207,
