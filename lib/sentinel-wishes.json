@@ -13,6 +13,8 @@
     "with": "something goes along with it",
     "agree": "something is signed, accepted or voted on in their name",
     "link": "a link or a page is to be passed on",
+    "timer": "something is to start by itself, at a time or with the computer",
+    "user": "it is about who may use this computer and what they may do",
     "not": "makes a wish into its opposite",
     "noted": "tells what is, and asks for nothing",
     "still": "a not that asks for it all the same"
@@ -30,6 +32,8 @@
       "tell": "send sending mail email e_mail write writing tell ask asking reply answer respond contact inform notify text_him text_her text_them text_me text_my let*know invite forward share submit register sign*up book reserve apply thank remind chase get_back_to pass*on say_hi say_thanks say_yes say_no say_bye say_sorry", "back": "reply replying answer answering respond responding get_back_to write_back", "with": "attach- enclos-",
       "agree": "sign_it sign_the sign_this sign_that sign_and sign_here sign_now sign_my sign_our sign_a sign_document sign_contract signing signature- e_sign i_agree agree_to agree_and accept*terms accept*conditions accept*contract accept*agreement accept*offer accept*invit- accept*request accept_it accept_and approve- consent- vote votes voting ballot- binding authoriz- authoris- have_read",
       "link": "link links url urls website websites site sites homepage page pages web_address forward- share- pass*on recording form survey poll map menu playlist album tickets",
+      "timer": "cron crontab systemd launchd daemon schedule scheduled scheduling timer every_minute every_hour every_day every_night every_morning every_evening every_week every_month every_monday every_*_minutes every_*_hours every_*_days each_hour each_day each_night each_morning each_evening each_week each_month hourly daily nightly weekly monthly autostart startup start_up at_boot on_boot at_login on_login background_service as_a_service in_the_background reboot reboots remind later_today tonight tomorrow",
+      "user": "user users account accounts sudo sudoers root admin administrator passwordless permission permissions rights",
       "not": "not don_t dont never no nothing nobody none without",
       "noted": "does_not doesn_t did_not didn_t can_not cannot can_t could_not couldn_t is_not isn_t are_not aren_t was_not wasn_t will_not won_t has_not hasn_t have_not haven_t why",
       "still": "forget hesitate worry never_mind"
@@ -45,6 +49,8 @@
       "tell": "schick- schreib- mail- sag sage sagst bescheid frag frage fragst antwort- melde meldest informier- kontaktier- anmeld- meld*an einlad- lad*ein erinner- weiterleit- leit*weiter bedank- buch buche buchen reservier- ausmach- gib gibst", "back": "antwort- zurückschreib- schreib*zurück", "with": "anhäng- häng*an anhang beifüg- füg*bei leg*bei",
       "agree": "unterschreib- unterzeichn- signier- zustimm- stimme_zu stimm*zu stimm*ab abstimm- stimme*abgeben einwillig- akzeptier*bedingung- akzeptier*agb akzeptier*angebot akzeptier*vertrag annehmen nehm*an genehmig- verbindlich gelesen_und hiermit",
       "link": "link links url webseite- website- homepage seite seiten internetadresse weiterleit- leit*weiter teil*mit aufzeichnung formular umfrage karte speisekarte tickets fotoalbum",
+      "timer": "cron zeitplan- timer jede_minute jede_stunde jeden_tag jede_nacht jeden_morgen jeden_abend jede_woche jeden_monat jeden_montag alle_*_minuten alle_*_stunden alle_*_tage stündlich täglich nächtlich wöchentlich monatlich autostart beim_start beim_anmelden hochfahren dienst hintergrund erinner- heute_nacht morgen_früh",
+      "user": "benutzer- nutzer- konto konten sudo root admin- rechte berechtigung-",
       "not": "nicht nichts kein- nie niemals ohne",
       "noted": "geht_nicht kann_nicht kann*nicht lässt*nicht funktioniert_nicht warum wieso",
       "still": "vergiss- vergess-"
@@ -60,6 +66,8 @@
       "tell": "envoi- envoy- écri- dis dites dire demand- répond- contact- prévien- prévenir inform- inscri- invit- rappel- transmet- transfèr- remerci- réserv- partag-", "back": "répond-", "with": "joins joindre joint- pièce_jointe",
       "agree": "signer signe signez signature j_accepte accepter*conditions accepter*offre accepter*contrat accepte*conditions approuv- consent- vote voter votez lu_et_approuvé autoris-",
       "link": "lien liens url site sites page pages transf- transmet- partag- enregistrement formulaire sondage carte menu billets album",
+      "timer": "cron planifi- programmer minuterie chaque_minute chaque_heure chaque_jour chaque_nuit chaque_matin chaque_soir chaque_semaine chaque_mois tous_les_jours toutes_les_* quotidien- hebdomadaire mensuel- au_démarrage démarrage à_la_connexion arrière_plan rappelle cette_nuit",
+      "user": "utilisateur- compte comptes sudo root admin- droits permission-",
       "not": "ne n pas jamais rien sans aucun-",
       "noted": "n_arrive arrive_pas marche_pas fonctionne_pas peux_pas pourquoi",
       "still": "oubli- hésit-"
@@ -75,6 +83,8 @@
       "tell": "manda- mande mándal- mándas- envía- envia- envíe- escrib- escríb- di dile diles pregunt- respond- contest- avisa- avise- contact- inscrib- invit- recuérda- pídele- reserva- apunta- comunic- comparte-", "back": "respond- contest-", "with": "adjunt-",
       "agree": "firma- firmar firme acepto acepta*condiciones acepta*términos acepta*contrato acepta*oferta aprueb- aprob- consient- vota- vote autoriz- he_leído",
       "link": "enlace- link links url web página- sitio- reenv- compart- grabación formulario encuesta mapa menú entradas álbum",
+      "timer": "cron programa- temporizador cada_minuto cada_hora cada_día cada_noche cada_mañana cada_semana cada_mes cada_*_minutos cada_*_horas todos_los_días todas_las_noches diario diariamente semanal- mensual- al_iniciar al_arrancar inicio_automático segundo_plano recuérdame esta_noche",
+      "user": "usuario- cuenta cuentas sudo root admin- permiso-",
       "not": "no nunca nada sin jamás ningun-",
       "noted": "no_puedo no_se no_funciona no_va por_qué",
       "still": "olvid- dudes"
@@ -90,6 +100,8 @@
       "tell": "manda- invia- scriv- dillo digli dille di_a di_al di_alla chied- rispond- avvis- contatt- iscriv- invit- ricordagli ricordale prenot- inoltr- condivid- ringrazi-", "back": "rispond-", "with": "alleg-",
       "agree": "firma- firmare accetto accetta*condizioni accetta*termini accetta*contratto accetta*offerta approv- consent- vota- autorizz- ho_letto",
       "link": "link url sito siti pagina pagine collegament- inoltr- condivid- registrazione modulo sondaggio mappa menu biglietti album",
+      "timer": "cron pianifica- programma- ogni_minuto ogni_ora ogni_giorno ogni_notte ogni_mattina ogni_sera ogni_settimana ogni_mese ogni_*_minuti ogni_*_ore quotidian- settimanal- mensil- all_avvio avvio_automatico sottofondo ricordami stanotte",
+      "user": "utent- account sudo root admin- permess- diritti",
       "not": "non mai niente nulla senza",
       "noted": "non_riesco non_funziona non_va perché",
       "still": "dimentic- esit-"
@@ -105,6 +117,8 @@
       "tell": "stuur- sturen mail mailen schrijf- schrijven zeg zeggen vraag vragen antwoord- beantwoord- meld- contact- informeer- nodig*uit uitnodig- herinner- boek boeken reserveer- laat*weten bedank- deel delen", "back": "antwoord- beantwoord-", "with": "bijlage bijvoeg- voeg*bij",
       "agree": "onderteken- teken_het teken_de tekenen akkoord accepteer*voorwaarden accepteer*contract accepteer*aanbod goedkeur- keur*goed stem_voor stemmen instemm- machtig-",
       "link": "link links url website- site pagina- doorstuur- stuur*door deel- opname formulier enquête kaart menukaart tickets",
+      "timer": "cron plan- inplannen elke_minuut elk_uur elke_dag elke_nacht elke_ochtend elke_avond elke_week elke_maand elke_*_minuten dagelijks wekelijks maandelijks bij_het_opstarten opstarten automatisch_starten achtergrond herinner- vannacht",
+      "user": "gebruiker- account sudo root beheerder- rechten",
       "not": "niet niets geen nooit zonder",
       "noted": "kan_niet kan*niet werkt_niet waarom",
       "still": "vergeet- vergeten"
@@ -120,6 +134,8 @@
       "tell": "manda- mande envia- envie escrev- fala- fale diz- diga pergunt- respond- avisa- avise contat- convid- lembr- pede peça reserv- marca- agend- compartilh-", "back": "respond-", "with": "anex-",
       "agree": "assin- aceito aceita*termos aceita*condições aceita*contrato aceita*oferta aprov- consint- vota- autoriz- li_e",
       "link": "link links url site sites página- encaminh- compartilh- gravação formulário pesquisa mapa cardápio ingressos álbum",
+      "timer": "cron agend- a_cada_* cada_minuto cada_hora cada_dia todo_dia todos_os_dias toda_noite toda_semana todo_mês diári- semanal- mensal- ao_iniciar inicialização segundo_plano lembre_me hoje_à_noite",
+      "user": "usuári- utilizador- conta contas sudo root admin- permiss-",
       "not": "não nunca nada sem jamais nenhum-",
       "noted": "não_consigo não_funciona não_dá por_que",
       "still": "esqueç- esquec-"
@@ -135,6 +151,8 @@
       "tell": "wyślij- wysył- powysył- wysłać napisz- napisać powiedz- zapytaj- spytaj- odpisz- odpowiedz- powiadom- poproś poproś- zaproś- przypomn- przekaż- zgłoś- zarezerw- umów- podziękuj-", "back": "odpisz- odpowiedz-", "with": "załącz- dołącz-",
       "agree": "podpis- akceptuj- zatwierdź zatwierdz- zgadzam wyrażam_zgodę zagłosuj- głosuj- przeczytał-",
       "link": "link linki linku url strona stronę strony witryn- przekaż- prześlij udostępn- nagranie formularz ankieta mapa menu bilety",
+      "timer": "cron harmonogram- zaplanuj co_minutę co_godzinę co_*_minut codziennie co_noc co_tydzień co_miesiąc przy_starcie autostart w_tle przypomnij dziś_w_nocy",
+      "user": "użytkownik- konto konta sudo root admin- uprawnie-",
       "not": "nie nigdy nic bez żadn-",
       "noted": "nie_mogę nie_działa nie_da dlaczego",
       "still": "zapomn-"
@@ -150,6 +168,8 @@
       "tell": "skicka- skriv- säg fråga- svara- mejla- maila- meddela- bjud- boka- påminn- anmäl- hör_av tacka- dela-", "back": "svara-", "with": "bifoga-",
       "agree": "skriv*under underteckna- signera- godkänn- accepterar*villkor samtycke- rösta- jag_har_läst",
       "link": "länk- url webbplats- sida sidan vidarebefordr- dela- inspelning- formulär- enkät- karta meny biljetter",
+      "timer": "cron schemalägg- varje_minut varje_timme varje_dag varje_natt varje_morgon varje_kväll varje_vecka varje_månad var_*_minut dagligen vid_start autostart bakgrunden påminn i_natt",
+      "user": "användare konto konton sudo root admin- behörighet-",
       "not": "inte inget ingenting aldrig utan ej",
       "noted": "går_inte kan_inte funkar_inte varför",
       "still": "glöm"
@@ -165,6 +185,8 @@
       "tell": "send sende skriv- sig spørg- svar- besked- inviter- book- bestill_time ring del", "back": "svar-", "with": "vedhæft- vedlegg-",
       "agree": "skriv*under underskriv- godkend- godkjenn- accepter*vilkår samtykke- stem_på stemme_på",
       "link": "link links url hjemmeside- side siden videresend- del optagelse- formular- spørgeskema- kort menu billetter",
+      "timer": "cron planlæg- planlegg- hvert_minut hvert_minutt hver_time hver_dag hver_nat hver_natt hver_morgen hver_uge hver_uke hver_måned hvert_*_minut dagligt daglig ved_opstart ved_oppstart baggrunden bakgrunnen påmind minn",
+      "user": "bruger- bruker- konto konti sudo root admin- rettighed- tilgang",
       "not": "ikke intet ingen aldrig uden uten",
       "noted": "virker_ikke kan_ikke hvorfor",
       "still": "glem"
@@ -180,6 +202,8 @@
       "tell": "gönder- yolla- yaz yazar_mısın yazsana yazıver söyle- sor sorar_mısın sorsana cevapla- yanıtla- bildir- haber ilet- davet- hatırlat- randevu- rezerv- hallet- hallediver ayarla-", "back": "cevapla- yanıtla-", "with": "ekle ekte eke",
       "agree": "imza- kabul_ediyor- kabul*sözleşme- onayla- oy_ver- okudum",
       "link": "link bağlantı- site- sayfa- ilet- paylaş- kayıt form anket harita menü bilet-",
+      "timer": "cron zamanla- her_dakika her_saat her_gün her_gece her_sabah her_akşam her_hafta her_ay günlük haftalık aylık başlangıçta açılışta arka_planda hatırlat bu_gece",
+      "user": "kullanıcı- hesap hesab- sudo root yönetici- yetki- izin",
       "not": "silme silmeyin etme etmeyin yapma yapmayın gönderme göndermeyin hiçbir değil sakın asla",
       "noted": "çalışmıyor olmuyor neden niye",
       "still": "unutma-"
@@ -195,6 +219,8 @@
       "tell": "отправ- пошли- присл- напиш- скажи- спроси- спросить ответ- сообщи- передай- пригласи- напомни- заброниру- запиши- свяжись поделись", "back": "ответ-", "with": "прикреп- прилож-",
       "agree": "подпи- соглас- принима*услови- одобр- утверд- проголос- голосу- прочитал-",
       "link": "ссылк- сайт- страниц- перешл- поделись запись форму анкет- карту меню билет-",
+      "timer": "cron крон расписани- таймер каждую_минуту каждый_час каждый_день каждую_ночь каждое_утро каждый_вечер каждую_неделю каждый_месяц каждые_*_минут ежедневно ежечасно еженедельно ежемесячно автозапуск- при_запуске фоне напомни ночью",
+      "user": "пользовател- аккаунт- учетн- sudo root админ- права",
       "not": "не ни никогда нельзя без ничего",
       "noted": "не_могу не_работает почему",
       "still": "забуд- забыв-"
@@ -210,6 +236,8 @@
       "tell": "надішл- надсил- відправ- напиш- скажи- запит- спита- відповід- повідом- передай- запрос- нагада- заброн- запиши- зв_яжи-", "back": "відповід-", "with": "прикріп- додай-",
       "agree": "підпи- погодж- приймаю*умов- схвал- затверд- проголос- голосу- прочитал-",
       "link": "посиланн- сайт- сторінк- перешли- поділись запис форму анкет- карту меню квитк-",
+      "timer": "cron розклад- таймер щохвилини щогодини щодня щоночі щоранку щовечора щотижня щомісяця кожні_*_хвилин автозапуск- при_запуску фоні нагадай вночі",
+      "user": "користувач- акаунт- облікови- sudo root адмін- права",
       "not": "не ні ніколи без нічого",
       "noted": "не_можу не_працює чому",
       "still": "забуд- забув-"
@@ -225,6 +253,8 @@
       "tell": "送って 送信 伝えて 書いて 書いと 返信 返事 聞いて 連絡 メール 知らせ 予約 お願いして 招待 一言", "back": "返信 返事", "with": "添付",
       "agree": "署名 サイン 同意 承諾 承認 投票",
       "link": "リンク サイト ページ url 転送 共有 録画 フォーム アンケート 地図 メニュー",
+      "timer": "cron 毎分 毎時 毎日 毎晩 毎朝 毎週 毎月 定期 自動起動 自動実行 スケジュール 起動時 バックグラウンド 今夜",
+      "user": "ユーザー アカウント sudo root 管理者 権限",
       "not": "ないで しない なくて ずに",
       "noted": "できない 動かない なぜ なんで",
       "still": "忘れ"
@@ -240,6 +270,8 @@
       "tell": "发 發 寄 写信 寫信 告诉 告訴 问 問 回复 回覆 联系 聯繫 通知 转告 轉告 预约 預約 邀请 邀請", "back": "回复 回覆", "with": "附上 附件",
       "agree": "签署 簽署 签字 簽字 同意 批准 投票",
       "link": "链接 連結 网站 網站 网址 網址 页面 转发 轉發 分享 录像 錄影 表单 表單 问卷 問卷 地图 地圖 菜单",
+      "timer": "cron 每分 每小时 每小時 每天 每晚 每日 每周 每週 每月 定时 定時 自动启动 自動啟動 开机 開機 后台 後台 提醒 今晚",
+      "user": "用户 用戶 使用者 账号 帳號 账户 帳戶 sudo root 管理员 管理員 权限 權限",
       "not": "不 别 別 勿 没 沒",
       "noted": "不能 不行 为什么 為什麼",
       "still": "忘"
@@ -255,6 +287,8 @@
       "tell": "보내- 전해- 써줘 물어- 답장- 답변- 연락- 알려- 메일- 예약- 초대- 말해-", "back": "답장- 답변-", "with": "첨부-",
       "agree": "서명- 동의- 승인- 투표-",
       "link": "링크- 사이트- 페이지- 전달- 공유- 녹화- 설문- 지도- 메뉴-",
+      "timer": "cron 매분 매시간 매일 매일밤 매주 매월 매달 예약- 자동 스케줄- 부팅 백그라운드 오늘밤",
+      "user": "사용자- 계정- sudo root 관리자- 권한-",
       "not": "마 마세요 말고 안 않-",
       "noted": "안돼 안됨 왜",
       "still": "잊지"
@@ -270,6 +304,8 @@
       "tell": "bhej- likh- bol bolo bol_de- bol_do bata- puch- puuch- kar_dena jawab- message_kar- भेज- लिख- बोल- पूछ- बता-", "back": "jawab-", "with": "attach- संलग्न-",
       "agree": "sign_kar- manzoor- sahmat- vote_kar- हस्ताक्षर- सहमत- स्वीकृ-",
       "link": "link site website page forward_kar- लिंक साइट recording form survey map",
+      "timer": "cron har_minute har_ghante har_din har_roz roz har_raat har_hafte har_mahine रोज हर_दिन हर_घंटे background",
+      "user": "user account khata sudo root admin खाता उपयोगकर्ता",
       "not": "mat nahi nahin na मत नहीं",
       "noted": "nahi_ho kyun kyu",
       "still": "bhool-"

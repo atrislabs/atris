@@ -285,6 +285,7 @@ function guardHelp() {
     atris sentinel guard install            guard claude code in this project
     atris sentinel guard install --global   guard every agent program on this computer
     atris sentinel guard status [--global]  is it on and what it stopped today
+    atris sentinel guard trace [--json]     what your agents did in the last day, by MITRE
     atris sentinel guard test               run sample commands through the rules
     atris sentinel guard keep-out <folder>  close a folder to all agents
     atris sentinel guard let-in <folder>    open it to them again
@@ -427,7 +428,7 @@ async function guardCommand(argv, deps = {}) {
     if (opts.paths.length > 1 || (opts.global && opts.paths.length)) { console.error(`  ${opts.global ? 'name a folder or --global, not both' : 'name one folder'}`); return 2; }
     try { root = resolveRoot(opts, deps); } catch (e) { console.error(`  ${e.message}`); return 2; }
   }
-  if (!/^(?:status|test)$/.test(sub) && inst.notYours(env)) { console.error(`  ${inst.notYours(env)}`); return 1; }
+  if (!/^(?:status|test|trace)$/.test(sub) && inst.notYours(env)) { console.error(`  ${inst.notYours(env)}`); return 1; }
   // In the home folder a project install is the global one (see
   // lib/sentinel-guard-install.js locations).
   if (!opts.global && inst.isHome(root, env)) opts.global = true;
@@ -514,6 +515,18 @@ async function guardCommand(argv, deps = {}) {
     console.log('');
     return 0;
   }
+  if (sub === 'trace') {
+    const sessions = require('../lib/sentinel-trace').story({ dir: path.join(home || require('os').homedir(), '.atris', 'sentinel') });
+    if (opts.json) { console.log(JSON.stringify(sessions, null, 2)); return 0; }
+    if (!sessions.length) { console.log('  no agent took a step in the last day that belongs to a known way of attack'); return 0; }
+    console.log('\n  steps of the last day that can be a part of an attack. most are normal work. look at the row');
+    for (const { steps } of sessions) {
+      console.log(`\n  a conversation from ${new Date(steps[0].at).toString().slice(4, 21)}`);
+      for (const s of steps) console.log(`    ${new Date(s.at).toTimeString().slice(0, 5)}  ${s.did === 'went' ? '' : s.did === 'asked' ? 'asked you: ' : 'stopped: '}${s.what}${s.times > 1 ? `, ${s.times} times` : ''}${s.techniques.map((t) => `\n           ${t.id} ${t.name}`).join('')}`);
+    }
+    console.log('\n  the numbers are from MITRE ATT&CK and MITRE ATLAS. this list stays on this computer for two days\n');
+    return 0;
+  }
   if (sub === 'test') {
     const rows = guard.runSamples({ env });
     if (opts.json) { console.log(JSON.stringify(rows, null, 2)); return rows.every((r) => r.ok) ? 0 : 1; }
@@ -533,7 +546,7 @@ async function guardCommand(argv, deps = {}) {
     console.log('');
     return bad.length ? 1 : 0;
   }
-  console.error(`  unknown guard command: ${sub}. use install, uninstall, status, keep-out, let-in, ai, release or test`);
+  console.error(`  unknown guard command: ${sub}. use install, uninstall, status, trace, keep-out, let-in, ai, release or test`);
   return 2;
 }
 
