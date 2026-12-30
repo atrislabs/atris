@@ -161,7 +161,7 @@ function setRegistryJob(id, enabled) {
     delete job.disabled_reason;
   } else {
     job.disabled = true;
-    job.disabled_reason = `stopped via atris loops ${todayIso()}`;
+    job.disabled_reason = `stopped via atris loops ${localDay()}`;
   }
   saveRegistry(registry);
   return true;
