@@ -21,7 +21,12 @@ function runCli(args, cwd, env = {}) {
     cwd,
     encoding: 'utf8',
     timeout: 20000,
-    env: { ...scrubAgentEnv(), ATRIS_SKIP_UPDATE_CHECK: '1', ...env },
+    env: {
+      ...scrubAgentEnv(),
+      ATRIS_SKIP_UPDATE_CHECK: '1',
+      ATRIS_TASKS_DB: path.join(cwd, '.atris', 'state', 'tasks.db'),
+      ...env,
+    },
   });
 }
 function writeRoadmap(root, items) {
