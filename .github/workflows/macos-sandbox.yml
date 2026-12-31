@@ -40,6 +40,20 @@ jobs:
       - name: Sandbox tests
         run: node --test test/one-lap-runtime.test.js test/secret-gateway.test.js test/fleet-subscription-only.test.js test/engine-ask.test.js
 
+      # A step that says always() goes on when the run is cancelled. When a test waits
+      # forever GitHub then ends the machine, and no log is left.
       - name: Sentinel tests
-        if: always()
-        run: node --test test/sentinel-*.test.js
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          node --test test/sentinel-*.test.js & all=$!
+          # What still runs after 15 minutes, and where it stands.
+          (
+            sleep 900
+            ps -axww -o pid,ppid,etime,time,rss,args | grep '[s]entinel-' | sed -E 's/ --[^ ]*//g' | cut -c1-250
+            for p in $(pgrep -P $all); do sudo sample $p 2 | sed -n '/Call graph/,/Total number/p' | cut -c1-170 | head -n 90; done
+            kill -INT $all
+          ) & watch=$!
+          code=0; wait $all || code=$?
+          kill $watch 2>/dev/null || true
+          exit $code
