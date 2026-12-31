@@ -9,7 +9,7 @@ const { readUsage, usagePath } = require('../lib/usage');
 const pulse = require('../lib/pulse');
 const { isOwner } = require('../utils/owner-identity');
 const { parseLessons } = require('./autopilot');
-const { readJson: readJsonFile } = require('../lib/json-file');
+const { readJson: readJsonFile, readJsonLinesOrEmpty: readJsonlFile } = require('../lib/json-file');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VALID_LANES = new Set(['business', 'life', 'code']);
@@ -833,25 +833,6 @@ function commandSweep(args, context = {}) {
 
   overdue.forEach((flag) => console.log(sweepLine(flag)));
   return 0;
-}
-
-function readJsonlFile(filePath) {
-  try {
-    if (!fs.existsSync(filePath)) return [];
-    return fs.readFileSync(filePath, 'utf8')
-      .split(/\n/)
-      .filter((line) => line.trim())
-      .map((line) => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
 }
 
 function readTaskProjection(cwd) {

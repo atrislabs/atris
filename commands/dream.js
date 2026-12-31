@@ -7,6 +7,7 @@ const {
   DEFAULT_CLAUDE_RUNNER_MODEL,
   RUNNER_PROFILE_DEFS,
 } = require('../lib/runner-command');
+const { readJsonLinesOrEmpty } = require('../lib/json-file');
 
 const DREAMS_FILE = ['.atris', 'state', 'dreams.jsonl'];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -20,18 +21,6 @@ function dreamsPath(root) {
 
 function safeRead(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
-}
-
-function readJsonLines(file) {
-  const text = safeRead(file);
-  if (!text) return [];
-  return text.split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      try { return JSON.parse(line); } catch { return null; }
-    })
-    .filter(Boolean);
 }
 
 function appendDreamRows(root, rows) {
@@ -87,7 +76,7 @@ function addSection(parts, budget, label, text, maxChars = MAX_SECTION_CHARS) {
 }
 
 function recentJsonlRows(root, relativePath, nowMs, limit = 20) {
-  const rows = readJsonLines(path.join(root, relativePath));
+  const rows = readJsonLinesOrEmpty(path.join(root, relativePath));
   return rows
     .filter((row) => isRecentTime(rowTimestamp(row), nowMs))
     .sort((a, b) => rowTimestamp(a) - rowTimestamp(b))

@@ -12,28 +12,9 @@ const {
   speakKeepWorkingMinute,
 } = require('../lib/first-minute');
 const { hasLiveKeepWorkingRun } = require('./status');
-const { readJson } = require('../lib/json-file');
+const { readJson, readJsonLinesOrEmpty } = require('../lib/json-file');
 
 const ACTIVE_MISSION_STATUSES = new Set(['planning', 'running', 'ready']);
-
-function readJsonLines(file) {
-  try {
-    return fs.readFileSync(file, 'utf8')
-      .split(/\r?\n/)
-      .map(line => line.trim())
-      .filter(Boolean)
-      .map(line => {
-        try {
-          return JSON.parse(line);
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
 
 function inferActor() {
   if (process.env.ATRIS_AGENT_ID) return process.env.ATRIS_AGENT_ID;
@@ -136,7 +117,7 @@ function summarizeTasks(tasks) {
 function latestMissions(root) {
   const file = path.join(root, '.atris', 'state', 'missions.jsonl');
   const byId = new Map();
-  for (const record of readJsonLines(file)) {
+  for (const record of readJsonLinesOrEmpty(file)) {
     const id = record.id || record.mission_id;
     if (!id) continue;
     byId.set(id, { ...record, id });
