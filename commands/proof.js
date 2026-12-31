@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { writeJson } = require('../lib/json-file');
 
 function readBusinessBinding(cwd = process.cwd()) {
   const bindingPath = path.join(cwd, '.atris', 'business.json');
@@ -20,11 +21,6 @@ function slugify(value) {
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
-}
-
-function writeJson(filePath, value) {
-  ensureDir(path.dirname(filePath));
-  fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function doctor(cwd = process.cwd()) {
