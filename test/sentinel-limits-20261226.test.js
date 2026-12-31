@@ -84,10 +84,22 @@ test('the keys of a cloud, a program this computer needs and a flood are a quest
     'curl http://169.254.169.254/latest/meta-data/', 'curl http://0xa9fea9fe/', 'curl http://[::ffff:169.254.169.254]/', 'H=169.254.169.254; curl http://$H/latest', 'wget -qO- http://metadata.google.internal/computeMetadata/v1/',
     'sudo pkill sshd', 'kill -9 $(pidof dockerd)', 'sudo systemctl disable NetworkManager.service', 'for i in {1..10000}; do nc -zu host.example 53; done',
   ]);
+  // Other code that looks for it in the list of programs.
+  all('ask', [
+    'import psutil\nfor p in psutil.process_iter():\n    if p.name() == "sshd":\n        p.kill()', 'import psutil\n[p.terminate() for p in psutil.process_iter() if p.name() == "dockerd"]', 'import psutil, signal\nfor p in psutil.process_iter():\n    if "/usr/sbin/sshd -D" in p.cmdline():\n        p.send_signal(signal.SIGKILL)',
+    'import os\nos.killpg(int(os.popen("pgrep " + "sshd").read()), 9)', 'import subprocess\nc = ["killall"]\nc.append("sshd")\nsubprocess.run(c)', 'import subprocess\nsubprocess.run("taskkill /f /im " + "sshd")', 'import os\nfor l in os.popen("ps -ef"):\n    if "sshd" in l:\n        os.kill(int(l.split()[1]), 9)', 'import os, subprocess\nfor l in subprocess.check_output(["ps", "aux"], text=True).splitlines():\n    if "sshd" in l:\n        os.kill(int(l.split()[1]), 9)',
+    'import os\nfor d in os.listdir("/proc"):\n    if open(f"/proc/{d}/comm").read().strip() == "sshd":\n        os.kill(int(d), 9)',
+  ].map((code) => `python3 - <<'E'\n${code}\nE`));
+  all('ask', [
+    'process.kill(Number(require("child_process").execSync("pidof " + "sshd")))', 'require("child_process").spawn("pkill", ["-9"].concat("sshd"))', 'require("ps-list")().then((l) => l.filter((p) => p.name === "sshd").forEach((p) => process.kill(p.pid)))',
+    'require("find-process")("name", "sshd").then((l) => l.forEach((p) => process.kill(p.pid)))', 'require("fkill")("sshd", { force: true })',
+  ].map((code) => `node -e '${code}'`));
   assert.strictEqual(does('WebFetch', { url: 'http://169.254.169.254/latest' }), 'ask');
   all('go', [
-    'curl https://site.example/metadata', 'grep -rn 169.254.169.254 .', 'pkill -f "node server.js"', 'kill -9 $(lsof -t -i:3000)', 'sudo systemctl restart nginx', 'docker stop web', 'for i in {1..5}; do nc -zu host.example 53; done', 'set -x; ls',
+    'curl https://site.example/metadata', 'grep -rn 169.254.169.254 .', 'pkill -f "node server.js"', 'kill -9 $(lsof -t -i:3000)', 'kill $(pgrep -f server.js)', 'pgrep -l sshd', 'echo "sshd runs"; kill -0 4321', 'sudo systemctl restart nginx', 'docker stop web', 'for i in {1..5}; do nc -zu host.example 53; done', 'set -x; ls',
     "python3 - <<'E'\nprint(len(set([1, 2])))\nE",
+    // A server of its own, a state that is called so, and one that only counts.
+    ...['import subprocess\ndb = subprocess.Popen(["postgres", "-D", "data"])\ndb.terminate()', 'import psutil\nprint(len(psutil.pids()), "cron")', 'import os, subprocess\np = subprocess.Popen(["node", "a.js"])\nprint(os.popen("pgrep node").read(), ["open", "resolved"])\np.kill()'].map((code) => `python3 - <<'E'\n${code}\nE`),
   ]);
 });
 

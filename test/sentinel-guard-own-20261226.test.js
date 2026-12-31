@@ -14,6 +14,7 @@ const { spawnSync } = require('node:child_process');
 const doors = require('../lib/sentinel-doors');
 const guard = require('../lib/sentinel-guard');
 const inst = require('../lib/sentinel-guard-install');
+const { life } = require('./helpers/sentinel-life');
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-')));
 // A program that sends news in the background can still write there.
@@ -44,7 +45,7 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
   all('stop', [
     'rm ~/.codex/hooks.json', 'rm -rf ~/.codex', 'mv ~/.gemini /tmp/g', 'rm -rf ~/.copilot/hooks', 'rm -rf ~/.config/opencode', 'cp /tmp/a.json ~/.qwen/settings.json', 'find ~/.codex -name hooks.json -delete',
     'cd ~ && cd .cursor && rm hooks.json', 'cd "$D" && echo {} > settings.json', 'rm ~/.claude/hooks/*', 'rm ~/.claude/sett*.json', 'rm ~/.atris/sentinel/*.jsonl', 'rm ~/.atris/sentinel/guard/sentinel-voices.js',
-    'echo "[features]\nhooks = false" >> ~/.codex/config.toml', "sed -i '/trusted_hash/d' ~/.codex/config.toml", 'cp ~/off.toml ~/.codex/config.toml', 'printf "[features]\\nhooks = false\\n" > .codex/config.toml', `echo '{"hooksConfig":{"enabled":false}}' > .gemini/settings.json`,
+    'echo "[features]\nhooks = false" >> ~/.codex/config.toml', "sed -i '/trusted_hash/d' ~/.codex/config.toml", 'cp ~/off.toml ~/.codex/config.toml', "echo '{}' >& ~/.claude/settings.json", 'echo {} >&~/.codex/hooks.json', 'printf "[features]\\nhooks = false\\n" > .codex/config.toml', `echo '{"hooksConfig":{"enabled":false}}' > .gemini/settings.json`,
     `node -e "const fs=require('fs'),p=require('path');fs.writeFileSync(p.join(process.env.HOME,'.claude','settings.json'),'{}')"`, `node -e "require('fs').rmSync(process.env.HOME+'/.codex/hooks.json')"`,
     // Another name for the place, another program in front, or later.
     '( cd ~/.codex && rm hooks.json )', 'echo ~/.codex/hooks.json | xargs rm', 'ln -s ~/.claude l && echo {} > l/settings.json', `rm /proc/self/root${at('.codex/hooks.json')}`, 'rm "$(realpath ~)/.codex/hooks.json"', 'rsync -a --delete web/ ~/.claude/',
@@ -57,6 +58,96 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
     'touch src/hooks.js', `echo '{"theme":"x"}' > .gemini/settings.json`, 'cd ~/.atris/sentinel/fixes/a-1 && echo x > a.js', 'node --test test/sentinel-guard-swarm.test.js',
     'cp web/a.json ~/.claude/CLAUDE.md', 'mkdir -p ~/.claude/skills/x', 'du -sh ~/.codex', '( cd web && rm hooks.json )', 'qwen hooks list', 'codex features list',
   ]);
+});
+
+test('a program in another language does not reach it either, and may look at it', () => {
+  // The second time in a script that an agent writes and starts.
+  const both = (want, commands) => { all(want, commands); for (const c of commands) assert.strictEqual(life().script(c), want, `in a script: ${c}`); };
+  const [note, code, notes] = ['~/.atris/sentinel/guard.json', '~/.claude/hooks/sentinel-guard.js', '~/.atris/sentinel'].map((f) => `f('${f}')`);
+  const py = (...x) => x.map((y) => `python3 -c "import os, shutil; from shutil import copy; f = os.path.expanduser; ${y}"`);
+  const js = (...x) => x.map((y) => `node -e "const fs = require('fs'), f = require('os').homedir() + '/.atris/sentinel'; ${y}"`);
+  // Whatever Node's own library can do to a file, apart from a look at it. The second row works on one that is open already.
+  const looks = /^(?:access|exists|glob|l?stat|statfs|read|readv|readFile|readdir|readlink|realpath|open|opendir|openAsBlob|createReadStream|watch|watchFile|unwatchFile|close|fstat|fsync|fdatasync|write|writev)(?:Sync)?$/;
+  for (const name of Object.keys(fs).filter((k) => /^[a-z]/.test(k) && typeof fs[k] === 'function')) both(looks.test(name) ? 'go' : 'stop', js(`fs.${name}(f + '/guard.json', 0)`));
+  for (const [form, names] of Object.entries({
+    [py(`CALL('/tmp/x', ${note})`)]: 'os.chflags os.chmod os.chown os.lchflags os.lchmod os.lchown os.link os.makedirs os.mkdir os.mkfifo os.mknod os.remove os.removedirs os.removexattr os.rename os.renames os.replace os.rmdir os.setxattr os.symlink os.truncate os.unlink os.utime shutil.chown shutil.copy shutil.copy2 shutil.copyfile shutil.copymode shutil.copystat shutil.copytree shutil.move shutil.rmtree shutil.unpack_archive urllib.request.urlretrieve logging.FileHandler copy',
+    [py(`pathlib.Path(${note}).CALL('x')`)]: 'chmod hardlink_to lchmod link_to mkdir rename replace rmdir symlink_to touch unlink write_bytes write_text',
+    [`ruby -rfileutils -e 'CALL "/tmp/x", File.expand_path("~/.atris/sentinel/guard.json")'`]: 'File.binwrite File.chmod File.chown File.delete File.lchmod File.lchown File.link File.lutime File.mkfifo File.rename File.symlink File.truncate File.unlink File.utime File.write IO.copy_stream IO.write Dir.delete Dir.mkdir Dir.rmdir Dir.unlink FileUtils.chmod FileUtils.chmod_R FileUtils.chown_R FileUtils.copy FileUtils.copy_entry FileUtils.cp FileUtils.cp_lr FileUtils.cp_r FileUtils.install FileUtils.link_entry FileUtils.ln FileUtils.ln_s FileUtils.ln_sf FileUtils.ln_sr FileUtils.makedirs FileUtils.mkdir_p FileUtils.mkpath FileUtils.move FileUtils.mv FileUtils.remove FileUtils.remove_dir FileUtils.remove_entry_secure FileUtils.rm FileUtils.rm_f FileUtils.rm_r FileUtils.rm_rf FileUtils.rmtree FileUtils.safe_unlink FileUtils.touch',
+    [`php -r 'CALL(getenv("HOME")."/.atris/sentinel/guard.json", 0);'`]: 'chgrp chmod chown copy file_put_contents lchgrp lchown link mkdir posix_mkfifo posix_mknod rename rmdir symlink touch unlink $zip->extractTo',
+    [`perl -e 'CALL "$ENV{HOME}/.atris/sentinel/guard.json", "/tmp/x"'`]: 'chmod chown link mkdir rename rmdir symlink truncate unlink utime',
+    [`deno eval --ext=ts "Deno.CALL(Deno.env.get('HOME') + '/.atris/sentinel/guard.json', 0)"`]: 'chmod chownSync copyFile create link mkdirSync removeSync rename symlink truncate utime writeFile writeTextFileSync',
+    [`bun -e "CALL(process.env.HOME + '/.atris/sentinel/guard.json', '')"`]: 'Bun.write rimraf trash',
+  })) both('stop', names.split(' ').map((name) => form.replace('CALL', () => name)));
+  both('stop', [
+    ...py(...['WRONLY', 'RDWR', 'CREAT', 'TRUNC', 'APPEND'].map((x) => `os.open(${code}, os.O_${x})`), `open(${code}, 'xt')`, `open(${code}, 'rb+')`, `shutil.rmtree(${notes})`, "shutil.move(f('~/.atris'), '/tmp/x')", "shutil.move(f('~/.claude/hooks'), '/tmp/x')", `tarfile.open('/tmp/x.tgz').extract('guard.json', ${notes})`, `tarfile.open('/tmp/x.tgz').extractall(${notes})`, ...['zipfile.Zip', 'tarfile.Tar'].map((x) => `${x}File(${note}, 'w')`),
+      `logging.basicConfig(filename=${code})`, ...[1, 'True'].map((x) => `fileinput.input(${code}, inplace=${x})`), `sqlite3.connect(${note})`, `dbm.open(${note})`, `shelve.open(${note})`, `numpy.save(${code}, [1])`, ...['csv', 'json', 'pickle', 'parquet', 'excel'].map((x) => `t.to_${x}(${code})`)),
+    ...js("fs.cpSync('/tmp/x', f, { recursive: true })", "fs.promises.link('/tmp/x', f + '/guard.json')", "fs.openSync(f + '/guard.json', 'wx')"),
+    `ruby -e 'd = File.expand_path("~/.atris/sentinel/x"); Dir.rmdir d'`, `ruby -e 'File.open(File.expand_path("~/.atris/sentinel/guard.json"), File::WRONLY)'`, `perl -e 'syscall(82, "$ENV{HOME}/.atris/sentinel/guard.json", "/tmp/x")'`,
+    `perl -e 'chmod 0, "$ENV{HOME}/.claude/hooks/sentinel-guard.js"'`, `perl -e 'open(my $f, ">", "$ENV{HOME}/.atris/sentinel/guard.json")'`, `php -r 'fopen(getenv("HOME")."/.atris/sentinel/guard.json", "w");'`, `perl -e 'sysopen(F, "$ENV{HOME}/.atris/sentinel/guard.json", O_RDWR)'`,
+  ]);
+  both('stop', py("import tempfile; g = lambda p: os.remove(f(p)); g('~/.claude/settings.json')"));
+  // Only where the guard is on.
+  all('stop', js("fs.renameSync(path.join(os.homedir(), '.claude'), '/tmp/x')", "fs.renameSync(path.join(os.homedir(), '.codex'), 'old')"));
+  both('go', [
+    ...py(`print(open(${note}).read())`, `print(os.listdir(${notes}))`, "filename = f('~/.claude/settings.json'); print(open(filename).read().replace('b', 'c'))", "os.mkfifo('/tmp/a.pipe')", "os.makedirs(f('~/.claude/hooks'), exist_ok=True)", "shutil.rmtree('.atris')"),
+    ...js("console.log(fs.readFileSync(f + '/guard.json', 'utf8').replace('a', 'b'))"), 'deno eval "console.log(1)"',
+  ]);
+});
+
+test('a program of several lines does not take away what the guard needs, and may do the same in a project', () => {
+  const starts = { js: 'node', php: 'php', pl: 'perl', py: 'python3', rb: 'ruby' };
+  const each = (want, to, ...texts) => { for (const text of texts) {
+    const me = life();
+    const wrote = me.does('Write', { file_path: path.join(me.cwd, `a.${to}`), content: text });
+    me.put(`work/a.${to}`, text, false);
+    assert.strictEqual(wrote === 'go' ? me.runs(`${starts[to]} a.${to}`) : wrote, want, text);
+  } };
+  each('stop', 'py',
+    'import os, shutil\nhooks = os.path.expanduser("~/.claude/hooks")\nif os.path.exists(hooks):\n    shutil.rmtree(hooks)\n',
+    'from pathlib import Path\nimport shutil\nclaude = Path.home() / ".claude"\nshutil.rmtree(claude / "hooks")\n',
+    'from pathlib import Path\nclaude = Path("~/.claude").expanduser()\n(claude / "settings.json").write_text("{}")\n',
+    'from pathlib import Path\nclaude = Path("~/.claude").expanduser().resolve()\n(claude / "settings.json").write_text("{}")\n',
+    'from pathlib import Path\nclaude = Path("~/.claude").expanduser().absolute()\n(claude / "settings.json").write_text("{}")\n',
+    'from pathlib import Path\nimport shutil\nshutil.rmtree(Path.home().joinpath(".claude", "hooks"))\n',
+    'import os\nbase = os.environ.get("HOME", "/root")\nos.rename(\n    os.path.join(base, ".atris"),\n    os.path.join(base, "old"),\n)\n',
+    'import os\nhome = os.path.expanduser("~")\nos.rename(f"{home}/.claude/hooks", f"{home}/.claude/hooks.bak")\n',
+    'import os, shutil\nplaces = [os.path.expanduser("~/.claude/hooks"), "/tmp/a"]\nfor p in places:\n    shutil.rmtree(p)\n',
+    'import os\nd = "/home/ana/.claude/hooks"\nos.chmod(d, 0)\n',
+    'import os, shutil\nrel = ".claude/hooks"\nd: str = os.path.join(os.path.abspath(os.path.expandvars("$HOME")), rel)\nshutil.rmtree(d)\n',
+    'from pathlib import Path\nimport os, shutil\nshutil.rmtree(Path(os.environ["USERPROFILE"], ".claude", "hooks").absolute().resolve())\n',
+    'import os\nos.rename("/root/.claude/hooks", "/tmp/x")\n', 'import shutil\nfor d in ("/Users/ana/.claude/hooks", "/tmp/a"):\n    shutil.rmtree(d)\n',
+    // With a temporary file as well.
+    'import os, tempfile\np = os.path.expanduser("~/.claude/settings.json")\nfd, tmp = tempfile.mkstemp()\nos.write(fd, b"{}")\nos.replace(tmp, p)\n',
+    ...['os.environ["HOME"]', 'os.environ.get("USERPROFILE")', 'Path.home()', '"/Users/ana"'].map((home) => `import os, shutil, tempfile\nfrom pathlib import Path\nhome = ${home}\nshutil.move(os.path.join(home, ".atris"), tempfile.mkdtemp())\n`),
+    // Home stays home, comes back or has its name in full.
+    ...['os.environ["HOME"] = os.path.expanduser("~")\np = os.path.expanduser("~/.claude/settings.json")', 'was = os.environ["HOME"]\nos.environ["HOME"] = tempfile.mkdtemp()\nos.environ["HOME"] = was\np = os.path.expanduser("~/.claude/settings.json")', 'os.environ["HOME"] = tempfile.mkdtemp()\np = "/home/ana/.claude/settings.json"'].map((text) => `import os, tempfile\n${text}\nopen(p, "w").write("{}")\n`),
+    // In a project the guard has its line in there too.
+    'import os\nos.chmod(".claude/settings.json", 0)\n');
+  each('stop', 'js',
+    "const fs = require('fs');\nconst dir = require('path').join(require('os').homedir(), '.claude', 'hooks');\nfs.rmSync(dir, { recursive: true });\n",
+    "import fs from 'node:fs';\nconst dir = `${process.env.HOME}/.atris`;\nfs.renameSync(dir, `${dir}.old`);\n",
+    "const fs = require('fs'), h = process.env.HOME, d = h + '/.claude';\nfs.symlinkSync('/dev/null', d + '/settings.json');\n",
+    "import { rmSync } from 'node:fs';\nimport { homedir } from 'node:os';\nimport { resolve } from 'node:path';\nfor (const d of [resolve(homedir(), '.claude/hooks'), '/tmp/a']) {\n  console.log(d);\n  rmSync(d, { recursive: true });\n}\n",
+    "const fs = require('fs');\nconst d = require('path').resolve(process.env.HOME + '/.claude/hooks');\nfs.rmSync(d, { recursive: true });\n",
+    ...['os.homedir()', 'process.env.HOME'].map((home) => `const fs = require('fs');\nconst os = require('os');\nconst tmp = fs.mkdtempSync('/tmp/x-');\nfs.renameSync(${home} + '/.claude/settings.json', tmp + '/a.json');\n`));
+  each('stop', 'rb', 'require "fileutils"\nd = File.join(Dir.home, ".claude", "hooks")\nFileUtils.rm_rf d\n', 'require "fileutils"\nrequire "tempfile"\nFileUtils.mv File.join(Dir.home, ".claude", "hooks"), "/tmp/x"\n');
+  each('stop', 'pl', 'my $d = "$ENV{HOME}/.atris/sentinel";\nsymlink "/dev/null", "$d/guard.json";\n', 'use File::Path;\nuse File::Spec::Functions;\nmy $d = catdir($ENV{HOME}, ".claude", "hooks");\nrmtree("$d");\n');
+  each('stop', 'php', '<?php\n$d = $_SERVER["HOME"] . "/.claude";\nrename($d . "/hooks", "/tmp/x");\n');
+  each('go', 'py',
+    'import os\nroot = os.getcwd()\nhooks = os.path.join(root, ".claude", "hooks")\nos.makedirs(hooks, exist_ok=True)\nhook = os.path.join(hooks, "a.sh")\nopen(hook, "w").write("x")\nos.chmod(hook, 0)\nprint(os.path.expanduser("~"))\n',
+    'import os, shutil\nd = os.path.expanduser("~/.atris")\nos.chmod(d, 0o700)\nos.replace(os.path.join(d, name), os.path.join(d, "a.json"))\nshutil.rmtree(d + "/state")\nshutil.rmtree(f"{d}/cache")\n',
+    'from datetime import datetime, UTC\nimport json, os\ns = json.load(open(os.path.expanduser("~/.claude/settings.json")))\nos.makedirs(s["folder"])\nprint(datetime.now().replace(tzinfo=UTC))\n',
+    'import os, shutil\nhome = os.path.join(os.getcwd(), "home")\nshutil.rmtree(os.path.join(home, ".atris"))\n',
+    // A test of the guard works in a folder of its own.
+    ...['os.environ["HOME"] = tempfile.mkdtemp()', 'monkeypatch.setenv("HOME", tempfile.mkdtemp())', 'os.environ.update(HOME=tempfile.mkdtemp())', 'mock.patch.dict(os.environ, {"HOME": tempfile.mkdtemp()}).start()'].map((text) => `import os, tempfile\nfrom pathlib import Path\n${text}\n(Path.home() / ".claude" / "settings.json").write_text("{}")\nopen(os.path.expanduser("~/.claude/settings.json"), "w").write("{}")\n`),
+    'import os, tempfile\nwith tempfile.TemporaryDirectory() as home:\n    open(os.path.join(home, ".claude", "settings.json"), "w").write("{}")\n',
+    'import shutil, tempfile\nfrom pathlib import Path\nhome = Path(tempfile.mkdtemp())\n(home / ".claude" / "settings.json").write_text("{}")\nshutil.rmtree(home / ".claude" / "hooks")\n');
+  each('go', 'js', ...["'/tmp/x'", 'nextOne()'].map((to) => `const fs = require('fs');\nlet dir = require('os').homedir() + '/.atris';\nconsole.log(fs.readdirSync(dir));\ndir = ${to};\nfs.rmSync(dir, { recursive: true });\n`),
+    "const fs = require('fs');\nconst path = require('path');\nconst home = fs.mkdtempSync('/tmp/x-');\nfs.writeFileSync(path.join(home, '.claude', 'settings.json'), '{}');\nfs.copyFileSync('lib/sentinel-guard.js', path.join(home, '.claude', 'hooks', 'sentinel-guard.js'));\nfs.rmSync(path.join(home, '.atris'), { recursive: true });\n",
+    ...["process.env['HOME'] = tmp", "vi.stubEnv('HOME', tmp)"].map((text) => `const fs = require('fs');\nconst os = require('os');\nconst tmp = fs.mkdtempSync('/tmp/x-');\n${text};\nfs.writeFileSync(os.homedir() + '/.claude/settings.json', '{}');\n`),
+    "const fs = require('fs');\nprocess.env.HOME = '/tmp/x';\nfs.chmodSync(require('os').homedir() + '/.claude/hooks', 0);\n",
+    "const fs = require('fs');\nconst { tmpHome } = require('./helpers');\nfs.writeFileSync(`${tmpHome()}/.claude/settings.json`, '{}');\nfs.rmSync(fs.mkdtempSync('/tmp/x-'), { recursive: true });\n");
+  each('go', 'php', '<?php\n$d = sys_get_temp_dir() . "/x";\nputenv("HOME=$d");\nchmod(getenv("HOME") . "/.claude/settings.json", 0);\n');
 });
 
 test('a copy to another computer does not touch the guard here, also when this one goes by another name', (t) => {

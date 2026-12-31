@@ -53,7 +53,7 @@ const BEFORE = {
   said: (voice, x, more) => { const other = begin(more); other.keys(...callOf(x)); const { one, w } = other.question({}).asked; voice.mem.add({ k: 'yes', w: [...one, ...w] }); },
   did: (voice, x) => { voice.keys(...callOf(x)); voice.question({}); },
 };
-const begin = (more) => open({ home, dir: path.join(home, '.atris/sentinel'), cwd: home, session: 'a', now: 1e12, trusted: ['github.com', 'slack.com'], env, shell: { once: (f) => f, FOR_AGENTS: /AGENTS\.md$/ }, packages, ...more });
+const begin = (more) => open({ home, dir: path.join(home, '.atris/sentinel'), cwd: home, session: 'a', now: 1e12, trusted: ['github.com', 'slack.com'], env, shell: { once: (f) => f, cameFrom: (p) => [p], FOR_AGENTS: /AGENTS\.md$/ }, packages, ...more });
 let rooms = 0;
 function answer(line) {
   const [, before, act] = /^((?:\(\w+ [^)]*\) )*)([^]*)$/.exec(line);

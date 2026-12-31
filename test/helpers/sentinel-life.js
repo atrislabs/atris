@@ -44,7 +44,8 @@ function life({ guard = require(path.join(LIB, 'sentinel-guard')), session = 'a'
     why: () => last.question || last.reason,
     said: () => last,
     broke: () => { try { return fs.readFileSync(path.join(home, '.atris/sentinel/guard-errors.log'), 'utf8'); } catch { return ''; } },
-    put: (file, text, old = true) => { const f = path.join(home, file); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); if (old) fs.utimesSync(f, 1e9, 1e9); },
+    // The clock that gives a file its time can lie some ms behind the one of a program.
+    put: (file, text, old = true) => { const [f, at] = [path.join(home, file), old ? 1e9 : (Date.now() + 1) / 1000]; fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); fs.utimesSync(f, at, at); },
     types: (prompt, more = {}) => send({ hook_event_name: 'UserPromptSubmit', prompt, ...more }),
     got: (tool_name, tool_input, tool_response, more = {}) => send({ hook_event_name: 'PostToolUse', tool_name, tool_input, tool_response, tool_use_id: `r${id++}`, ...more }),
     page: (url, text) => me.got('WebFetch', { url }, text),

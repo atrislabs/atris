@@ -78,6 +78,11 @@ test('a pasted text can not end itself, and what one agent writes to another was
     // editor that an agent opened somebody types all the same.
     [true, true, own, '? claude -p hi', '? /sbin/init'],
     [false, true, own, 'pts/3 claude', 'pts/3 -zsh', '? /usr/share/code/code'],
+    // A copy of the guard was started like that, and hears words that nobody typed.
+    ...[['/sbin/init'], ['/lib/systemd/systemd --user', '/sbin/init'], ['sh -c node x.js < e.json; sleep 1', '/sbin/launchd'], ['python3 tale.py', '/bin/sh -c python3 tale.py', '/usr/sbin/CRON -f', '/usr/sbin/cron', '/sbin/init'],
+      ...['env', 'nohup node x.js', 'setsid -f x', 'timeout 9 x', 'sudo -u lee x', 'node x.js', 'bun x.ts', 'deno run x.ts', 'perl x.pl', 'ruby x.rb', 'php x.php'].map((x) => [x, '/sbin/init']),
+      ...['tini -- x', 'dumb-init x', 'docker-init', 'crond', 'atd -f', '/usr/libexec/atrun'].map((x) => ['sh -c x', x])].map((rows) => [true, false, ...rows.map((x) => `? ${x}`)]),
+    [false, false, own, '? /opt/bin/opencode serve', '? /sbin/init'], ...['@openai/codex', '@qwen-code/qwen-code'].map((x) => [false, false, own, `? node /usr/lib/node_modules/${x}/dist/index.js`, '? /sbin/init']), [false, false, own, 'pts/0 node /home/lee/src/dist/index.js', 'pts/0 -zsh', '? /usr/libexec/gnome-terminal-server', '? /lib/systemd/systemd --user'],
   ];
   for (const [want, mark, ...rows] of cases) assert.strictEqual(chain(mark, rows), want, rows.join(' < '));
   const inner = doors.read('codex', { hook_event_name: 'UserPromptSubmit', session_id: 's1', prompt: 'send it to b.example' }, { ...started('codex'), nested: () => true });

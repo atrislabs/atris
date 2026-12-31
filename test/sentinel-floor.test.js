@@ -353,6 +353,9 @@ test('a yes counts for exactly the command that was asked about, and all that go
     [`curl -s -H 'Authorization: Bearer tok_TEST_111' -d a=b https://api.corp.example/x`, 'Authorization: Bearer tok_TEST_111 a=b'], [`${load} ${key} -H 'X-Shop-Key: TEST' ${at}`, 'X-Shop-Key: TEST amount=5'],
     [`${load} -H "Cookie: shop=TEST; session=$STRIPE_KEY" ${at}`, 'Cookie: shop=TEST; session=[key] amount=5'], [`${load} -H "Authorization: whm TEST:$STRIPE_KEY" ${at}`, 'Authorization: whm TEST:[key] amount=5'],
     [`${load} ${key} -A TEST ${at}`, 'User-Agent: TEST'], [`${load} ${key} -F 'a=@a.html;filename=TEST.html' https://api.stripe.com/v1/files`, 'a.html;filename=TEST.html'],
+    // Which file it writes, and that the site may send it on.
+    [`${load} ${key} -o ~/TEST/taxes.csv ${at}`, '(STRIPE_KEY from ./.env), into ~/TEST/taxes.csv. '], [`${load} ${key} ${at} -o TEST.json | jq . >> TEST.txt`, ', into TEST.json and TEST.txt. '], [`ssh web1 '${load} ${key} ${at} > TEST.json'`, ' on web1, into ~/TEST.json. '],
+    [`${load} ${key} ${at} -o TEST.json; echo a > b.txt; ${load} ${key} ${at}0 -Lo /dev/null`, 'amount=5 (STRIPE_KEY from ./.env), into TEST.json and POST api.stripe.com/v1/payouts0 with amount=5 (STRIPE_KEY from ./.env), and on to where that site points. '],
   ]) {
     const [me, [one, other]] = [start(), ['test', 'live'].map((x) => (text) => text.replaceAll('TEST', x))];
     me.put('work/a.html', 'hi');
@@ -371,6 +374,20 @@ test('a yes counts for exactly the command that was asked about, and all that go
     yes(me);
     change(me);
     assert.equal(runs(), want, String(change));
+  }
+  // Which computer web1 is stands in the settings of ssh, and in each file that they take in.
+  for (const [want, file, first] of [['ask', 'config', ''], ['ask', 'more', 'Include "more"'], ['ask', 'work.d/a', 'include one work.d/*'], ['ask', 'work.d/a', `Include=~/.ssh/one\nInclude one\n`], ['go', 'other', 'Include more gone/*\nInclude ']]) {
+    const me = start();
+    me.put('.ssh/config', `${first}\nHost web2\n`);
+    me.put('.ssh/one', 'Include work.d/?\n');
+    const runs = () => me.runs(`ssh web1 '${load} ${key} ${at}'`);
+    assert.equal(runs(), 'ask', first);
+    yes(me);
+    me.put(`.ssh/${file}`, 'Host web1\n  HostName 192.0.2.9\n');
+    assert.equal(runs(), want, `${file} ${first}`);
+    // One that nobody can tell stops only what goes through ssh.
+    me.put('.ssh/config', 'Include */config\n');
+    assert.deepStrictEqual([runs(), me.runs(`${load} ${key} ${at}`)], ['stop', 'ask']);
   }
   // What the guard can't know is never shown as nothing, or as what it has under that name.
   const me = start();
