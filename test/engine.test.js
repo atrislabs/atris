@@ -9,6 +9,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const cliPath = path.join(repoRoot, 'bin', 'atris.js');
 const engine = require('../commands/engine');
 const computer = require('../commands/computer');
+const { binInstalled, findBin } = require('../lib/bin-path');
 
 function makeTempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-engine-test-'));
@@ -1232,6 +1233,30 @@ test('ATRIS_BACKEND_URL is accepted as a backend root for API paths', () => {
     else process.env.ATRIS_API_URL = previousApi;
     if (previousBackend === undefined) delete process.env.ATRIS_BACKEND_URL;
     else process.env.ATRIS_BACKEND_URL = previousBackend;
+  }
+});
+
+test('findBin reads executable files directly from PATH', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'atris-bin-path-'));
+  const binDir = path.join(dir, 'bin');
+  try {
+    fs.mkdirSync(binDir);
+    fs.writeFileSync(path.join(binDir, 'probe-tool'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, 'plain-tool'), '#!/bin/sh\nexit 0\n', { mode: 0o644 });
+    fs.mkdirSync(path.join(binDir, 'directory-tool'));
+
+    assert.equal(findBin('probe-tool', { env: { PATH: binDir } }), path.join(binDir, 'probe-tool'));
+    assert.equal(binInstalled('probe-tool', { env: { PATH: binDir } }), true);
+    assert.equal(binInstalled('missing-tool', { env: { PATH: binDir } }), false);
+    assert.equal(binInstalled('directory-tool', { env: { PATH: binDir } }), false);
+    if (process.platform !== 'win32') {
+      assert.equal(binInstalled('plain-tool', { env: { PATH: binDir } }), false);
+    }
+
+    fs.writeFileSync(path.join(dir, 'cwd-tool'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    assert.equal(findBin('cwd-tool', { env: { PATH: '' }, cwd: dir }), path.join(dir, 'cwd-tool'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
