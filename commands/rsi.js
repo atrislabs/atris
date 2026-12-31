@@ -11,19 +11,7 @@
 
 const fs = require('fs');
 const rsi = require('../lib/rsi-record');
-
-function readJsonl(file) {
-  try {
-    return fs.readFileSync(file, 'utf8')
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => { try { return JSON.parse(line); } catch { return null; } })
-      .filter(Boolean);
-  } catch {
-    return [];
-  }
-}
+const { readJsonLinesOrEmpty: readJsonl } = require('../lib/json-file');
 
 function dayOf(node) {
   return String((node && node.created_at) || '').slice(0, 10);
