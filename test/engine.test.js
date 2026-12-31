@@ -1255,6 +1255,9 @@ test('findBin reads executable files directly from PATH', () => {
 
     fs.writeFileSync(path.join(dir, 'cwd-tool'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     assert.equal(findBin('cwd-tool', { env: { PATH: '' }, cwd: dir }), path.join(dir, 'cwd-tool'));
+    if (process.platform !== 'win32') {
+      assert.ok(findBin('git', { env: {} }), 'an unset PATH uses the shell default directories');
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
