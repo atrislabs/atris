@@ -35,6 +35,27 @@ test('a lock whose process is gone is taken over, and release never removes some
   assert.equal(JSON.parse(fs.readFileSync(lockPath(home, 'cmp-a'), 'utf8')).pid, 202);
 });
 
+test('a linux zombie holder does not keep the run lock', (t) => {
+  if (process.platform !== 'linux') return t.skip('procfs zombie state is linux-only');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-lock-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const file = lockPath(home, 'cmp-zombie');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify({ pid: process.pid, host: os.hostname(), cwd: '/elsewhere' })}\n`);
+  const originalRead = fs.readFileSync;
+  fs.readFileSync = function readWithZombieProc(target, ...args) {
+    if (target === `/proc/${process.pid}/stat`) return `${process.pid} (node) Z 1\n`;
+    return originalRead(target, ...args);
+  };
+  try {
+    const taken = acquireRunLock(home, 'cmp-zombie');
+    assert.equal(taken.ok, true);
+    taken.release();
+  } finally {
+    fs.readFileSync = originalRead;
+  }
+});
+
 test('campaign step refuses while a live process drives the same campaign', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'campaign-lock-cli-'));
   const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });

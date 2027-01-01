@@ -2,20 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { pidAlive: processIsAlive } = require('../lib/process-alive');
 
 const DEFAULT_TAIL_LINES = 20;
 const DEFAULT_POLL_MS = 250;
 const MAX_TAIL_BYTES = 128 * 1024;
-
-function processIsAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error && error.code !== 'ESRCH';
-  }
-}
 
 function readReceipt(receiptPath, fsModule = fs) {
   try {

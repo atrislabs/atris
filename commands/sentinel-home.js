@@ -17,6 +17,7 @@ const { spawn, spawnSync } = require('child_process');
 const health = require('../lib/sentinel-health');
 const page = require('../lib/sentinel-dashboard');
 const account = require('../lib/sentinel-online');
+const { pidAlive } = require('../lib/process-alive');
 
 const BIN = path.join(__dirname, '..', 'bin', 'atris.js');
 const BUSY = 3; // another check is running, so this one did not happen
@@ -159,7 +160,6 @@ function lock(name, deps) {
   const file = path.join(health.base(deps), name);
   const mine = `${process.pid} ${crypto.randomBytes(8).toString('hex')}`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
   for (let i = 0; i < 2; i += 1) {
     try {
       fs.writeFileSync(file, mine, { flag: 'wx', mode: 0o600 });
@@ -169,7 +169,7 @@ function lock(name, deps) {
     } catch (e) { if (e.code !== 'EEXIST') throw e; }
     try {
       const quiet = Math.abs(Date.now() - fs.statSync(file).mtimeMs);
-      if (quiet < QUIET_MS && running(parseInt(fs.readFileSync(file, 'utf8'), 10) || 0)) return null;
+      if (quiet < QUIET_MS && pidAlive(parseInt(fs.readFileSync(file, 'utf8'), 10) || 0)) return null;
     } catch (e) { if (e.code !== 'ENOENT') throw e; }
     fs.rmSync(file, { force: true });
   }

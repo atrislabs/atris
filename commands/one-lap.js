@@ -17,6 +17,7 @@ const {
   rosterDecided,
 } = require('../lib/engine-registry');
 const { parseVerifyCommand } = require('../lib/auto-accept-certified');
+const { pidAlive: processIsAlive } = require('../lib/process-alive');
 const fleet = require('../lib/fleet');
 
 const TERMINAL_MISSION_STATUSES = new Set(['complete', 'stopped']);
@@ -80,16 +81,6 @@ function wishAnswerCommand(wish) {
 function askLockFile(root, ask) {
   const key = crypto.createHash('sha256').update(normalizedAsk(ask)).digest('hex').slice(0, 32);
   return path.join(root, '.atris', 'state', 'one-lap-locks', `${key}.lock`);
-}
-
-function processIsAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error && error.code === 'EPERM';
-  }
 }
 
 function readAskLock(file) {
