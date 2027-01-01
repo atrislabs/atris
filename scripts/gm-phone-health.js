@@ -921,8 +921,9 @@ async function sessionTrace({ cards = 100, speed = 1, ...opts } = {}) {
 // never answers), then the Mac's card changes and every look after that is
 // answered at once. how: 'wait' lets the page's own deadline call the lost
 // look off; 'online' and 'visible' tell the page the wifi is back or the
-// phone was unlocked. Returns how long the new card took to show, in ms.
-async function lostLookTrace({ how = 'wait', ...opts } = {}) {
+// phone was unlocked. Returns how long the new card took to show on the page's
+// clock, in ms.
+async function lostLookTrace({ how = 'wait', speed = 1, ...opts } = {}) {
   const { b1, b2 } = trace.CARDS;
   const desk = trace.cardDesk(b1, async () => ({ card: b1 }));
   return openPage(desk, async (p, send, said, server) => {
@@ -936,47 +937,52 @@ async function lostLookTrace({ how = 'wait', ...opts } = {}) {
     if (how === 'online') await p.run("window.dispatchEvent(new Event('online'))");
     if (how === 'visible') await p.run("(function () { Object.defineProperty(document, 'visibilityState', { configurable: true, get: function () { return 'visible'; } }); document.dispatchEvent(new Event('visibilitychange')); })()");
     let shown_ms = null;
-    try { await p.until(titled(b2.title), 'the new card', 15000); shown_ms = Date.now() - t0; } catch { /* stale */ }
+    try { await p.until(titled(b2.title), 'the new card', 15000); shown_ms = Math.round((Date.now() - t0) * speed); } catch { /* stale */ }
     return { how, shown_ms, card_looks: server.seen.filter(x => x === 'GET /card').length, console: said.slice() };
-  }, opts);
+  }, { ...opts, speed });
 }
 
 // ---- the Mac asleep ---------------------------------------------------------------------
 
 // The Mac goes to sleep under a card: it takes every connection and answers
-// none. After asleepMs the owner taps "sharpen it"; then the Mac wakes and
-// answers what it held. A separate page opens on the calm line, which looks more
-// often. card_asks_out: asks for the card still waiting when the owner
-// tapped; tap_reached_mac: the tap's post got to the Mac while it slept, not
-// stuck behind the asks; next_card: the card the page came to after waking.
-async function asleepTrace({ asleepMs = 32000, calmMs = 12000, ...opts } = {}) {
+// none. After asleepMs on the page's clock the owner taps "sharpen it"; then
+// the Mac wakes and answers what it held. A separate page opens on the calm
+// line, which looks more often. card_asks_out: asks for the card still waiting
+// when the owner tapped; tap_reached_mac: the tap's post got to the Mac while
+// it slept, not stuck behind the asks; next_card: the card the page came to
+// after waking. With the page's clock at another speed the sleep waits scale
+// with it, so the page keeps the same deadlines in less real time.
+async function asleepTrace({ asleepMs = 32000, calmMs = 12000, speed = 1, ...opts } = {}) {
   const { b1, b2, calm } = trace.CARDS;
   const desk = trace.cardDesk(b1, async () => ({ card: b2 }));
   const out = {};
+  const pageWait = ms => wait(ms / speed);
+  const fast = { ...opts, speed };
   const underCard = openPage(desk, async (p, send, said, server) => {
     await p.until(titled(b1.title), 'the first card', 10000);
     server.sleep();
-    await wait(asleepMs);
+    await pageWait(asleepMs);
     out.card_asks_out = await p.run("window.__health.asks.out['GET /card'] || 0");
     const before = server.held.length;
     await p.tapButton('sharpen it');
+    // real slack for the tap's post to cross the local link; not page time
     await wait(2500);
     out.tap_reached_mac = server.held.slice(before).some(([q]) => q.method === 'POST');
     out.asks_held_by_mac = server.held.length;
     server.wake();
     await p.until(titled(b2.title), 'the next card after waking', 10000).then(() => { out.next_card = b2.title; }, () => { out.next_card = null; });
     out.console = said.slice();
-  }, opts);
+  }, fast);
   // the calm line looks for the idea every second and a half
   const calmDesk = trace.cardDesk(calm, async () => ({ card: calm }));
   const onCalmLine = openPage(calmDesk, async (p, send, said, server) => {
     await p.until("document.body.classList.contains('waiting') && Boolean(document.querySelector('#bet .sayline .field'))", 'the calm line', 10000);
     server.sleep();
-    await wait(calmMs);
+    await pageWait(calmMs);
     out.calm_card_asks_out = await p.run("window.__health.asks.out['GET /card'] || 0");
     out.calm_card_asks_most = await p.run("window.__health.asks.most['GET /card'] || 0");
     server.wake();
-  }, opts);
+  }, fast);
   for (const result of await Promise.allSettled([underCard, onCalmLine])) {
     if (result.status === 'rejected') throw result.reason;
   }
