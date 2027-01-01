@@ -75,6 +75,7 @@ const {
   engineRegistryFile,
   engineRegistryView,
   readEngineRegistry,
+  routerHistoryLoader,
   resolveEngineForRole,
   resolveEngineForRoleRanked,
   resolveNotesJob,
@@ -1070,12 +1071,14 @@ function workerRow(step, index, leadIndex, now = new Date()) {
   };
 }
 
-function jobRosterRow(job, role, root, state, registry, now, key = role) {
+function jobRosterRow(job, role, root, state, registry, now, key = role, shared = {}) {
   const custom = key !== role || !ENGINE_ROLES.includes(key);
   const layerPicks = Object.fromEntries(ROSTER_LAYERS.map((scope) => [scope, (state[scope] && state[scope].picks) || {}]));
   const picks = Object.fromEntries(ROSTER_LAYERS.map((scope) => [scope, rosterPickEntry(layerPicks[scope][key])]));
   const resolved = resolveEngineForRoleRanked(role, root, {
     now,
+    registry,
+    ...(shared.routerHistory ? { routerHistory: shared.routerHistory } : {}),
     sessionRosterPicks: layerPicks.session,
     projectRosterPicks: layerPicks.project,
     machineRosterPicks: layerPicks.machine,
@@ -1139,20 +1142,23 @@ function jobRosterRow(job, role, root, state, registry, now, key = role) {
 
 // The three built-in jobs first, then the owner's own jobs from this
 // session, this project, and the all-projects roster.
-function jobRosterView(root = process.cwd(), now = new Date(), state = null) {
-  const registry = readEngineRegistry(root);
+function jobRosterView(root = process.cwd(), now = new Date(), state = null, shared = {}) {
+  const registry = shared.registry || readEngineRegistry(root);
+  const routerHistory = shared.routerHistory || routerHistoryLoader(root, now);
+  const context = { routerHistory };
   const layers = state || readRosterState(root, { now });
-  const rows = Object.entries(ENGINE_JOBS).map(([job, role]) => jobRosterRow(job, role, root, layers, registry, now));
+  const rows = Object.entries(ENGINE_JOBS).map(([job, role]) => jobRosterRow(job, role, root, layers, registry, now, role, context));
   const customKeys = [...new Set(ROSTER_LAYERS.flatMap((scope) => customRosterJobKeys(layers[scope] && layers[scope].picks)))];
   for (const key of customKeys) {
     const role = rosterJobRole(key, root, {
       now,
+      registry,
       sessionRosterPicks: layers.session.picks,
       projectRosterPicks: layers.project.picks,
       machineRosterPicks: layers.machine.picks,
     });
     if (!role) continue;
-    rows.push(jobRosterRow(rosterJobLabel(key), role, root, layers, registry, now, key));
+    rows.push(jobRosterRow(rosterJobLabel(key), role, root, layers, registry, now, key, context));
   }
   return rows;
 }
@@ -1160,8 +1166,12 @@ function jobRosterView(root = process.cwd(), now = new Date(), state = null) {
 // Jobs, the team, and one warning per roster line that could not be used.
 function rosterReport(root = process.cwd(), now = new Date()) {
   const state = readRosterState(root, { now });
-  const jobs = jobRosterView(root, now, state);
-  const team = teamRosterView(root, { now, rosterState: state });
+  const shared = {
+    registry: readEngineRegistry(root),
+    routerHistory: routerHistoryLoader(root, now),
+  };
+  const jobs = jobRosterView(root, now, state, shared);
+  const team = teamRosterView(root, { ...shared, now, rosterState: state });
   const expiring = expiringWorkers(jobs);
   return {
     jobs,

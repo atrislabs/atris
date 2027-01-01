@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { engineCommand } = require('../commands/engine');
+const { engineCommand, rosterReport } = require('../commands/engine');
 const { resolveMissionTickRunner } = require('../commands/mission');
+const routerBrain = require('../lib/router-brain');
 const { readyExecutor, readyValidators, lapModelPins } = require('../commands/one-lap');
 const { buildEngineCommand } = require('../lib/fleet');
 const { runnerModelFor } = require('../lib/runner-command');
@@ -796,4 +797,23 @@ test('with no roster, a job or low-stakes build routes exactly like a plain buil
   const normalJob = resolveEngineForRoleRanked('executor', root, { now: NOW, job: 'small build' });
   assert.deepEqual(normalJob.ranked.map((engine) => engine.id), normal.ranked.map((engine) => engine.id));
   assert.equal(readEngineRegistry(root).roster, undefined);
+}));
+
+test('rosterReport shares one lazy router history read across jobs and members', (t) => withRoom((root) => {
+  for (const name of ['builder-a', 'builder-b', 'researcher-a']) {
+    const dir = path.join(root, 'atris', 'team', name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'MEMBER.md'), `---\nname: ${name}\nrole: worker\n---\n`);
+  }
+  const load = t.mock.method(routerBrain, 'loadRouterHistory', () => []);
+  rosterReport(root, NOW);
+  assert.equal(load.mock.callCount(), 1);
+}));
+
+test('rosterReport keeps router history unread when saved picks settle the jobs', (t) => withRoom((root) => {
+  ready(root, 'claude');
+  fs.writeFileSync(path.join(root, 'atris', 'ROSTER.md'), '## build\n- claude\n\n## review\n- claude\n\n## search\n- claude\n');
+  const load = t.mock.method(routerBrain, 'loadRouterHistory', () => []);
+  rosterReport(root, NOW);
+  assert.equal(load.mock.callCount(), 0);
 }));
