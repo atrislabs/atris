@@ -120,6 +120,8 @@ test('two checks never run at once, and a lock left behind does not block', asyn
   const s = setup(t);
   await s.run('protect', s.dir);
   const file = path.join(s.homeDir, '.atris', 'sentinel', 'loop.lock');
+  fs.writeFileSync(file, '');
+  assert.deepStrictEqual(await s.run('loop'), { code: 3, out: '  a check is running already.' });
   fs.writeFileSync(file, String(process.pid));
   assert.deepStrictEqual(await s.run('loop'), { code: 3, out: '  a check is running already.' });
   fs.writeFileSync(file, '999999999');

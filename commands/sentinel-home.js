@@ -169,7 +169,9 @@ function lock(name, deps) {
     } catch (e) { if (e.code !== 'EEXIST') throw e; }
     try {
       const quiet = Math.abs(Date.now() - fs.statSync(file).mtimeMs);
-      if (quiet < QUIET_MS && pidAlive(parseInt(fs.readFileSync(file, 'utf8'), 10) || 0)) return null;
+      const owner = fs.readFileSync(file, 'utf8');
+      // wx can expose the new file before its owner record lands.
+      if (quiet < QUIET_MS && (owner.trim() === '' || pidAlive(parseInt(owner, 10) || 0))) return null;
     } catch (e) { if (e.code !== 'ENOENT') throw e; }
     fs.rmSync(file, { force: true });
   }
