@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { scanLine, scanText, sensitiveFileFindings, runScan } = require('../lib/security-scan');
+const { scanLine, scanText, sensitiveFileFindings, runScan, SECRET_RULES } = require('../lib/security-scan');
 const cli = path.join(__dirname, '..', 'bin', 'atris.js');
 
 function sevs(findings) { return findings.map((f) => f.rule).sort(); }
@@ -38,6 +38,11 @@ test('scanLine ignores placeholders and env reads (no false-positive secrets)', 
 
 test('scanLine respects an inline suppression marker', () => {
   assert.deepEqual(scanLine('const k = "AKIA1234567890ABCDEF"; // atris-allow-secret'), []);
+});
+
+test('scanText keeps a password match at the end of a later line', () => {
+  const findings = scanText('const before = 1;\nDB_PASSWORD=s3cretDbPw\nconst after = 2;', SECRET_RULES);
+  assert.deepEqual(findings.map((finding) => [finding.rule, finding.line]), [['assigned-password', 2]]);
 });
 
 test('scanLine flags personal home paths but not CI/system paths', () => {
