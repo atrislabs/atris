@@ -487,7 +487,8 @@ test('a submodule that hides edits with index flags keeps the copy', (t) => {
   const ws = workspace(t);
   const subRemote = path.join(ws.root, 'sub.git');
   const subSrc = path.join(ws.root, 'sub-src');
-  git(ws.root, ['init', '--bare', '-q', subRemote]);
+  // Name the branch: git's own default differs between computers.
+  git(ws.root, ['init', '--bare', '-q', '-b', 'master', subRemote]);
   fs.mkdirSync(subSrc);
   git(subSrc, ['init', '-q']);
   fs.writeFileSync(path.join(subSrc, 'conf.txt'), 'original\n');
@@ -514,6 +515,133 @@ test('a submodule that hides edits with index flags keeps the copy', (t) => {
   noRescuePushed(ws);
 });
 
+test('a submodule whose ident rule hides an edit keeps the copy', (t) => {
+  const ws = workspace(t);
+  const subRemote = path.join(ws.root, 'sub.git');
+  const subSrc = path.join(ws.root, 'sub-src');
+  git(ws.root, ['init', '--bare', '-q', '-b', 'master', subRemote]);
+  fs.mkdirSync(subSrc);
+  git(subSrc, ['init', '-q', '-b', 'master']);
+  fs.writeFileSync(path.join(subSrc, '.gitattributes'), 'conf.txt ident\n');
+  fs.writeFileSync(path.join(subSrc, 'conf.txt'), '$Id$\n');
+  git(subSrc, ['add', '.']);
+  git(subSrc, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'sub']);
+  git(subSrc, ['push', '-q', subRemote, 'master']);
+  git(ws.app, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subRemote, 'lib']);
+  git(ws.app, ['commit', '-qm', 'add submodule']);
+  git(ws.app, ['push', '-q', 'origin', 'master']);
+  const copy = addCopy(ws, 'sub-ident');
+  git(copy, ['-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init']);
+  const conf = path.join(copy, 'lib', 'conf.txt');
+  // Same length as the expanded line, so git rehashes instead of trusting the size.
+  const words = fs.readFileSync(conf, 'utf8').replace(/\$Id: [0-9a-f]+ \$/, (match) => `$Id: ${'s'.repeat(match.length - 7)} $`);
+  fs.writeFileSync(conf, words);
+  assert.equal(git(path.dirname(conf), ['status', '--porcelain']), '', 'ident hides the words from status');
+  fs.writeFileSync(path.join(copy, 'notes.md'), 'half-finished idea\n');
+  age(copy, 8);
+
+  const report = sweepWorkspace({ workspace: ws.root, rescue: true, apply: true });
+  const kept = repoReport(report).kept.find((item) => item.path === copy);
+  assert.equal(kept && kept.reason, 'unprovable', JSON.stringify(repoReport(report)));
+  assert.match(kept.why, /submodule lib: git attributes can change bytes.*ident/);
+  assert.equal(fs.readFileSync(conf, 'utf8'), words);
+  noRescuePushed(ws);
+});
+
+test('a submodule edit hidden by file times keeps the copy', (t) => {
+  const ws = workspace(t);
+  const subRemote = path.join(ws.root, 'sub.git');
+  const subSrc = path.join(ws.root, 'sub-src');
+  git(ws.root, ['init', '--bare', '-q', '-b', 'master', subRemote]);
+  fs.mkdirSync(subSrc);
+  git(subSrc, ['init', '-q', '-b', 'master']);
+  fs.writeFileSync(path.join(subSrc, '.gitattributes'), 'conf.txt text=auto\n');
+  fs.writeFileSync(path.join(subSrc, 'conf.txt'), 'original\n');
+  git(subSrc, ['add', '.']);
+  git(subSrc, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '-qm', 'sub']);
+  git(subSrc, ['push', '-q', subRemote, 'master']);
+  git(ws.app, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subRemote, 'lib']);
+  git(ws.app, ['commit', '-qm', 'add submodule']);
+  git(ws.app, ['push', '-q', 'origin', 'master']);
+  const copy = addCopy(ws, 'sub-times');
+  git(copy, ['-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init']);
+  const conf = path.join(copy, 'lib', 'conf.txt');
+  const lib = path.dirname(conf);
+  const words = 'modified\n';
+  const hide = () => {
+    const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+    fs.writeFileSync(conf, 'original\n');
+    fs.utimesSync(conf, old, old);
+    git(lib, ['add', 'conf.txt']);
+    fs.writeFileSync(conf, words);
+    fs.utimesSync(conf, old, old);
+    assert.equal(git(lib, ['status', '--porcelain']), '', 'the file time hides the words from status');
+  };
+  git(lib, ['config', 'core.trustctime', 'false']);
+  git(lib, ['config', 'core.checkStat', 'minimal']);
+  fs.writeFileSync(path.join(copy, 'notes.md'), 'half-finished idea\n');
+  age(copy, 8);
+  hide();
+
+  const report = sweepWorkspace({ workspace: ws.root, rescue: true, apply: true });
+  const kept = repoReport(report).kept.find((item) => item.path === copy);
+  assert.equal(kept && kept.reason, 'unprovable', JSON.stringify(repoReport(report)));
+  assert.match(kept.why, /submodule lib has files its commit does not hold/);
+  assert.equal(fs.readFileSync(conf, 'utf8'), words);
+  noRescuePushed(ws);
+});
+
+test('work kept only inside a nested repository or submodule keeps the copy', (t) => {
+  const me = ['-c', 'user.name=T', '-c', 'user.email=t@example.com'];
+  const commit = (dir) => { fs.writeFileSync(path.join(dir, 'only-here.txt'), 'one\n'); git(dir, ['add', 'only-here.txt']); git(dir, [...me, 'commit', '-qm', 'only here']); };
+  const cases = {
+    nested: { why: /nested git repository pkg is not saved/, hide: (copy) => { git(path.join(copy, 'pkg'), ['init', '-q']); git(path.join(copy, 'pkg'), ['add', '-A']); git(path.join(copy, 'pkg'), [...me, 'commit', '-qm', 'own history']); } },
+    stash: { why: /submodule lib has a stash or commits/, hide: (copy) => { fs.writeFileSync(path.join(copy, 'lib', 'conf.txt'), 'set aside\n'); git(path.join(copy, 'lib'), [...me, 'stash', '-q']); } },
+    branch: { why: /submodule lib has a stash or commits/, hide: (copy) => { const lib = path.join(copy, 'lib'); git(lib, ['switch', '-qc', 'idea']); commit(lib); git(lib, ['switch', '-q', '--detach', 'origin/master']); } },
+    loose: { why: /submodule lib has a stash or commits/, hide: (copy) => { const lib = path.join(copy, 'lib'); commit(lib); git(lib, ['checkout', '-q', 'origin/master']); } },
+    package: { why: /nested git repository node_modules\/@me\/tool is not saved/, hide: (copy) => { const tool = path.join(copy, 'node_modules', '@me', 'tool'); fs.mkdirSync(tool, { recursive: true }); git(tool, ['init', '-q']); commit(tool); } },
+    putAway: { why: /submodule history with no folder in this copy: lib/, hide: (copy) => { const lib = path.join(copy, 'lib'); git(lib, ['switch', '-qc', 'idea']); commit(lib); git(lib, ['switch', '-q', '--detach', 'origin/master']); git(copy, ['submodule', 'deinit', '-q', 'lib']); } },
+    nothing: { hide: () => {} },
+    // Windows line endings that git puts there itself are not local work.
+    windowsLines: { rules: 'conf.txt text eol=crlf\n', hide: (copy) => assert.equal(fs.readFileSync(path.join(copy, 'lib', 'conf.txt'), 'utf8'), 'original\r\n') },
+  };
+  for (const [name, { why, hide, rules }] of Object.entries(cases)) {
+    const ws = workspace(t);
+    const subRemote = path.join(ws.root, 'sub.git');
+    const subSrc = path.join(ws.root, 'sub-src');
+    git(ws.root, ['init', '--bare', '-q', '-b', 'master', subRemote]);
+    fs.mkdirSync(subSrc);
+    git(subSrc, ['init', '-q', '-b', 'master']);
+    fs.writeFileSync(path.join(subSrc, 'conf.txt'), 'original\n');
+    if (rules) fs.writeFileSync(path.join(subSrc, '.gitattributes'), rules);
+    git(subSrc, ['add', '.']);
+    git(subSrc, [...me, 'commit', '-qm', 'sub']);
+    git(subSrc, ['push', '-q', subRemote, 'master']);
+    git(ws.app, ['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', subRemote, 'lib']);
+    fs.mkdirSync(path.join(ws.app, 'pkg'));
+    fs.writeFileSync(path.join(ws.app, 'pkg', 'index.js'), 'module.exports = 1;\n');
+    git(ws.app, ['add', '-A']);
+    git(ws.app, ['commit', '-qm', 'submodule and package']);
+    git(ws.app, ['push', '-q', 'origin', 'master']);
+    const copy = addCopy(ws, `inner-${name.toLowerCase()}`);
+    git(copy, ['-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init']);
+    hide(copy);
+    fs.writeFileSync(path.join(copy, 'notes.md'), 'half-finished idea\n');
+    age(copy, 8);
+
+    const repo = repoReport(sweepWorkspace({ workspace: ws.root, rescue: true, apply: true }));
+    const kept = repo.kept.find((item) => item.path === copy);
+    if (why) {
+      assert.equal(kept && kept.reason, 'unprovable', `${name}: ${JSON.stringify(repo)}`);
+      assert.match(kept.why, why);
+      assert.equal(fs.existsSync(copy), true);
+      noRescuePushed(ws);
+    } else {
+      assert.ok(repo.removed.find((item) => item.path === copy), `${name}: ${JSON.stringify(repo.kept)}`);
+    }
+  }
+});
+
 test('a content filter, from an attribute or from repo config, keeps the copy', (t) => {
   for (const kind of ['attribute', 'config']) {
     const ws = workspace(t);
@@ -532,6 +660,66 @@ test('a content filter, from an attribute or from repo config, keeps the copy', 
     assert.match(kept.why, kind === 'attribute' ? /git attributes can change bytes.*filter=strip/ : /content filter is set in this repo/);
     assert.equal(fs.readFileSync(path.join(copy, 'notes.txt'), 'utf8'), 'the secret part\n');
     noRescuePushed(ws);
+  }
+});
+
+test('a line-ending rule keeps a dirty copy only when the snapshot would differ from the disk', (t) => {
+  const body = 'half\r\nfinished\n';
+  const edit = (copy) => fs.writeFileSync(path.join(copy, 'app.js'), 'module.exports = 9;\r\n');
+  const cases = {
+    untouched: { rules: 'ledger.jsonl -merge text eol=lf\n', saved: true },
+    edited: { rules: 'app.js text\n', differs: 'app.js' },
+    untracked: { rules: 'sub/*.txt text=auto\n', differs: 'sub/idea' },
+    configured: { rules: '*.md -text\n', setup: (ws) => git(ws.app, ['config', 'core.autocrlf', 'input']), differs: 'app.js' },
+    // Same size and same file time: git status and git add both miss this edit.
+    hidden: {
+      rules: 'ledger.jsonl text\n',
+      setup: (ws) => { git(ws.app, ['config', 'core.trustctime', 'false']); git(ws.app, ['config', 'core.checkStat', 'minimal']); },
+      change: (copy) => {
+        const file = path.join(copy, 'ledger.jsonl');
+        const old = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000);
+        fs.utimesSync(file, old, old);
+        git(copy, ['add', 'ledger.jsonl']);
+        fs.writeFileSync(file, '[]\n');
+        fs.utimesSync(file, old, old);
+      },
+      differs: 'ledger.jsonl',
+    },
+  };
+  for (const [name, { rules, setup, change, differs, saved }] of Object.entries(cases)) {
+    const ws = workspace(t);
+    fs.writeFileSync(path.join(ws.app, '.gitattributes'), rules);
+    fs.writeFileSync(path.join(ws.app, 'ledger.jsonl'), '{}\n');
+    git(ws.app, ['add', '-A']);
+    git(ws.app, ['commit', '-qm', 'attribute rules']);
+    git(ws.app, ['push', '-q', 'origin', 'master']);
+    if (setup) setup(ws);
+    const copy = addCopy(ws, `rule-${name}`);
+    fs.mkdirSync(path.join(copy, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(copy, 'sub', 'idea é.txt'), body);
+    edit(copy);
+    fs.symlinkSync('nowhere', path.join(copy, 'sub', 'link'));
+    age(copy, 8);
+    const old = new Date(Date.now() - 9 * 24 * 60 * 60 * 1000);
+    fs.lutimesSync(path.join(copy, 'sub', 'link'), old, old);
+    if (change) change(copy);
+
+    const repo = repoReport(sweepWorkspace({ workspace: ws.root, rescue: true, apply: true }));
+    if (saved) {
+      const gone = repo.removed.find((item) => item.path === copy);
+      assert.ok(gone, `${name}: ${JSON.stringify(repo.kept)}`);
+      assert.equal(fs.existsSync(copy), false);
+      const shown = (file) => spawnSync('git', ['show', `${gone.rescue_commit}:${file}`], { cwd: ws.app, encoding: 'utf8' }).stdout;
+      assert.equal(shown('sub/idea é.txt'), body);
+      assert.equal(shown('app.js'), 'module.exports = 9;\r\n');
+    } else {
+      const kept = repo.kept.find((item) => item.path === copy);
+      assert.equal(kept && kept.reason, 'unprovable', `${name}: ${JSON.stringify(repo)}`);
+      assert.match(kept.why, /different bytes than the disk holds/);
+      assert.ok(kept.why.includes(differs), `${name}: ${kept.why}`);
+      assert.equal(fs.readFileSync(path.join(copy, 'sub', 'idea é.txt'), 'utf8'), body);
+      noRescuePushed(ws);
+    }
   }
 });
 
