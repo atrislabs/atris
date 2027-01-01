@@ -102,6 +102,9 @@ const {
 } = require('../lib/mission-human-asks');
 const { missionLinkedTaskGate, taskLinkAction } = require('../lib/mission-task-gate');
 const { memberApprovalAsks, runBlockingAsks } = require('../lib/member-approval');
+const {
+  GO_AHEAD_PAUSE, goAheadApplies, goAheadPromptLines, goAheadRequest, withGoAheadAsk,
+} = require('../lib/worker-go-ahead');
 const { workerEnvMarker } = require('../lib/task-core');
 const {
   inspectMissionProtectedDiff,
@@ -8327,6 +8330,7 @@ function buildTickPrompt(mission, tickIndex, maxTicks, frozen, pings = [], cwd =
     `- Do NOT modify mission.verifier, mission.lane, or any tool policy.`,
     `- Do NOT start new missions, modify other missions, or expand scope.`,
     `- Do NOT run destructive commands without strong evidence they're correct.`,
+    ...goAheadPromptLines(mission),
     ``,
     `When done, output a short receipt. The summary's first line must name what changed and how it was verified. Then include: (1) the exact files edited / commands run / artifacts produced, name them, (1b) one verify command a reviewer can rerun to check the work, (2) the metric of progress, (3) what the next tick should pick up. End the receipt with one line naming the layer this tick touched: \`layer: identity|beliefs|capabilities|behaviors|environment\` (final line, the harness parses it).`,
   ];
@@ -8365,6 +8369,9 @@ function missionPauseNextAction(pauseReason, missionId, deadModel = null, lastEr
   }
   if (pauseReason === 'protected-lane-review') {
     return `review the protected diff and its receipt before resuming: atris mission run ${missionId}`;
+  }
+  if (pauseReason === GO_AHEAD_PAUSE) {
+    return 'the worker stopped before a step that needs your yes. see it with: atris decide';
   }
   if (pauseReason === 'too-deep') {
     return 'stopped: helpers were spawning helpers too many levels deep';
@@ -9954,6 +9961,7 @@ async function executeMissionRunTicksPhase(context) {
             error: turn.error,
             backend_unavailable: isTransientAtris2BackendError(turn.error) || undefined,
             receipt_text: String(turn.text || '').slice(0, 4000),
+            go_ahead: goAheadRequest(turn.text) || undefined,
             operator_notes_read: turn.operator_notes_read,
           };
           tickWorkerRun = { endedMs: Date.now(), usage: {} };
@@ -10035,6 +10043,7 @@ async function executeMissionRunTicksPhase(context) {
           brief_id: claudeResult.brief_id || null,
           summary: claudeResult.summary,
           receipt_text: claudeResult.receipt_text,
+          go_ahead: goAheadRequest(claudeResult.result || claudeResult.receipt_text) || undefined,
           report_path: saveFullRunnerReport(mission, claudeResult.result, cwd),
           stop_reason: claudeResult.stop_reason,
           api_equivalent_estimate: claudeResult.api_equivalent_estimate,
@@ -10375,6 +10384,13 @@ async function executeMissionRunTicksPhase(context) {
       }
 
       if (['mission-diff-unreadable', 'protected-lane-review'].includes(pauseReason)) break;
+      if (result.go_ahead && !alreadyTerminal) {
+        mission = saveMission(withGoAheadAsk(mission, result.go_ahead), cwd, 'mission_go_ahead_asked', {
+          text: result.go_ahead.slice(0, 200),
+        }).mission;
+        pauseReason = GO_AHEAD_PAUSE;
+        break;
+      }
       if (verifierResult?.verifier_changed) break;
       if (callerSessionRunner && result.status === 'ran') break;
       if (newStatus === 'complete' || (newStatus === 'ready' && !mission.always_on && !fullBudgetMode)) break;
@@ -10537,7 +10553,10 @@ async function verifyMissionRunTickPhase(context) {
   }
 
   let verifierResult = null;
-  if (result.status === 'ran' && verifyEach) {
+  // A worker waiting for a yes has not finished, so there is nothing to check yet.
+  const asking = goAheadApplies(currentTick.mission) && (result.claude?.go_ahead || result.atris2?.go_ahead);
+  if (result.status === 'ran') result.go_ahead = asking || undefined;
+  if (result.status === 'ran' && verifyEach && !asking) {
     if (currentTick.frozen.verifier) {
       verifierResult = runVerifier(currentTick.frozen.verifier);
     }
@@ -10684,7 +10703,7 @@ function completeMissionRunPhase(context) {
     // dispatch an engine to "fix" a mission that correctly stopped itself).
     // 'member-runs-elsewhere' is the same: the owner's own machine does the
     // work, so nothing here is broken and nothing local should "fix" it.
-    const blockerReason = ['no-progress', 'budget-exhausted', 'member-runs-elsewhere'].includes(pauseReason)
+    const blockerReason = ['no-progress', 'budget-exhausted', 'member-runs-elsewhere', GO_AHEAD_PAUSE].includes(pauseReason)
       ? null
       : (pauseReason || mission.stop_reason || (mission.status === 'blocked' ? 'verifier-failed' : null));
     if (selfDrive && blockerReason) {

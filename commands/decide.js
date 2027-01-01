@@ -5,9 +5,11 @@ const {
   listMissions,
   listWorktreeRollupMissions,
   pingMission,
+  spawnMissionDriver,
 } = require('./mission');
 const { openHumanAsks, normalizeHumanAsks } = require('../lib/mission-human-asks');
 const { redirectToWorkspaceRoot } = require('../lib/mission-root');
+const { GO_AHEAD_SOURCE } = require('../lib/worker-go-ahead');
 const { shortId } = require('../lib/short-name');
 
 const TERMINAL_STATUSES = new Set(['stopped', 'complete']);
@@ -45,6 +47,7 @@ function collectOpenDecisions(root = process.cwd()) {
         mission_updated_at: missionTouchedAt(mission),
         ask_index: askIndex,
         text: ask.text,
+        ...(ask.source ? { source: ask.source } : {}),
       });
     });
   }
@@ -112,6 +115,9 @@ function decideCommand(args = []) {
       for (const decision of decisions) {
         console.log(`[${decision.number}] ${decision.owner} · ${decision.mission_short_id} · ${decision.text}`);
       }
+      if (decisions.some((decision) => decision.source === GO_AHEAD_SOURCE)) {
+        console.log('add details for the worker with --note "<text>"');
+      }
       console.log('atris decide <n> y|n');
     }
     return;
@@ -136,8 +142,15 @@ function decideCommand(args = []) {
   pingMission([decision.mission_id, message, '--from', 'decide'], { silent: true });
   const mission = answerMissionHumanAsk(decision.mission_id, decision.ask_index, answer, note);
   const remainingOpenAsks = openHumanAsks(mission.human_asks).length;
+  // The worker stopped to ask, so a yes has to start it again. After a no it
+  // stays stopped; running it again lets it finish whatever else was asked.
+  const stoppedToAsk = decision.source === GO_AHEAD_SOURCE;
+  const restart = stoppedToAsk && answer === 'yes' && !remainingOpenAsks
+    ? spawnMissionDriver(mission, process.cwd())
+    : null;
   const payload = {
     ok: true,
+    ...(stoppedToAsk ? { worker_started: Boolean(restart && restart.ok) } : {}),
     action: 'decision_answered',
     decision: {
       ...decision,
@@ -157,7 +170,12 @@ function decideCommand(args = []) {
     console.log(JSON.stringify(payload, null, 2));
   } else {
     console.log(`sent to ${decision.mission_short_id}: ${message}`);
-    console.log(`mission ${decision.mission_short_id} will read it on its next tick.`);
+    if (restart && restart.ok) console.log('the worker is going again and will do that step.');
+    else if (stoppedToAsk) {
+      console.log(answer === 'yes'
+        ? `start the worker again with: atris mission run ${mission.id}`
+        : `it will not do that. to have it finish the rest: atris mission run ${mission.id}`);
+    } else console.log(`mission ${decision.mission_short_id} will read it on its next tick.`);
   }
 }
 
