@@ -21,6 +21,7 @@
 //
 // Exit code: 0 = clean, 1 = active findings at/over the fail threshold, 2 = bad usage.
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const {
@@ -235,8 +236,7 @@ function securityReviewCommand(argv = []) {
 function renderLanding(landing, threshold) {
   // Local calendar day; toISOString is UTC and dates an evening run
   // tomorrow anywhere west of Greenwich.
-  const now = new Date();
-  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const date = localDay();
   const L = ['', `  ✈ security landing, ${date}`, ''];
   if (landing.cleared) {
     L.push(`  CLEARED TO SHIP    no unresolved findings at the ${threshold.toUpperCase()} line from ${require('../lib/security-scan').RULES.length} fixed rules`);

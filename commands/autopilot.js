@@ -6,6 +6,7 @@
  * Human approves, skips, or cancels. In --auto mode, runs without asking.
  */
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync, spawnSync } = require('child_process');
@@ -1158,12 +1159,6 @@ function lessonSlug(text, maxLen = 40) {
   const atBoundary = base[maxLen] === '-';
   const trimmed = atBoundary ? cut : (lastDash > 0 ? cut.slice(0, lastDash) : cut);
   return trimmed.replace(/-+$/g, '') || 'unknown';
-}
-
-// Local calendar day (YYYY-MM-DD). toISOString() is the UTC day, which is
-// already tomorrow in the evening anywhere west of Greenwich.
-function localDay(date = new Date()) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 /**

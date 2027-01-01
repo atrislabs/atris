@@ -4,17 +4,13 @@
 // Data comes from `gh api graphql` (the contribution calendar) and `git log`
 // for this repo. Node built-ins only.
 
+const { localDay: localDate } = require('../lib/local-day');
 const { execFileSync } = require('child_process');
 
 const QUERY = 'query { viewer { contributionsCollection { contributionCalendar { weeks { contributionDays { date contributionCount } } } } } }';
 const MEMBER_TRAILER = 'atris-builder[bot]@users.noreply.github.com';
 const BAR_WIDTH = 20;
 const CHEER_STEP = 50;
-
-function localDate(d = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
 
 function fetchDays() {
   const out = execFileSync('gh', ['api', 'graphql', '-f', `query=${QUERY}`], {

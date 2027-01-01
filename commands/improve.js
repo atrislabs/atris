@@ -309,10 +309,7 @@ function formatTickHistory(summary = {}) {
 // Local calendar day, journal receipts are local workspace files, never UTC
 // (see lessons.md: now-front-door-uses-local-date).
 function localDateKey(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return localDay(d);
 }
 
 function localHourMinute(d = new Date()) {

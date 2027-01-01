@@ -28,6 +28,7 @@
 // ref comes from the person, the page without its timestamp and the reason, so a retry or the
 // same video at another second saves once, while a different reason is kept as its own note.
 
+const { localDay } = require('../lib/local-day');
 const crypto = require('crypto');
 const readline = require('readline');
 const model = require('../lib/nexus-model');
@@ -338,7 +339,7 @@ async function readStdin() {
 
 /** The same text, on the same day, to the same card (or new) always makes the same ref. */
 function refFor(name, text, personId, isNew, now) {
-  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const day = localDay(now);
   const raw = ['cli-capture', name.toLowerCase(), text, day, personId || '', isNew ? 'new' : ''].join('\u001f');
   return `cli-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 40)}`;
 }

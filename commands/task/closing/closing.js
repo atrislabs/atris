@@ -5,6 +5,8 @@
 // Owner: launcher. Moved out of commands/task.js on 2026-11-16 by lib/split-file.js; read README.md
 // first.
 
+const { localDay } = require('../../../lib/local-day');
+
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let fs, path, hasFlag, DEFAULT_OWNER, getTaskDb, flag, wantsJson, agentProofOnlyMode, workerEnvMarker,
   failAgentProofOnly, printJson, refreshCareerXpAfterReview, failTask, proofFlagValue,
@@ -578,7 +580,7 @@ function cmdRelabelArchived(args) {
 function appendRelabelArchivedJournalReceipt(workspaceRoot, { actor, count, ids }) {
   if (!workspaceRoot || !fs.existsSync(path.join(workspaceRoot, 'atris'))) return null;
   const now = new Date();
-  const logName = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}.md`;
+  const logName = `${localDay(now)}.md`;
   const stamp = now.toTimeString().slice(0, 5);
   const projectDir = path.join(workspaceRoot, 'atris', 'logs', logName.slice(0, 4));
   fs.mkdirSync(projectDir, { recursive: true });

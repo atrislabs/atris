@@ -13,6 +13,7 @@
 // off to an interactive `claude` session. The conversation IS the product;
 // this command just makes sure it opens with what the system already knows.
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -43,7 +44,7 @@ function findWorkspaceRoot(start) {
 function today(offsetDays = 0) {
   const d = new Date();
   d.setDate(d.getDate() - offsetDays);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return localDay(d);
 }
 
 function journalPath(ws, offsetDays = 0) {

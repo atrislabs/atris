@@ -6,6 +6,7 @@
  * Popshare never writes the words; every post here is one a person saved.
  */
 
+const { localDay } = require('../lib/local-day');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -211,9 +212,7 @@ async function uploadPostMedia(filePath, folder, deps = {}) {
 
 /** Today's local date as the files/popshare folder for adds. */
 function todayFolder() {
-  const now = new Date();
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return localDay();
 }
 
 /** Pull `add <platform> "text" [flags]` apart into a create body. */
@@ -318,7 +317,7 @@ function localTime(iso) {
 function dayKey(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return localDay(date);
 }
 
 function gapLine(gap = {}) {

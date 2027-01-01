@@ -10,6 +10,7 @@
  *   atris loops start <id>   - enable a registry job or kickstart a launchd agent
  */
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -160,7 +161,7 @@ function setRegistryJob(id, enabled) {
     delete job.disabled_reason;
   } else {
     job.disabled = true;
-    job.disabled_reason = `stopped via atris loops ${todayIso()}`;
+    job.disabled_reason = `stopped via atris loops ${localDay()}`;
   }
   saveRegistry(registry);
   return true;
@@ -204,15 +205,8 @@ function controlLoop(id, action) {
   return 0;
 }
 
-// Local calendar day (YYYY-MM-DD). toISOString() is the UTC day, which is
-// already tomorrow in the evening anywhere west of Greenwich.
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function renderTemplate(text) {
-  return text.split('{{DATE}}').join(todayIso());
+  return text.split('{{DATE}}').join(localDay());
 }
 
 function initLoops(cwd = process.cwd()) {

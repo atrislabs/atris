@@ -5,6 +5,8 @@
 // Owner: launcher. Moved out of commands/task.js on 2026-11-16 by lib/split-file.js; read README.md
 // first.
 
+const { localDay } = require('../../../lib/local-day');
+
 // Names borrowed from commands/task.js and other feature folders, set by bindMain().
 let fs, path, DEFAULT_OWNER, RESULT_SAVED_TEXT_LIMIT, getTaskDb, flag, wantsJson, printJson, failTask,
   requireResultSentence, textFlag, positional, taskRef, writeDefaultProjection, taskAssignee,
@@ -210,8 +212,7 @@ async function publishAcceptAgentXp(args, actor) {
 }
 
 function todayResultLogName() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}.md`;
+  return `${localDay()}.md`;
 }
 
 function appendResultOwnerLog(root, task, result) {

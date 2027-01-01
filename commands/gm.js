@@ -1,5 +1,6 @@
 'use strict';
 
+const { localDay } = require('../lib/local-day');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -283,12 +284,6 @@ function pickSeedPlayer(workspaceRoot, tasks, args = []) {
   if (local && !ROLE_PLAYERS_TO_IGNORE.has(local)) return local;
 
   return null;
-}
-
-// Local calendar day; toISOString is UTC and stamps an evening mission
-// with tomorrow anywhere west of Greenwich.
-function localDay(now = new Date()) {
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 function ensureStarterMission(taskDb, db, workspaceRoot, tasks, args = []) {
