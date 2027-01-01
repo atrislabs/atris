@@ -20,6 +20,9 @@ const health = require('../scripts/gm-phone-health');
 const TOKEN = 'h'.repeat(43);
 const CHROME = trace.findChrome();
 const browser = { skip: !CHROME && 'no chrome on this machine', timeout: 180000 };
+// Merge checks run the same page-time sleeps at double speed, as the long
+// session does. The daily run and a local whole-file run keep normal time.
+const MAC_SLEEP_SPEED = process.env.ATRIS_TEST_SPLIT && !process.env.ATRIS_LONG_SESSION ? 2 : 1;
 
 // the real phone handler over http with a desk that serves one card
 async function serveDesk(desk) {
@@ -94,7 +97,7 @@ test('browser: the page\'s own work to its first frame stays under twice a fixed
 // ---- the Mac asleep -------------------------------------------------------------------
 
 test('browser: while the Mac sleeps the page has one ask for the card out at a time, under a card and on the calm line; a tap still reaches it, and on waking the page goes on', browser, async () => {
-  const out = await health.asleepTrace({ chromePath: CHROME, asleepMs: 16000, calmMs: 6000 });
+  const out = await health.asleepTrace({ chromePath: CHROME, asleepMs: 16000, calmMs: 6000, speed: MAC_SLEEP_SPEED });
   const show = JSON.stringify(out);
   // one at most: a look with no answer is called off after a few seconds
   assert.ok(out.card_asks_out <= 1, show);
@@ -155,7 +158,7 @@ test('page: nothing on the screen shows until the page\'s script has run, and th
 
 test('browser: a look the Mac lost to its sleep is called off: the new card shows within seconds, and at once when the wifi is back or the phone is unlocked', { ...browser, concurrency: 2 }, async (t) => {
   await Promise.all(['wait', 'online', 'visible'].map(how => t.test(how, async () => {
-    const out = await health.lostLookTrace({ chromePath: CHROME, how });
+    const out = await health.lostLookTrace({ chromePath: CHROME, how, speed: MAC_SLEEP_SPEED });
     assert.ok(out.shown_ms != null && out.shown_ms < (how === 'wait' ? 10000 : 2500), JSON.stringify(out));
     if (how !== 'wait') assert.deepEqual(out.console, [], JSON.stringify(out));
   })));
