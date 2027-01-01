@@ -45,6 +45,15 @@ test('scanText keeps a password match at the end of a later line', () => {
   assert.deepEqual(findings.map((finding) => [finding.rule, finding.line]), [['assigned-password', 2]]);
 });
 
+test('scanText keeps eval and custom newline-sensitive lookaround matches', () => {
+  const evalFindings = scanText('const run = eval(\n);');
+  assert.deepEqual(evalFindings.map((finding) => [finding.rule, finding.line]), [['eval-call', 1]]);
+
+  const custom = [{ id: 'split-empty-call', sev: 'low', cat: 'code', re: /call\((?!\s*\))/, why: 'split empty call' }];
+  const customFindings = scanText('call(\n);', custom);
+  assert.deepEqual(customFindings.map((finding) => [finding.rule, finding.line]), [['split-empty-call', 1]]);
+});
+
 test('scanLine flags personal home paths but not CI/system paths', () => {
   assert.equal(scanLine('cwd: /Users/someuser/arena/some-project')[0].rule, 'home-path');
   assert.equal(scanLine('path = /home/jdoe/secret/app')[0].rule, 'home-path');
