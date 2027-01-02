@@ -51,7 +51,7 @@ async function setup(t) {
     const row = page.state(deps).projects[0];
     return { open: mine(h.findings), gone: mine(h.gone), code: [r.outcome, r.covered, r.total], needs: row.fix_now.length, missing: row.not_checked.find((x) => x.startsWith('The code itself')) || '' };
   };
-  return { root, write, git, commit, review, recheck, both, check };
+  return { root, deps, write, git, commit, review, recheck, both, check };
 }
 const OPEN = { open: 1, gone: 0, needs: 1 };
 const but = ({ code, missing, ...r }) => r;
@@ -157,4 +157,28 @@ test('a fix that a recheck confirmed is over, also when two more reviews ran bef
   await s.review();
   await s.both();
   assert.deepStrictEqual(but(await s.check()), { open: 0, gone: 1, needs: 0 });
+});
+
+test('a problem that a review of two folders found is told only under the folder it is in, and so is what was read', async (t) => {
+  const s = await setup(t);
+  await s.both({ hole: 'other/src/go.js' });
+  const here = await s.check();
+  assert.deepStrictEqual([but(here), here.code.slice(1)], [{ open: 0, gone: 0, needs: 0 }, [3, 3]], 'the part of the other folder does not count here');
+  await s.review();
+  assert.deepStrictEqual(but(await s.check()), { open: 0, gone: 0, needs: 0 });
+  const other = health.addProject(path.join(path.dirname(s.root), 'other'), s.deps).project;
+  const h = await health.checkProject(other, s.deps, { second: false });
+  assert.deepStrictEqual(h.findings.filter((f) => f.rule === 'code:review').map((f) => f.file), ['src/go.js'], 'told there');
+});
+
+test('a folder inside a larger repository is told nothing from outside of it', async (t) => {
+  const s = await setup(t);
+  const web = health.addProject(path.join(s.root, 'web'), s.deps).project;
+  const at = async () => { const h = await health.checkProject(web, s.deps, { second: false }); return [h.findings.filter((f) => f.rule === 'code:review').map((f) => f.file), h.gone]; };
+  await s.both({ hole: 'store/lib/run.js' });
+  assert.deepStrictEqual(await at(), [[], []]);
+  s.write('web/pay.js', `${RUNS('pay')}// more\n`);
+  s.commit();
+  await s.both({ hole: 'store/web/pay.js' });
+  assert.deepStrictEqual(await at(), [['pay.js'], []]);
 });
