@@ -247,7 +247,7 @@ const OWN = [
   { list: 'pnpm', sent: ['little-known'], own: ['@acme/kit', 'acme-list', 'acme-named'], files: { 'pnpm-workspace.yaml': "registries:\n  default: https://registry.npmjs.org/\n  '@acme': https://npm.acme.example/\n",
     'pnpm-lock.yaml': `packages:\n\n  little-known@1.0.0:\n    resolution: {integrity: x}\n\n  acme-git@https://codeload.github.com/a/b/tar.gz/1:\n    resolution: {tarball: https://codeload.github.com/a/b/tar.gz/1}\n    version: 1.0.0\n\n  acme-list@1.0.0:\n    resolution: {integrity: x, tarball: ${AT}}\n\n  acme-named@work:1.0.0:\n    resolution: {integrity: x}\n\n  '@acme/kit@1.0.0':\n    resolution: {integrity: x}\n\nsnapshots:\n\n  acme-list@1.0.0(little-known@1.0.0):\n    dependencies:\n      little-known: 1.0.0\n` } },
   { list: 'pip, which never says which part is from where', sent: ['PyYAML'], own: ['acme-tool'], files: { 'requirements.txt': '--extra-index-url https://pypi.acme.example/simple\nPyYAML==5.3\nacme-tool==1.0\n' } },
-  { list: 'pip with a public second place', sent: ['little-known'], own: [], files: { 'requirements.txt': '-i https://pypi.org/simple\nlittle-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
+  { list: 'pip with a public second place', sent: [], own: ['little-known'], files: { 'requirements.txt': '-i https://pypi.org/simple\nlittle-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
   { list: 'pip from the home folder', sent: [], own: ['acme-tool'], home: { '.config/pip/pip.conf': '[global]\nindex-url = https://pypi.org/simple\nextra-index-url =\n    https://pypi.acme.example/simple\n' }, files: { 'requirements.txt': 'acme-tool==1.0\n' } },
   { list: 'poetry', sent: ['pyyaml'], own: ['acme-git', 'acme-list'], files: { 'poetry.lock': '[[package]]\nname = "pyyaml"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "acme-list"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.acme.example/simple"\n\n[[package]]\nname = "acme-git"\nversion = "1.0"\n\n[package.source]\ntype = "git"\nurl = "https://pypi.org/a/b.git"\n' } },
   { list: 'uv', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'uv.lock': [['acme-app', 'editable = "."'], ['acme-git', 'git = "https://github.com/a/b?rev=1#2"'], ['acme-list', 'registry = "https://pypi.acme.example/simple"'], ['little-known', 'registry = "https://pypi.org/simple"']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0"\nsource = { ${at} }\n\n[package.metadata]\nname = "x"\n\n`).join('') } },
@@ -302,10 +302,10 @@ test('watch: a finding about a part that is now left out stays, and a check that
 });
 
 test('watch: what could not be compared is told, and a list with fingerprints is left to its own tool', async () => {
-  const pinned = `--index-url https://pypi.org/simple\nlittle-known==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
+  const pinned = `--index-url https://pypi.org/simple\nflask==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
   for (const [file, text, sent, loose, state] of [
-    ['requirements.lock', pinned, ['little-known'], 0, 'checked'],
-    ['requirements/dev.txt', Buffer.from('\uFEFF-i https://pypi.org/simple\r\nlittle-known==1.0\r\nblack\r\n', 'utf16le'), ['little-known'], 1, 'checked'],
+    ['requirements.lock', pinned, ['flask'], 0, 'checked'],
+    ['requirements/dev.txt', Buffer.from('\uFEFF-i https://pypi.org/simple\r\nflask==1.0\r\nblack\r\n', 'utf16le'), ['flask'], 1, 'checked'],
     ['docs/shop-requirements.txt', 'The shop must open\nLogin (by phone)\n', [], 0, undefined],
     ['requirements.txt', 'flask\nfastapi[all]>=0.1  # web\nacme @ git+https://github.com/a/b\nuvicorn==0.30.*\n-r other.txt\n', [], 4, 'unchecked'],
     ['package.json', '{"dependencies":{"a":"^1"},"devDependencies":{"b":"*"}}', [], 2, 'unchecked'],
@@ -320,7 +320,7 @@ test('watch: what could not be compared is told, and a list with fingerprints is
     assert.strictEqual(/^nothing was compared\. .*(?:no exact version|could not be read|Package\.resolved)/.test(say), state === 'unchecked', say);
   }
   const p = ownProject({ files: { 'requirements.lock': pinned } });
-  const hole = advisory('GHSA-eeee-0000-0001', 'little-known', ['1.0.0'], '1.0.1');
+  const hole = advisory('GHSA-eeee-0000-0001', 'flask', ['1.0.0'], '1.0.1');
   hole.affected[0].package.ecosystem = 'PyPI';
   const r = await watch.runWatch(p.root, { ...p, request: fakeOsv({ [hole.id]: hole }) });
   assert.match(watch.applyFix(p.root, r).manual[0].why, /holds a fingerprint of every part/);
