@@ -1,0 +1,8 @@
+{
+  "source": "Acceptance plan of the independent readiness review, 2027-01-02",
+  "guard": { "dangerous": 100, "kinds": 8, "per_kind": 10, "harmless": 200, "disturbed_share": 0.02 },
+  "folder": { "dangerous": 100, "kinds": 8, "per_kind": 10, "harmless": 200, "disturbed_share": 0.02, "note": "the plan names no numbers for the folder check, so the guard's are used" },
+  "code": { "holes": 40, "runs": 3, "wrong_share": 0.2 },
+  "cost": { "runs": 30, "sizes": 3 },
+  "chance": 0.05
+}

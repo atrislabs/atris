@@ -1,0 +1,9 @@
+{
+  "as_of": "2026-12-10",
+  "source": "Anthropic list prices, US dollars per million tokens, without caching or discounts. Haiku costs more for prompts above 100,000 tokens, which is not counted here",
+  "models": {
+    "claude-opus-5-6": { "input": 4, "output": 20 },
+    "claude-sonnet-5-6": { "input": 2, "output": 10 },
+    "claude-haiku-5-5": { "input": 0.1, "output": 0.5 }
+  }
+}
