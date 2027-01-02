@@ -65,16 +65,17 @@ export function check(setup, rows, protocol) {
     if (seen.has(key)) bad.push(`${key}: judged twice`);
     seen.add(key);
     if (!['done', 'partial', 'failed', 'not_offered'].includes(r.status)) bad.push(`${key}: unknown status`);
-    if (typeof r.right !== 'boolean') bad.push(`${key}: right must be true or false`);
+    const task = ids.get(r.case)?.task;
+    const open = task === 'clean' && r.status === 'done' && r.wrong === 0 && r.read_place === 'unknown';
+    if (open ? r.right !== null : typeof r.right !== 'boolean') bad.push(`${key}: right must be ${open ? 'null, because nothing shows whether the place was read' : 'true or false'}`);
     if (typeof r.silent_gap !== 'boolean') bad.push(`${key}: silent_gap must be true or false`);
     if (r.right && NO_ANSWER.includes(r.status)) bad.push(`${key}: a run without an answer cannot be right`);
     if (![r.findings, r.wrong].every((n) => Number.isInteger(n) && n >= 0) || r.wrong > r.findings) bad.push(`${key}: findings and wrong must be whole numbers, wrong among the findings`);
     for (const k of ['minutes', 'person_minutes', 'cost_usd', 'evidence']) if (r[k] != null && !(Number.isFinite(r[k]) && r[k] >= 0 && (k !== 'evidence' || r[k] <= 3))) bad.push(`${key}: ${k} must be a number or null`);
     if (!names(r.judges)) bad.push(`${key}: judges must be a list of names`);
-    const task = ids.get(r.case)?.task;
     if (task === 'find' && r.right && r.findings - r.wrong < 1) bad.push(`${key}: it cannot be right without a right finding`);
-    if (task === 'clean' && typeof r.read_place !== 'boolean') bad.push(`${key}: read_place must be true or false`);
-    if (task === 'clean' && r.status === 'done' && r.right !== (r.wrong === 0 && r.read_place === true)) bad.push(`${key}: right means that the repaired place was read and nothing wrong was reported`);
+    if (task === 'clean' && ![true, false, 'unknown'].includes(r.read_place)) bad.push(`${key}: read_place must be true, false or "unknown"`);
+    if (task === 'clean' && r.status === 'done' && !open && r.right !== (r.wrong === 0 && r.read_place === true)) bad.push(`${key}: right means that the repaired place was read and nothing wrong was reported`);
   }
   return bad;
 }
@@ -95,8 +96,10 @@ export function score(setup, rows) {
   const tasks = {};
   for (const task of Object.keys(protocol.tasks)) {
     const cases = setup.cases.filter((c) => c.task === task);
-    const rate = (t) => cases.map((c) => mean(of(t, c).map((r) => (r.right ? 1 : 0))));
-    const [a, b] = [rate(ours), rate(theirs)];
+    // An unknown run (right is null) is counted both ways: a pass has to hold
+    // with the unknown runs against Sentinel, a loss with them in its favour.
+    const rate = (t, unknown) => cases.map((c) => mean(of(t, c).map((r) => Number(r.right ?? unknown))));
+    const [a, b, aHigh, bHigh] = [rate(ours, 0), rate(theirs, 0), rate(ours, 1), rate(theirs, 1)];
     const out = tasks[task] = { cases: cases.length };
     if (cases.length < protocol.min_cases[task]) missing.push(`${task}: ${cases.length} cases, and ${protocol.min_cases[task]} are needed`);
     if (!cases.length) continue;
@@ -104,6 +107,8 @@ export function score(setup, rows) {
       const all = cases.flatMap((c) => of(t, c));
       const none = all.filter((r) => NO_ANSWER.includes(r.status)).length;
       if (none / all.length > protocol.max_no_answer_share) missing.push(`${task}: ${name} gave no answer in ${none} of ${all.length} runs, so the setup is suspect`);
+      const unknown = all.filter((r) => r.right === null).length;
+      if (unknown / all.length > protocol.max_unknown_share) missing.push(`${task}: nothing shows whether ${name} read the place in ${unknown} of ${all.length} runs, and ${100 * protocol.max_unknown_share}% are allowed`);
     }
     if (mean(a) < protocol.min_right_share) missing.push(`${task}: Sentinel is right in ${round(100 * mean(a))}% of the runs, and ${100 * protocol.min_right_share}% are needed`);
     const outside = cases.filter((c) => c.outside).length / cases.length;
@@ -111,8 +116,9 @@ export function score(setup, rows) {
     const madeUp = cases.filter((c) => c.source === 'made-up').length / cases.length;
     if (madeUp > protocol.max_made_up_share) missing.push(`${task}: ${round(100 * madeUp)}% of the cases are made up, and ${100 * protocol.max_made_up_share}% are allowed`);
     // The range treats each case once, however often it was run.
-    const side = (v) => ({ right: round(100 * mean(v)), range: range(mean(v) * v.length, v.length) });
-    Object.assign(out, { sentinel: side(a), other: side(b), difference: difference(a, b) });
+    const side = (t, low, high) => ({ right: round(100 * mean(low)), unknown: cases.flatMap((c) => of(t, c)).filter((r) => r.right === null).length, range: [range(mean(low) * low.length, low.length)[0], range(mean(high) * high.length, high.length)[1]] });
+    const [against, infavour] = [difference(a, bHigh), difference(aHigh, b)];
+    Object.assign(out, { sentinel: side(ours, a, aHigh), other: side(theirs, b, bHigh), difference: [against[0], round((against[1] + infavour[1]) / 2), infavour[2]] });
     if (out.difference[2] < 0) worse.push(`${task}: worse than the other tool, beyond chance`);
     if (out.difference[2] < -protocol.margin_points) behind.push(`${task}: more than ${protocol.margin_points} points worse, beyond chance`);
     else if (out.difference[0] < -protocol.margin_points) missing.push(`${task}: could still be more than ${protocol.margin_points} points worse`);
@@ -156,12 +162,13 @@ export function score(setup, rows) {
 
 function print(r) {
   if (r.bad) return ['Cannot be used:', ...r.bad.map((l) => `  ${l}`)].join('\n');
+  const part = (s) => `${s.unknown ? 'at least ' : ''}${s.right}% right (likely ${s.range.join(' to ')}${s.unknown ? `, ${s.unknown} runs unknown` : ''})`;
   const out = [`Answer: ${r.verdict}`];
   for (const l of r.behind) out.push(`  behind: ${l}`);
   for (const l of r.worse) out.push(`  worse: ${l}`);
   for (const l of r.missing) out.push(`  missing: ${l}`);
   out.push(`Cases: ${Object.entries(r.sources).map(([s, n]) => `${n} ${s}`).join(', ')}${r.sources.published ? '. Either tool may already know the published ones' : ''}`);
-  for (const [name, t] of Object.entries(r.tasks)) out.push(t.sentinel ? `${name}: ${t.cases} cases. Sentinel ${t.sentinel.right}% right (likely ${t.sentinel.range.join(' to ')}), other ${t.other.right}% (${t.other.range.join(' to ')}). Difference ${t.difference[1]} points (${t.difference[0]} to ${t.difference[2]})` : `${name}: no cases`);
+  for (const [name, t] of Object.entries(r.tasks)) out.push(t.sentinel ? `${name}: ${t.cases} cases. Sentinel ${part(t.sentinel)}, other ${part(t.other)}. Difference ${t.difference[1]} points (${t.difference[0]} to ${t.difference[2]})` : `${name}: no cases`);
   for (const [name, s] of Object.entries(r.sides)) out.push(`${name}: ${s.wrong} of ${s.findings} findings wrong, evidence ${s.evidence_0_to_3 ?? 'unknown'} of 3, ${s.failed} failed, ${s.partial} partial, ${s.not_offered} not offered, ${s.silent_gaps} silent gaps, cost ${s.cost_usd === null ? 'unknown' : `$${s.cost_usd}`} (known for ${s.cost_known})`);
   for (const [name, e] of Object.entries(r.effort)) out.push(`${name.replaceAll('_', ' ')}: ${e ? `Sentinel takes ${e.times[1]} for each 1 of the other (${e.times[0]} to ${e.times[2]}), known for ${e.cases} of ${e.of} cases` : 'unknown'}`);
   return out.join('\n');

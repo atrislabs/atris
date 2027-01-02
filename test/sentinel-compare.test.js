@@ -104,6 +104,33 @@ test('two weak tools, or a tool that gave no answers, are not a result', async (
   }
 });
 
+test('silence that nobody can check counts for neither tool', async () => {
+  const { score } = await load();
+  const [setup, rows] = await made();
+  const clean = (tool, cases, extra) => score(setup, rows.map((r) => (r.tool === tool && r.case.startsWith('clean') && Number(r.case.split('-')[1]) < cases && !r.wrong ? { ...r, ...extra } : r)));
+  const unknown = { read_place: 'unknown', right: null };
+  for (const tool of ['A', 'B']) {
+    const all = clean(tool, 105, unknown);
+    assert.deepStrictEqual([all.verdict, all.behind], ['not enough evidence', []], tool);
+    assert.match(all.missing.join(), /nothing shows whether .* read the place in 225 of 315 runs/);
+  }
+  // A few are allowed, and they pull each way: never in Sentinel's favour for a pass.
+  const few = clean('B', 5, unknown);
+  assert.strictEqual(few.verdict, 'within 15 points');
+  assert.strictEqual(few.tasks.clean.difference[0], score(setup, rows).tasks.clean.difference[0]);
+  assert.ok(clean('A', 5, unknown).tasks.clean.difference[0] < few.tasks.clean.difference[0]);
+  // Known not to have looked is a loss, and so is a wrong finding.
+  assert.strictEqual(clean('A', 105, { read_place: false, right: false }).verdict, 'behind');
+  const one = rows.find((r) => r.case === 'clean-0');
+  const refused = (row) => assert.strictEqual(score(setup, [{ ...one, ...row }]).verdict, 'cannot be used', JSON.stringify(row));
+  refused({ read_place: 'unknown', right: true });
+  refused({ read_place: 'unknown', right: false });
+  refused({ read_place: 'unknown', right: null, wrong: 1 });
+  refused({ read_place: true, right: null });
+  refused({ read_place: 'unknown', right: null, status: 'failed' });
+  assert.strictEqual(score(setup, [{ ...rows[0], right: null }]).verdict, 'cannot be used');
+});
+
 test('a small but certain loss is named, even inside the margin', async () => {
   const { score } = await load();
   const r = score(...await made({ right: (tool, t, i) => tool === 'B' || i >= 9 }));
