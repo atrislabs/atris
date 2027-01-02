@@ -37,12 +37,12 @@ function runGit(args, cwd, env = {}) {
   return result;
 }
 
-function runCli(args, cwd) {
+function runCli(args, cwd, env = {}) {
   const result = spawnSync(process.execPath, [cliPath, ...args], {
     cwd,
     encoding: 'utf8',
     timeout: 20000,
-    env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1' },
+    env: { ...process.env, ATRIS_SKIP_UPDATE_CHECK: '1', ...env },
   });
   if (result.error) throw result.error;
   return result;
@@ -139,6 +139,18 @@ test('land status <name> still looks up a real work item', () => {
     cleanupTempDir(base);
   }
 });
+
+test('read-only land and stream views use the saved remote head without ls-remote', () => { const { base, repo } = makeTempRepo();
+  try { const origin = path.join(base, 'origin.git'), bin = path.join(base, 'bin'), calls = path.join(base, 'git-calls');
+    runGit(['init', '--bare', origin], base); runGit(['remote', 'add', 'origin', origin], repo); runGit(['push', '-q', 'origin', 'master'], repo); runGit(['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master'], repo);
+    const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim(); assert.ok(realGit, 'git binary path'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$@" >> ${JSON.stringify(calls)}\nexec ${JSON.stringify(realGit)} "$@"\n`, { mode: 0o755 });
+    const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    for (const args of [['land', '--json'], ['stream', '--json']]) { const out = runCli(args, repo, env); assert.equal(out.status, 0, out.stderr || out.stdout); }
+    assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), false, fs.readFileSync(calls, 'utf8'));
+    fs.writeFileSync(calls, ''); const preview = runCli(['land', '--reap', '--dry-run', '--json'], repo, env); assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), true, fs.readFileSync(calls, 'utf8'));
+  } finally { cleanupTempDir(base); } });
 
 test('land --reap salvages then deletes due and landed branches, keeps active', () => {
   const { base, repo } = makeTempRepo();

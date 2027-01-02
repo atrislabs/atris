@@ -633,7 +633,7 @@ function collectWorktreeActivityEvents(root, deps, events) {
 
 function collectLandingStateEvent(root, deps, events, nowMs) {
   try {
-    const board = sharedBoard(root);
+    const board = sharedBoard(root, { localFirst: true });
     const summary = board && board.summary || {};
     const active = Number(summary.active || 0);
     const due = Number(summary.due || 0);
@@ -722,7 +722,7 @@ function collectSnapshot({ root = process.cwd(), deps = defaultDeps(), skipLandi
   if (!skipLanding) {
     try {
       // Same options as the landing-state event so both share one board.
-      const board = sharedBoard(root);
+      const board = sharedBoard(root, { localFirst: true });
       landingWait = Number(board?.summary?.due || 0);
     } catch {}
   }
