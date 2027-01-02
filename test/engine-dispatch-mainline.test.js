@@ -188,6 +188,13 @@ test('remote HEAD wins over main and master; absent HEAD prefers main; worktree 
   assert.equal(defaultMainlineBase(setup.root), 'origin/master');
 });
 
+test('worktree creation asks the remote when only conventional local refs survive', (t) => {
+  const setup = room(t, 'trunk');
+  setup.git(['update-ref', 'refs/remotes/origin/main', setup.git(['rev-parse', 'HEAD'])]);
+  setup.git(['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD']);
+  const worker = createAgentWorktree({ root: setup.root, agent: 'tester', task: 'default', path: setup.worktree });
+  assert.equal(setup.git(['config', '--get', `branch.${worker.branch}.atris-base`]), 'origin/trunk');
+});
 
 test('claim cleanup without a known base preserves committed local work', (t) => {
   const setup = room(t);

@@ -40,9 +40,9 @@ function refExists(root, ref) {
   return runGit(['rev-parse', '--verify', '--quiet', ref], { cwd: root, check: false }).status === 0;
 }
 
-function baseBranch(root, override = '', { localFirst = false } = {}) {
+function baseBranch(root, override = '', { localFirst = false, preferLocalRefs = false } = {}) {
   if (override && refExists(root, override)) return override;
-  const mainline = defaultMainlineBase(root, { localFirst });
+  const mainline = defaultMainlineBase(root, { localFirst, preferLocalRefs });
   if (mainline !== 'HEAD') return mainline;
   for (const candidate of ['main', 'master']) {
     if (refExists(root, candidate)) return candidate;
@@ -342,7 +342,8 @@ function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_S
   // prints it, so it trusts the saved main branch name instead of asking the
   // remote over the network. Read-only views may ask for the same local-first
   // base while keeping the full board's per-worktree detail.
-  const base = baseBranch(root, baseOverride, { localFirst: light || localFirst });
+  const preferLocalRefs = light || localFirst;
+  const base = baseBranch(root, baseOverride, { preferLocalRefs });
   if (!base) throw noBaseError(root);
 
   const branches = [];
@@ -827,7 +828,7 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
 // The story of one piece of work: what it tried to do, whether it made it
 // into master some other way, and what would be lost if it were cleared.
 function collectStory(root, name, { base: baseOverride = '', localFirst = false } = {}) {
-  const base = baseBranch(root, baseOverride, { localFirst });
+  const base = baseBranch(root, baseOverride, { preferLocalRefs: localFirst });
   if (!base) throw noBaseError(root);
   if (!refExists(root, name)) return null;
 
