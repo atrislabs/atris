@@ -88,9 +88,11 @@ function printFixHelp() {
   error or a timeout does not count. otherwise nothing is committed and the
   attempt is saved as a patch under ~/.atris/sentinel/fixes.
 
-  the new tests run with a temp home, no tokens or keys in the environment
-  and push turned off for the temp copy. they still run as you and are not a
-  sandbox. read the new test before you run it on code you do not trust.
+  an AI writes the new test and the fix. both run as you and before you have
+  seen them. they get a temp home, no tokens or keys in the environment and
+  push turned off for the temp copy. that is not a sandbox: they can still read
+  and change your files and use the network. do not use this on code you do not
+  trust.
 `);
   return 0;
 }

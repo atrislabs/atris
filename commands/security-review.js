@@ -1046,6 +1046,8 @@ async function auditCommand(argv, deps = {}) {
   const wantsHelp = argv[0] === 'help' || (helpFlag && !OWN_HELP.includes(argv[0]));
   if (wantsHelp && (argv[1] === 'all' || argv.includes('--all'))) return printAuditHelpAll();
   if (wantsHelp) return printAuditHelp();
+  const computer = require('../lib/sentinel-computer');
+  if (!helpFlag && computer.refuses(argv, deps)) { console.error(computer.REFUSED); return 2; }
   if (['protect', 'dashboard', 'loop', 'online'].includes(argv[0])) return require('./sentinel-home').homeCommand(argv[0], argv.slice(1), deps);
   if (argv[0] === 'network') return require('./sentinel-network').networkCommand(argv.slice(1), deps);
   if (argv[0] === 'verify') return require('./sentinel-network').verifyCommand(argv.slice(1), deps);
