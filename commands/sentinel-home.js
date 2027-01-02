@@ -115,7 +115,7 @@ function timer(deps) {
 function due(project, every, deps) {
   const h = health.readHealth(project.id, deps);
   const hours = assets.hoursOf(project.id, deps); // what the account asks for, when it is more often
-  return !h || !health.within(h.checked_at, Math.min(EVERY[every] || EVERY.day, hours * 3600 || Infinity) * 1000 - 600000); // ten minutes of slack, so hourly stays hourly
+  return !h || assets.isNew(project.id, deps) || !health.within(h.checked_at, Math.min(EVERY[every] || EVERY.day, hours * 3600 || Infinity) * 1000 - 600000); // ten minutes of slack, so hourly stays hourly
 }
 
 function saveEvery(every, deps) {
@@ -352,7 +352,7 @@ async function pauseFolders(folders, paused, deps) {
   for (const f of folders) {
     const p = health.findProject(f, deps);
     if (!p) { console.error(`  Sentinel is not looking after ${f}.`); code = 2; continue; }
-    if (paused ? !p.paused : p.paused) assets.pause(p.id, paused ? 'here' : '', deps);
+    if (paused ? !p.paused : p.paused || p.there) assets.pause(p.id, paused, deps);
     const why = !paused && assets.held(p.id, deps);
     console.log(paused ? `  ${cleanName(p.name)} is paused. nothing in it is read until: atris sentinel protect --resume ${assets.quote(p.path)}` : why ? `  ${cleanName(p.name)} is not paused here any more, but it is not checked yet: ${why}` : `  ${cleanName(p.name)} is checked again, with the next round. to check it now: atris sentinel loop`);
   }

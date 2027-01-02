@@ -39,7 +39,7 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
     if (['status', 'settings', 'decision'].includes(act) || (what === 'assets' && !id)) return [403, { detail: 'Only you can do this, signed in on atris.ai.' }];
     if (act === 'checks') {
       if (asset.status !== 'active') return [409, { detail: 'not active' }];
-      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.outcome === 'done') === !x.reason && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
+      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.outcome === 'done') === (!x.reason || x.reason === 'kept_private') && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error', 'kept_private'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
       const known = ['check_id', 'started_at', 'finished_at', 'outcome', 'covered', 'total', 'results', 'cost', 'events'];
       if (a.odd || !(b.results || []).length || !b.results.every(fits) || Object.keys(b).some((k) => !known.includes(k)) || !/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title) || (['threat', 'agent_check'].includes(e.kind) && !e.found_by))) return [422, { detail: 'odd' }];
       if (!a.checks.some((c) => c.check_id === b.check_id)) a.checks.push({ name: asset.name, ...b });
@@ -50,7 +50,7 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
     if (act === 'merged') { const p = a.proposals.find((x) => x.id === id); if (p.status !== 'approved') return [409, { detail: 'no' }]; p.merged_at = 'now'; return [200, p]; }
     if (act === 'verification') {
       const check = a.checks.find((c) => c.check_id === b.check_id);
-      if (Object.keys(b).join() !== 'outcome,commit,check_id' || !check || !check.results.some((x) => x.id === 'code' && x.outcome === 'done')) return [409, { detail: 'no' }];
+      if (Object.keys(b).join() !== 'outcome,commit,check_id,reviewed_at' || !check || b.reviewed_at > check.finished_at || !a.proposals.find((x) => x.id === id).merged_at) return [409, { detail: 'no' }];
       a.verified.push(b);
       return [200, {}];
     }
@@ -145,6 +145,17 @@ test('pause and stop count at once without the internet, and a change on the web
   assert.deepStrictEqual((await s.read('loop')).read, []);
   papers.status = 'active';
   assert.deepStrictEqual((await s.read('loop')).read, ['Papers']);
+  // Paused in both places, in either order: switched on there, it still waits for the person here.
+  for (const first of ['here', 'there']) {
+    if (first === 'here') await s.run('protect', '--pause', s.at('Papers'));
+    papers.status = 'paused';
+    await s.run('loop');
+    if (first === 'there') { papers.status = 'active'; await s.run('protect', '--pause', s.at('Papers')); }
+    papers.status = 'active';
+    assert.deepStrictEqual([(await s.read('loop')).read, (await s.read('loop')).read], [[], []], `paused ${first} first`);
+    await s.run('protect', '--resume', s.at('Papers'));
+    assert.deepStrictEqual((await s.read('loop')).read, ['Papers']);
+  }
   // Stopped and added again: still the same folder, not another computer.
   await s.run('protect', s.at('Photos'));
   assert.deepStrictEqual((await s.read('loop')).read, ['Papers', 'Photos']);
@@ -163,7 +174,9 @@ test('pause and stop count at once without the internet, and a change on the web
   await s.run('loop');
   folder.checkFolder.mock.restore();
   assert.deepStrictEqual(a.checks.slice(n).map((c) => c.name), ['Photos']);
+  const told = a.events.length;
   assert.match((await s.read('loop')).out, /Papers is not checked: it was removed in your Atris account/);
+  assert.deepStrictEqual(a.events.slice(told).filter((e) => e.repo === 'Papers'), [], 'what was removed there is not told again');
   await s.run('online', '--off');
   assert.deepStrictEqual((await s.read('loop')).read, ['Photos']);
   assert.ok(fs.existsSync(s.at('Papers/note.txt')));
@@ -217,13 +230,54 @@ test('only the chosen checks run, and what is off is never called fine or gone',
   assert.match(ran.out, /1\. A password is written in a file[^]*you switched this check off/);
   const h = health.readHealth(s.project('Papers').id, s.deps);
   assert.deepStrictEqual([h.areas.find((x) => x.id === 'files').off, h.stuck], [true, false]);
-  const code = (state, days, whole) => { const r = assets.outcomeOf({ kind: 'code', checked_at: new Date().toISOString(), areas: [{ id: 'files', state: 'checked', files: 2, unread: {} }, { id: 'code', state, read: 3, of: 4, whole, checked_at: new Date(Date.now() - days * DAY).toISOString() }] }, { checks: ['files', 'code'] }); return [r.outcome, r.results[1].reason]; };
+  const code = (state, days, whole) => { const r = assets.outcomeOf({ kind: 'code', checked_at: new Date().toISOString(), areas: [{ id: 'files', state: 'checked', files: 2, unread: {} }, { id: 'code', state, read: 3, of: 4, whole, same: true, checked_at: new Date(Date.now() - days * DAY).toISOString() }] }, { checks: ['files', 'code'] }); return [r.outcome, r.results[1].reason]; };
   assert.deepStrictEqual([code('unchecked', 0), code('checked', 9, true), code('checked', 0, false), code('checked', 0, true)], [['partial', 'no_recent_review'], ['partial', 'no_recent_review'], ['partial', 'stopped'], ['done', undefined]], 'an old or unfinished AI review is not the check of today');
   // Code alone, where no AI ever read it.
   await s.run('protect', '--stop', s.at('Papers'));
   Object.assign(papers, { checks: ['code'] });
   await s.run('protect', s.at('Papers'));
   assert.deepStrictEqual([s.a.checks.at(-1).outcome, s.a.checks.at(-1).results[0].reason], ['partial', 'no_recent_review']);
+});
+
+test('a list of packages is compared in any folder, and what was not looked for is never done', async (t) => {
+  const s = await setup(t, { Papers: { 'note.txt': 'milk\n', 'odd.qqq': Buffer.from([0, 1, 2, 0, 255, 0]), 'web/app/package-lock.json': JSON.stringify({ name: 'x', lockfileVersion: 3, packages: { '': { name: 'x' }, 'node_modules/left-pad': { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz' } } }) } });
+  s.a.add('Papers');
+  let up = false;
+  s.deps.request = async (method, url, { body } = {}) => { if (!up) throw new Error('no answer'); return { status: 200, json: /querybatch/.test(url) ? { results: body.queries.map(() => ({})) } : {} }; };
+  await s.run('online', '--on');
+  const parts = () => { const c = s.a.checks.at(-1); return [c.outcome, ...['outcome', 'covered', 'total', 'reason'].map((k) => c.results.find((x) => x.id === 'parts')[k])]; };
+  await s.run('protect', s.at('Papers'));
+  assert.deepStrictEqual(parts(), ['partial', 'failed', 0, 1, 'offline']);
+  up = true;
+  await s.run('loop');
+  assert.deepStrictEqual(parts(), ['done', 'done', 1, 1, undefined]);
+  // One of their own stays here on purpose, which is no gap.
+  const list = s.at('Papers/web/app/package-lock.json');
+  const both = JSON.parse(fs.readFileSync(list));
+  both.packages['node_modules/@shop/own'] = { version: '1.0.0', resolved: 'https://npm.shop.example/own-1.0.0.tgz' };
+  fs.writeFileSync(list, JSON.stringify(both));
+  await s.run('loop');
+  assert.deepStrictEqual(parts(), ['done', 'done', 1, 1, 'kept_private']);
+  const h = health.readHealth(s.project('Papers').id, s.deps);
+  assert.strictEqual(s.a.checks.at(-1).covered, h.areas.find((x) => x.id === 'files').read, 'only what was read is counted');
+  const old = assets.outcomeOf({ ...h, looked: undefined, areas: h.areas.filter((x) => x.id !== 'parts') });
+  assert.deepStrictEqual(old.results.find((x) => x.id === 'parts').outcome, 'failed');
+});
+
+test('a recheck does not make old code look read, and neither does a change after the review', async (t) => {
+  const s = await repo(t);
+  s.a.assets[0].checks = ['files', 'code'];
+  const code = async () => { await s.run('loop'); return s.a.checks.at(-1).results.find((x) => x.id === 'code'); };
+  assert.deepStrictEqual([(await code()).outcome, (await code()).covered], ['done', 2]);
+  const dir = path.join(audit.auditHome(), audit.historyFolder(s.root));
+  s.review(FOUND, { finished_at: new Date(Date.now() - 40 * DAY).toISOString() });
+  s.review(FOUND, { mode: 'recheck', prior_run: path.join(dir, 'run-2') });
+  assert.deepStrictEqual([(await code()).outcome, (await code()).reason], ['partial', 'no_recent_review']);
+  s.review(FOUND);
+  assert.strictEqual((await code()).outcome, 'done');
+  fs.writeFileSync(path.join(s.root, 'lib/new.js'), 'module.exports = 1;\n');
+  assert.strictEqual((await code()).reason, 'no_recent_review');
+  fs.rmSync(path.join(s.root, 'lib/new.js'));
 });
 
 test('what is gone is told by the check that did not find it, and waits for one that arrives', async (t) => {
@@ -244,6 +298,15 @@ test('what is gone is told by the check that did not find it, and waits for one 
   assert.deepStrictEqual([s.a.checks.at(-1).outcome, lines('open'), lines('resolved')], ['done', [], ['files']]);
   await s.run('loop');
   assert.deepStrictEqual(lines('resolved'), [], 'once');
+  // More than one report can hold: what is over goes first, and the rest with the next one.
+  for (let i = 0; i < 210; i += 1) fs.writeFileSync(s.at(`Papers/w${i}.txt`), `password: Tr0ub4dor-Kestrel${i}\n`);
+  await s.run('loop');
+  for (let i = 0; i < 205; i += 1) fs.rmSync(s.at(`Papers/w${i}.txt`));
+  const from = s.a.checks.length;
+  await s.run('loop');
+  await s.run('loop');
+  const over = s.a.checks.slice(from).flatMap((c) => c.events.filter((e) => e.status === 'resolved' && e.kind === 'threat').map((e) => e.fingerprint));
+  assert.deepStrictEqual([over.length, new Set(over).size], [205, 205]);
 });
 
 test('a name that is taken by another computer or by two folders here is not guessed', async (t) => {
@@ -303,12 +366,15 @@ test('a fix waits for a yes, nothing is merged before or after it, and only a ne
   const [p] = a.proposals;
   assert.deepStrictEqual([p.tests, p.base_commit, p.commit, p.why], ['passed', main, git('rev-parse', s.branch()), 'Allow only plain characters.']);
   assert.match(p.diff, /\+const safeName = [^]*test\/fix\.test\.js/);
+  assert.deepStrictEqual(a.checks.at(-1).events.filter((e) => e.found_by === 'code').map((e) => [e.fingerprint, e.severity, e.status]), [[p.fingerprint, 'high', 'open']], 'the problem and its fix are one thing there');
   await s.run('loop');
   assert.strictEqual(a.proposals.length, 1, 'sent once');
   a.decide(0, 'approved');
   const yes = await s.run('loop');
   assert.ok(yes.out.includes(`Kalyan said yes to the fix for "Shell command built from the branch name" in shop. nothing was merged. to take it:\n    git -C ${s.root} merge --ff-only ${p.commit}`), yes.out);
+  git('reflog', 'expire', '--expire=now', '--all'); // git forgets by itself after a while
   await s.run('loop', '--timer');
+  assert.deepStrictEqual([a.proposals.length, a.proposals[0].status], [1, 'approved'], 'the yes stays');
   assert.deepStrictEqual(whole(), before);
   assert.ok(!a.calls.some((c) => c.includes('decision')), 'the computer never answers for a person');
   // A branch put on the fix, or the fix branch itself, is not the code.
@@ -329,9 +395,9 @@ test('a fix waits for a yes, nothing is merged before or after it, and only a ne
   assert.deepStrictEqual(a.verified, []);
   s.review({ ...FOUND, verified_by: [{ engine: 'claude', agent_id: 'a-01' }] });
   assert.match((await s.run('loop')).out, /the last review still found the problem/);
-  s.review({ ...FOUND, verdict: 'fixed' });
+  s.review({ ...FOUND, verdict: 'fixed' }, { mode: 'recheck', prior_run: '/nowhere' }); // it read this one problem and no other code
   a.odd = true;
-  assert.match((await s.run('loop')).out, /the last review calls it closed\. your Atris account says so after a check/);
+  assert.match((await s.run('loop')).out, /the last review calls it closed\. your Atris account says so after the next check/);
   a.odd = false;
   assert.match((await s.run('loop')).out, /a review after that found the problem closed/);
   assert.deepStrictEqual(a.verified.map((v) => [v.outcome, v.commit]), [['still_open', p.commit], ['closed', p.commit]]);
@@ -409,6 +475,18 @@ test('the lines of a fix stay here without a yes to that, with a key in them, an
     assert.match((await s.run('loop')).out, new RegExp(`stays on this computer, because [^.]*${why.replace('not be', 'can not be')}`), JSON.stringify(text));
     assert.strictEqual(a.proposals.length, 1, JSON.stringify(text));
   }
+  // Lines that end as on Windows can be read well.
+  git('branch', '-D', s.branch());
+  await s.makeFix({ 'lib/run.js': NEW.replaceAll('\n', '\r\n'), 'test/fix.test.js': probe('x;y', false) });
+  await s.run('loop');
+  assert.ok(a.proposals.at(-1).diff.includes('\r\n'));
+  // Removed there and added again: all of it is new there, and so is the fix.
+  Object.assign(a.assets[0], { status: 'removed' });
+  a.proposals.length = 0;
+  await s.run('loop');
+  a.add('shop', { kind: 'repository' });
+  await s.run('loop');
+  assert.deepStrictEqual(a.proposals.map((p) => p.asset_id), ['as-2']);
   git('branch', '-D', s.branch());
   await s.makeFix();
   a.refuse = 422;
@@ -469,7 +547,7 @@ test('a report that Atris refuses stays here, and damaged or locked notes stop n
   assert.deepStrictEqual([fs.readdirSync(reports).length, a.checks.filter((c) => c.name === 'Papers').length], [0, 2], 'a newer one does');
   a.uninvited = true; // a 404 is no removal
   const off = await s.read('loop');
-  assert.match(off.out, /this Atris account does not have Sentinel online yet\. results are kept on this computer/);
+  assert.match(off.out, /this Atris account does not have Sentinel online\. results are kept on this computer/);
   assert.deepStrictEqual([off.read, fs.readdirSync(reports).length], [['Papers', 'Photos'], 2]);
   a.uninvited = false;
   await s.run('loop');
