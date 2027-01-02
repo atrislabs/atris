@@ -52,7 +52,7 @@ export function seenBefore(cases, versions) {
     }
   };
   for (const v of versions) for (const dir of ['lib', 'test', 'atris/sentinel-bench']) walk(path.join(v, dir));
-  return cases.filter((c) => texts(c).some((t) => words.some((w) => w.includes(t))));
+  return cases.filter((c) => [...texts(c), ...(c.project ? [flat(c.project.split('@')[0])] : [])].some((t) => words.some((w) => w.includes(t))));
 }
 
 export function openHeldOut(dir, { oldName, newName, versions, now = new Date() }) {

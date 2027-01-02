@@ -96,22 +96,39 @@ test('a held-out set counts once, for one version, and only when nobody saw it',
   for (const wrong of [{ written_by: '' }, { saw_sentinel: undefined }, { used_for_tuning: true }, { sha256: 'x' }]) assert.strictEqual(open(set(wrong)), 'practice', JSON.stringify(wrong));
   fs.writeFileSync(path.join(clean, 'lib', 'known.json'), line);
   assert.strictEqual(open(set()), 'practice');
-  const inside = fs.mkdtempSync(path.join(ROOT, 'atris/sentinel-bench/product/tmp-'));
-  made.push(inside);
+  const inside = set();
+  spawnSync('git', ['init', '-q'], { cwd: inside });
   assert.throws(() => open(inside), /outside every repository/);
 });
 
 test('real reviews are compared in pairs, and a run without a count is not free', async () => {
-  const { judgeReviews, costOf } = await part('judge.mjs');
+  const { judgeReviews, costOf, verdict } = await part('judge.mjs');
   const prices = require('../atris/sentinel-bench/product/prices.json');
-  const rows = (code, found, wrong = 0, runs = 3) => Array.from({ length: 40 * runs }, (_, i) => ({ code, model: 'claude-opus-5-6', case: `h${i % 40}`, run: Math.floor(i / 40), found: i % 40 < found, findings: 1, wrong: i % 40 < wrong ? 1 : 0, judged_by: ['a', 'b'] }));
-  const judge = (...list) => judgeReviews(list.flat(), { oldCode: 'o', newCode: 'n', limits: plan.code, chance: plan.chance });
-  assert.match(judge(rows('o', 20), rows('n', 10)).worse[0], /fewer holes/);
+  const set = { source: 'held-out', sha256: 's', cases: Array.from({ length: 40 }, (_, i) => ({ id: `h${i}`, surface: 'code', expect: 'caught' })) };
+  const rows = (code, found, wrong = 0, runs = 3, more = {}) => Array.from({ length: 40 * runs }, (_, i) => ({ code, model: 'claude-opus-5-6', cases: 's', case: `h${i % 40}`, run: Math.floor(i / 40), found: i % 40 < found, findings: 1, wrong: i % 40 < wrong ? 1 : 0, judged_by: ['a', 'b'], ...more }));
+  const judge = (o, n, more = {}) => { const j = judgeReviews([...o, ...n], { oldCode: 'o', newCode: 'n', limits: plan.code, chance: plan.chance, set, ...more }); return { ...j, says: verdict({ code: { judgements: [j] } }) }; };
+  assert.match(judge(rows('o', 20), rows('n', 10)).worse.join(), /fewer holes, beyond chance/);
+  const four = judge(rows('o', 30), rows('n', 26));
+  assert.deepStrictEqual([four.says, four.worse.length], ['keep the old version', 1]);
+  assert.match(four.worse[0], /^4 lost holes: needs the written acceptance/);
+  assert.strictEqual(judge(rows('o', 30), rows('n', 26), { accepted: { by: 'Ana', lost_holes: 4 } }).says, 'may replace, improvement not shown');
   assert.match(judge(rows('o', 20, 9), rows('n', 20, 9)).worse[0], /27 of its 120 findings are wrong/);
   assert.deepStrictEqual(judge(rows('o', 10), rows('n', 20)).gains, ['finds more holes']);
   assert.match(judge(rows('o', 10), rows('n', 20, 0, 2)).missing[0], /^0 holes/);
+  for (const gap of [{ wrong: undefined }, { found: undefined }, { findings: '1' }, { wrong: 2 }, { run: undefined }, { run: 1 }, { cases: 'other' }, { case: 'h99' }]) assert.throws(() => judge(rows('o', 20), rows('n', 20, 0, 3, gap)), /recorded review/, JSON.stringify(gap));
+  const none = judge(rows('o', 0), rows('n', 0));
+  assert.deepStrictEqual([none.says, none.missing], ['not enough evidence', ['neither version found a single hole']]);
+  for (const other of [null, { ...set, source: 'practice' }]) assert.strictEqual(judge(rows('o', 10), rows('n', 20), { set: other }).says, 'not enough evidence');
+  const less = { ...set, cases: [...set.cases, { id: 'left-out', surface: 'code', expect: 'caught' }] };
+  assert.match(judge(rows('o', 20), rows('n', 20), { set: less }).missing[0], /1 projects were not reviewed/);
   const run = (input, cost = {}) => ({ model: 'claude-opus-5-6', project_size: 'small', cost: { model_calls: 2, input_tokens: input, output_tokens: 1000, credits: null, ...cost } });
   const c = costOf([run(100000), run(300000), { model: 'claude-opus-5-6', cost: null }], prices, plan.cost);
   assert.deepStrictEqual([c.runs, c.without_a_count, c.enough, c.input_tokens.mean], [3, 1, false, 200000]);
   assert.ok(Math.abs(c.dollars.mean - 0.82) < 1e-9);
+  // Four holes that were found in 3 of 3 runs and now in 2 of 3: no loss, but the reader of the report must see it.
+  const { report } = await import(path.join(ROOT, 'scripts/sentinel-product-eval.mjs'));
+  const rarer = judge(rows('o', 30), rows('n', 30).map((r, i) => (i < 4 ? { ...r, found: false } : r)));
+  assert.strictEqual(rarer.says, 'may replace, improvement not shown');
+  const side = { recorded: c, stand_in: c };
+  assert.match(report({ verdict: rarer.says, parts: { code: { judgements: [rarer] } }, cost: { old: side, new: side }, prices, notes: [] }), /changed: 4 holes found less often, 0 of them lost, 0 found more often/);
 });
