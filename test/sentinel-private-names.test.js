@@ -118,6 +118,11 @@ test('a person can say that parts without a place are public. a known place of t
     assert.match(srv.seen.join('\n'), /little-known/);
     assert.doesNotMatch(srv.seen.join('\n'), /secretco/);
     assert.deepStrictEqual(json.leftOut.map((p) => [p.name, p.place]), [['secretco-ui', 'npm.secretco.example'], ['secretco-billing', 'pypi.secretco.example']]);
+    // Or that they are their own. Then none is sent and none is a gap.
+    srv.seen.length = 0;
+    const own = (await command(folder(files), srv.base, { '.atris/sentinel/settings.json': '{"unnamed":"private"}' })).json;
+    assert.doesNotMatch(srv.seen.join('\n'), /little-known|secretco/);
+    assert.deepStrictEqual([own.leftOut.map((p) => p.name).sort(), own.leftOut.some((p) => p.unknown), own.incomplete], [['little-known', 'secretco-billing', 'secretco-ui'], false, false]);
   } finally { await srv.close(); }
 });
 

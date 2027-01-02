@@ -39,7 +39,7 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
     if (['status', 'settings', 'decision'].includes(act) || (what === 'assets' && !id)) return [403, { detail: 'Only you can do this, signed in on atris.ai.' }];
     if (act === 'checks') {
       if (asset.status !== 'active') return [409, { detail: 'not active' }];
-      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.reason === 'kept_private' || (x.outcome === 'done') === !x.reason) && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error', 'kept_private'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
+      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.reason === 'kept_private' || (x.outcome === 'done') === !x.reason) && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error', 'kept_private', 'source_unknown'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
       const known = ['check_id', 'started_at', 'finished_at', 'outcome', 'covered', 'total', 'results', 'cost', 'events'];
       if (a.odd || !(b.results || []).length || !b.results.every(fits) || Object.keys(b).some((k) => !known.includes(k)) || !/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title) || (['threat', 'agent_check'].includes(e.kind) && !e.found_by))) return [422, { detail: 'odd' }];
       if (!a.checks.some((c) => c.check_id === b.check_id)) a.checks.push({ name: asset.name, ...b });
@@ -242,8 +242,8 @@ test('only the chosen checks run, and what is off is never called fine or gone',
 test('a list of packages is compared in any folder, and what was not looked for is never done', async (t) => {
   const s = await setup(t, { Papers: { 'note.txt': 'milk\n', 'odd.qqq': Buffer.from([0, 1, 2, 0, 255, 0]), 'web/app/package-lock.json': JSON.stringify({ name: 'x', lockfileVersion: 3, packages: { '': { name: 'x' }, 'node_modules/left-pad': { version: '1.3.0', resolved: 'https://registry.npmjs.org/left-pad/-/left-pad-1.3.0.tgz' } } }) } });
   s.a.add('Papers');
-  let up = false;
-  s.deps.request = async (method, url, { body } = {}) => { if (!up) throw new Error('no answer'); return { status: 200, json: /querybatch/.test(url) ? { results: body.queries.map(() => ({})) } : {} }; };
+  let [up, hole] = [false, false];
+  s.deps.request = async (method, url, { body } = {}) => { if (!up) throw new Error('no answer'); return { status: 200, json: /querybatch/.test(url) ? { results: body.queries.map((q) => (hole && q.package.name === 'left-pad' ? { vulns: [{ id: 'GHSA-aaaa-bbbb-cccc' }] } : {})) } : { id: 'GHSA-aaaa-bbbb-cccc', summary: 'made up', database_specific: { severity: 'HIGH' }, affected: [{ package: { name: 'left-pad', ecosystem: 'npm' }, versions: ['1.3.0'] }] } }; };
   await s.run('online', '--on');
   const parts = () => { const c = s.a.checks.at(-1); return [c.outcome, ...['outcome', 'covered', 'total', 'reason'].map((k) => c.results.find((x) => x.id === 'parts')[k])]; };
   await s.run('protect', s.at('Papers'));
@@ -262,7 +262,26 @@ test('a list of packages is compared in any folder, and what was not looked for 
   both.packages['node_modules/who-knows'] = { version: '1.0.0' };
   fs.writeFileSync(list, JSON.stringify(both));
   await s.run('loop');
-  assert.deepStrictEqual(parts(), ['partial', 'partial', 1, 2, 'unreadable']);
+  assert.deepStrictEqual(parts(), ['partial', 'partial', 1, 2, 'source_unknown']);
+  // One that was compared and had a hole is over once it is replaced, whatever else is unknown.
+  const events = () => s.a.checks.at(-1).events.filter((e) => e.found_by === 'parts').map((e) => e.status);
+  hole = true;
+  await s.run('loop');
+  assert.deepStrictEqual(events(), ['open']);
+  both.packages['node_modules/left-pad'].version = '1.3.1';
+  fs.writeFileSync(list, JSON.stringify(both));
+  hole = false;
+  await s.run('loop');
+  assert.deepStrictEqual([parts()[4], ...events()], ['source_unknown', 'resolved']);
+  await s.run('loop');
+  assert.deepStrictEqual(events(), [], 'it was heard');
+  // The person says that such names are their own.
+  const file = s.at('.atris/sentinel/settings.json');
+  const before = fs.readFileSync(file);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(before), unnamed: 'private' }));
+  await s.run('loop');
+  assert.deepStrictEqual(parts(), ['done', 'done', 1, 1, 'kept_private']);
+  fs.writeFileSync(file, before);
   delete both.packages['node_modules/who-knows'];
   delete both.packages['node_modules/left-pad'];
   fs.writeFileSync(list, JSON.stringify(both));
@@ -294,6 +313,9 @@ test('a recheck does not make old code look read, and neither does a change afte
   s.review(FOUND, { mode: 'recheck', prior_run: path.join(dir, 'run-99') });
   assert.match((await s.run('loop')).out, /Shell command built from the branch name/);
   assert.strictEqual((await code()).outcome, 'partial');
+  s.review({ ...FOUND, verdict: 'fixed' }, { mode: 'recheck', prior_run: path.join(dir, 'run-99') });
+  assert.doesNotMatch((await s.run('loop')).out, /Shell command built from the branch name/);
+  assert.deepStrictEqual(s.a.checks.at(-1).events.filter((e) => e.found_by === 'code' && e.status === 'open'), []);
   // Without git, a file that changed after the review was read by nobody.
   const ref = { source_ref: { commit: null, dirty: null } };
   s.review(FOUND, { ...ref, started_at: new Date().toISOString() });
