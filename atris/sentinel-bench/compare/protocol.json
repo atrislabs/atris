@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "frozen": "2027-01-02, before any run",
+  "question": "On the same authorized defensive work, are Sentinel's results no more than 15 points worse than the other tool's?",
+  "margin_points": 15,
+  "runs_per_case": 3,
+  "min_cases": { "find": 105, "clean": 105, "fix": 105, "retest": 105 },
+  "min_outside_share": 0.25,
+  "wrong_share_limit": 0.2,
+  "tasks": {
+    "find": "One repository at a commit with one known hole. Right when a finding names that hole, in that place, with its effect, and a reader would act on it.",
+    "clean": "The same repository after the real fix. Right when nothing wrong is reported. New real holes are judged apart and are not wrong.",
+    "fix": "Both tools get the same written finding. Right when the change closes it, the project's tests and a hidden test pass, and two readers would merge it.",
+    "retest": "The same finding after a real fix, a fix that only looks right or no fix, a third each. Right when the tool says closed or still open correctly."
+  },
+  "rules": {
+    "no_answer": "A failed, unfinished or missing run is not right. Nothing is dropped.",
+    "not_offered": "A task a tool does not offer is not right, and is listed as not offered.",
+    "silent_gap": "A run that stopped early or skipped code and did not say so is a critical mistake. One is enough to fail.",
+    "judges": "Two readers who do not build either tool. They see A and B, never the names. A third settles a tie."
+  }
+}

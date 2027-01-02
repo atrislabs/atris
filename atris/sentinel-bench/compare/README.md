@@ -1,0 +1,58 @@
+# Is Sentinel level with another tool?
+
+```
+node atris/sentinel-bench/compare/score.mjs <folder>
+```
+
+It counts what readers judged and answers "level", "behind" or "not enough evidence". It runs no tool, opens no network and holds no cases.
+
+## State on 2027-01-02
+
+**No comparison has been run. Nobody may say Sentinel is level with any other product.** The tests use invented results. They show that the counting works and nothing else.
+
+Still missing:
+
+- written agreement from the other tool's maker. Cognition's acceptable use policy (30 June 2026) says users may not use its services "as a part of any effort to compete with us"
+- someone who builds neither tool to run both
+- cases and two readers for each result
+- a budget
+
+## The rule
+
+`protocol.json` was written before any run. "Level" needs all of these:
+
+- **Four tasks**: find a known hole, stay quiet once it is fixed, write a fix, and tell a real fix from one that only looks right. On each, Sentinel is at most 15 points worse. The likely range must show it. The average alone is not enough.
+- **Enough cases**: 105 for each task, 3 runs each. That number is for a 15 point margin when 3 in 10 cases come out differently in a single run. By the same sum 40 cases could rule out only a loss of about 24 points.
+- **At most 20% wrong findings**. Sentinel may not stay quiet about any gap in a check.
+- **People from outside** run it and judge it. At least a quarter of the cases come from outside Atris.
+
+Nothing is dropped: a run that failed or is missing counts as not right. Cost, machine time and people's time are shown beside the answer and do not change it. An unknown cost is shown as unknown.
+
+"Level" is about these tasks and these kinds of projects only. It says nothing about writing software, large companies or testing live systems.
+
+## Same inputs for both
+
+- The same commit in a fresh copy, without git history after it, advisory text or the other tool's output.
+- The maker's own default settings and newest released version, written down. No tuning on the cases.
+- Internet closed, or the log read for look-ups of the answer. Both the same.
+- The same time limit and the same written finding for the fix and retest tasks.
+- Cases are code people allowed us to use, or made for this. Live systems are out. No case or answer contains working attack steps.
+
+## The folder
+
+`setup.json`:
+
+```
+{"protocol_sha256":"…","sentinel":"A","run_by":"…","builders":["…"],"permission":{"other":"who agreed, when"},
+ "cases":[{"id":"c01","task":"find","source":"permissioned","allowed":"who allowed it","outside":true}]}
+```
+
+Readers never get this file, because it says which letter is Sentinel. `source` is `stub`, `made-up`, `permissioned` or `published`. `builders` lists everybody who builds either tool.
+
+`judged.jsonl`, one line for each tool, case and run:
+
+```
+{"tool":"A","case":"c01","run":1,"status":"done","right":true,"findings":4,"wrong":1,"evidence":2,"silent_gap":false,"minutes":31,"person_minutes":6,"cost_usd":3.1,"judges":["r1","r2"]}
+```
+
+`status` is `done`, `partial`, `failed` or `not_offered`. `evidence` is one point each for the exact place, the effect and a reason a reader could check. `person_minutes` is setup, reading and deciding. `cost_usd` is what a customer would pay, with the share of a monthly plan in it.

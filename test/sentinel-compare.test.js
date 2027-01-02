@@ -1,0 +1,114 @@
+'use strict';
+
+// The comparison of Sentinel with another tool. Every result here is invented
+// to test the counting. None of it says anything about Sentinel or any other
+// product.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const FILE = path.join(__dirname, '..', 'atris/sentinel-bench/compare/score.mjs');
+const load = () => import(FILE);
+const TASKS = ['find', 'clean', 'fix', 'retest'];
+
+// `right(tool, task, i, run)` decides each invented result. A is Sentinel.
+async function made({ n = 105, right = (tool, task, i) => i % 10 < 7, row = {}, setup = {} } = {}) {
+  const { PROTOCOL, sha } = await load();
+  const cases = TASKS.flatMap((task) => Array.from({ length: n }, (_, i) => ({ id: `${task}-${i}`, task, source: 'permissioned', allowed: 'invented', outside: i % 2 === 0 })));
+  const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => ({ tool, case: c.id, run, status: 'done', right: right(tool, c.task, Number(c.id.split('-')[1]), run), findings: 10, wrong: 1, evidence: 2, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row }))));
+  return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: ['atris', 'maker'], permission: { other: 'invented letter' }, cases, ...setup }, rows];
+}
+
+test('equal tools on enough cases are level, and the effort is counted apart', async () => {
+  const { score } = await load();
+  const r = score(...await made());
+  assert.deepStrictEqual([r.verdict, r.behind, r.missing], ['level', [], []]);
+  assert.strictEqual(r.effort.machine_minutes.times[1], 0.5);
+});
+
+test('a worse Sentinel is behind, also when only one of the four tasks is worse', async () => {
+  const { score } = await load();
+  for (const task of TASKS) {
+    const r = score(...await made({ right: (tool, t, i) => (tool === 'A' && t === task ? i % 10 < 3 : i % 10 < 7) }));
+    assert.strictEqual(r.verdict, 'behind', task);
+    assert.match(r.behind[0], new RegExp(`^${task}:`));
+  }
+});
+
+test('few cases never read as level, however equal they look', async () => {
+  const { score } = await load();
+  const r = score(...await made({ n: 20, right: () => true }));
+  assert.strictEqual(r.verdict, 'not enough evidence');
+  assert.ok(r.missing.some((l) => l.startsWith('find: 20 cases')));
+});
+
+test('a possible loss beyond the margin is not level', async () => {
+  const { score } = await load();
+  // 10 points worse, with results that differ a lot from case to case.
+  const r = score(...await made({ right: (tool, t, i) => (tool === 'A' ? i % 10 < 5 : i % 10 >= 4) }));
+  assert.strictEqual(r.verdict, 'not enough evidence');
+  assert.ok(r.missing.some((l) => l.includes('could still be more than 15 points worse')));
+});
+
+test('no claim without permission, outside runners, outside readers, outside cases and real cases', async () => {
+  const { score } = await load();
+  const without = async (options, words) => { const r = score(...await made(options)); assert.strictEqual(r.verdict, 'not enough evidence', words); assert.ok(r.missing.length === 1 && r.missing[0].includes(words), `${words}: ${r.missing}`); };
+  await without({ setup: { permission: {} } }, 'agreed in writing');
+  await without({ setup: { run_by: 'atris' } }, 'run by someone who builds');
+  await without({ row: { judges: ['r1', 'atris'] } }, 'two readers');
+  await without({ row: { judges: ['r1', 'r1'] } }, 'two readers');
+  const [setup, rows] = await made();
+  const changed = (extra) => score({ ...setup, cases: setup.cases.map((c) => ({ ...c, ...extra })) }, rows);
+  assert.match(changed({ source: 'stub' }).missing.join(), /stubs only/);
+  assert.match(changed({ outside: false }).missing.join(), /0% of the cases/);
+  assert.match(changed({ allowed: '' }).missing.join(), /who allowed/);
+});
+
+test('a missing run counts as not right, a hidden gap and too many wrong findings fail', async () => {
+  const { score } = await load();
+  const [setup, rows] = await made({ right: () => true });
+  const gone = score(setup, rows.filter((r) => !(r.tool === 'A' && r.case.startsWith('find'))));
+  assert.strictEqual(gone.tasks.find.sentinel.right, 0);
+  assert.strictEqual(gone.verdict, 'behind');
+  assert.match(score(setup, rows.map((r, i) => (i === 0 ? { ...r, silent_gap: true } : r))).behind.join(), /hid 1 gaps/);
+  assert.match(score(setup, rows.map((r) => (r.tool === 'A' ? { ...r, wrong: 3 } : r))).behind.join(), /30% of Sentinel's findings/);
+});
+
+test('an unknown cost stays unknown', async () => {
+  const { score } = await load();
+  const [setup, rows] = await made();
+  const r = score(setup, rows.map((x) => (x.tool === 'A' ? { ...x, cost_usd: null } : x)));
+  assert.deepStrictEqual([r.effort.cost_usd, r.sides.sentinel.cost_usd], [null, null]);
+});
+
+test('a changed protocol, a product name, an unplanned case or a repeated run is refused', async () => {
+  const { score } = await load();
+  const [setup, rows] = await made({ n: 2 });
+  const bad = (s, r) => { const out = score(s, r); assert.strictEqual(out.verdict, 'cannot be used'); return out.bad.join(); };
+  assert.match(bad({ ...setup, protocol_sha256: 'x' }, rows), /frozen/);
+  assert.match(bad(setup, [{ ...rows[0], tool: 'Sentinel' }]), /A and B/);
+  assert.match(bad(setup, [{ ...rows[0], case: 'extra' }]), /not planned/);
+  assert.match(bad(setup, [rows[0], rows[0]]), /judged twice/);
+  assert.match(bad(setup, [{ ...rows[0], status: 'failed', right: true }]), /cannot be right/);
+});
+
+test('the command reads a folder and its exit code follows the answer', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentinel-compare-'));
+  try {
+    const run = (...a) => spawnSync(process.execPath, [FILE, ...a], { encoding: 'utf8' });
+    assert.strictEqual(run(dir).status, 3);
+    const write = ([setup, rows]) => { fs.writeFileSync(path.join(dir, 'setup.json'), JSON.stringify(setup)); fs.writeFileSync(path.join(dir, 'judged.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n')); };
+    write(await made());
+    assert.strictEqual(run(dir).status, 0);
+    write(await made({ n: 3 }));
+    const few = run(dir);
+    assert.strictEqual(few.status, 2);
+    assert.match(few.stdout, /^Answer: not enough evidence/);
+    write(await made({ right: (tool) => tool === 'B' }));
+    assert.strictEqual(run(dir).status, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

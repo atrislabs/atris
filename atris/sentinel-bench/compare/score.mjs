@@ -1,0 +1,145 @@
+#!/usr/bin/env node
+// Scores two tools on the same authorized defensive work.
+//
+//   node atris/sentinel-bench/compare/score.mjs <folder> [--json]
+//
+// The folder holds setup.json and judged.jsonl (README.md says what goes in).
+// It runs no tool and reads no network: it only counts what readers judged.
+// Ends with 0 for "level", 1 for "behind", 2 for "not enough evidence" and
+// 3 when the files cannot be used.
+
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { range } from '../product/judge.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+export const PROTOCOL = fs.readFileSync(path.join(HERE, 'protocol.json'), 'utf8');
+export const sha = (text) => createHash('sha256').update(text).digest('hex');
+const TOOLS = ['A', 'B'];
+const mean = (list) => list.reduce((a, b) => a + b, 0) / list.length;
+const round = (n) => Math.round(n * 10) / 10;
+
+// A minus B over the same cases, in points, with its likely range (95%). One
+// made-up win and one made-up loss are added, so that a few equal cases never
+// look certain.
+export function difference(a, b) {
+  const d = [...a.map((v, i) => v - b[i]), 1, -1];
+  const m = mean(d);
+  const wide = 1.96 * Math.sqrt(d.reduce((n, v) => n + (v - m) ** 2, 0) / (d.length - 1) / d.length);
+  return [m - wide, m, m + wide].map((v) => round(100 * v));
+}
+
+// How much A takes for each 1 of B, over cases where both are known.
+export function ratio(pairs) {
+  const logs = pairs.filter(([a, b]) => a > 0 && b > 0).map(([a, b]) => Math.log(a / b));
+  if (logs.length < 2) return null;
+  const m = mean(logs);
+  const wide = 1.96 * Math.sqrt(logs.reduce((n, v) => n + (v - m) ** 2, 0) / (logs.length - 1) / logs.length);
+  return { cases: logs.length, of: pairs.length, times: [m - wide, m, m + wide].map((v) => Math.round(100 * Math.exp(v)) / 100) };
+}
+
+export function check(setup, rows, protocol) {
+  const bad = [];
+  if (setup.protocol_sha256 !== sha(PROTOCOL)) bad.push('the protocol is not the one that was frozen for this comparison');
+  const ids = new Map(setup.cases.map((c) => [c.id, c]));
+  if (ids.size !== setup.cases.length) bad.push('a case is listed twice');
+  for (const c of setup.cases) if (!protocol.tasks[c.task]) bad.push(`case ${c.id} has no known task`);
+  const seen = new Set();
+  for (const r of rows) {
+    const key = `${r.tool}/${r.case}/${r.run}`;
+    if (!TOOLS.includes(r.tool)) bad.push(`${key}: tools are called A and B, so that readers cannot know them`);
+    if (!ids.has(r.case)) bad.push(`${key}: this case was not planned`);
+    if (!Number.isInteger(r.run) || r.run < 1 || r.run > protocol.runs_per_case) bad.push(`${key}: this run was not planned`);
+    if (seen.has(key)) bad.push(`${key}: judged twice`);
+    seen.add(key);
+    if (!['done', 'partial', 'failed', 'not_offered'].includes(r.status)) bad.push(`${key}: unknown status`);
+    if (typeof r.right !== 'boolean') bad.push(`${key}: right must be true or false`);
+    if (r.right && ['failed', 'not_offered'].includes(r.status)) bad.push(`${key}: a run without an answer cannot be right`);
+    if (!(r.wrong >= 0 && r.wrong <= r.findings)) bad.push(`${key}: wrong findings must be counted among the findings`);
+  }
+  return bad;
+}
+
+export function score(setup, rows) {
+  const protocol = JSON.parse(PROTOCOL);
+  const bad = check(setup, rows, protocol);
+  if (bad.length) return { verdict: 'cannot be used', bad };
+  const get = new Map(rows.map((r) => [`${r.tool}/${r.case}/${r.run}`, r]));
+  const runs = Array.from({ length: protocol.runs_per_case }, (_, i) => i + 1);
+  const of = (tool, c) => runs.map((n) => get.get(`${tool}/${c.id}/${n}`) || { status: 'missing', right: false, findings: 0, wrong: 0 });
+  const missing = [];
+  const behind = [];
+  const ours = setup.sentinel;
+  const theirs = TOOLS.find((t) => t !== ours);
+  if (!TOOLS.includes(ours)) return { verdict: 'cannot be used', bad: ['setup.json must say which letter was Sentinel'] };
+
+  const tasks = {};
+  for (const task of Object.keys(protocol.tasks)) {
+    const cases = setup.cases.filter((c) => c.task === task);
+    const rate = (t) => cases.map((c) => mean(of(t, c).map((r) => (r.right ? 1 : 0))));
+    const [a, b] = [rate(ours), rate(theirs)];
+    const out = tasks[task] = { cases: cases.length };
+    if (cases.length < protocol.min_cases[task]) missing.push(`${task}: ${cases.length} cases, and ${protocol.min_cases[task]} are needed`);
+    if (!cases.length) continue;
+    // The range treats each case once, however often it was run.
+    const side = (v) => ({ right: round(100 * mean(v)), range: range(mean(v) * v.length, v.length) });
+    Object.assign(out, { sentinel: side(a), other: side(b), difference: difference(a, b) });
+    if (out.difference[2] < -protocol.margin_points) behind.push(`${task}: more than ${protocol.margin_points} points worse, beyond chance`);
+    else if (out.difference[0] < -protocol.margin_points) missing.push(`${task}: could still be more than ${protocol.margin_points} points worse`);
+  }
+
+  const sides = Object.fromEntries([['sentinel', ours], ['other', theirs]].map(([name, t]) => {
+    const all = setup.cases.flatMap((c) => of(t, c));
+    const findings = all.reduce((n, r) => n + r.findings, 0);
+    const wrong = all.reduce((n, r) => n + r.wrong, 0);
+    const count = (s) => all.filter((r) => r.status === s).length;
+    const known = (key) => all.map((r) => r[key]).filter(Number.isFinite);
+    const evidence = known('evidence');
+    return [name, { findings, wrong, wrong_share: findings ? round((100 * wrong) / findings) : null, evidence_0_to_3: evidence.length ? round(mean(evidence)) : null, failed: count('failed'), partial: count('partial'), missing: count('missing'), not_offered: count('not_offered'), silent_gaps: all.filter((r) => r.silent_gap).length, cost_known: `${known('cost_usd').length} of ${all.length} runs`, cost_usd: known('cost_usd').length ? round(known('cost_usd').reduce((x, y) => x + y, 0)) : null }];
+  }));
+  for (const [name, s] of Object.entries(sides)) if (s.missing) missing.push(`${name}: ${s.missing} planned runs have no result`);
+  if (sides.sentinel.silent_gaps) behind.push(`Sentinel hid ${sides.sentinel.silent_gaps} gaps, and none is allowed`);
+  if (sides.sentinel.wrong_share > 100 * protocol.wrong_share_limit) behind.push(`${sides.sentinel.wrong_share}% of Sentinel's findings are wrong, and ${100 * protocol.wrong_share_limit}% are allowed`);
+
+  // An unknown cost or time is unknown, never free.
+  const per = (key) => ratio(setup.cases.map((c) => [ours, theirs].map((t) => { const v = of(t, c).map((r) => r[key]); return v.every(Number.isFinite) ? mean(v) : NaN; })));
+  const effort = { machine_minutes: per('minutes'), person_minutes: per('person_minutes'), cost_usd: per('cost_usd') };
+
+  const builders = new Set(setup.builders || []);
+  const judged = rows.every((r) => new Set(r.judges || []).size >= 2 && !r.judges.some((j) => builders.has(j)));
+  if (!judged) missing.push('not every run was judged by two readers who build neither tool');
+  if (!setup.run_by || builders.has(setup.run_by)) missing.push('it was run by someone who builds one of the tools');
+  if (!setup.permission?.other) missing.push("the other tool's maker has not agreed in writing to this use");
+  if (setup.cases.some((c) => c.source === 'stub')) missing.push('stubs only show that this command works');
+  if (setup.cases.some((c) => !c.allowed)) missing.push('not every case says who allowed its use');
+  const outside = setup.cases.filter((c) => c.outside).length / (setup.cases.length || 1);
+  if (outside < protocol.min_outside_share) missing.push(`${round(100 * outside)}% of the cases come from outside Atris, and ${100 * protocol.min_outside_share}% are needed`);
+
+  const verdict = behind.length ? 'behind' : missing.length ? 'not enough evidence' : 'level';
+  return { verdict, behind, missing, tasks, sides, effort };
+}
+
+function print(r) {
+  if (r.bad) return ['Cannot be used:', ...r.bad.map((l) => `  ${l}`)].join('\n');
+  const out = [`Answer: ${r.verdict}`];
+  for (const l of r.behind) out.push(`  behind: ${l}`);
+  for (const l of r.missing) out.push(`  missing: ${l}`);
+  for (const [name, t] of Object.entries(r.tasks)) out.push(t.sentinel ? `${name}: ${t.cases} cases. Sentinel ${t.sentinel.right}% right (likely ${t.sentinel.range.join(' to ')}), other ${t.other.right}% (${t.other.range.join(' to ')}). Difference ${t.difference[1]} points (${t.difference[0]} to ${t.difference[2]})` : `${name}: no cases`);
+  for (const [name, s] of Object.entries(r.sides)) out.push(`${name}: ${s.wrong} of ${s.findings} findings wrong, evidence ${s.evidence_0_to_3 ?? 'unknown'} of 3, ${s.failed} failed, ${s.partial} partial, ${s.not_offered} not offered, ${s.silent_gaps} silent gaps, cost ${s.cost_usd === null ? 'unknown' : `$${s.cost_usd}`} (known for ${s.cost_known})`);
+  for (const [name, e] of Object.entries(r.effort)) out.push(`${name.replaceAll('_', ' ')}: ${e ? `Sentinel takes ${e.times[1]} for each 1 of the other (${e.times[0]} to ${e.times[2]}), known for ${e.cases} of ${e.of} cases` : 'unknown'}`);
+  return out.join('\n');
+}
+
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const args = process.argv.slice(2);
+  const dir = args.find((a) => !a.startsWith('--'));
+  let result;
+  try {
+    const read = (name) => fs.readFileSync(path.join(dir, name), 'utf8');
+    result = score(JSON.parse(read('setup.json')), read('judged.jsonl').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l)));
+  } catch (error) { result = { verdict: 'cannot be used', bad: [error.message] }; }
+  console.log(args.includes('--json') ? JSON.stringify(result, null, 2) : print(result));
+  process.exitCode = { level: 0, behind: 1, 'not enough evidence': 2 }[result.verdict] ?? 3;
+}
