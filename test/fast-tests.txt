@@ -34,6 +34,7 @@ test/card.test.js
 test/check-shape-reroute.test.js
 test/checked-merged-done.test.js
 test/clean-heal.test.js
+test/cli-startup-loading.test.js
 test/code-review.test.js
 test/codex-goal.test.js
 test/company-brain-sync.test.js
