@@ -204,15 +204,17 @@ function lock(name, deps) {
 // reads: the folders an AI goes on with, when these are more than the checked.
 // tell: tells the person's Atris account, see tellAccount.
 // A folder that is paused, or not active in the account, is left out. That is
-// asked right before each one is read, so a pause counts for all that is to come.
+// asked before each one and while it is read, so a pause counts for the next file
+// and for the next question to an AI.
 async function round(projects, deps, { progress = false, waited = true, reads = projects, onNew = () => {}, tell = () => tellAccount(deps) } = {}) {
   const mayRead = (p) => !assets.held(p.id, deps);
+  const note = (work) => { try { return work(); } catch (e) { console.error(`  warning: your Atris account may not hear of a check, because it could not be noted: ${health.reason(e)}`); return null; } };
   const held = lock('loop.lock', deps);
   if (!held) return null;
   const results = [];
   const keep = (r, h) => { r.health = h; r.summary = health.summary(h, r.project); if (h) { addToRecord(r.project, h, deps); onNew(r.project, h); } };
   try {
-    assets.cutOff(deps);
+    note(() => assets.cutOff(deps));
     // The folder checked longest ago goes last. If reading it ends this program
     // every time, the others still get their turn.
     const last = new Map(projects.map((p) => [p, Date.parse((health.readHealth(p.id, deps) || {}).checked_at) || 0]));
@@ -220,17 +222,21 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
       if (!mayRead(p)) continue;
       let shown = 0;
       const onFile = (i, n) => {
-        if (Date.now() - shown < 200 && i !== n) return;
+        if (Date.now() - shown < 200 && i !== n) return true;
         shown = Date.now();
         held.mark();
         if (progress && process.stderr.isTTY) process.stderr.write(`\r  reading ${p.name}: ${i} of ${n} files${i === n ? '\n' : ''}`);
+        return mayRead(p); // false ends the reading before the next file
       };
       const r = { project: p };
       results.push(r);
-      const report = assets.begin(p.id, deps);
-      let done = null;
-      try { done = await health.checkProject(p, { ...deps, checks: assets.checksOf(p.id, deps) }, { onFile, second: false }); keep(r, done); } catch (e) { keep(r, null); console.error(`  the check of ${p.name} could not be saved: ${health.reason(e)}`); }
-      if (report) report(done);
+      const report = note(() => assets.begin(p.id, deps));
+      let [done, stopped] = [null, false];
+      try { done = await health.checkProject(p, { ...deps, checks: assets.checksOf(p.id, deps), still: () => mayRead(p) }, { onFile, second: false }); keep(r, done); } catch (e) {
+        stopped = Boolean(e.stopped);
+        if (stopped) { results.pop(); console.error(`  the check of ${cleanName(p.name)} was stopped: ${assets.held(p.id, deps) || e.message}`); } else { keep(r, null); console.error(`  the check of ${p.name} could not be saved: ${health.reason(e)}`); }
+      }
+      if (report) note(() => report(done, stopped));
     }
     // Swap warnings with the people this computer is in touch with, if any.
     try {
@@ -247,7 +253,7 @@ async function round(projects, deps, { progress = false, waited = true, reads = 
     if (progress && process.stderr.isTTY && aiNow(deps)) process.stderr.write('  now an AI takes a second look, for a minute at most\n');
     for (const p of reads) {
       if (!mayRead(p)) continue;
-      try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps } : deps); if (h) { more = true; keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
+      try { const h = await health.secondLook(p, waited ? { aiUntil: Date.now() + 60000 / reads.length, ...deps, still: () => mayRead(p) } : { ...deps, still: () => mayRead(p) }); if (h) { more = true; keep(results.find((r) => r.project.id === p.id) || { project: p }, h); } } catch (e) { console.error(`  warning: the second look at ${p.name} could not be saved: ${health.reason(e)}`); }
     }
   } finally { reading.free(); }
   if (more) tell();
@@ -327,7 +333,7 @@ async function stopLooking(folders, deps) {
     health.removeProject(p.id, deps);
     console.log(`  Sentinel no longer looks after ${p.name}.${held.length ? '' : ' your files were not touched.'}`);
     if (held.length) console.log([`  ${health.one(held.length, 'file')} you moved away from it ${held.length === 1 ? 'is' : 'are'} still kept by Sentinel:`, ...held.map((x) => `    ${x.name}`), `  to get ${held.length === 1 ? 'it' : 'them'} back: atris sentinel dashboard, then History, then Put it back`].join('\n'));
-    alsoThere(link, 'remove');
+    if (link) console.log(`  your Atris account still has "${link.name}". only you can remove it there: ${assets.pageUrl()}`);
   }
   await tellAccount(deps);
   if (health.readProjects(deps).projects.length) return code;
@@ -340,9 +346,8 @@ async function stopLooking(folders, deps) {
 // The timer goes when no folder is left and the account knows it.
 const inUse = (deps) => health.readProjects(deps).projects.length > 0 || account.owes(deps);
 
-// Counts here at once. What the account has, only the person changes on the website.
-const alsoThere = (link, what) => { if (link) console.log(`  your Atris account does not hear that from this computer. ${what} "${link.name}" there too: ${assets.pageUrl()}`); };
-function pauseFolders(folders, paused, deps) {
+// Counts here at once, and the account hears of it. What is switched on there, only the person changes on the website.
+async function pauseFolders(folders, paused, deps) {
   let code = 0;
   for (const f of folders) {
     const p = health.findProject(f, deps);
@@ -350,8 +355,9 @@ function pauseFolders(folders, paused, deps) {
     if (paused ? !p.paused : p.paused) assets.pause(p.id, paused ? 'here' : '', deps);
     const why = !paused && assets.held(p.id, deps);
     console.log(paused ? `  ${cleanName(p.name)} is paused. nothing in it is read until: atris sentinel protect --resume ${assets.quote(p.path)}` : why ? `  ${cleanName(p.name)} is not paused here any more, but it is not checked yet: ${why}` : `  ${cleanName(p.name)} is checked again, with the next round. to check it now: atris sentinel loop`);
-    if (paused) alsoThere(assets.linkOf(p.id, deps), 'pause');
   }
+  const no = await assets.tell(deps);
+  if (no) console.error(`  warning: your Atris account does not know that yet. ${no}`);
   return code;
 }
 

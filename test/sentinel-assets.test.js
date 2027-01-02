@@ -30,6 +30,7 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
   a.decide = (i, status) => Object.assign(a.proposals[i], { status, reviewer: 'Kalyan', note: '' }); // the person, on the website
   const answer = (method, url, b) => {
     if (a.down) return [503, { detail: 'later' }];
+    if (a.uninvited && !url.endsWith('/events')) return [404, { detail: 'Not Found' }];
     const [, what, id, act] = url.replace('/sentinel', '').split('/');
     const asset = a.assets.find((x) => x.id === id);
     if (what === 'events') { a.events.push(...b.events); return [201, { saved: b.events.length }]; }
@@ -38,14 +39,23 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
     if (['status', 'settings', 'decision'].includes(act) || (what === 'assets' && !id)) return [403, { detail: 'Only you can do this, signed in on atris.ai.' }];
     if (act === 'checks') {
       if (asset.status !== 'active') return [409, { detail: 'not active' }];
-      if (!/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title))) return [422, { detail: 'odd' }];
+      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.outcome === 'done') === !x.reason && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
+      const known = ['check_id', 'started_at', 'finished_at', 'outcome', 'covered', 'total', 'results', 'cost', 'events'];
+      if (a.odd || !(b.results || []).length || !b.results.every(fits) || Object.keys(b).some((k) => !known.includes(k)) || !/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title) || (['threat', 'agent_check'].includes(e.kind) && !e.found_by))) return [422, { detail: 'odd' }];
       if (!a.checks.some((c) => c.check_id === b.check_id)) a.checks.push({ name: asset.name, ...b });
       asset.last_check = { outcome: b.outcome, finished_at: b.finished_at };
       return a.mute ? null : [200, { saved: b.events.length }];
     }
-    if (act === 'verification') { a.verified.push(b); return [200, {}]; }
+    if (act === 'linked') { if (asset.status !== 'active') return [409, { detail: 'not active' }]; asset.linked_at = asset.linked_at || 'now'; asset.paused_there = b.paused; return [200, asset]; }
+    if (act === 'merged') { const p = a.proposals.find((x) => x.id === id); if (p.status !== 'approved') return [409, { detail: 'no' }]; p.merged_at = 'now'; return [200, p]; }
+    if (act === 'verification') {
+      const check = a.checks.find((c) => c.check_id === b.check_id);
+      if (Object.keys(b).join() !== 'outcome,commit,check_id' || !check || !check.results.some((x) => x.id === 'code' && x.outcome === 'done')) return [409, { detail: 'no' }];
+      a.verified.push(b);
+      return [200, {}];
+    }
     if (what === 'proposals') {
-      if (a.refuse || ['title', 'evidence', 'impact', 'why'].some((k) => !serverPlain(b[k])) || !/^[0-9a-f]{40}$/.test(b.base_commit)) return [a.refuse || 422, { detail: 'no' }];
+      if (a.refuse || ['title', 'evidence', 'impact', 'why'].some((k) => !serverPlain(b[k])) || !/^[0-9a-f]{40}$/.test(b.base_commit) || !['critical', 'high', 'medium', 'low'].includes(b.severity) || b.found_by !== 'code') return [a.refuse || 422, { detail: 'no' }];
       a.proposals = a.proposals.filter((p) => p.status !== 'waiting' || p.fingerprint !== b.fingerprint);
       a.proposals.push({ id: `p-${Date.now()}-${a.proposals.length}`, status: 'waiting', ...b, diff_sha256: sha(b.diff) });
       return [201, a.proposals.at(-1)];
@@ -110,8 +120,8 @@ test('pause and stop count at once without the internet, and a change on the web
   await s.run('protect', s.at('Papers'), s.at('Photos'));
   await s.run('online', '--on');
   a.down = true;
-  assert.match((await s.run('protect', '--pause', s.at('Papers'))).out, /Papers is paused\. nothing in it is read until[^]*pause "Papers" there too: /);
-  assert.match((await s.run('protect', '--stop', s.at('Photos'))).out, /remove "Photos" there too: /);
+  assert.match((await s.run('protect', '--pause', s.at('Papers'))).out, /Papers is paused\. nothing in it is read until[^]*your Atris account does not know that yet/);
+  assert.match((await s.run('protect', '--stop', s.at('Photos'))).out, /still has "Photos"\. only you can remove it there: /);
   const off = await s.read('loop');
   assert.deepStrictEqual(off.read, []);
   assert.match(off.out, /what your Atris account said last still counts/);
@@ -121,9 +131,11 @@ test('pause and stop count at once without the internet, and a change on the web
   assert.deepStrictEqual([only.read, only.code], [[], 4]);
   a.down = false;
   assert.deepStrictEqual((await s.read('loop')).read, [], 'active there does not undo a pause made here');
+  assert.deepStrictEqual([papers.linked_at, papers.paused_there], ['now', true], 'the page can say that it was paused on the computer');
   assert.ok(!a.calls.some((c) => /status|settings|decision/.test(c)), 'this login never tries to change what the person set there');
   const back = await s.run('protect', '--resume', s.at('Papers'));
   assert.match(back.out, /Papers is checked again/);
+  assert.strictEqual(papers.paused_there, false);
   const again = await s.read('loop');
   assert.deepStrictEqual(again.read, ['Papers']);
   assert.doesNotMatch(again.out, /had no check for/, 'a pause is no gap');
@@ -205,8 +217,33 @@ test('only the chosen checks run, and what is off is never called fine or gone',
   assert.match(ran.out, /1\. A password is written in a file[^]*you switched this check off/);
   const h = health.readHealth(s.project('Papers').id, s.deps);
   assert.deepStrictEqual([h.areas.find((x) => x.id === 'files').off, h.stuck], [true, false]);
-  const code = (state, checked_at) => assets.outcomeOf({ kind: 'code', checked_at: new Date().toISOString(), areas: [{ id: 'files', state: 'checked', files: 2, unread: {} }, { id: 'code', state, checked_at }] }, { checks: ['files', 'code'] }).outcome;
-  assert.deepStrictEqual([code('unchecked'), code('checked', new Date(Date.now() - 9 * DAY).toISOString()), code('checked', new Date().toISOString())], ['partial', 'partial', 'done'], 'an old AI review is not the check of today');
+  const code = (state, days, whole) => { const r = assets.outcomeOf({ kind: 'code', checked_at: new Date().toISOString(), areas: [{ id: 'files', state: 'checked', files: 2, unread: {} }, { id: 'code', state, read: 3, of: 4, whole, checked_at: new Date(Date.now() - days * DAY).toISOString() }] }, { checks: ['files', 'code'] }); return [r.outcome, r.results[1].reason]; };
+  assert.deepStrictEqual([code('unchecked', 0), code('checked', 9, true), code('checked', 0, false), code('checked', 0, true)], [['partial', 'no_recent_review'], ['partial', 'no_recent_review'], ['partial', 'stopped'], ['done', undefined]], 'an old or unfinished AI review is not the check of today');
+  // Code alone, where no AI ever read it.
+  await s.run('protect', '--stop', s.at('Papers'));
+  Object.assign(papers, { checks: ['code'] });
+  await s.run('protect', s.at('Papers'));
+  assert.deepStrictEqual([s.a.checks.at(-1).outcome, s.a.checks.at(-1).results[0].reason], ['partial', 'no_recent_review']);
+});
+
+test('what is gone is told by the check that did not find it, and waits for one that arrives', async (t) => {
+  const s = await setup(t, { Papers: { 'note.txt': 'milk\n', 'wifi.txt': 'password: Tr0ub4dor-Kestrel\n' } });
+  s.a.add('Papers');
+  await s.run('online', '--on');
+  await s.run('protect', s.at('Papers'));
+  const lines = (status) => s.a.checks.at(-1).events.filter((e) => e.kind === 'threat' && e.status === status).map((e) => e.found_by);
+  assert.deepStrictEqual([lines('open'), lines('resolved')], [['files'], []]);
+  fs.rmSync(s.at('Papers/wifi.txt'));
+  s.a.odd = true; // the events arrive on their own way, the report does not
+  await s.run('loop');
+  fs.writeFileSync(s.at('Papers/locked.zip'), Buffer.concat([Buffer.from('PK\x03\x04\x14\0\x01\0', 'latin1'), Buffer.alloc(60, 9)]));
+  s.a.odd = false;
+  await s.run('loop'); // in part, which proves nothing
+  fs.rmSync(s.at('Papers/locked.zip'));
+  await s.run('loop');
+  assert.deepStrictEqual([s.a.checks.at(-1).outcome, lines('open'), lines('resolved')], ['done', [], ['files']]);
+  await s.run('loop');
+  assert.deepStrictEqual(lines('resolved'), [], 'once');
 });
 
 test('a name that is taken by another computer or by two folders here is not guessed', async (t) => {
@@ -239,7 +276,7 @@ async function repo(t) {
   const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); return git('rev-parse', 'HEAD'); };
   commit('init');
   let n = 0;
-  const review = (rec, o = {}) => { const dir = path.join(audit.auditHome(), audit.historyFolder(root), `run-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'run-metadata.json'), JSON.stringify({ profile: 'quick', run_status: 'complete', finished_at: new Date().toISOString(), source_ref: { commit: git('rev-parse', 'HEAD'), dirty: false }, ...o })); fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([rec])); };
+  const review = (rec, o = {}) => { const dir = path.join(audit.auditHome(), audit.historyFolder(root), `run-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'run-metadata.json'), JSON.stringify({ profile: 'quick', run_status: 'complete', coverage: { in_scope: 2, fresh: 2, carried: 0 }, finished_at: new Date().toISOString(), source_ref: { commit: git('rev-parse', 'HEAD'), dirty: false }, ...o })); fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([rec])); };
   review(FOUND);
   const makeFix = async (files = { 'lib/run.js': NEW, 'test/fix.test.js': probe('x;y', false) }) => {
     const [log, err] = [console.log, console.error];
@@ -274,15 +311,28 @@ test('a fix waits for a yes, nothing is merged before or after it, and only a ne
   await s.run('loop', '--timer');
   assert.deepStrictEqual(whole(), before);
   assert.ok(!a.calls.some((c) => c.includes('decision')), 'the computer never answers for a person');
+  // A branch put on the fix, or the fix branch itself, is not the code.
+  git('branch', 'mine', p.commit);
+  git('switch', '-q', s.branch());
+  s.review({ ...FOUND, verdict: 'fixed' });
+  const away = await s.run('loop');
+  assert.match(away.out, /said yes to the fix[^]*to take it, go to main first:/);
+  assert.deepStrictEqual([a.proposals.length, a.proposals[0].merged_at, a.verified], [1, undefined, []]);
+  git('switch', '-q', 'main');
+  s.review(FOUND);
   git('merge', '-q', '--ff-only', p.commit); // what the person was told to run
   const merged = await s.run('loop');
-  assert.match(merged.out, /is in your code\. nobody checked yet if that closed it\. this does, with your own AI: atris sentinel recheck/);
+  assert.match(merged.out, /is in your code \(main\)\. nobody checked yet if that closed it\. this does, with your own AI: atris sentinel recheck/);
+  assert.strictEqual(a.proposals[0].merged_at, 'now');
   s.review(FOUND); // it only carried the finding along
   await s.run('loop');
   assert.deepStrictEqual(a.verified, []);
   s.review({ ...FOUND, verified_by: [{ engine: 'claude', agent_id: 'a-01' }] });
   assert.match((await s.run('loop')).out, /the last review still found the problem/);
   s.review({ ...FOUND, verdict: 'fixed' });
+  a.odd = true;
+  assert.match((await s.run('loop')).out, /the last review calls it closed\. your Atris account says so after a check/);
+  a.odd = false;
   assert.match((await s.run('loop')).out, /a review after that found the problem closed/);
   assert.deepStrictEqual(a.verified.map((v) => [v.outcome, v.commit]), [['still_open', p.commit], ['closed', p.commit]]);
 });
@@ -303,7 +353,17 @@ test('a yes counts for exactly the change and the code it was given for', async 
   s.commit('more');
   git('switch', '-q', 'main');
   const more = await s.run('loop');
-  assert.match(more.out, /was changed after its tests ran, so nobody can say yes to it/);
+  assert.match(more.out, /its branch holds more than the one change Sentinel made/);
+  assert.strictEqual(a.proposals.length, 1, 'a page would show the last change only');
+  // The same commit with other lines, dated back to before its tests.
+  git('branch', '-D', s.branch());
+  await s.makeFix();
+  const when = git('show', '-s', '--format=%cI', s.branch());
+  git('switch', '-q', s.branch());
+  fs.appendFileSync(path.join(s.root, 'lib/run.js'), '// other\n');
+  execFileSync('git', ['commit', '-qa', '--amend', '--no-edit'], { cwd: s.root, env: { ...process.env, GIT_COMMITTER_DATE: when } });
+  git('switch', '-q', 'main');
+  assert.match((await s.run('loop')).out, /was changed after its tests ran, so nobody can say yes to it/);
   assert.strictEqual(a.proposals.at(-1).tests, 'not_run');
   // A new fix, a real yes, and then the code moves on.
   git('branch', '-D', s.branch());
@@ -342,10 +402,13 @@ test('the lines of a fix stay here without a yes to that, with a key in them, an
   await s.run('protect', '--resume', s.root);
   await s.run('loop');
   assert.strictEqual(a.proposals.length, 1);
-  git('branch', '-D', s.branch());
-  await s.makeFix({ 'lib/run.js': `${NEW}// password: "Tr0ub4dor-Kestrel-91"\n`, 'test/fix.test.js': probe('x;y', false) });
-  assert.match((await s.run('loop')).out, /stays on this computer, because it shows a password or a key/);
-  assert.ok(a.proposals.length === 1 && !a.proposals[0].diff.includes('Kestrel'));
+  const PEM = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj\n';
+  for (const [text, why] of [['// password: "Tr0ub4dor-Kestrel-91"\n', 'looks like a password'], ['DB_PASSWORD=Tr0ub4dor-Kestrel-91\n', 'looks like a password'], [PEM, 'looks like a password'], ['a\u200bb\n', 'not be shown as text'], ['// safe\rhidden\n', 'not be shown as text'], ['// \x1b[2K\n', 'not be shown as text']]) {
+    git('branch', '-D', s.branch());
+    await s.makeFix({ 'lib/run.js': NEW, 'notes.txt': text, 'test/fix.test.js': probe('x;y', false) });
+    assert.match((await s.run('loop')).out, new RegExp(`stays on this computer, because [^.]*${why.replace('not be', 'can not be')}`), JSON.stringify(text));
+    assert.strictEqual(a.proposals.length, 1, JSON.stringify(text));
+  }
   git('branch', '-D', s.branch());
   await s.makeFix();
   a.refuse = 422;
@@ -353,4 +416,69 @@ test('the lines of a fix stay here without a yes to that, with a key in them, an
   const n = a.calls.length;
   await s.run('loop');
   assert.ok(!a.calls.slice(n).includes('POST /sentinel/proposals'), 'not tried every hour');
+});
+
+test('a pause ends the reading before the next file and the next question to an AI', async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`m${i}.txt`, `letter ${i}\n`]));
+  const s = await setup(t, { Papers: many });
+  s.a.add('Papers');
+  await s.run('online', '--on');
+  const folder = require('../lib/sentinel-folder');
+  const real = folder.checkFolder;
+  let read = 0;
+  t.mock.method(folder, 'checkFolder', (root, o) => real(root, { ...o, onFile: async2(o.onFile) }));
+  const async2 = (onFile) => (i, n) => { read = i; if (i === 5) assets.pause(s.project('Papers').id, 'here', s.deps); return i < 5 || onFile(n, n); }; // each file counts as a while
+  const r = await s.run('protect', s.at('Papers'));
+  folder.checkFolder.mock.restore();
+  assert.deepStrictEqual([read, health.readHealth(s.project('Papers').id, s.deps)], [5, null], 'nothing of it is kept');
+  assert.match(r.out, /the check of Papers was stopped: paused/);
+  assert.deepStrictEqual(s.a.checks.map((c) => [c.outcome, c.results.map((x) => x.reason)]), [['failed', ['stopped', 'stopped', 'stopped']]]);
+  // The same while an AI is asked about one letter after the other.
+  await s.run('protect', '--resume', s.at('Papers'));
+  await s.run('loop');
+  let asked = 0;
+  for (const how of ['server', 'program']) {
+    asked = 0;
+    assets.pause(s.project('Papers').id, '', s.deps);
+    s.deps.aiRequest = async () => { asked += 1; return { status: 200, json: {} }; };
+    s.deps.env = { KEY: 'x' };
+    s.deps.load = (name) => (name === 'sentinel-ai' ? { aiState: () => null, secondLook: async (p, seen, deps) => { for (let i = 0; i < 9; i += 1) { if (i === 3) assets.pause(p.id, 'here', s.deps); if (how === 'server') await deps.aiRequest(); else { assert.ok(deps.env.KEY); asked += 1; } } } } : null);
+    await s.run('loop');
+    assert.strictEqual(asked, 3, how);
+    assert.ok(!health.readHealth(s.project('Papers').id, s.deps).areas.some((x) => x.id === 'ai'));
+  }
+});
+
+test('a report that Atris refuses stays here, and damaged or locked notes stop no check', async (t) => {
+  const s = await setup(t);
+  const { a } = s;
+  a.add('Papers');
+  a.add('Photos');
+  await s.run('online', '--on');
+  a.odd = true;
+  const r = await s.run('protect', s.at('Papers'));
+  assert.match(r.out, /Atris could not read the result of 1 check, so the page does not show it\. it is kept on this computer/);
+  const reports = path.join(health.base(s.deps), 'reports');
+  assert.strictEqual(fs.readdirSync(reports).length, 1);
+  a.odd = false;
+  const n = a.calls.length;
+  await s.run('protect', s.at('Photos'));
+  assert.strictEqual(a.calls.slice(n).filter((c) => c.endsWith('/checks')).length, 1, 'the same version does not try it every hour');
+  for (const f of fs.readdirSync(reports)) { const x = JSON.parse(fs.readFileSync(path.join(reports, f))); fs.writeFileSync(path.join(reports, f), JSON.stringify({ ...x, refused: '0.0.1' })); }
+  await s.run('loop');
+  assert.deepStrictEqual([fs.readdirSync(reports).length, a.checks.filter((c) => c.name === 'Papers').length], [0, 2], 'a newer one does');
+  a.uninvited = true; // a 404 is no removal
+  const off = await s.read('loop');
+  assert.match(off.out, /this Atris account does not have Sentinel online yet\. results are kept on this computer/);
+  assert.deepStrictEqual([off.read, fs.readdirSync(reports).length], [['Papers', 'Photos'], 2]);
+  a.uninvited = false;
+  await s.run('loop');
+  assert.strictEqual(fs.readdirSync(reports).length, 0);
+  fs.writeFileSync(path.join(health.base(s.deps), 'assets.json'), '{"us');
+  assert.deepStrictEqual((await s.read('loop')).read, ['Papers', 'Photos'], 'it knows its folders again');
+  fs.rmSync(reports, { recursive: true });
+  fs.writeFileSync(reports, 'not a folder');
+  const shut = await s.read('loop');
+  assert.deepStrictEqual(shut.read, ['Papers', 'Photos']);
+  assert.match(shut.out, /your Atris account may not hear of a check, because it could not be noted/);
 });
