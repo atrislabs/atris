@@ -244,7 +244,7 @@ async function watchCommand(argv, deps = {}) {
     try { fix = watch.applyFix(root, result, { run: deps.run, allowMajor: Boolean(opts.allowMajor) }); } catch (e) { fix = { ok: false, reason: String(e.message || e).split('\n')[0] }; }
   }
   if (opts.json) {
-    console.log(JSON.stringify({ ok: result.checked && !result.affected.some((a) => a.severity === 'critical' || a.severity === 'high'), ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
+    console.log(JSON.stringify({ ok: result.checked && !result.affected.some((a) => ['critical', 'high', 'unknown'].includes(a.severity)), ...result, upload, branch: branch ? { ...branch, liveFingerprints: undefined } : null, fix }, null, 2));
   } else {
     console.log(watch.renderReport(result));
     if (upload.skipped !== 'offline') sayUpload(upload, 'threat');
@@ -269,9 +269,10 @@ async function watchCommand(argv, deps = {}) {
     console.log('');
   }
   if (fix && !fix.ok) return 1;
-  // 3: nothing was compared, so it is neither a pass nor a finding.
+  // 3: nothing was compared, or nobody knows how bad a hole is. Neither a pass nor a finding.
   if (!result.checked) return 3;
-  return result.affected.some((a) => a.severity === 'critical' || a.severity === 'high') ? 1 : 0;
+  if (result.affected.some((a) => a.severity === 'critical' || a.severity === 'high')) return 1;
+  return result.affected.some((a) => a.severity === 'unknown') ? 3 : 0;
 }
 
 // ---------------------------------------------------------------- guard

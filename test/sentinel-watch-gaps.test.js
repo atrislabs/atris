@@ -144,12 +144,12 @@ test('gap 1: atris sentinel watch from the cli shows the upgrade line from the u
   delete env.ATRIS_SKIP_UPDATE_CHECK;
   delete env.NO_UPDATE_NOTIFIER;
   const r = spawnSync(process.execPath, [bin, 'sentinel', 'watch', empty, '--no-upload'], { env, encoding: 'utf8', timeout: 30000 });
-  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.status, 3, r.stderr);
   const hits = r.stdout.split('\n').filter((l) => /a newer atris is out: 99\.0\.0/.test(l));
   assert.strictEqual(hits.length, 1, r.stdout);
   assert.match(hits[0], /update with: (?:npm install -g atris@latest|atris upgrade)/);
   const skip = spawnSync(process.execPath, [bin, 'sentinel', 'watch', empty, '--no-upload'], { env: { ...env, ATRIS_SKIP_UPDATE_CHECK: '1' }, encoding: 'utf8', timeout: 30000 });
-  assert.strictEqual(skip.status, 0, skip.stderr);
+  assert.strictEqual(skip.status, 3, skip.stderr);
   assert.ok(!/newer atris/.test(skip.stdout));
 });
 
@@ -708,7 +708,7 @@ test('round 3: a reported lockfile moved below the depth limit stays open', asyn
     await capture(() => powers.watchCommand([root], deps));
     const opened = srv.sent();
     assert.deepStrictEqual(opened.map((e) => e.status), ['open']);
-    const deep = 'svc/a/b/c/d/e/f/requirements.txt';
+    const deep = `svc/a/${'b/'.repeat(24)}requirements.txt`;
     write(root, deep, 'requests==2.19.0\n');
     fs.rmSync(path.join(root, 'svc/requirements.txt'));
     srv.calls.length = 0;

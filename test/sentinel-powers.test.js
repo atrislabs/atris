@@ -538,7 +538,7 @@ const PACKAGE_LOCK = JSON.stringify({
   packages: {
     '': { name: 'app', dependencies: { 'left-pad': '^1.3.0' } },
     'node_modules/left-pad': { version: '1.3.0' },
-    'node_modules/@scope/util': { version: '2.0.0' },
+    'node_modules/@scope/util': { version: '2.0.0', resolved: 'https://npm.jsr.io/~/11/@scope/util/2.0.0.tgz' },
     'node_modules/a/node_modules/minimist': { version: '0.0.8' },
     'node_modules/linked': { link: true, resolved: '../linked' },
   },
@@ -640,7 +640,7 @@ test('watch command: uploads threats, resolves fixed ones, and a network failure
   assert.strictEqual(off.code, 3, "nothing was checked, so watch must not exit clean");
   assert.match(off.out, /could not check/);
   const none = await capture(() => powers.watchCommand([tmp('sw-empty-'), '--no-upload'], { env }));
-  assert.strictEqual(none.code, 0);
+  assert.strictEqual(none.code, 3, 'no list is not a pass');
   assert.match(none.out, /no lockfile found/);
 });
 
@@ -982,15 +982,15 @@ test('watch fix 8: only real-looking names and versions are sent to osv', async 
     'node_modules/left-pad': { version: '1.3.0' },
     'node_modules/sneaky': { version: 'git+https://user:Sw0rdfishReal@git.example/repo.git' },
     'node_modules/local': { version: 'file:../local' },
-    'node_modules/pre': { version: '2.0.0-beta.1' },
+    'node_modules/pre': { version: '2.0.0-beta.1', resolved: 'https://registry.npmjs.org/pre/-/pre-2.0.0-beta.1.tgz' },
   } }));
-  write(root, 'requirements.txt', 'requests==2.19.0\nweird==1.0;rm\nok-pkg==1.0.post2\n');
+  write(root, 'requirements.txt', '--index-url https://pypi.org/simple\nrequests==2.19.0\nflask==1.0;rm\nclick==1.0.post2\n');
   try {
     const result = await watch.runWatch(root, { base: srv.base });
     const batch = srv.calls.find((c) => c.url === '/v1/querybatch').json;
     const sent = batch.queries.map((q) => `${q.package.name}@${q.version}`).sort();
-    // weird==1.0;rm is a version plus an environment marker: only 1.0 goes.
-    assert.deepStrictEqual(sent, ['left-pad@1.3.0', 'ok-pkg@1.0.post2', 'pre@2.0.0-beta.1', 'requests@2.19.0', 'weird@1.0']);
+    // flask==1.0;rm is a version plus an environment marker: only 1.0 goes.
+    assert.deepStrictEqual(sent, ['click@1.0.post2', 'flask@1.0', 'left-pad@1.3.0', 'pre@2.0.0-beta.1', 'requests@2.19.0']);
     assert.ok(!JSON.stringify(srv.calls).includes('Sw0rdfishReal'));
     assert.strictEqual(result.skipped, 2);
     assert.match(watch.renderReport(result), /skipped 2 lockfile entries that did not look like a package version/);
