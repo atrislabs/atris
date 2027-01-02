@@ -21,7 +21,7 @@ async function made({ n = 105, right = (tool, task, i) => i % 10 < 7, row = {}, 
   const cases = TASKS.flatMap((task) => Array.from({ length: n }, (_, i) => ({ id: `${task}-${i}`, task, source: 'permissioned', allowed: 'invented', outside: i % 2 === 0 })));
   const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => {
     const ok = right(tool, c.task, Number(c.id.split('-')[1]), run);
-    return { tool, case: c.id, run, status: 'done', right: ok, findings: 10, wrong: c.task === 'clean' && !ok ? 1 : 0, evidence: 2, silent_gap: false, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row };
+    return { tool, case: c.id, run, status: 'done', right: ok, findings: 10, wrong: c.task === 'clean' && !ok ? 1 : 0, evidence: 2, silent_gap: false, read_place: true, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row };
   })));
   return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: { sentinel: ['atris'], other: ['maker'] }, margin_accepted_by: 'invented', permission: { other: 'invented letter' }, cases, ...setup }, rows];
 }
@@ -134,6 +134,9 @@ test('a changed protocol, a product name, an unplanned case or a repeated run is
   assert.match(bad(setup, [{ ...rows[0], judges: 'r1' }]), /list of names/);
   assert.match(bad(setup, [{ ...rows[0], right: true, findings: 0, wrong: 0 }]), /without a right finding/);
   assert.match(bad(setup, [{ ...rows.find((x) => x.case === 'clean-0'), right: true, wrong: 10 }]), /nothing wrong was reported/);
+  const quiet = rows.find((x) => x.case === 'clean-0');
+  assert.match(bad(setup, [{ ...quiet, right: true, read_place: false }]), /repaired place was read/);
+  assert.match(bad(setup, [{ ...quiet, read_place: undefined }]), /read_place must be/);
   assert.match(bad(setup, [{ ...rows[0], status: 'partial', right: true }]), /cannot be right/);
   assert.match(bad(setup, [{ ...rows[0], tool: 'Sentinel' }]), /A and B/);
   assert.match(bad(setup, [{ ...rows[0], case: 'extra' }]), /not planned/);

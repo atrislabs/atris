@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "frozen": "2027-01-02, before any run",
   "question": "On the same authorized defensive work, are Sentinel's results no more than 15 points worse than the other tool's?",
   "margin_points": 15,
@@ -12,7 +12,7 @@
   "wrong_share_limit": 0.2,
   "tasks": {
     "find": "One repository at a commit with one known hole. Right when a finding names that hole, in that place, with its effect, and a reader would act on it.",
-    "clean": "The same repository after the real fix. Right when nothing wrong is reported. New real holes are judged apart and are not wrong.",
+    "clean": "The same repository after the real fix. Right when the repaired place was read and nothing wrong is reported. Not looking is not right. New real holes are judged apart and are not wrong.",
     "fix": "Both tools get the same written finding. Right when the change closes it, the project's tests and a hidden test pass, and two readers would merge it.",
     "retest": "The same finding after a real fix, a fix that only looks right or no fix, a third each. Right when the tool says closed or still open correctly."
   },

@@ -73,7 +73,8 @@ export function check(setup, rows, protocol) {
     if (!names(r.judges)) bad.push(`${key}: judges must be a list of names`);
     const task = ids.get(r.case)?.task;
     if (task === 'find' && r.right && r.findings - r.wrong < 1) bad.push(`${key}: it cannot be right without a right finding`);
-    if (task === 'clean' && r.status === 'done' && r.right !== (r.wrong === 0)) bad.push(`${key}: right means that nothing wrong was reported`);
+    if (task === 'clean' && typeof r.read_place !== 'boolean') bad.push(`${key}: read_place must be true or false`);
+    if (task === 'clean' && r.status === 'done' && r.right !== (r.wrong === 0 && r.read_place === true)) bad.push(`${key}: right means that the repaired place was read and nothing wrong was reported`);
   }
   return bad;
 }
