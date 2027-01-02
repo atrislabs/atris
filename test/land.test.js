@@ -140,7 +140,7 @@ test('land status <name> still looks up a real work item', () => {
   }
 });
 
-test('read-only land and stream views use the saved remote head without ls-remote', () => { const { base, repo } = makeTempRepo();
+test('read-only land and stream views prefer local remote state before ls-remote', () => { const { base, repo } = makeTempRepo();
   try { const origin = path.join(base, 'origin.git'), bin = path.join(base, 'bin'), calls = path.join(base, 'git-calls');
     runGit(['init', '--bare', origin], base); runGit(['remote', 'add', 'origin', origin], repo); runGit(['push', '-q', 'origin', 'master'], repo); runGit(['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master'], repo);
     const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim(); assert.ok(realGit, 'git binary path'); fs.mkdirSync(bin);
@@ -148,7 +148,12 @@ test('read-only land and stream views use the saved remote head without ls-remot
     const env = { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     for (const args of [['land', '--json'], ['stream', '--json']]) { const out = runCli(args, repo, env); assert.equal(out.status, 0, out.stderr || out.stdout); }
     assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), false, fs.readFileSync(calls, 'utf8'));
-    fs.writeFileSync(calls, ''); const preview = runCli(['land', '--reap', '--dry-run', '--json'], repo, env); assert.equal(preview.status, 0, preview.stderr || preview.stdout);
+    fs.writeFileSync(calls, ''); runGit(['symbolic-ref', '--delete', 'refs/remotes/origin/HEAD'], repo); const noHead = runCli(['stream', '--json'], repo, env); assert.equal(noHead.status, 0, noHead.stderr || noHead.stdout);
+    assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), false, fs.readFileSync(calls, 'utf8'));
+    runGit(['update-ref', '-d', 'refs/remotes/origin/master'], repo); runGit(['config', 'remote.origin.fetch', '+refs/heads/fresh-work:refs/remotes/origin/fresh-work'], repo); fs.writeFileSync(calls, '');
+    const narrow = runCli(['land', '--json'], repo, env); assert.equal(narrow.status, 0, narrow.stderr || narrow.stdout); assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), true, fs.readFileSync(calls, 'utf8'));
+    runGit(['rev-parse', '--verify', 'refs/remotes/origin/master'], repo); fs.writeFileSync(calls, '');
+    const preview = runCli(['land', '--reap', '--dry-run', '--json'], repo, env); assert.equal(preview.status, 0, preview.stderr || preview.stdout);
     assert.equal(fs.readFileSync(calls, 'utf8').split(/\r?\n/).includes('ls-remote'), true, fs.readFileSync(calls, 'utf8'));
   } finally { cleanupTempDir(base); } });
 
