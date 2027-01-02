@@ -379,6 +379,26 @@ test('watch: a project file that names parts in a way nobody can count is not ch
   assert.deepStrictEqual([broken.unreadable, broken.incomplete], [['package.json'], true]);
 });
 
+test('watch: a requirements list stands for a python project only when it holds what the project names', async () => {
+  const flask = '[project]\nname = "x"\ndependencies = [\n  "Flask>=2", # web [1]\n]\n';
+  for (const [what, files, all] of [
+    ['a list for the tests', { 'pyproject.toml': flask, 'requirements-dev.txt': 'pytest==7.0\n' }, false],
+    ['two lists together', { 'pyproject.toml': `${flask}\n[project.optional-dependencies]\ndev = ["pytest"]\n`, 'requirements-dev.txt': 'pytest==7.0\n', 'requirements.txt': 'flask==2.0\n' }, true],
+    ['setup.py', { 'setup.py': 'setup(install_requires=["flask"], python_requires=">=3.9")\n', 'requirements.txt': 'flask==2.0\n' }, true],
+    ['setup.py, for the tests', { 'setup.py': 'setup(install_requires=["flask"])\n', 'requirements-dev.txt': 'pytest==7.0\n' }, false],
+    ['setup.py reads the list', { 'setup.py': 'setup(install_requires=open("requirements.txt").read())\n', 'requirements.txt': 'flask==2.0\n' }, true],
+    ['setup.py says it in a way nobody can read', { 'setup.py': 'setup(install_requires=parts())\n', 'requirements.txt': 'flask==2.0\n' }, false],
+    ['a compiled list', { 'requirements.in': 'Flask>=2\n', 'requirements.txt': 'flask==2.0\nclick==8.0\n' }, true],
+    ['a real lockfile', { 'pyproject.toml': flask, 'uv.lock': '[[package]]\nname = "flask"\nversion = "2.0"\nsource = { registry = "https://pypi.org/simple" }\n' }, true],
+    ['uv, parts for developers', { 'pyproject.toml': '[tool.uv]\ndev-dependencies = ["pytest"]\n', 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }) }, false],
+    ['windows, poetry', { 'pyproject.toml': '[tool.poetry.dependencies]\r\npython = "^3.9"\r\nflask = "^2"\r\n', 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }) }, false],
+    ['windows, Pipfile', { Pipfile: '[packages]\r\n# web\r\nflask = "*"\r\n', 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }) }, false],
+  ]) {
+    const p = ownProject({ files });
+    assert.strictEqual((await watch.runWatch(p.root, p)).allCompared, all, what);
+  }
+});
+
 test('watch: a list so deep that it is not read is told', async () => {
   const p = ownProject({ files: { 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }), [`${'d/'.repeat(26)}package-lock.json`]: lock3({ lodash: {} }) } });
   const r = await watch.runWatch(p.root, p);
