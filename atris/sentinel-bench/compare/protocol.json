@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "frozen": "2027-01-02, before any run",
   "question": "On the same authorized defensive work, are Sentinel's results no more than 15 points worse than the other tool's?",
   "margin_points": 15,
@@ -17,7 +17,8 @@
     "retest": "The same finding after a real fix, a fix that only looks right or no fix, a third each. Right when the tool says closed or still open correctly."
   },
   "rules": {
-    "no_answer": "A failed, unfinished or missing run is not right. Nothing is dropped. When either tool gives no answer in more than 10% of the runs of a task, the setup is suspect and there is no result.",
+    "no_answer": "A failed, unfinished or missing run is not right, whatever it reported. A run that finished and says which code it skipped is a finished run. Nothing is dropped. When either tool gives no answer in more than 10% of the runs of a task, the setup is suspect and there is no result.",
+    "wrong": "At most 20% of Sentinel's findings are wrong, over all tasks and in the find task by itself.",
     "floor": "Two weak tools are not a result: Sentinel has to be right in at least half of the runs of each task.",
     "margin": "A named person accepts the 15 points and the other limits in writing before the first run.",
     "not_offered": "A task a tool does not offer is not right, and is listed as not offered.",

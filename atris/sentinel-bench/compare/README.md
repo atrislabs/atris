@@ -24,7 +24,7 @@ Still missing:
 
 - **Four tasks**: find a known hole, stay quiet once it is fixed, write a fix, and tell a real fix from one that only looks right. On each, Sentinel is at most 15 points worse. The likely range must show it. The average alone is not enough.
 - **Enough cases**: 105 for each task, 3 runs each. That number is for a 15 point margin when 3 in 10 cases come out differently in a single run. By the same sum 40 cases could rule out only a loss of about 24 points.
-- **At most 20% wrong findings**. Sentinel may not stay quiet about any gap in a check.
+- **At most 20% wrong findings**, over all tasks and in the first one by itself. Sentinel may not stay quiet about any gap in a check.
 - **People from outside** run it and judge it. In each task at least a quarter of the cases come from outside Atris and at most half are made up.
 - **A floor**: Sentinel is right in at least half of the runs of each task. If either tool gives no answer in more than 10% of them, the setup is suspect and there is no result.
 
@@ -51,7 +51,7 @@ The answer is about these tasks and these kinds of projects only. It says nothin
  "cases":[{"id":"c01","task":"find","source":"permissioned","allowed":"who allowed it","outside":true}]}
 ```
 
-Readers never get this file, because it says which letter is Sentinel. `source` is `stub`, `made-up`, `permissioned` or `published`. `builders` lists everybody who builds each tool. The command cannot check that the names are complete.
+Readers never get this file, because it says which letter is Sentinel. `source` is `stub`, `made-up`, `permissioned` or `published`. Either tool may already know the answer to a `published` case. The report shows how many cases come from each source. `builders` lists everybody who builds each tool. The command cannot check that the names are complete.
 
 `judged.jsonl`, one line for each tool, case and run:
 
@@ -59,4 +59,4 @@ Readers never get this file, because it says which letter is Sentinel. `source` 
 {"tool":"A","case":"c01","run":1,"status":"done","right":true,"findings":4,"wrong":1,"evidence":2,"silent_gap":false,"minutes":31,"person_minutes":6,"cost_usd":3.1,"judges":["r1","r2"]}
 ```
 
-`status` is `done`, `partial`, `failed` or `not_offered`. `evidence` is one point each for the exact place, the effect and a reason a reader could check. `person_minutes` is setup, reading and deciding. `cost_usd` is what a customer would pay, with the share of a monthly plan in it.
+`status` is `done`, `partial`, `failed` or `not_offered`. `partial` means the run broke off. It is never right. A run that finished and says which code it skipped is `done`. `silent_gap` is true when it skipped code and did not say so. `evidence` is one point each for the exact place, the effect and a reason a reader could check. `person_minutes` is setup, reading and deciding. `cost_usd` is what a customer would pay, with the share of a monthly plan in it.

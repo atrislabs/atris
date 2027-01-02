@@ -19,7 +19,10 @@ const TASKS = ['find', 'clean', 'fix', 'retest'];
 async function made({ n = 105, right = (tool, task, i) => i % 10 < 7, row = {}, setup = {} } = {}) {
   const { PROTOCOL, sha } = await load();
   const cases = TASKS.flatMap((task) => Array.from({ length: n }, (_, i) => ({ id: `${task}-${i}`, task, source: 'permissioned', allowed: 'invented', outside: i % 2 === 0 })));
-  const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => ({ tool, case: c.id, run, status: 'done', right: right(tool, c.task, Number(c.id.split('-')[1]), run), findings: 10, wrong: 1, evidence: 2, silent_gap: false, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row }))));
+  const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => {
+    const ok = right(tool, c.task, Number(c.id.split('-')[1]), run);
+    return { tool, case: c.id, run, status: 'done', right: ok, findings: 10, wrong: c.task === 'clean' && !ok ? 1 : 0, evidence: 2, silent_gap: false, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row };
+  })));
   return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: { sentinel: ['atris'], other: ['maker'] }, margin_accepted_by: 'invented', permission: { other: 'invented letter' }, cases, ...setup }, rows];
 }
 
@@ -60,6 +63,9 @@ test('no claim without permission, outside runners, outside readers, outside cas
   await without({ setup: { permission: {} } }, 'agreed in writing');
   await without({ setup: { run_by: 'atris' } }, 'run by someone who builds');
   await without({ row: { judges: ['r1', 'atris'] } }, 'two readers');
+  await without({ setup: { run_by: ' Atris' } }, 'run by someone who builds');
+  await without({ row: { judges: ['r1', 'ATRIS '] } }, 'two readers');
+  await without({ row: { judges: ['r1', 'R1 '] } }, 'two readers');
   await without({ row: { judges: ['r1', 'r1'] } }, 'two readers');
   const [setup, rows] = await made();
   const changed = (extra) => score({ ...setup, cases: setup.cases.map((c) => ({ ...c, ...extra })) }, rows);
@@ -79,7 +85,10 @@ test('a missing run counts as not right, a hidden gap and too many wrong finding
   assert.strictEqual(gone.tasks.find.sentinel.right, 0);
   assert.strictEqual(gone.verdict, 'behind');
   assert.match(score(setup, rows.map((r, i) => (i === 0 ? { ...r, silent_gap: true } : r))).behind.join(), /hid 1 gaps/);
-  assert.match(score(setup, rows.map((r) => (r.tool === 'A' ? { ...r, wrong: 3 } : r))).behind.join(), /30% of Sentinel's findings/);
+  assert.match(score(setup, rows.map((r) => (r.tool === 'A' && r.case.startsWith('fix') ? { ...r, findings: 40, wrong: 40 } : r))).behind.join(), /% of Sentinel's findings/);
+  const hunt = score(setup, rows.map((r) => (r.tool === 'A' && r.case.startsWith('find') ? { ...r, wrong: 4 } : r)));
+  assert.deepStrictEqual([hunt.sides.sentinel.wrong_share, hunt.behind.length], [10, 1]);
+  assert.match(hunt.behind[0], /^find: 1260 of Sentinel's 3150/);
 });
 
 test('two weak tools, or a tool that gave no answers, are not a result', async () => {
@@ -88,7 +97,7 @@ test('two weak tools, or a tool that gave no answers, are not a result', async (
   assert.strictEqual(weak.verdict, 'not enough evidence');
   assert.match(weak.missing.join(), /find: Sentinel is right in 0% of the runs/);
   const [setup, rows] = await made();
-  for (const status of ['failed', 'not_offered']) {
+  for (const status of ['failed', 'not_offered', 'partial']) {
     const r = score(setup, rows.map((x) => (x.tool === 'B' ? { ...x, status, right: false } : x)));
     assert.strictEqual(r.verdict, 'not enough evidence');
     assert.match(r.missing.join(), /the other tool gave no answer in 315 of 315 runs/);
@@ -118,10 +127,18 @@ test('a changed protocol, a product name, an unplanned case or a repeated run is
   assert.match(bad({ ...setup, builders: { sentinel: ['atris'], other: [] } }, rows), /who builds the other/);
   assert.match(bad({ ...setup, cases: setup.cases.map(({ source, ...c }) => c) }, rows), /where it comes from/);
   assert.match(bad(setup, [{ ...rows[0], silent_gap: undefined }]), /silent_gap/);
+  assert.match(bad({ ...setup, builders: { sentinel: 'atris', other: ['maker'] } }, rows), /who builds Sentinel/);
+  assert.match(bad({ ...setup, cases: setup.cases.map((c) => ({ ...c, outside: 'no' })) }, rows), /outside must be/);
+  assert.match(bad(setup, [{ ...rows[0], findings: '10', wrong: '1' }]), /whole numbers/);
+  assert.match(bad(setup, [{ ...rows[0], cost_usd: '1' }]), /cost_usd must be a number/);
+  assert.match(bad(setup, [{ ...rows[0], judges: 'r1' }]), /list of names/);
+  assert.match(bad(setup, [{ ...rows[0], right: true, findings: 0, wrong: 0 }]), /without a right finding/);
+  assert.match(bad(setup, [{ ...rows.find((x) => x.case === 'clean-0'), right: true, wrong: 10 }]), /nothing wrong was reported/);
+  assert.match(bad(setup, [{ ...rows[0], status: 'partial', right: true }]), /cannot be right/);
   assert.match(bad(setup, [{ ...rows[0], tool: 'Sentinel' }]), /A and B/);
   assert.match(bad(setup, [{ ...rows[0], case: 'extra' }]), /not planned/);
   assert.match(bad(setup, [rows[0], rows[0]]), /judged twice/);
-  assert.match(bad(setup, [{ ...rows[0], status: 'failed', right: true }]), /cannot be right/);
+  assert.match(bad(setup, [{ ...rows[0], status: 'failed', right: true }]), /without an answer cannot be right/);
 });
 
 test('the command reads a folder and its exit code follows the answer', async () => {
