@@ -62,4 +62,6 @@ Use `"cost": null` when a run left no count. It is shown as unknown, never as fr
 - A version's own code runs here, with an empty home folder, no keys, three programs (node, git, sh) and node's network closed. That keeps honest code apart. It is no cage for code you do not trust.
 - Commands in a case are judged, never run. A question counts as answered with yes, to see the rest of the session.
 - Whether a writer was independent is their word. The command only finds cases that already stand in a version's code, tests or exams.
+- Recorded reviews are taken on trust. The command cannot prove that they were run or judged as written.
+- No independent unseen cases exist yet. Until they do, no version can be cleared and nothing here says how well Sentinel protects.
 - Stand-in tokens are a guess of four bytes each, on tiny projects. Real reviews read more and cost more.

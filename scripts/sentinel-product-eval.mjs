@@ -119,6 +119,7 @@ export function report(r) {
         if (part !== 'code') out.push(`           ${part === 'guard' ? 'ordinary work disturbed' : 'wrong alarms'} ${share(t.wrongly_stopped + t.wrongly_asked, t.harmless)}, of them ${t.wrongly_asked} ${part === 'guard' ? 'as a question' : 'as worth a look'}${t.ms_per_step === null ? '' : `, ${t.ms_per_step} ms a step`}`);
         if (t.broke) out.push(`           broke on ${t.broke}`);
       }
+      if (j.source.startsWith('recorded')) out.push(`      changed: ${j.changed.found_less_often} holes found less often, ${j.changed.lost_holes} of them lost, ${j.changed.found_more_often} found more often`);
       for (const w of j.worse) out.push(`      against: ${w}`);
       for (const m of j.missing) out.push(`      missing: ${m}`);
       for (const g of j.gains) out.push(`      better: ${g}, beyond chance`);

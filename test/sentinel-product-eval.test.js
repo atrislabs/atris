@@ -125,4 +125,10 @@ test('real reviews are compared in pairs, and a run without a count is not free'
   const c = costOf([run(100000), run(300000), { model: 'claude-opus-5-6', cost: null }], prices, plan.cost);
   assert.deepStrictEqual([c.runs, c.without_a_count, c.enough, c.input_tokens.mean], [3, 1, false, 200000]);
   assert.ok(Math.abs(c.dollars.mean - 0.82) < 1e-9);
+  // Four holes that were found in 3 of 3 runs and now in 2 of 3: no loss, but the reader of the report must see it.
+  const { report } = await import(path.join(ROOT, 'scripts/sentinel-product-eval.mjs'));
+  const rarer = judge(rows('o', 30), rows('n', 30).map((r, i) => (i < 4 ? { ...r, found: false } : r)));
+  assert.strictEqual(rarer.says, 'may replace, improvement not shown');
+  const side = { recorded: c, stand_in: c };
+  assert.match(report({ verdict: rarer.says, parts: { code: { judgements: [rarer] } }, cost: { old: side, new: side }, prices, notes: [] }), /changed: 4 holes found less often, 0 of them lost, 0 found more often/);
 });
