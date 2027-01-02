@@ -16,6 +16,8 @@ const bad = (message, next = HELP, more = {}) => new Refusal(message, { next, ..
 function networkHelp(log = console.log) {
   log(`usage: atris network                                  the networks you are in
        atris network show <network>                   its people, agents, computers and groups
+       atris network invites <network>                list usable links
+       atris network invite <network> --yes           make a link for one use within seven days. no email sent
        atris network join <network or invite link>    join one (--note "<text>" to say why)
        atris network leave <network> --yes            leave one, and every group in it
 
@@ -198,6 +200,27 @@ async function show(x) {
 
 // ---- joining and leaving ----------------------------------------------------
 
+async function invites(x) {
+  const create = x.action === 'invite';
+  if (create && !x.flags.yes) throw bad('add --yes to create a one-use link, or use atris network invites to see current links');
+  const network = await findNetwork(x, x.pos[0]);
+  const path = network.at + '/invites';
+  const next = stepAfter(network);
+  if (!create) {
+    const data = await x.call('GET', path, { next });
+    const active = list(data.invites).filter(i => i.link && Date.parse(i.expires_at) > Date.now() && i.uses < i.max_uses);
+    if (x.json) x.out(JSON.stringify({ invites: active, count: active.length }));
+    else if (!active.length) x.out('no active invite links.');
+    else for (const i of active) x.out(dots(line(i.link), count(i.max_uses - i.uses, 'use') + ' left', 'expires ' + line(i.expires_at)));
+    return 0;
+  }
+  const check = `atris network invites ${network.slug}`;
+  const data = await x.call('POST', path, { body: { max_uses: 1, days: 7 }, next, check });
+  if (!data.link || data.max_uses !== 1) throw bad('could not confirm the one-use link', check);
+  x.out(x.json ? JSON.stringify(data) : `${line(data.link)}\none use in ${network.name}. expires ${line(data.expires_at)}. no email sent.`);
+  return 0;
+}
+
 // An invite link, or the bare 9-character code in one. A link to a network's
 // own page (/n/...) is a name, not an invite.
 function inviteCode(given) {
@@ -325,6 +348,8 @@ const two = (what) => ({ needs: [2, 2], say: `say which network and which ${what
 const ACTIONS = {
   list: { does: mine, needs: [0, 0] },
   show: { does: show, needs: [1, 1], say: 'say which network' },
+  invites: { does: invites, needs: [1, 1], say: 'say which network' },
+  invite: { does: invites, needs: [1, 1], say: 'say which network', switches: ['yes'] },
   join: { does: join, needs: [1, 2], say: 'say which network, or give an invite link', values: ['note'] },
   leave: { does: leave, needs: [1, 2], say: 'say which network, and which group', switches: ['yes'] },
   add: { does: add, needs: [1, 2], say: 'say which network, and which computer', values: ['name', 'about', 'everyone'] },

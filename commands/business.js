@@ -1689,6 +1689,7 @@ function printBusinessHelp() {
   console.log('  products [slug]      List store products');
   console.log('  orders [slug]        List store orders');
   console.log('  store on [slug]      Enable the store with its current catalog');
+  console.log('  invite <project> <email>  Preview member access to the business computer. Add --yes to invite.');
   console.log('  team [project]       Show members, roles, and admin access');
   console.log('  status [project]     Quick status check');
   console.log('                       Use a slug, ID or dashboard link, or run from the project folder.');
@@ -1714,6 +1715,10 @@ async function businessCommand(subcommand, ...args) {
   // takes a positional name/slug.
   if (!subcommand || isHelpToken(subcommand)) {
     printBusinessHelp();
+    return;
+  }
+  if (subcommand === 'invite') {
+    process.exitCode = await require('./business-invite').businessInvite(args);
     return;
   }
   if (subcommand === 'connect' && isHelpToken(args[0])) {
