@@ -258,6 +258,12 @@ test('a list of packages is compared in any folder, and what was not looked for 
   fs.writeFileSync(list, JSON.stringify(both));
   await s.run('loop');
   assert.deepStrictEqual(parts(), ['done', 'done', 1, 1, 'kept_private']);
+  // Nobody knows where this one is from, so it is not one of their own.
+  both.packages['node_modules/who-knows'] = { version: '1.0.0' };
+  fs.writeFileSync(list, JSON.stringify(both));
+  await s.run('loop');
+  assert.deepStrictEqual(parts(), ['partial', 'partial', 1, 2, 'unreadable']);
+  delete both.packages['node_modules/who-knows'];
   delete both.packages['node_modules/left-pad'];
   fs.writeFileSync(list, JSON.stringify(both));
   await s.run('loop');

@@ -238,22 +238,22 @@ const OWN = [
   { list: 'npm', sent: ['little-known'], own: ['@acme-ui/kit', '@acme/shop', 'acme-git', 'acme-inside', 'acme-list'], files: {
     'package.json': '{"name":"@acme/web"}', '.npmrc': '@acme-ui:registry = https://npm.acme.example/\n',
     'package-lock.json': lock3({ 'little-known': { resolved: 'https://registry.npmjs.org/x' }, '@acme/shop': { resolved: 'https://registry.npmjs.org/x' }, '@acme-ui/kit': {}, 'acme-list': { resolved: AT }, 'acme-git': { resolved: 'git+ssh://git@github.com/a/b.git#1' }, 'acme-git/node_modules/acme-inside': { inBundle: true } }) } },
-  { list: 'npm 6', sent: ['little-known'], own: ['acme-inside', 'acme-list'], files: { 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { 'little-known': { version: '1.0.0' }, 'acme-list': { version: '1.0.0', resolved: AT, dependencies: { 'acme-inside': { version: '1.0.0', bundled: true } } } } }) } },
+  { list: 'npm 6', sent: ['little-known'], own: ['acme-inside', 'acme-list'], files: { 'package-lock.json': JSON.stringify({ lockfileVersion: 1, dependencies: { 'little-known': { version: '1.0.0', resolved: 'https://registry.npmjs.org/x' }, 'acme-list': { version: '1.0.0', resolved: AT, dependencies: { 'acme-inside': { version: '1.0.0', bundled: true } } } } }) } },
   { list: 'npm from the home folder', sent: ['lodash'], own: ['acme-any'], home: { '.npmrc': 'registry="https://npm.acme.example/"\n' }, files: { 'package-lock.json': lock3({ 'acme-any': {}, lodash: {} }) } },
   { list: 'yarn 1', sent: ['little-known'], own: ['@acme/kit', 'acme-git', 'acme-list'], files: { '.yarnrc': '"@acme:registry" "https://npm.acme.example/"\n',
     'yarn.lock': `little-known@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/x"\n\nacme-list@^1.0.0:\n  version "1.0.0"\n  resolved "${AT}#1"\n\nacme-git@acme/b:\n  version "1.0.0"\n  resolved "https://codeload.github.com/acme/b/tar.gz/1"\n\n"@acme/kit@^1.0.0":\n  version "1.0.0"\n` } },
-  { list: 'yarn 4', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.yarnrc.yml': 'npmScopes:\n  acme:\n    npmAlwaysAuth: true\n    npmRegistryServer: "https://npm.acme.example"\n',
+  { list: 'yarn 4', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.yarnrc.yml': 'npmRegistryServer: "https://registry.yarnpkg.com"\nnpmScopes:\n  acme:\n    npmAlwaysAuth: true\n    npmRegistryServer: "https://npm.acme.example"\n',
     'yarn.lock': `"little-known@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "little-known@npm:1.0.0"\n\n"acme-list@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "acme-list@npm:1.0.0::__archiveUrl=${encodeURIComponent(AT)}"\n\n"@acme/kit@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "@acme/kit@npm:1.0.0"\n` } },
   { list: 'pnpm', sent: ['little-known'], own: ['@acme/kit', 'acme-list', 'acme-named'], files: { 'pnpm-workspace.yaml': "registries:\n  default: https://registry.npmjs.org/\n  '@acme': https://npm.acme.example/\n",
     'pnpm-lock.yaml': `packages:\n\n  little-known@1.0.0:\n    resolution: {integrity: x}\n\n  acme-git@https://codeload.github.com/a/b/tar.gz/1:\n    resolution: {tarball: https://codeload.github.com/a/b/tar.gz/1}\n    version: 1.0.0\n\n  acme-list@1.0.0:\n    resolution: {integrity: x, tarball: ${AT}}\n\n  acme-named@work:1.0.0:\n    resolution: {integrity: x}\n\n  '@acme/kit@1.0.0':\n    resolution: {integrity: x}\n\nsnapshots:\n\n  acme-list@1.0.0(little-known@1.0.0):\n    dependencies:\n      little-known: 1.0.0\n` } },
   { list: 'pip, which never says which part is from where', sent: ['PyYAML'], own: ['acme-tool'], files: { 'requirements.txt': '--extra-index-url https://pypi.acme.example/simple\nPyYAML==5.3\nacme-tool==1.0\n' } },
-  { list: 'pip with a public second place', sent: ['little-known'], own: [], files: { 'requirements.txt': 'little-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
+  { list: 'pip with a public second place', sent: ['little-known'], own: [], files: { 'requirements.txt': '-i https://pypi.org/simple\nlittle-known==2.3.0\n--extra-index-url=https://download.pytorch.org/whl/cu121\n' } },
   { list: 'pip from the home folder', sent: [], own: ['acme-tool'], home: { '.config/pip/pip.conf': '[global]\nindex-url = https://pypi.org/simple\nextra-index-url =\n    https://pypi.acme.example/simple\n' }, files: { 'requirements.txt': 'acme-tool==1.0\n' } },
-  { list: 'poetry', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'poetry.lock': '[[package]]\nname = "little-known"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "acme-list"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.acme.example/simple"\n\n[[package]]\nname = "acme-git"\nversion = "1.0"\n\n[package.source]\ntype = "git"\nurl = "https://pypi.org/a/b.git"\n' } },
+  { list: 'poetry', sent: ['pyyaml'], own: ['acme-git', 'acme-list'], files: { 'poetry.lock': '[[package]]\nname = "pyyaml"\nversion = "2.10"\n\n[package.dependencies]\nx = "*"\n\n[[package]]\nname = "acme-list"\nversion = "1.0"\n\n[package.source]\ntype = "legacy"\nurl = "https://pypi.acme.example/simple"\n\n[[package]]\nname = "acme-git"\nversion = "1.0"\n\n[package.source]\ntype = "git"\nurl = "https://pypi.org/a/b.git"\n' } },
   { list: 'uv', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'uv.lock': [['acme-app', 'editable = "."'], ['acme-git', 'git = "https://github.com/a/b?rev=1#2"'], ['acme-list', 'registry = "https://pypi.acme.example/simple"'], ['little-known', 'registry = "https://pypi.org/simple"']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0"\nsource = { ${at} }\n\n[package.metadata]\nname = "x"\n\n`).join('') } },
   { list: 'pipenv', sent: ['little-known'], own: ['acme-list'], files: { 'Pipfile.lock': JSON.stringify({ _meta: { sources: [{ name: 'pypi', url: 'https://pypi.org/simple' }, { name: 'acme', url: 'https://$U:$P@pypi.acme.example/simple' }] }, default: { 'little-known': { version: '==1.0', index: 'pypi' }, 'acme-app': { path: '.', version: '==1.0' } }, develop: { 'acme-list': { version: '==1.0', index: 'acme' } } }) } },
   { list: 'cargo', sent: ['little-known'], own: ['acme-git', 'acme-list'], files: { 'Cargo.lock': [['acme-app', ''], ['acme-git', 'git+https://github.com/a/b#1'], ['acme-list', 'sparse+https://cargo.acme.example/index/'], ['little-known', 'registry+https://github.com/rust-lang/crates.io-index']].map(([n, at]) => `[[package]]\nname = "${n}"\nversion = "1.0.0"\n${at && `source = "${at}"\n`}\n`).join('') } },
-  { list: 'bun', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.npmrc': '@acme:registry=https://npm.acme.example/\n', 'bun.lock': `{\n  "packages": {\n    "little-known": ["little-known@1.0.0", "", {}, "x"],\n\n    "a/acme-list": ["acme-list@1.0.0", "${AT}", {}, "x"],\n\n    "@acme/kit": ["@acme/kit@1.0.0", "", {}, "x"],\n\n    "acme-web": ["acme-web@workspace:web"],\n  }\n}\n` } },
+  { list: 'bun', sent: ['little-known'], own: ['@acme/kit', 'acme-list'], files: { '.npmrc': '@acme:registry=https://npm.acme.example/\nregistry=https://registry.npmjs.org/\n', 'bun.lock': `{\n  "packages": {\n    "little-known": ["little-known@1.0.0", "", {}, "x"],\n\n    "a/acme-list": ["acme-list@1.0.0", "${AT}", {}, "x"],\n\n    "@acme/kit": ["@acme/kit@1.0.0", "", {}, "x"],\n\n    "acme-web": ["acme-web@workspace:web"],\n  }\n}\n` } },
   { list: 'go', sent: ['golang.org/x/text'], own: ['git.acme.example/tool', 'github.com/acme/lib'], env: { GOPRIVATE: '*.acme.example' }, files: { 'go.mod': 'module github.com/acme/app\n', 'go.sum': ['golang.org/x/text', 'github.com/acme/lib', 'git.acme.example/tool'].map((m) => `${m} v1.0.0 h1:x=\n`).join('') } },
   { list: 'ruby', sent: ['rack'], own: ['acme-gem', 'acme-git', 'acme-here'], files: { 'Gemfile.lock': 'GIT\n  remote: https://rubygems.org/a/b\n  specs:\n    acme-git (1.0)\n\nPATH\n  remote: .\n  specs:\n    acme-here (1.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.1)\n\nGEM\n  remote: https://gems.acme.example/\n  specs:\n    acme-gem (1.0)\n' } },
 ];
@@ -272,7 +272,7 @@ test('watch: the names of your own parts stay here, whatever kind of list they a
     const p = ownProject(c);
     const r = await watch.runWatch(p.root, { ...p, env: { ...p.env, ...c.env } });
     assert.deepStrictEqual([p.sent.sort(), r.leftOut.map((x) => x.name).sort()], [c.sent, c.own], c.list);
-    if (c.own.length) assert.match(watch.renderReport(r), /left out: \d.* stay/, c.list);
+    if (c.own.length) assert.match(watch.renderReport(r), /(?:left out|not checked): \d.* stay/, c.list);
   }
 });
 
@@ -280,11 +280,12 @@ test('watch: a finding about a part that is now left out stays, and a check that
   const srv = await fakeServer();
   try {
     const p = ownProject({ files: { 'package.json': '{}', 'index.js': '', 'package-lock.json': lock3({ 'acme-any': {}, lodash: { resolved: 'https://registry.npmjs.org/x' } }) } });
+    write(p.root, '.npmrc', 'registry=https://registry.npmjs.org/\n');
     const deps = { ...p, token: 'tok', base: srv.api, recordHome: p.homeDir };
     const check = async () => { const r = await powers.runWatchCheck(p.root, { deps }); return [r.result.affected.length, r.upload.heldOwn, r.record.entries[0].counts.held]; };
     const folder = async () => { const h = await health.checkProject(health.addProject(p.root, p).project, p, { second: false }); return { open: h.findings.filter((f) => f.id[0] === 'p').length, ...h.areas.find((a) => a.id === 'parts') }; };
     assert.deepStrictEqual([await check(), (await folder()).open], [[1, 0, 0], 1], 'nothing said yet that it is your own');
-    write(p.homeDir, '.npmrc', 'registry=https://npm.acme.example/\n');
+    write(p.root, '.npmrc', 'registry=https://npm.acme.example/\n');
     assert.deepStrictEqual(await check(), [0, 1, 1]);
     const some = await folder();
     assert.deepStrictEqual([some.open, some.state], [1, 'checked']);
@@ -301,10 +302,10 @@ test('watch: a finding about a part that is now left out stays, and a check that
 });
 
 test('watch: what could not be compared is told, and a list with fingerprints is left to its own tool', async () => {
-  const pinned = `little-known==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
+  const pinned = `--index-url https://pypi.org/simple\nlittle-known==1.0.0 \\\n    --hash=sha256:${'a'.repeat(64)} \\\n    --hash=sha256:${'b'.repeat(64)}\n    # via shop\n`;
   for (const [file, text, sent, loose, state] of [
     ['requirements.lock', pinned, ['little-known'], 0, 'checked'],
-    ['requirements/dev.txt', Buffer.from('\uFEFFlittle-known==1.0\r\nblack\r\n', 'utf16le'), ['little-known'], 1, 'checked'],
+    ['requirements/dev.txt', Buffer.from('\uFEFF-i https://pypi.org/simple\r\nlittle-known==1.0\r\nblack\r\n', 'utf16le'), ['little-known'], 1, 'checked'],
     ['docs/shop-requirements.txt', 'The shop must open\nLogin (by phone)\n', [], 0, undefined],
     ['requirements.txt', 'flask\nfastapi[all]>=0.1  # web\nacme @ git+https://github.com/a/b\nuvicorn==0.30.*\n-r other.txt\n', [], 4, 'unchecked'],
     ['package.json', '{"dependencies":{"a":"^1"},"devDependencies":{"b":"*"}}', [], 2, 'unchecked'],

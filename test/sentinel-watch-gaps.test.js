@@ -144,12 +144,12 @@ test('gap 1: atris sentinel watch from the cli shows the upgrade line from the u
   delete env.ATRIS_SKIP_UPDATE_CHECK;
   delete env.NO_UPDATE_NOTIFIER;
   const r = spawnSync(process.execPath, [bin, 'sentinel', 'watch', empty, '--no-upload'], { env, encoding: 'utf8', timeout: 30000 });
-  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.status, 3, r.stderr);
   const hits = r.stdout.split('\n').filter((l) => /a newer atris is out: 99\.0\.0/.test(l));
   assert.strictEqual(hits.length, 1, r.stdout);
   assert.match(hits[0], /update with: (?:npm install -g atris@latest|atris upgrade)/);
   const skip = spawnSync(process.execPath, [bin, 'sentinel', 'watch', empty, '--no-upload'], { env: { ...env, ATRIS_SKIP_UPDATE_CHECK: '1' }, encoding: 'utf8', timeout: 30000 });
-  assert.strictEqual(skip.status, 0, skip.stderr);
+  assert.strictEqual(skip.status, 3, skip.stderr);
   assert.ok(!/newer atris/.test(skip.stdout));
 });
 
