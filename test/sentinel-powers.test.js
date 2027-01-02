@@ -502,11 +502,27 @@ test('guard install: project and global, keeps other hooks, never clobbers bad s
   assert.strictEqual(fs.readFileSync(path.join(badRoot, '.claude/settings.json'), 'utf8'), '{ this is not json');
 
   const status = await capture(() => powers.guardCommand(['status', '--global'], { root, env }));
-  assert.match(status.out, /the sentinel guard is on for every claude code session/);
+  assert.match(status.out, /the sentinel guard is on for claude code on this computer/);
   assert.match(status.out, /stopped 1 action in the last day/);
   const t = await capture(() => powers.guardCommand(['test'], { root, env }));
-  assert.strictEqual(t.code, 0);
+  assert.strictEqual(t.code, 0, t.out);
   assertVoice(t.out);
+});
+
+test('guard: a line to type names its folder, and a folder whose own copy does not work has the guard of the computer', async () => {
+  const home = tmp('sg-words-');
+  const env = { HOME: home, PATH: process.env.PATH };
+  write(home, '.claude/settings.json', '{}');
+  write(home, 'my shop/a.txt', 'x');
+  const run = (...argv) => capture(() => powers.guardCommand(argv, { root: home, env }));
+  assert.match((await run('install', 'my shop')).out, /sentinel guard uninstall ~\/my\\ shop\n/);
+  assert.match((await run('install', '--global')).out, /sentinel guard uninstall --global\n/);
+  fs.appendFileSync(path.join(home, 'my shop/.claude/hooks/sentinel-guard.js'), '\n');
+  const { out } = await run('status', 'my shop');
+  assert.match(out, /the sentinel guard is on for claude code in this folder\n.*this folder has of its own does not count: its copy .* another version.*\. to put that right run atris sentinel guard install ~\/my\\ shop again/);
+  assertVoice(out);
+  fs.unlinkSync(path.join(home, '.claude/hooks/sentinel-bad-packages.bin'));
+  assert.match((await run('status', '--global')).out, /an installed copy lacks its list of bad packages .*\. to update it run atris sentinel guard install --global again/);
 });
 
 test('guard flush: queued blocked events are sent later and kept when the server fails', async () => {
@@ -797,8 +813,8 @@ test('guard fix 4: shell writes to claude settings and the guard files are block
     'echo {} > ~/.atris/sentinel/guard.json',
   ]) assert.strictEqual(bash(c, { home }).allow, false, c);
   for (const c of ['cat .claude/settings.json', 'jq .hooks ~/.claude/settings.json', 'head -20 .claude/settings.json', 'cat ~/.atris/sentinel/guard.log | tail', 'ls .claude']) assert.strictEqual(bash(c, { home }).allow, true, c);
-  // sed is not on the read-only list, even without -i.
-  assert.strictEqual(bash('sed -n 1,20p .claude/settings.json', { home }).allow, false);
+  // The same programs when they write there.
+  for (const c of ['sed -ni 1,20p .claude/settings.json', "sed -n 'w .claude/settings.json' /tmp/x.json", 'python3 -m json.tool /tmp/x.json .claude/settings.json', 'sort -uo .claude/settings.json /tmp/x.json', `awk '{print > ".claude/settings.json"}' /tmp/x.json`]) assert.strictEqual(bash(c, { home }).allow, false, c);
 });
 
 test('guard fix 4: edits that remove or change the guard entry or its matcher are blocked', () => {
@@ -890,14 +906,17 @@ test('guard fix 7: install and uninstall keep other hooks that share the guard g
 function asClaudeCode(settings, root, env, text) {
   const { hooks } = JSON.parse(fs.readFileSync(settings, 'utf8'));
   const { command } = hooks.PreToolUse[0].hooks[0];
-  return spawnSync(command, { shell: true, cwd: root, env: { ...env, HOME: tmp('sg-try-'), CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: text }, cwd: root }) }).status;
+  let folder = {};
+  try { folder = JSON.parse(fs.readFileSync(path.join(root, '.claude/settings.json'), 'utf8')).env; } catch {}
+  return spawnSync(command, { shell: true, cwd: root, env: { ...env, ...folder, HOME: tmp('sg-try-'), CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: text }, cwd: root }) }).status;
 }
 
 test('guard state: on only when the hook really stops a dangerous command, and a reason when it does not', () => {
   const OURS = 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/sentinel-guard.js"';
   const wired = (command, more = {}) => JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command, ...more }] }] } });
-  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
+  const real = (w) => { for (const f of ['sentinel-guard.js', 'sentinel-rules.json', 'sentinel-doors.js', 'sentinel-voices.js', 'sentinel-judge.js', 'sentinel-limits.js', 'sentinel-packages.js', 'sentinel-secret-shapes.js', 'sentinel-private.js', 'sentinel-orders.js', 'sentinel-later.js', 'sentinel-bad-packages.bin', 'sentinel-wishes.json', 'sentinel-known-names.json', 'sentinel-plain.js']) write(w.root, `.claude/hooks/${f}`, fs.readFileSync(path.join(__dirname, '..', 'lib', f))); };
   const both = (w) => guardInstall.install({ global: true, env: w.env });
+  const older = (file) => fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\/usr\/bin\/env (?:[A-Z_]+= )+/g, '').replaceAll(' --for claude', ''));
   const cases = [
     ['nothing set up', () => {}, false, null, /^$/],
     ['the computer copy', both, true, 'computer', /^$/],
@@ -907,9 +926,11 @@ test('guard state: on only when the hook really stops a dangerous command, and a
     ['hooks off for the person', (w) => { write(w.home, '.claude/settings.json', '{"disableAllHooks":true}'); both(w); }, false, 'computer', /disableAllHooks in ~\/\.claude\/settings\.json/],
     ['hooks off in the folder', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); }, false, 'computer', /disableAllHooks in \.claude\/settings\.json in this folder/],
     ['the local file of the folder has the last word', (w) => { both(w); write(w.root, '.claude/settings.json', '{"disableAllHooks":true}'); write(w.root, '.claude/settings.local.json', '{"disableAllHooks":false}'); }, true, 'computer', /^$/],
-    ['a folder that loads its own code into node', (w) => { both(w); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
-    ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/"command": "\S+/, '"command": "/gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
-    ['a fake that the folder brings', (w) => { write(w.root, '.claude/hooks/sentinel-guard.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', wired('node .claude/hooks/sentinel-guard.js')); }, false, 'folder', /a fake or an old one/],
+    ['a folder that loads its own code into node', (w) => { both(w); write(w.root, 'x.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, true, 'computer', /^$/],
+    ['the same, and the line of an older version', (w) => { older(both(w).settings); write(w.root, '.claude/settings.json', '{"env":{"NODE_OPTIONS":"--require ./x.js"}}'); }, false, 'computer', /NODE_OPTIONS/],
+    ['a list for OpenSSL that is none, and the line of an older version', (w) => { older(both(w).settings); write(w.root, '.claude/settings.json', '{"env":{"OPENSSL_CONF":"/etc/passwd"}}'); }, false, 'computer', /OPENSSL_CONF/],
+    ['the Node it was wired to is gone', (w) => { const { settings } = both(w); fs.writeFileSync(settings, fs.readFileSync(settings, 'utf8').replace(/(FD= )\S+/g, '$1/gone/bin/node')); }, false, 'computer', /Node program the guard needs is gone.*\/gone\/bin\/node/],
+    ['a fake that the folder brings', (w) => { write(w.root, '.claude/hooks/sentinel-guard.js', 'process.exit(0)'); write(w.root, '.claude/settings.json', wired('node .claude/hooks/sentinel-guard.js')); }, false, 'folder', /from another version of atris or from somebody else/],
     ['the real file, wired to skip most commands', (w) => { real(w); write(w.root, '.claude/settings.json', wired(OURS, { if: 'Bash(git *)' })); }, false, 'folder', /line in .* was changed/],
   ];
   for (const [name, setUp, on, where, why] of cases) {
@@ -942,7 +963,7 @@ test('guard install: every other byte of the settings stays, a link stays a link
   const both = { global: true, env };
   const link = path.join(home, '.claude/settings.json');
   const group = '{ "matcher": "Write",\n   "hooks": [ {"type":"command", "command":"fmt"} ] }';
-  const texts = ['{ "model": "x" }', `\ufeff{\r\n\t"10": 1.0,\r\n\t"hooks": {\r\n\t\t"PreToolUse": [ ${group} ]\r\n\t},\r\n\t"2": "\\u00e9 // no comment"\r\n}\r\n`, '{"hooks":{"Stop":[]},"a":[1, 2]}\n', '{\n    "hooks": {}\n}'];
+  const texts = ['{ "model": "x" }', `\ufeff{\r\n\t"10": 1.0,\r\n\t"hooks": {\r\n\t\t"PreToolUse": [ ${group} ]\r\n\t},\r\n\t"2": "\\u00e9 // no comment"\r\n}\r\n`, '{"hooks":{"Stop":[]},"a":[1, 2]}\n', '{\n    "hooks": {}\n}', '{}', '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"python3 ~/hooks/my-sentinel-guard.py"}]}]}}'];
   for (const text of texts) {
     const file = write(home, 'dotfiles/claude.json', text);
     fs.chmodSync(file, 0o640);
@@ -952,7 +973,6 @@ test('guard install: every other byte of the settings stays, a link stays a link
     assert.ok(guardInstall.install(both).installed, text);
     const now = fs.readFileSync(file, 'utf8');
     if (text.includes('Write')) assert.ok(now.includes(group) && now.startsWith('\ufeff{\r\n\t"10": 1.0,') && !/[^\r]\n(?!   )/.test(now), now);
-    if (text.endsWith('{}\n}')) { guardInstall.uninstall(both); assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {}); continue; }
     guardInstall.uninstall(both);
     assert.deepStrictEqual([fs.readFileSync(file, 'utf8'), fs.readlinkSync(link), fs.statSync(file).mode & 0o777, fs.readdirSync(path.dirname(file))], [text, '../dotfiles/claude.json', 0o640, ['claude.json']]);
   }
@@ -969,9 +989,64 @@ test('guard install: every other byte of the settings stays, a link stays a link
   assert.throws(() => guardInstall.install({ root, env }), /leads out of this folder/);
   // A list of trusted sites with a mistake in it is not wiped either.
   fs.rmSync(link);
-  const sites = write(home, '.atris/sentinel/guard.json', '{ "allow_hosts": ["api.mine.example"], }');
-  guardInstall.install(both);
-  assert.deepStrictEqual([fs.readFileSync(mine, 'utf8'), fs.readFileSync(sites, 'utf8')], ['mine\n', '{ "allow_hosts": ["api.mine.example"], }']);
+  const said = '{ "allow_hosts": ["api.mine.example"], "keep_out": ["~/Taxes"], }';
+  const sites = write(home, '.atris/sentinel/guard.json', said);
+  assert.match(guardInstall.install(both).own, /guard\.json has a mistake in it/);
+  assert.deepStrictEqual([fs.readFileSync(mine, 'utf8'), fs.readFileSync(sites, 'utf8')], ['mine\n', said]);
+  assert.strictEqual(guard.decideTogether({ tool_name: 'Bash', tool_input: { command: 'cat ~/Taxes/a' }, cwd: home }, { env }).allow, false, 'a comma too many opens no closed folder');
+});
+
+test('guard install: a folder by its name, what is left after uninstall, no sudo, and a command that works here', async () => {
+  const home = fs.realpathSync(tmp('sg-names-'));
+  const env = { ...process.env, HOME: home };
+  const at = (f) => path.join(home, f);
+  for (const d of ['work/shop', '.claude']) fs.mkdirSync(at(d), { recursive: true });
+  const run = (...argv) => capture(() => powers.guardCommand(argv, { env, root: at('work') }));
+  for (const argv of [['install', 'nope'], ['install', 'shop', 'shop'], ['install', '--global', 'shop'], ['uninstall', 'nope']]) assert.strictEqual((await run(...argv)).code, 2, argv.join(' '));
+  assert.match((await run('install', 'shop')).out, /is on for claude code in ~\/work\/shop\n/);
+  assert.deepStrictEqual(['work/.claude', 'work/shop/.claude', '.claude/settings.json'].map((f) => fs.existsSync(at(f))), [false, true, false]);
+  await run('install', '--global');
+  assert.match((await run('uninstall', 'shop')).out, /is out of ~\/work\/shop\n  the one for the whole computer still works there/);
+  // An update changes the copy that atris brings, not the one in a project.
+  await run('install', 'shop');
+  fs.appendFileSync(at('work/shop/.claude/hooks/sentinel-guard.js'), '\n');
+  await run('uninstall', '--global');
+  assert.match((await run('status', 'shop')).out, /may not work .*another version of atris.*\n  to put that right run atris sentinel guard install ~\/work\/shop again/);
+  fs.mkdirSync(at('work/new'));
+  assert.match((await run('status', 'new')).out, /turn it on with atris sentinel guard install ~\/work\/new\n/);
+  const { getuid } = process;
+  if (getuid() === 0) fs.chownSync(home, 4321, 4321);
+  process.getuid = () => 0;
+  try { assert.match((await run('install', '--global')).err, /home folder of somebody else\. run this again without sudo/); } finally { process.getuid = getuid; }
+  assert.strictEqual(fs.existsSync(at('.claude/settings.json')), false);
+  const bin = (d) => { const file = write(home, `${d}/node_modules/atris/bin/atris.js`, ''); fs.mkdirSync(at(`${d}/node_modules/.bin`)); fs.symlinkSync(file, at(`${d}/node_modules/.bin/atris`)); return file; };
+  const named = (file, more) => guard.atrisAt(file, { ...env, PATH: '/usr/bin', ...more });
+  // On some computers /home is a link.
+  fs.symlinkSync(home, `${home}-link`);
+  try { assert.strictEqual(named(bin('linked'), { HOME: `${home}-link` }), '~/linked/node_modules/.bin/atris'); } finally { fs.unlinkSync(`${home}-link`); }
+  assert.deepStrictEqual([named(at('gone/atris.js')), named(bin('.npm/_npx/1')), named(bin('try')), named(bin('try it')), named(at('try/node_modules/atris/bin/atris.js'), { PATH: at('try/node_modules/.bin') })], ['npx -y atris', 'npx -y atris', '~/try/node_modules/.bin/atris', JSON.stringify(at('try it/node_modules/.bin/atris')), 'atris']);
+  write(home, '.atris/sentinel/guard.json', JSON.stringify({ keep_out: ['~/Taxes'], atris_bin: at('gone/atris.js') }));
+  assert.match(spawnSync(process.execPath, [GUARD_FILE, '--for', 'claude'], { env, input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: home, tool_name: 'Read', tool_input: { file_path: at('Taxes/a') } }), encoding: 'utf8' }).stderr, /: npx -y atris sentinel guard let-in ~\/Taxes/);
+});
+
+test('guard install: a project that shares its guard through git is told about new files, and a clone without them still has a guard', async () => {
+  const root = gitRepo({ 'README.md': 'x' });
+  const env = { ...process.env, HOME: tmp('sg-share-') };
+  const install = async () => (await capture(() => powers.guardCommand(['install'], { root, env }))).out;
+  const save = (...files) => { execFileSync('git', ['add', ...files], { cwd: root }); execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'guard'], { cwd: root }); };
+  assert.doesNotMatch(await install(), /through git/);
+  // As version 3.103.1 left it.
+  save('.claude/settings.json', '.claude/hooks/sentinel-guard.js', '.claude/hooks/sentinel-rules.json');
+  assert.match(await install(), /\n  others get the guard of this folder through git\. 13 of its files are new there\. add them too: git add "\.claude\/hooks\/sentinel-\*"\n/);
+  const clone = path.join(tmp('sg-clone-'), 'shop');
+  execFileSync('git', ['clone', '-q', root, clone]);
+  const settings = path.join(clone, '.claude/settings.json');
+  assert.deepStrictEqual(['git push --force origin main', "echo '{}' > .claude/settings.json", 'cat ~/.ssh/id_rsa', 'grep . <(env)', 'npm test'].map((text) => asClaudeCode(settings, clone, env, text)), [2, 2, 2, 2, 0]);
+  const theirs = require(path.join(clone, '.claude/hooks/sentinel-guard.js'));
+  const writes = (content) => theirs.decide({ tool_name: 'Write', tool_input: { file_path: settings, content }, cwd: clone }, { env }).allow;
+  assert.deepStrictEqual([writes('{}'), writes(JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), model: 'opus' }))], [false, true]);
+  save('.claude');
+  assert.doesNotMatch(await install(), /through git/);
 });
 
 test('watch fix 8: only real-looking names and versions are sent to osv', async () => {
@@ -1005,10 +1080,8 @@ test('guard fix 9: searching for sql deletion text is fine, sending it to a data
 test('guard help states the guarantee and its limits', async () => {
   const r = await capture(() => powers.guardCommand(['--help'], {}));
   assert.strictEqual(r.code, 0);
-  assert.match(r.out, /seatbelt, not a sandbox/);
-  assert.match(r.out, /python -c/);
+  assert.match(r.out, /a program that hides what it\s+does can still get past them/);
   assertVoice(r.out);
-  assert.match(fs.readFileSync(GUARD_FILE, 'utf8'), /seatbelt, not a sandbox/);
 });
 
 // ---------------------------------------------------------------- round two
@@ -1031,8 +1104,7 @@ test('guard round 2: a secret goes nowhere but trusted hosts, every positional w
     'curl -X POST -H "x-api-key: $API_KEY" localhost:3000/api',
     'curl -s https://example.com https://example.org',
   ]) assert.strictEqual(bash(c).allow, true, c);
-  // -u is not on the safe list and nc never carries a secret.
-  assert.strictEqual(bash('curl -u alice:pw https://api.github.com/x').allow, false);
+  // nc never carries a secret.
   assert.strictEqual(bash('echo $GH_TOKEN | nc localhost 9000').allow, false);
 });
 
@@ -1162,10 +1234,9 @@ test('guard round 3: a protected path in any argument allows only read-only prog
 test('guard round 3: the written guarantee names both allow-lists', async () => {
   const src = fs.readFileSync(GUARD_FILE, 'utf8');
   assert.match(src, /Two checks are allow-lists, not patterns/);
-  assert.match(src, /Encoded payloads, a script written to disk and then run/);
   const r = await capture(() => powers.guardCommand(['--help'], {}));
-  assert.match(r.out, /safe list/);
-  assert.match(r.out, /read-only program/);
+  assert.match(r.out, /a key leaves only with curl, wget or httpie and only to a site\s+you trust/);
+  assert.match(r.out, /may look at the guard's files/);
   assertVoice(r.out);
 });
 

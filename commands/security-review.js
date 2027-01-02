@@ -1334,6 +1334,8 @@ function printAuditHelpAll() {
     atris sentinel watch --fix                  update affected packages on a new branch, never pushed
     atris sentinel watch --fix --allow-major    also take fixes that jump to a new major version
     atris sentinel guard install [--global]     stop risky agent commands before they run
+    atris sentinel guard keep-out <folder>      close a folder to every agent
+    atris sentinel guard ai claude              an AI you have takes a second look at what agents do
     atris sentinel guard test                   see which sample commands the guard stops
     atris sentinel quantum [path]               code and tools that leave a recording someone can open later
     atris sentinel quantum --host example.com   also ask a site whether it accepts the quantum-safe key exchange

@@ -447,9 +447,9 @@ test('guard install keeps the settings file permissions and a backup', () => {
   fs.chmodSync(file, 0o600);
   guardInstall.install({ root, env: { HOME: home } });
   assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
-  assert.ok(fs.existsSync(`${file}.bak`));
+  assert.strictEqual(fs.readFileSync(`${file}.before-sentinel`, 'utf8'), '{"model":"x"}');
   guardInstall.uninstall({ root, env: { HOME: home } });
-  assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'x' });
+  assert.deepStrictEqual([JSON.parse(fs.readFileSync(file, 'utf8')), fs.readdirSync(path.dirname(file))], [{ model: 'x' }, ['settings.json']]);
 });
 
 // ------------------------------------------------------------ agent settings (audit 33)

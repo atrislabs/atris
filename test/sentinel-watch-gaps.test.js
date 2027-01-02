@@ -118,7 +118,7 @@ function fakeTools(handlers, calls = []) {
 
 // ---------------------------------------------------------------- 1. stale install
 
-test('gap 1: a stale install prints one plain upgrade line. the skip flag and --json turn it off', async () => {
+test('gap 1: a stale install prints one plain upgrade line. the skip flag and --json turn it off', async (t) => {
   const lines = [];
   const n = powers.startUpdateNotice(['watch'], { env: {}, check: async () => ({ installed: '3.82.7', latest: '3.83.0', needsUpdate: true }), packageRoot: tmp('swg-pkg-') });
   const line = await n.print((m) => lines.push(m));
@@ -131,6 +131,9 @@ test('gap 1: a stale install prints one plain upgrade line. the skip flag and --
   assert.strictEqual(await powers.startUpdateNotice(['watch', '--json'], { env: {}, check }).print(() => {}), null);
   assert.strictEqual(asked, 0, 'a skipped notice never asks npm');
   assert.strictEqual(await powers.startUpdateNotice(['watch'], { env: {}, check: async () => null }).print(() => {}), null);
+  // The notice waits on a timer that keeps no program alive. Node 22 would end the whole file here.
+  const awake = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(awake));
   const slow = powers.startUpdateNotice(['watch'], { env: {}, check: () => new Promise(() => {}), timeoutMs: 30 });
   assert.strictEqual(await slow.print(() => {}), null, 'a slow registry never holds the run');
 });

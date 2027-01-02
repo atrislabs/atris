@@ -45,9 +45,10 @@ test('launchd checks a protected folder again by itself, until it is told to sto
   fs.writeFileSync(file, JSON.stringify({ ...read(), checked_at: old }));
   fs.copyFileSync('/bin/echo', path.join(dir, 'Résumé.docx'));
   assert.strictEqual(run('launchctl', 'kickstart', `${DOMAIN}/${label}`).code, 0);
-  for (let i = 0; i < 60 && read().checked_at === old; i += 1) await new Promise((go) => { setTimeout(go, 1000); });
-  const log = fs.readFileSync(path.join(os.homedir(), '.atris', 'sentinel', 'loop.log'), 'utf8');
-  assert.match(log, /checked 1 folder, 1 new problem$/m);
+  // It notes the time first and says what it found at its end.
+  const log = () => fs.readFileSync(path.join(os.homedir(), '.atris', 'sentinel', 'loop.log'), 'utf8');
+  for (let i = 0; i < 60 && (read().checked_at === old || !log()); i += 1) await new Promise((go) => { setTimeout(go, 1000); });
+  assert.match(log(), /checked 1 folder, 1 new problem$/m);
   assert.deepStrictEqual(read().findings.filter((f) => f.level === 'danger').map((f) => f.file).sort(), ['Invoice 2231.pdf', 'Résumé.docx']);
 
   assert.strictEqual(sentinel('protect', '--stop', dir).code, 0);

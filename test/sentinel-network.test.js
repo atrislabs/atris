@@ -102,7 +102,7 @@ test('what one member finds the others look for, with who said it and never what
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
   const told = walk(w.shared).map((f) => fs.readFileSync(f, 'utf8')).join();
   assert.ok(told.includes('"site":"example.com"'));
-  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip', 'anna', print('letter')]) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
+  for (const secret of ['Invoice', 'Private', 'papers', w.top, 'PRIVATE', 'pack.zip', 'anna-jones', print('letter')]) assert.ok(!told.includes(secret), `the shared folder tells: ${secret}`);
   for (const f of walk(path.join(sam.deps.homeDir, '.atris', 'sentinel', 'network'))) assert.strictEqual(fs.statSync(f).mode & 0o077, 0, `${f} is open to others`);
 });
 

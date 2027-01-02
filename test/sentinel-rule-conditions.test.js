@@ -12,10 +12,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const guard = require('../lib/sentinel-guard');
+const { changed } = require('./helpers/sentinel-life');
 const { validateRules } = require('../lib/sentinel-rules');
 const night = require('../lib/sentinel-night');
 
+// Only what a test hands over counts: the released rules underneath say nothing.
+const guard = changed('sentinel-guard.js', '\nreleased = (own) => { own.exports.decide = () => ({ allow: true }); };\n');
 const HOME = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'src-home-'));
 const made = [HOME];
 test.after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });

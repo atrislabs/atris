@@ -204,6 +204,7 @@ thead + tbody .kind th { padding-top: 12px; }
 .switch::before { content: ""; position: absolute; left: 2px; top: 9px; width: 44px; height: 26px; border-radius: 13px; background: var(--off); transition: background .16s ease-out; }
 .switch::after { content: ""; position: absolute; left: 5px; top: 12px; width: 20px; height: 20px; border-radius: 50%; background: #ffffff; transition: transform .16s ease-out; }
 .switch[aria-checked="true"]::before { background: var(--good); }
+.switch.bad[aria-checked="true"]::before { background: var(--act); }
 .switch[aria-checked="true"]::after { transform: translateX(18px); }
 
 /* the network: you in the middle, a broken line to who is not confirmed */
@@ -652,7 +653,9 @@ const nothing = () => el('p', { class: 'dim', text: 'Nothing yet' });
 const FOUND = { found: ['bad', 'alert'], look: ['', 'look'], solved: ['good', 'yes'], note: ['', 'clock'] };
 const change = (e, when, place = true) => el('li', { class: FOUND[e.what][0] }, icon(FOUND[e.what][1]), el('p', null, e.what === 'solved' && 'Solved: ', called(e), place && el('small', { text: e.folder })), el('span', { class: 'v', text: when }));
 const line = (r) => button(`copy ${r.id}`, r.copy.label, () => copy(r.copy.text, r.copy.say));
-const turn = (r) => el('button', { class: 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.on ? '' : now.say}`.trim(); }) });
+const broken = (r) => r.state === 'Not working';
+const how = (r) => [broken(r) && el('b', { text: 'Not working. ' }), sentence(r.say)];
+const turn = (r) => el('button', { class: broken(r) ? 'switch bad' : 'switch', type: 'button', role: 'switch', 'aria-checked': String(r.on), 'aria-label': r.name, 'data-k': `turn ${r.id}`, on: (e) => act(e.currentTarget, r.act.what, r.act.body, () => { const now = data.protection.find((x) => x.id === r.id); return `${now.name}: ${now.state.toLowerCase()}. ${now.state === 'On' ? '' : now.say}`.trim(); }) });
 
 // One thing to do: what it is, what to know, a drawing and the buttons.
 const lead = (say, know, drawing, ...acts) => el('div', { class: 'lead' }, drawing, el('div', null, el('p', { class: 'first' }, say), el('p', { text: know }), acts));
@@ -694,7 +697,7 @@ const PAGES = {
         card('', 'Your folders', data.folders.length > 6 && link(`All ${data.folders.length} folders`, 'folders'), folderTable(data.folders.slice(0, 6))),
         beside.length > 0 && el('div', { class: 'beside' }, beside),
         net && el('section', { class: 'card w5' }, el('div', { class: 'top' }, el('h2', { text: 'Your network' }), link('Open', 'network')), web()),
-        card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', { text: r.state === 'Partly on' ? r.say : r.what })), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
+        card(net ? 'w7' : '', 'What protects you', link('Settings', 'settings'), el('ul', { class: 'set' }, data.protection.map((r) => el('li', null, el('span', null, r.name, el('small', null, /^O(?:n|ff)$/.test(r.state) ? r.what : how(r))), r.act ? turn(r) : r.on ? el('span', { class: 'state good' }, icon('yes'), 'On') : link('Set up', 'settings')))))),
     ];
   },
   problems: () => (data.folders.length ? [head(data.title, checkButton('Check now')), problemTable()] : PAGES.home()),
@@ -731,7 +734,7 @@ const PAGES = {
     return [head('History'), el('section', { class: 'card when' }, days.size ? [...days].map(([d, list]) => { const [shown, more] = some(`day ${d}`, list, (e) => change(e, time(e))); return [el('h2', { text: d }), el('ul', { class: 'lines' }, shown), more]; }) : nothing())];
   },
   settings: () => [head('Settings'), card('', '', null, el('ul', { class: 'set big' },
-    data.protection.map((r) => el('li', { class: r.copy && !r.act ? '' : 'sw' }, el('div', null, el('b', { text: r.name }), el('p', { text: r.what }), r.say && el('small', { text: sentence(r.say) }), r.act && r.copy && line(r)), r.act ? turn(r) : r.copy ? line(r) : el('span', { class: 'dim', text: r.state }))),
+    data.protection.map((r) => el('li', { class: r.copy && !r.act ? '' : 'sw' }, el('div', null, el('b', { text: r.name }), el('p', { text: r.what }), r.say && el('small', null, how(r)), r.act && r.copy && line(r)), r.act ? turn(r) : r.copy ? line(r) : el('span', { class: 'dim', text: r.state }))),
     el('li', null, el('div', null, el('b', { text: 'Ask Sentinel from your AI' }), el('p', { text: 'Your AI can read these results and start a check. It cannot change a setting or hide a problem.' })), button('connect', 'Copy a message for my AI', () => copy(data.connect, 'Copied. Paste it into the AI you use.')))))],
 };
 
