@@ -210,3 +210,18 @@ test('imessage send and lookup exit cleanly with usage errors when inputs are in
     assert.ok(stderr.some((line) => line.includes('Usage: atris imessage recent')));
   });
 });
+
+const { messageText, lookupError } = require('../lib/imessage-history');
+test('formatted history reads bounded UTF-8 without archive metadata', () => {
+  const archive = (size, text) => Buffer.concat([Buffer.from('streamtyped NSString'), Buffer.from([1,43,...size]), Buffer.from(text)]).toString('hex');
+  assert.equal(messageText(null, archive([4], '🙂metadata')), '🙂');
+  assert.equal(messageText('', archive([129,0,1], 'x'.repeat(256))), 'x'.repeat(256));
+  assert.equal(messageText('', archive([130,1], '')), '');
+  assert.equal(messageText('', archive([80], 'partial')), '');
+  assert.equal(messageText('plain', ''), 'plain');
+  assert.equal(messageText(null, '00'), '');
+});
+test('contact timeout is distinct from an automation denial', () => {
+  assert.match(lookupError({error:{code:'ETIMEDOUT'}}), /timed out/);
+  assert.equal(lookupError({stderr:'denied'}), 'denied');
+});
