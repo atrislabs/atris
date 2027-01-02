@@ -354,6 +354,31 @@ test('watch: a project that only names its parts is never covered by a list that
   }
 });
 
+test('watch: a project file that names parts in a way nobody can count is not checked either', async () => {
+  for (const [file, names, none] of [
+    ['pyproject.toml', '[tool.poetry.dependencies]\npython = "^3.9"\nflask = "^2"\n', '[tool.poetry.dependencies]\npython = "^3.9"\n\n[tool.black]\nline-length = 1\n'],
+    ['pyproject.toml', '[project]\nname = "x"\n\n[project.optional-dependencies]\ndev = ["flask"]\n', '[project]\nname = "x"\ndependencies = []\n'],
+    ['Pipfile', '[packages]\nflask = "*"\n', '[packages]\n\n[requires]\npython_version = "3.9"\n'],
+    ['setup.py', 'setup(name="x", install_requires=["flask"])\n', 'setup(name="x")\n'],
+    ['setup.cfg', '[options]\ninstall_requires =\n  flask\n', '[flake8]\nmax-line-length = 1\n'],
+    ['requirements.in', 'flask\n', '# nothing\n'],
+    ['environment.yml', 'dependencies:\n  - numpy\n', 'name: production\nregion: x\n'],
+    ['composer.json', '{"require":{"php":">=8","a/b":"^1"}}', '{"require":{"php":">=8","ext-json":"*"}}'],
+    ['pubspec.yaml', 'name: x\ndependencies:\n  http: ^1.0.0\n', 'name: x\ndependencies:\n\nflutter:\n  a: b\n'],
+    ['Package.swift', '.package(url: "https://github.com/a/b", from: "1.0.0")\n', '.package(path: "../Own")\n'],
+    ['mix.exs', 'defp deps do\n  [{:jason, "~> 1.0"}]\nend\n', 'defp deps do\n  []\nend\n'],
+    ['Podfile', "target 'x' do\n  pod 'A'\nend\n", "target 'x' do\nend\n"],
+    ['x.gemspec', "s.add_dependency 'rails'\n", "s.name = 'x'\n"],
+  ]) {
+    for (const [text, told] of [[names, true], [none, false]]) {
+      const r = await watch.runWatch(ownProject({ files: { [file]: text } }).root, ownProject({ files: {} }));
+      assert.deepStrictEqual([!r.empty, r.allCompared, r.checked], [told, false, false], `${file}: ${text}`);
+    }
+  }
+  const broken = await watch.runWatch(ownProject({ files: { 'package.json': '{"name": ' } }).root, ownProject({ files: {} }));
+  assert.deepStrictEqual([broken.unreadable, broken.incomplete], [['package.json'], true]);
+});
+
 test('watch: a list so deep that it is not read is told', async () => {
   const p = ownProject({ files: { 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }), [`${'d/'.repeat(26)}package-lock.json`]: lock3({ lodash: {} }) } });
   const r = await watch.runWatch(p.root, p);
