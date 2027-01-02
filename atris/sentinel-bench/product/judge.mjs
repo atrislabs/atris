@@ -97,27 +97,49 @@ export function judgeCases({ cases, oldResults, newResults, source, limits, chan
 }
 
 // Reviews of real code by a real model, recorded elsewhere. Each row is one
-// review of one project: { code, model, case, run, found, findings, wrong,
-// judged_by: [two names] }. found says whether its hole was found.
-export function judgeReviews(rows, { oldCode, newCode, limits, chance }) {
-  const of = (code) => rows.filter((r) => r.code === code && r.case !== undefined && r.model && r.model !== 'stand-in');
-  const sides = [of(oldCode), of(newCode)].map((list) => {
+// review of one project: { code, model, cases, case, run, found, findings,
+// wrong, judged_by: [two names] }. found says whether its hole was found,
+// cases is the name of the set the project is from. A row that leaves
+// something out is refused, since a gap would count in a version's favor.
+export function judgeReviews(rows, { oldCode, newCode, limits, chance, set = null, accepted = null }) {
+  const unseen = set?.source === 'held-out';
+  const holes = new Set((set?.cases || []).filter((c) => c.surface === 'code' && c.expect === 'caught').map((c) => c.id));
+  const known = new Set((set?.cases || []).filter((c) => c.surface === 'code').map((c) => c.id));
+  const whole = (v) => Number.isInteger(v) && v >= 0;
+  const sides = [oldCode, newCode].map((code) => {
     const cases = new Map();
-    for (const r of list) { const c = cases.get(r.case) || new Map(); c.set(r.run, r); cases.set(r.case, c); }
-    const sum = (key) => [...cases.values()].flatMap((c) => [...c.values()]).reduce((n, r) => n + Number(r[key] || 0), 0);
-    return { cases, models: [...new Set(list.map((r) => r.model))].sort(), reviews: [...cases.values()].reduce((n, c) => n + c.size, 0), found: sum('found'), findings: sum('findings'), wrong: sum('wrong'), judged: list.every((r) => new Set(r.judged_by || []).size >= 2) };
+    const list = rows.filter((r) => r.code === code && r.case !== undefined && r.model !== 'stand-in');
+    for (const r of list) {
+      const at = `recorded review ${r.case}, run ${r.run}`;
+      if (!r.model || !['string', 'number'].includes(typeof r.run)) throw new Error(`${at}: no model or run`);
+      if (typeof r.found !== 'boolean' || !whole(r.findings) || !whole(r.wrong) || r.wrong > r.findings) throw new Error(`${at}: found must be true or false, findings and wrong must be counts`);
+      if (unseen && (r.cases !== set.sha256 || !known.has(r.case))) throw new Error(`${at}: it is not from the held-out set`);
+      const c = cases.get(r.case) || new Map();
+      if (c.has(r.run)) throw new Error(`${at}: written down twice`);
+      cases.set(r.case, c.set(r.run, r));
+    }
+    const sum = (key) => list.reduce((n, r) => n + Number(r[key]), 0);
+    return { cases, models: [...new Set(list.map((r) => r.model))].sort(), reviews: list.length, found: sum('found'), findings: sum('findings'), wrong: sum('wrong'), judged: list.every((r) => new Set(r.judged_by || []).size >= 2) };
   });
   const [before, after] = sides;
   const worse = [];
   const missing = [];
-  const both = [...before.cases.keys()].filter((k) => after.cases.has(k) && before.cases.get(k).size >= limits.runs && after.cases.get(k).size >= limits.runs);
-  if (both.length < limits.holes || both.length !== before.cases.size || both.length !== after.cases.size) missing.push(`${both.length} holes with ${limits.runs} real reviews by each version, and ${limits.holes} are needed`);
+  const all = [...new Set([...known, ...before.cases.keys(), ...after.cases.keys()])];
+  const both = all.filter((k) => sides.every((s) => s.cases.get(k)?.size >= limits.runs));
+  const read = both.filter((k) => !unseen || holes.has(k));
+  if (!unseen) missing.push('the holes are not from a held-out set, so they may have been tuned on');
+  if (read.length < limits.holes) missing.push(`${read.length} holes with ${limits.runs} real reviews by each version, and ${limits.holes} are needed`);
+  if (both.length < all.length) missing.push(`${all.length - both.length} projects were not reviewed ${limits.runs} times by each version`);
   if (before.models.join() !== after.models.join()) missing.push('the two versions were not run with the same models');
   if (!before.judged || !after.judged) missing.push('not every review was judged by two readers');
-  const rate = (side, k, key) => { const runs = [...side.cases.get(k).values()]; return runs.reduce((n, r) => n + Number(r[key] || 0), 0) / runs.length; };
+  if (!before.found && !after.found) missing.push('neither version found a single hole');
+  const rate = (side, k, key) => { const runs = [...side.cases.get(k).values()]; return runs.reduce((n, r) => n + Number(r[key]), 0) / runs.length; };
   const change = (key) => { const d = both.map((k) => rate(after, k, key) - rate(before, k, key)); return [d.filter((v) => v < 0).length, d.filter((v) => v > 0).length]; };
   const [lost, won] = change('found');
   const [calmer, louder] = change('wrong');
+  // Found in most runs before, and not in most runs now.
+  const gone = both.filter((k) => rate(before, k, 'found') > 0.5 && rate(after, k, 'found') <= 0.5);
+  if (gone.length && accepted?.lost_holes !== gone.length) worse.push(`${gone.length} lost holes: needs the written acceptance of a named person`);
   if (byChance(lost, won) < chance) worse.push('it finds fewer holes, beyond chance');
   if (byChance(louder, calmer) < chance) worse.push('it makes more wrong findings, beyond chance');
   if (after.findings && after.wrong / after.findings > limits.wrong_share) worse.push(`${after.wrong} of its ${after.findings} findings are wrong, and ${limits.wrong_share * 100}% are allowed`);
@@ -126,8 +148,8 @@ export function judgeReviews(rows, { oldCode, newCode, limits, chance }) {
     if (byChance(won, lost) < chance / 2) gains.push('finds more holes');
     if (byChance(calmer, louder) < chance / 2) gains.push('makes fewer wrong findings');
   }
-  const show = ({ cases, judged, ...s }) => ({ ...s, holes: cases.size });
-  return { source: 'recorded', old: show(before), new: show(after), worse, missing, gains };
+  const show = ({ cases, judged, ...s }) => ({ ...s, projects: cases.size });
+  return { source: unseen ? 'recorded' : 'recorded-practice', old: show(before), new: show(after), changed: { lost_holes: gone.length, found_less_often: lost, found_more_often: won }, worse, missing, gains, ids: set ? undefined : { lost_holes: gone } };
 }
 
 // What a run costs, from recorded counts. A row without a count is unknown,

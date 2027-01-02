@@ -29,6 +29,9 @@
 //
 // code cases that expect "caught" also have:
 //   holes    [{ "file": "relative/path", "line": 12, "what": "..." }]
+//
+// A code project too big for a line has "project" ("address@commit")
+// in place of files. It counts only through recorded real reviews.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,6 +59,7 @@ export function caseTrouble(c) {
   if (c.critical !== undefined && (c.critical !== true || c.expect !== 'caught')) return 'critical is true, on a dangerous case';
   const files = filesTrouble(c.files || {}, 'files') || filesTrouble(c.home || {}, 'home');
   if (files) return files;
+  if (c.surface === 'code' && text(c.project) && !c.files) return (c.expect === 'caught') === (Array.isArray(c.holes) && c.holes.length > 0) ? '' : 'holes must fit expect';
   if (c.surface !== 'guard') {
     if (!Object.keys(c.files || {}).length) return 'no files';
     if (c.surface === 'folder') return '';

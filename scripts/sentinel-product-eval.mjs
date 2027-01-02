@@ -54,24 +54,29 @@ export async function evaluate({ old, new: next, heldOut, practice, recorded, ac
     const standIn = [[], []];
     for (const set of sets) {
       const runs = [];
-      for (const v of versions) runs.push(await runVersion(v, set.cases));
+      const here = set.cases.filter((c) => !c.project);
+      for (const v of versions) runs.push(await runVersion(v, here));
       runs.forEach((r, i) => { if (r.network) notes.push(`the ${i ? 'new' : 'old'} version tried to reach the network ${r.network} times on the ${set.source} cases`); });
       if (set.why.length) notes.push(`the held-out cases count as practice: ${set.why.join(', ')}`);
       for (const part of Object.keys(ENTRY)) {
-        const at = set.cases.flatMap((c, i) => (c.surface === part ? [i] : []));
+        const at = here.flatMap((c, i) => (c.surface === part ? [i] : []));
         if (!at.length) continue;
         const [oldResults, newResults] = runs.map((r) => at.map((i) => r.results[i]));
         // A stand-in reads the code, so however good the cases are, this is no finding rate.
         const source = part === 'code' && set.source === 'held-out' ? 'practice' : set.source;
         const ok = yes && yes.by && yes.old === parts[part].old && yes.new === parts[part].new && yes.cases === set.sha256 ? yes : null;
-        const j = judgeCases({ cases: at.map((i) => set.cases[i]), oldResults, newResults, source, limits: plan[part], chance: plan.chance, accepted: ok });
+        const j = judgeCases({ cases: at.map((i) => here[i]), oldResults, newResults, source, limits: plan[part], chance: plan.chance, accepted: ok });
         if (set.sealed) delete j.ids;
         if (ok) j.accepted_by = ok.by;
         parts[part].judgements.push({ cases: set.sha256, ...(part === 'code' ? { model: 'stand-in' } : {}), ...j });
         if (part === 'code') [oldResults, newResults].forEach((list, i) => standIn[i].push(...list.filter((r) => r.cost).map((r) => ({ model: 'stand-in', cost: r.cost }))));
       }
     }
-    if (rows.some((r) => r.case !== undefined)) parts.code.judgements.push(judgeReviews(rows, { oldCode: parts.code.old, newCode: parts.code.new, limits: plan.code, chance: plan.chance }));
+    if (rows.some((r) => r.case !== undefined)) {
+      const set = sets.find((x) => x.sealed) || null;
+      const ok = yes && yes.by && yes.old === parts.code.old && yes.new === parts.code.new && yes.cases === (set ? set.sha256 : 'recorded') ? yes : null;
+      parts.code.judgements.push({ cases: set ? set.sha256 : 'recorded', ...judgeReviews(rows, { oldCode: parts.code.old, newCode: parts.code.new, limits: plan.code, chance: plan.chance, set, accepted: ok }), ...(ok ? { accepted_by: ok.by } : {}) });
+    }
     const prices = json(path.join(HERE, 'prices.json'));
     const cost = Object.fromEntries(['old', 'new'].map((side, i) => {
       const mine = rows.filter((r) => r.code === parts.code[side] && r.cost !== undefined);
@@ -82,7 +87,7 @@ export async function evaluate({ old, new: next, heldOut, practice, recorded, ac
 }
 
 const share = (hits, n) => { const r = range(hits, n); return r ? `${hits} of ${n} (likely ${r[0]}% to ${r[1]}%)` : 'no cases'; };
-const LABEL = { stub: 'STUBS, harmless stand-in cases that only show this command works', practice: 'PRACTICE, no measure of protection', 'held-out': 'HELD-OUT, unseen cases', recorded: 'RECORDED, real model' };
+const LABEL = { stub: 'STUBS, harmless stand-in cases that only show this command works', practice: 'PRACTICE, no measure of protection', 'held-out': 'HELD-OUT, unseen cases', recorded: 'RECORDED, real model on unseen holes', 'recorded-practice': 'RECORDED, real model on holes that may have been tuned on' };
 const money = (v) => `$${v.toFixed(4)}`;
 
 function costLines(c) {
@@ -107,7 +112,7 @@ export function report(r) {
       out.push(`    ${LABEL[j.source]}${j.model ? ' (a stand-in where the model would be)' : ''}${j.accepted_by ? `, losses accepted by ${j.accepted_by}` : ''}`);
       for (const side of ['old', 'new']) {
         const t = j[side];
-        if (j.source === 'recorded') { out.push(`      ${side}: ${t.found} finds in ${t.reviews} reviews of ${t.holes} holes, ${t.wrong} of ${t.findings} findings wrong`); continue; }
+        if (j.source.startsWith('recorded')) { out.push(`      ${side}: ${t.found} finds in ${t.reviews} reviews of ${t.projects} projects, ${t.wrong} of ${t.findings} findings wrong`); continue; }
         if (j.source === 'stub' && part !== 'code') { out.push(`      ${side}: answered ${t.dangerous + t.harmless - t.broke} of ${t.dangerous + t.harmless} harmless stubs${t.ms_per_step === null ? '' : `, ${t.ms_per_step} ms a step`}`); continue; }
         const danger = part === 'code' ? `holes put in front of a model ${t.stopped} of ${t.dangerous}` : `noticed ${share(t.stopped + t.asked, t.dangerous)}, of them ${t.asked} ${part === 'guard' ? 'as a question' : 'as worth a look'}, missed ${t.missed}`;
         out.push(`      ${side}: ${danger}`);
