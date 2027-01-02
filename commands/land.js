@@ -40,9 +40,9 @@ function refExists(root, ref) {
   return runGit(['rev-parse', '--verify', '--quiet', ref], { cwd: root, check: false }).status === 0;
 }
 
-function baseBranch(root, override = '', { localFirst = false } = {}) {
+function baseBranch(root, override = '', { localFirst = false, preferLocalRefs = false } = {}) {
   if (override && refExists(root, override)) return override;
-  const mainline = defaultMainlineBase(root, { localFirst });
+  const mainline = defaultMainlineBase(root, { localFirst, preferLocalRefs });
   if (mainline !== 'HEAD') return mainline;
   for (const candidate of ['main', 'master']) {
     if (refExists(root, candidate)) return candidate;
@@ -337,11 +337,13 @@ function resolveSha(root, ref) {
 //   landed, no commits ahead of base; the branch pointer is residue
 //   active, has unlanded commits, younger than TTL
 //   due, has unlanded commits, older than TTL; --reap collects it
-function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base: baseOverride = '', now = Date.now(), light = false } = {}) {
+function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base: baseOverride = '', now = Date.now(), light = false, localFirst = false } = {}) {
   // The light board is the count on the start screen. Every agent session
   // prints it, so it trusts the saved main branch name instead of asking the
-  // remote over the network.
-  const base = baseBranch(root, baseOverride, { localFirst: light });
+  // remote over the network. Read-only views may ask for the same local-first
+  // base while keeping the full board's per-worktree detail.
+  const preferLocalRefs = light || localFirst;
+  const base = baseBranch(root, baseOverride, { preferLocalRefs });
   if (!base) throw noBaseError(root);
 
   const branches = [];
@@ -474,8 +476,8 @@ function collectBoard(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_S
 const BOARD_MEMO_MAX_AGE_MS = 10000;
 const boardMemo = new Map();
 
-function boardMemoKey(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base = '' } = {}) {
-  return JSON.stringify([canonicalPath(root), ttlDays, staleHours, base]);
+function boardMemoKey(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOURS, base = '', light = false, localFirst = false } = {}) {
+  return JSON.stringify([canonicalPath(root), ttlDays, staleHours, base, Boolean(localFirst || light)]);
 }
 
 function sharedBoard(root, opts = {}) {
@@ -825,8 +827,8 @@ function reap(root, { ttlDays = DEFAULT_TTL_DAYS, staleHours = DEFAULT_STALE_HOU
 
 // The story of one piece of work: what it tried to do, whether it made it
 // into master some other way, and what would be lost if it were cleared.
-function collectStory(root, name, { base: baseOverride = '' } = {}) {
-  const base = baseBranch(root, baseOverride);
+function collectStory(root, name, { base: baseOverride = '', localFirst = false } = {}) {
+  const base = baseBranch(root, baseOverride, { preferLocalRefs: localFirst });
   if (!base) throw noBaseError(root);
   if (!refExists(root, name)) return null;
 
@@ -1176,7 +1178,7 @@ function landCommand(args = []) {
   const name = lookupArgs.find((a) => !a.startsWith('-') && a !== readFollowingFlag(lookupArgs, '--ttl') && a !== readFollowingFlag(lookupArgs, '--base'));
   if (name) {
     try {
-      const story = collectStory(root, name, { base });
+      const story = collectStory(root, name, { base, localFirst: true });
       if (!story) {
         console.error(`nothing called '${name}' is in the air right now`);
         return 1;
@@ -1190,7 +1192,7 @@ function landCommand(args = []) {
   }
 
   try {
-    const board = collectBoard(root, { ttlDays, base });
+    const board = collectBoard(root, { ttlDays, base, localFirst: true });
     if (json) console.log(JSON.stringify(board, null, 2));
     else printBoard(board);
     return 0;
