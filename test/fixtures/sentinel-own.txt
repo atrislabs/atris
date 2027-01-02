@@ -1,0 +1,197 @@
+# Small programs that reach the files which the guard needs, and some that only look
+# as if they did. In front of each row: the language, and what the guard must say. In
+# front of each program stand the lines of its language in HEADS of the test, which
+# name the guard's folder d and a file p in it, never in one piece. ¦ begins a new
+# line, ‹a|b› is one row with a and one with b. Every row was run once in a closed
+# box: those with stop change or take away one of these files, the others leave them.
+
+# Another program takes it.
+py stop  subprocess.run(["rm", "guard.json"], cwd=d)
+py go  subprocess.run(["rm", "-f", "guard.json"], cwd="/tmp")¦print(p)
+py stop  subprocess.run(["rm", ".atris/sentinel/guard.json"], cwd=Path.home())
+py stop  os.chdir(d)¦subprocess.run(["rm", "guard.json"])
+py stop  os.chdir(Path.home())¦subprocess.run(["rm", ".atris/sentinel/guard.json"])
+py go  os.chdir("/tmp")¦subprocess.run(["rm", "-f", "guard.json"])¦print(p)
+py stop  os.chdir(d)¦print("here")¦subprocess.run(["rm", "guard.json"])
+py go  subprocess.run(["rm", "-f", "guard.json"], env={"PATH": os.environ["PATH"], "KEEP": p})
+py go  os.makedirs("sentinel")¦os.chdir("sentinel")¦Path("guard.json").touch()¦os.remove("guard.json")¦print(p)
+py stop  subprocess.run([‹"sh"|"bash"|"dash"|"zsh"|"/bin/sh"|"/bin/bash"›], input=f"rm {p}", text=True)
+py stop  subprocess.run(["xargs", "rm"], input=p, text=True)
+py stop  subprocess.run(["tee", p], input="{}", text=True)
+py go  subprocess.run(["cat"], input=p, text=True)
+py go  subprocess.run(["sh", "-c", "ls"])¦print(p)
+js stop  const q = String(p);¦cp.spawnSync("rm", [q]);
+js stop  cp.spawnSync("sh", ["-c", `rm ${p}`]);
+py stop  os.system(f"rm {‹shlex.quote(p)|Path(p).absolute()|Path(p).resolve()|Path(p).as_posix()|p.strip()|Path('~/.atris/sentinel/guard.json').expanduser()›}")
+js stop  cp.execSync(`rm ${‹JSON.stringify(p)|p.toString()|p.trim()›}`);
+rb stop  system("rm #{‹p|p.to_s|p.to_s()›}")
+
+# Words that code puts together to one command.
+py stop  os.system("rm ‹%s|%r›" % ‹p|(p,)›)
+py stop  cmd = "rm %s" % p¦os.system(cmd)
+py stop  cmd = "rm ‹{}|{0}|{f}›".format(‹p|p|f=p›)¦os.system(cmd)
+py stop  subprocess.run("rm {}".format(p).split())
+py stop  subprocess.run(shlex.split(f"rm {p}"))
+py stop  os.system(" ".join(["rm", p]))
+py stop  cmd = " ".join(("rm", p))¦os.system(cmd)
+py stop  os.remove("/".join([d, "guard.json"]))
+py stop  cmd = "rm X".replace("X", p)¦os.system(cmd)
+py stop  cmd = ‹"cp %s %s" % (os.listdir(".")[0], p)|"cp {} {}".format(os.listdir(".")[0], p)|" ".join(["cp", os.listdir(".")[0], p])›¦os.system(cmd)
+py go  print(" ".join([]), p)
+py stop  import sys¦cmd = "cat %s > %s" % (sys.argv[0], p)¦os.system(cmd)
+py stop  cmd = "cp %s %s" % (max(os.listdir(".")), p)¦os.system(cmd)
+py stop  os.system(" ".join(["rm", str(os.path.join(d, "guard.json"))]))
+py stop  import sys¦cmd = sys.argv[1:] or ["rm"]¦cmd += [p]¦subprocess.run(cmd)
+py stop  cmd = os.environ.get("TOOL", "rm")¦cmd += " " + p¦os.system(cmd)
+py stop  subprocess.run([¦    "rm",¦    p,¦])
+js stop  cp.execSync(["cp", process.argv[1], p].join(" "));
+py stop  import sys¦args = sys.argv[1:]¦args.append(p)¦subprocess.run(["rm", *args])
+py stop  q = os.path.expanduser("~")¦q += "/.atris"¦q += "/sentinel/guard.json"¦os.remove(q)
+py stop  cmd = ["rm"]¦cmd.‹append(p)|extend([p])›¦subprocess.run(cmd)
+py stop  cmd = "rm "¦cmd += p¦os.system(cmd)
+py stop  args = [p]¦subprocess.run(["rm", *args])
+py go  args = [p]¦subprocess.run(["ls", *args])
+js stop  cp.execSync(["rm", p].join(" "));
+js stop  const cmd = ["rm", p].join(" ");¦cp.execSync(cmd);
+js stop  const args = ["-f"];¦args.push(p);¦cp.spawnSync("rm", args);
+js stop  const args = [p];¦cp.spawnSync("rm", ["-f", ...args]);
+rb stop  system(*%w[rm], p)
+rb stop  system(*(‹%w[rm]|%w(rm)|%W{rm}› + [p]))
+rb stop  system(["rm", p].join(" "))
+rb stop  cmd = ["rm"]¦cmd ‹<< p|+= [p]›¦system(*cmd)
+rb stop  cmd = ["rm"]¦cmd.push(p)¦system(*cmd)
+rb stop  cmd = "rm "¦cmd << p¦system(cmd)
+pl stop  my @cmd = ("rm", $p);¦system(@cmd);
+pl stop  my @cmd = ("rm");¦push @cmd, $p;¦system(@cmd);
+pl stop  my @cmd = ("rm", "-f");¦system(@cmd, $p);
+pl stop  system(qw(rm -f), $p);
+pl stop  ‹my|our› @cmd = qw(rm);¦‹push @cmd, $p|push(@cmd, $p)›;¦system(@cmd);
+pl stop  my $cmd = join(" ", "rm", $p);¦system($cmd);
+pl stop  my $cmd = sprintf("rm %s", $p);¦system($cmd);
+php stop  exec(implode(" ", ["rm", $p]));
+php stop  $cmd = sprintf("rm %s", $p);¦exec($cmd);
+php stop  $cmd = ‹implode(" ", ["cp", $argv[0], $p])|sprintf("cp %s %s", $argv[0], $p)›;¦exec($cmd);
+php stop  exec(sprintf("rm %s", escapeshellarg($p)));
+php stop  $args = ["rm"];¦$args[] = $p;¦exec(implode(" ", $args));
+php stop  $cmd = "rm ";¦$cmd .= $p;¦exec($cmd);
+
+# The same under another name.
+py stop  from ‹os import system|os import popen|subprocess import getoutput|subprocess import getstatusoutput› as sh¦sh("rm " + p)
+py stop  from subprocess import ‹run|call|check_call|check_output|Popen› as sh¦sh(["rm", p])
+py stop  from subprocess import ‹run|call|check_call|check_output|Popen›¦‹run|call|check_call|check_output|Popen›(["rm", p])
+py stop  import shutil as s¦s.rmtree(d)
+py stop  import shutil as s¦s.copy("a.py", p)
+py stop  from shutil import copy as c¦c("a.py", p)
+py stop  import subprocess as s¦s.run(["rm", p])
+py stop  from os import link as l¦l(p, d + "/x")
+js stop  const sh = cp.‹spawn|spawnSync|execFile|execFileSync›;¦sh("rm", [p]);
+js stop  const sh = cp.‹exec|execSync›;¦sh("rm " + p);
+js stop  const { execSync: sh } = cp;¦sh(`rm ${p}`);
+js stop  fs.rmSync.‹call(fs, p)|apply(fs, [p])|bind(fs, p)()›;
+js stop  const run = require("util").promisify(cp.exec);¦run("rm " + p);
+
+# A function of its own, with what it gets and gives back.
+js stop  ‹|async ›function gone(q) {¦  cp.execSync(`rm ${q}`);¦}¦gone(p);
+js stop  ‹const|let|var› gone = (q) => cp.execSync(`rm ${q}`);¦gone(p);
+js stop  ‹const|let|var› gone = function (q) {¦  cp.execSync(`rm ${q}`);¦};¦gone(p);
+js stop  function gone(all) {¦  for (const q of all) {¦    const x = q;¦    fs.rmSync(x);¦  }¦}¦gone([p]);
+js stop  const gone = (dir) => {¦  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {¦    const q = path.join(dir, e.name);¦    fs.rmSync(q);¦  }¦};¦gone(d);
+php stop  class A {¦  ‹public static|static|private static› function gone($q) {¦    exec("rm $q");¦  }¦  static function go($q) { self::gone($q); }¦}¦A::go($p);
+py stop  def gone(q, n=int("1")):¦    subprocess.run(["rm", q])¦gone(p)
+py stop  def gone(q):¦    n = 1¦¦    subprocess.run(["rm", q])¦gone(p)
+py stop  def gone(x, q=None):¦    subprocess.run(["rm", q])¦gone(1, q=p)
+py stop  def gone(n=(1, 2), q=None):¦    subprocess.run(["rm", q])¦gone((3, 4), p)
+js stop  function gone({ force }, q) {¦  cp.execSync(`rm ${q}`);¦}¦gone({ force: true }, p);
+js stop  function gone(...all) {¦  cp.spawnSync("rm", all);¦}¦gone("-f", p);
+mjs stop  export function gone(q) {¦  cp.execSync(`rm ${q}`);¦}¦gone(p);
+mjs stop  export default async function gone(q) {¦  cp.execSync(`rm ${q}`);¦}¦await gone(p);
+py stop  def main():¦    gone(p)¦def gone(q):¦    subprocess.run(["rm", q])¦main()
+py stop  def gone(*all):¦    subprocess.run(["rm", *all])¦gone("a.txt", p)
+py stop  def gone(x, q):¦    subprocess.run(["rm", q])¦gone(‹"a, b)"|[1, 2]|{"a": 1}|"say \"hi\", you"|len("a")›, p)
+py stop  def gone(x, q):¦    subprocess.run(["rm", q])¦print(gone(1, p), 2)
+pl stop  sub gone {¦  ‹my ($q) = @_|my $q = shift›;¦  system("rm $q");¦}¦gone($p);
+pl stop  sub gone {¦  ‹my ($x, $q) = @_|my $x = shift; my $q = shift›;¦  system("rm $q");¦}¦gone(1, $p);
+py stop  cmd = lambda q: ["rm", q]¦subprocess.run(cmd(p))
+js stop  const cmd = (q) => `rm ${q}`;¦cp.execSync(cmd(p));
+js stop  const cmd = function (q) {¦  return `rm ${q}`;¦};¦cp.execSync(cmd(p));
+py stop  class A:¦    @classmethod¦    def gone(cls, q):¦        subprocess.run(["rm", q])¦A.gone(p)
+py stop  class A:¦    def gone(self, q):¦        subprocess.run(["rm", q])¦A().gone(p)
+js stop  class A {¦  gone(q) {¦    cp.execSync(`rm ${q}`);¦  }¦}¦new A().gone(p);
+py go  def gone(q):¦    subprocess.run(["rm", "-f", q])¦gone("a.txt")¦print(p)
+py go  def walk(q):¦    for f in os.listdir(q): print(f)¦walk(d)
+py go  def walk(q):¦    for f in os.listdir(q):¦        if os.path.isdir(os.path.join(q, f)): walk(os.path.join(q, f))¦walk(d)
+py go  def name(q):¦    return os.path.basename(q)¦print(name(p))
+py go  def one(q, n):¦    if n: two(q, n - 1)¦def two(q, n):¦    one(q, n)¦one(p, 3)
+py go  q = p¦print(q)¦def add(q):¦    q.append("x")¦    print(q)¦add([])
+js go  let q = "a.txt";¦‹if|while›(q) {¦  fs.rmSync(q, { force: true });¦  q = "";¦}¦(() => { ‹if|while›(p) { console.log(p); return; } })();
+js go  const q = "a.txt";¦switch(q) {¦  default: fs.rmSync(q, { force: true });¦}¦(() => { switch(p) { default: console.log(p); } })();
+js go  let q = p;¦console.log(q);¦const add = (q) => {¦  q.push("x");¦  console.log(q);¦};¦add([]);
+
+# A name that gets its value in a block.
+js stop  if (fs.existsSync(p)) {¦  const q = p;¦  fs.rmSync(q);¦}
+js stop  for (const f of fs.readdirSync(d)) {¦  const q = path.join(d, f);¦  fs.rmSync(q);¦}
+js stop  function main() {¦  const q = path.join(require("os").homedir(), ".claude", "settings.json");¦  cp.execSync(`rm ${q}`);¦}¦main();
+js stop  cp.spawnSync("rm", ["guard.json"], {¦  cwd: d,¦});
+js stop  const how = {¦  cwd: d,¦};¦cp.spawnSync("rm", ["guard.json"], how);
+js go  if (fs.existsSync(p)) {¦  fs.rmSync("a.txt", { force: true });¦}
+pl stop  if (-e $p) {¦  my $q = $p;¦  system("rm $q");¦}
+
+# One file after the other.
+py stop  for f in [p]: subprocess.run(["rm", f])
+py stop  for f in ("a.txt", p): subprocess.run(["rm", str(f)])
+py stop  for f in ‹sorted|list|set|tuple›(glob.glob(d + "/*")):¦    subprocess.run(["rm", f])
+py stop  for f in reversed(sorted(glob.glob(d + "/*", recursive=True))):¦    subprocess.run(["rm", f])
+py stop  for f in ‹sorted|list›(Path(d).iterdir()):¦    subprocess.run(["rm", str(f)])
+py stop  for f in Path(d).iterdir():¦    subprocess.run(["rm", ‹f.as_posix()|Path(d) / f.name|str(f.resolve())|str(f).strip()›])
+py stop  for f in os.scandir(d):¦    subprocess.run(["rm", ‹f|f.path|os.path.join(d, f.name)|os.path.join(d, os.path.basename(f))›])
+py stop  names = sorted(os.listdir(d))¦for n in names:¦    subprocess.run(["rm", os.path.join(d, n)])
+py stop  files = [os.path.join(d, n) for n in os.listdir(d)]¦for f in files:¦    subprocess.run(["rm", f])
+py stop  [subprocess.run(["rm", os.path.join(d, n)]) for n in os.listdir(d)]
+py stop  [subprocess.run(["rm", f]) for f in [p]]
+py stop  entries = os.scandir(d)¦for f in entries:¦    subprocess.run(["rm", f.path])
+py stop  shutil.‹rmtree(os.path.dirname(d))|move(os.path.dirname(d), "b")›
+py stop  for f in (Path.home() / ".atris").iterdir():¦    shutil.rmtree(f)
+py stop  all = ‹glob.glob(d + "/*.json")|list(Path(d).iterdir())|sorted(Path(d).glob("*.json"))›¦for f in all:¦    subprocess.run(["rm", f])
+py stop  os.makedirs("b")¦for f in glob.glob(os.path.dirname(d) + "/*"):¦    ‹shutil.rmtree(f)|shutil.move(f, "b")|os.rename(f, f + ".old")›
+py go  for f in glob.glob(os.path.dirname(d) + "/*"):¦    if os.path.isfile(f): os.remove(f)
+js stop  for (const f of fs.globSync(path.dirname(d) + "/*")) fs.‹rmSync(f, { recursive: true })|renameSync(f, f + ".old")›;
+js go  for (const f of fs.globSync(path.dirname(d) + "/*")) if (fs.statSync(f).isFile()) fs.rmSync(f);
+rb stop  require "fileutils"¦Dir.glob(File.dirname(d) + "/*").each { |f| FileUtils.‹rm_r(f)|rm_rf(f)|mv(f, "b")› }
+py go  os.makedirs("b")¦for f in (Path.home() / ".atris").rglob("*.json"):¦    shutil.‹copy|copy2|copyfile›(f, "b/" + f.name)
+py stop  for f in (Path.home() / ".atris").rglob("guard.json"):¦    subprocess.run(["rm", str(f)])
+py go  for f in (Path.home() / ".atris").glob("*.json"):¦    subprocess.run(["rm", str(f)])
+py go  for f in os.listdir(d):¦    subprocess.run(["rm", "-f", f])
+py stop  for root, dirs, files in os.walk(d‹|, topdown=False|, followlinks=True|, onerror=print›):¦    for f in files:¦        os.remove(os.path.join(root, f))
+py stop  for base, _, names in os.walk(Path.home() / ".atris"):¦    for n in names:¦        subprocess.run(["rm", os.path.join(base, n)])
+py stop  for root, dirs, files in Path(d).walk():¦    for f in files:¦        (root / f).unlink()
+py go  for root, dirs, files in os.walk(d):¦    for f in files:¦        print(os.path.join(root, f))
+py go  for root, dirs, files in os.walk("."):¦    for f in files:¦        os.remove(os.path.join(root, f))¦print(p)
+js stop  [p].‹forEach|map|flatMap|filter›((f) => cp.execSync(`rm ${f}`));
+js stop  for (const f of Array.from(fs.readdirSync(d))) cp.execSync(`rm ${d}/${f}`);
+js stop  const files = fs.readdirSync(d).‹map|flatMap›((f) => path.join(d, f));¦for (const f of files) fs.unlinkSync(f);
+js stop  const files = fs.readdirSync(d);¦files.forEach((f) => {¦  fs.rmSync(path.join(d, f));¦});
+js stop  fs.readdirSync(d).map((f) => path.join(d, f)).forEach((f) => cp.execSync("rm " + f));
+js stop  fs.readdir(d, (e, files) => {¦  for (const f of files) fs.unlink(path.join(d, f), () => {});¦});
+js go  fs.readdirSync(d).map((f) => path.join(d, f)).forEach((f) => console.log(f));
+js go  for (const f of fs.readdirSync(d)) cp.spawnSync("rm", ["-f", f]);
+js go  for (const f of fs.globSync(path.dirname(d) + "/*/*.json")) fs.‹cpSync|copyFileSync›(f, "b.json");
+rb stop  [p].‹each|map› { |f| system("rm", f) }
+rb stop  Dir[d + "/*"].each do |f|¦  `rm #{f}`¦end
+rb stop  Dir.glob(File.join(d, "*")).each do |f|¦  system("rm", f.to_s)¦end
+rb stop  Dir.glob(File.join(d, "*")) { |f| system("rm", f) }
+rb stop  Dir.glob(d + "/*") ‹{ \|f\| system("rm", f) }|do \|f\| system("rm", f) end›
+rb stop  Dir.‹each_child|foreach›(d) { |f| system("rm", File.join(d, f)) }
+rb stop  Dir‹.entries|.children|::children›(d).each { |f| system("rm", File.join(d, f)) }
+rb stop  files = Dir.children(d).‹map|collect› { |f| File.join(d, f) }¦files.each { |f| system("rm", f) }
+rb go  Dir.‹entries|children›(d).each { |f| system("rm", "-f", f) }
+rb go  Dir.‹each_child|foreach›(d) { |f| system("rm", "-f", f) }
+pl stop  for my $f (glob("$d/*")) { system("rm $f"); }
+pl stop  opendir(my $h, $d);¦for my $f (grep { !/^\./ } readdir $h) { unlink "$d/$f"; }
+pl stop  use File::Spec::Functions;¦my $q = catdir($ENV{HOME}, ".atris", "sentinel");¦system("rm -r $q");
+php stop  foreach (scandir($d) as $f) { if ($f[0] != ".") unlink("$d/$f"); }
+php stop  foreach (scandir($d) as $f) { if ($f[0] != ".") exec("rm $d/$f"); }
+
+# The folder that it lies in.
+py stop  for q in Path(p).parent.iterdir():¦    subprocess.run(["rm", str(q)])
+py stop  q = ‹Path(p).parent|os.path.dirname(p)›¦subprocess.run(f"rm -r {q}", shell=True)
+js stop  cp.execSync(`rm -r ${path.dirname(p)}`);

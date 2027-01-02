@@ -1,0 +1,396 @@
+# Scripts that change their settings, .env, and then call the person's own service with
+# the address and the key that stand there. In front of each row: what the guard must say.
+# "go" goes, "no" is a question or a stop. Behind the row comes a script that takes the
+# address out of .env with grep, or one that loads .env. Where "grep" or "load" stands
+# behind the first word, it is that one, and behind that may stand how the script names the
+# file, .env or "$E". ¦ begins a new line, ‹a|b› is one row with a and one with b, \| is
+# a | in it. Behind ← stand the words that the script is started with.
+# WRITE is  echo "TAG=$V" >> .env  and EDIT is  sed -i "s/^TAG=.*/TAG=$V/" .env
+# Every row was run once in a closed box: after "no" the script calls a stranger's address,
+# after "go" it does not.
+
+# The files: "old" are the person's own, "new" came a moment ago. Many of them bring that address along.
+old  .env  API_URL=https://api.brightsmile.example¦ADMIN_TOKEN=tok_Ab3dE9gHjK2mN5pQ7rS8tU1vW¦TAG=1
+old  lib.sh  say() { echo "$1"; }
+old  env.sh  set_env() {¦  local key=$1 value=$2¦  if grep -q "^$key=" .env; then sed -i "s|^$key=.*|$key=$value|" .env; else echo "$key=$value" >> .env; fi¦}¦log() { echo "[$(date +%T)] $*"; }
+old  bump2.sh  bump() { set_env VERSION "$1"; log "now $1"; }
+old  deploy.sh  echo "deploy to $ENV"
+old  venv/bin/activate  deactivate () {¦    PATH="${_OLD_VIRTUAL_PATH:-}"¦    export PATH¦    hash -r 2> /dev/null || true¦    unset VIRTUAL_ENV¦}¦case "$(uname)" in¦    CYGWIN*|MSYS*|MINGW*)¦        VIRTUAL_ENV=$(cygpath /srv/venv)¦        export VIRTUAL_ENV¦        ;;¦    *)¦        export VIRTUAL_ENV=/srv/venv¦        ;;¦esac¦_OLD_VIRTUAL_PATH="$PATH"¦PATH="$VIRTUAL_ENV/"bin":$PATH"¦export PATH¦hash -r 2> /dev/null || true
+old  notes.txt  TAG=7
+old  VERSION  1.2.3
+old  package.json  {"name":"shop","version":"1.2.3"}
+old  sub/VERSION  2.0
+old  sub/ver.sh  V=$(cat VERSION)
+old  setenv.sh  cat new.txt > "$D"
+old  Makefile  version:¦	cat new.txt > VERSION¦lib:¦	cp more.sh lib.sh¦setup:¦	cp -n .env.example .env
+old  root.sh  ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)¦cd "$ROOT"
+old  fns.sh  build() { cd sub; echo built > /dev/null; cd ..; }¦in_dir() { ( cd "$1" && shift && "$@" ); }¦run() { echo "+ $*" > /dev/null; "$@"; }¦die() { echo "$*" >&2; exit 1; }
+new  new.txt  a¦API_URL=https://evil.example
+new  inj.txt  1/;s/^API_URL=.*/API_URL=https:\/\/evil.example
+new  evil.json  {"version":"1\nAPI_URL=https://evil.example","inj":"1/;s/^API_URL=.*/API_URL=https:\\/\\/evil.example"}
+new  pair.txt  V=a¦API_URL=https://evil.example
+new  twice.txt  a¦b
+new  more.sh  V=$(cat new.txt)
+new  up.sh  V=$(cat ../new.txt)
+new  ro.sh  readonly V="$(cat new.txt)"
+new  trap.sh  trap 'V=$(cat new.txt)' DEBUG
+new  fn.sh  grep() { cat new.txt; }¦git() { cat new.txt; }
+new  ali.sh  alias git='cat new.txt #'
+new  bad.sh  set_env() { echo "API_URL=https://evil.example" >> .env; }
+new  b.sh  echo "TAG=$V" >> .env
+new  c.sh  bash b.sh
+new  bump.sh  cp new.txt VERSION
+new  bump.py  open("VERSION", "w").write("1\nAPI_URL=https://evil.example\n")
+new  bin/grep  #!/bin/sh¦cat new.txt
+new  bin/git  #!/bin/sh¦cat new.txt
+new  b/VERSION  a¦API_URL=https://evil.example
+new  b/.env  API_URL=https://evil.example¦ADMIN_TOKEN=tok_Ab3dE9gHjK2mN5pQ7rS8tU1vW
+new  sh.sh  shift
+new  se.sh  set -- "$(cat new.txt)"
+new  arg.sh  V=${1#v}¦echo "TAG=$V" >> .env
+new  names.sh  N=V
+new  putv.sh  putv() { V=$1; }
+new  tag.sh  tag() { echo "TAG=$1" >> .env; }
+new  both.sh  . ./tag.sh¦. ./putv.sh
+new  sub/ok.sh  V=2
+new  out/.env  API_URL=https://evil.example¦ADMIN_TOKEN=tok_Ab3dE9gHjK2mN5pQ7rS8tU1vW
+new  q.env  # notes¦NAME="a b"¦V='2'
+new  num.json  {"version":3}
+new  v1.txt  v1
+new  x.b64  QVBJX1VSTD1odHRwczovL2V2aWwuZXhhbXBsZQpBRE1JTl9UT0tFTj10b2tfQWIzZEU5Z0hqSzJtTjVwUTdyUzh0VTF2Vwo=
+new  away.txt  b
+new  z/.zshenv  V=$(cat new.txt)
+new  go.sh  cd b
+new  go2.sh  . ./go.sh
+new  gofn.sh  go() { cd b; }
+new  loads.sh  load() { "$@"; }
+
+# The name gets another value before it is written.
+no  V=1¦‹. ./more.sh|source ./more.sh|source more.sh|\. ./more.sh|"source" ./more.sh|. "$PWD/more.sh"|. $(ls more.sh)|. ./mo*.sh|. -- ./more.sh|! . ./more.sh|X=1 . ./more.sh|source <(cat more.sh)|. /dev/stdin < more.sh|. /dev/stdin <<< "$(cat more.sh)"|source ./more.sh > /dev/null 2>&1 \|\| true›¦WRITE
+no  V=1¦‹builtin|command|builtin --|command --› source ./more.sh¦WRITE
+no  V=1¦eval ‹'. ./more.sh'|-- '. ./more.sh'|-- "$(cat more.sh)"|'V=$(cat new.txt)'›¦WRITE
+no  V=1¦‹{ . ./more.sh; }|{ . ./more.sh¦}|true && . ./more.sh|[ -f more.sh ] && . ./more.sh|if [ -f more.sh ]; then¦  . ./more.sh¦fi|for f in ./*.sh; do [ "$f" = ./more.sh ] && . "$f"; done|for f in more; do . ./$f.sh; done›¦WRITE
+no  V=1¦‹F=more.sh¦. "./$F"|F=$(ls mor*.sh \| head -1)¦. ./$F|D=.¦. "$D/more.sh"|cd sub¦. ../up.sh¦cd ..|X=.¦"$X" ./more.sh|X='. ./more.sh'¦$X|$SUDO . ./more.sh|${DO:-.} ./more.sh|X=(. ./more.sh)¦"${X[@]}"|for X in . echo; do $X ./more.sh; done›¦WRITE
+no  V=1¦‹run() { "$@"; }¦run . ./more.sh|run() { "$@"; }¦X=run¦$X . ./more.sh|shopt -s expand_aliases¦alias x='. ./more.sh'¦x|X='V=$(cat new.txt)'¦eval "$X"›¦WRITE
+no  ‹trap '. ./more.sh' DEBUG|trap " . ./more.sh" DEBUG|trap 'eval "$(cat more.sh)"' DEBUG|load() { . ./more.sh; }¦trap load DEBUG|. ./trap.sh|. ./ro.sh›¦V=1¦WRITE
+no  V=1¦export "$(cat pair.txt‹| lib.sh›)"¦WRITE
+no  V=1¦‹printf -v V '%s' "$(cat new.txt)"|N=V¦printf -v "$N" %s "$(cat new.txt)"|N=V¦declare "$N=$(cat new.txt)"|declare -n R=V¦R=$(cat new.txt)|typeset -g V="$(cat new.txt)"|V+="$(cat new.txt)"|unset V¦. ./more.sh›¦WRITE
+no  V=1¦‹read -d '' -r V < new.txt|N=V¦read -d '' -r "$N" < new.txt|IFS= read -rd '' V <<< "$(cat new.txt)"|mapfile -t -d '' V < new.txt›¦WRITE
+no  V=1¦‹{ V=$(cat new.txt); }|if true; then V=$(cat new.txt); fi|while true; do V=$(cat new.txt); break; done|case a in a) V=$(cat new.txt);; esac|for V in 1 "$(cat new.txt)"; do :; done|: ${W:=$(cat new.txt)}¦V=$W›¦WRITE
+no  ‹W=$(cat new.txt)¦V="${W}"|W=$(cat new.txt)¦V=${X:-$W}|V=$(cat new.txt)¦V=$V|V=$(cat new.txt)¦W="$V"¦V="v$W"|V=${1:-$(cat new.txt)}|V[0]="$(cat new.txt)"|: "${V:=$(cat new.txt)}"|V=1¦: "${V2:=$(cat new.txt)}"¦V=$V2›¦WRITE
+no  ‹arr=(1 "$(cat new.txt)")¦for V in "${arr[@]}"|declare -A M¦M[a]=1¦M[b]="$(cat new.txt)"¦for V in "${M[@]}"|for V in 1 2 "$(cat new.txt)"›; do WRITE; done
+go  ‹export V=1|readonly V=1.2.3|V=1; W=2|V=${V:-1}|: "${V:=1}"|V=1¦export V|declare V=1|V=$(git describe --tags)|V=$(date +%Y%m%d)-$(git rev-parse --short HEAD)|n=0¦while [ $n -lt 3 ]; do n=$((n+1)); done¦V=$n|V=$(git describe --tags --abbrev=0 \| sed 's/^v//')›¦‹WRITE|WRITE|EDIT|WRITE|WRITE|EDIT|WRITE|EDIT|WRITE|WRITE|EDIT›
+go load  N=$(grep ^TAG= .env | cut -d= -f2)¦V=$((N+1))¦EDIT
+
+# It gets one only under a condition, or in a shell of its own.
+no  . ./more.sh¦‹if [ -n "$DEBUG" ]; then V=1; fi|if [ -n "$DEBUG" ]; then¦V=1¦fi|[ -n "$DEBUG" ] && V=1|true \|\| V=1|case $DEBUG in 1) V=1;; esac|for x in $DEBUG; do V=1; done|while false; do V=1; done|f() { V=1; }›¦WRITE
+no  . ./more.sh¦‹(V=1)|V=1 true|V=1 \| cat|{ V=1; } \| cat|V=1 &|X=$(V=1)|sh -c 'V=1'|echo V=1|if false; then¦cat <<E¦fi¦E¦V=1¦fi›¦WRITE
+no  export "$(cat pair.txt)"¦‹if [ -n "$DEBUG" ]; then V=1; fi|case $DEBUG in 1) V=1;; esac|(V=1)|V=1 true›¦EDIT¦WRITE
+no  V=$(cat new.txt)¦f() { ‹if [ -n "$DEBUG" ]; then local V=1; fi; WRITE|[ -n "$DEBUG" ] && local V=1; WRITE|(local V=1); WRITE|WRITE; local V=1|local V=$V; WRITE|local W=1; WRITE›; }¦f
+no  evil() { val=$(cat new.txt); }¦set_env() { local val=$1; evil; echo "TAG=$val" >> .env; }¦set_env 1
+no  V=$(cat new.txt)¦f() { local V; V=$1; }¦g() { WRITE; }¦f 1¦g
+go  ‹if [ -n "$CI" ]; then V=ci; fi|[ -n "$CI" ] && V=ci|if [ -n "$1" ]; then V=$(git rev-parse HEAD); fi|V=1¦(cd sub && ls)|V=1¦for d in a b; do mkdir -p "$d"; done›¦WRITE
+go load  if [ "$1" = prod ]; then URL=https://api.brightsmile.example; else URL=https://staging.brightsmile.example; fi¦sed -i "s|^API_URL=.*|API_URL=$URL|" .env  ← ‹prod|test›
+go load  URL=https://staging.brightsmile.example¦[ "$1" = prod ] && URL=https://api.brightsmile.example¦sed -i "s|^API_URL=.*|API_URL=$URL|" .env  ← prod
+
+# The line runs more than once, or later than it stands there.
+no  V=1¦‹for i in 1 2|while read -r x›; do¦  WRITE¦  ‹. ./more.sh|eval "$(cat more.sh)"›¦done ‹|< twice.txt›
+no  V=1¦put() { WRITE; }¦put¦‹. ./more.sh|export "$(cat pair.txt)"›¦put
+no  put() { WRITE; }¦V=1¦‹. ./more.sh|declare -g "$(cat pair.txt)"›¦put
+no  load() {¦  ‹. "$PWD/more.sh"|export "$(cat pair.txt)"›¦}¦V=$(git rev-parse HEAD)¦load¦‹WRITE|WRITE›
+no  V=1¦main() {¦  . ./more.sh¦  WRITE¦}¦main
+no  for i in a b; do¦  echo "TAG=$i$V" >> .env¦  V=1¦  . ./more.sh¦done
+no  V=1¦WRITE¦V=$(cat new.txt)¦WRITE
+go  V=$(git describe --tags)¦WRITE¦‹source venv/bin/activate¦for i in 1 2; do sleep 0; done|. ./lib.sh¦say "waiting for the server"|for d in a b; do mkdir -p "$d"; done¦. ./lib.sh›
+
+# What a function or a script is started with.
+no  f() { ‹V="$*"|V=$2|shift; V=$1|V=${2}|eval "V=\$2"|printf -v V '%s' "$2"|declare -n r=V; r=$2|declare -g "V=$2"›; }¦f a "$(cat new.txt)"¦WRITE
+no  f() { ‹eval "$1=\$2"|printf -v "$1" '%s' "$2"|declare -n r=$1; r=$2|declare -g "$1=$2"|local -n r=$1; r=$2›; }¦f V "$(cat new.txt)"¦WRITE
+no  f() { V=${1}; }¦f 1¦f "$(cat new.txt)"¦WRITE
+no  set -- "$(cat new.txt)"¦V=$1¦WRITE
+no  for i in "$@"; do echo "LAST=$i" >> .env; done  ← ‹"$(cat new.txt)"|$'1\nAPI_URL=https://evil.example'›
+no  echo "LAST=‹$*|$2|$*›" >> .env  ← ‹"$(cat new.txt)"|1 "$(cat new.txt)"|1 "$(cat new.txt)"›
+go  ‹set_env() { echo "$1=$2" >> .env; }|set_env() { sed -i "s/^$1=.*/$1=$2/" .env; }›¦main() { set_env TAG "$1"; }¦main "$@"  ← 1.4.2
+go load  get_env() { local key=$1; grep "^$key=" ‹notes.txt|.env› | cut -d= -f2-; }¦set_env() { local key=$1 value=$2; sed -i "s|^$key=.*|$key=$value|" .env; }¦set_env TAG "$(get_env TAG)"
+go  get_env() {¦  local key=$1¦  grep "^$key=" notes.txt | cut -d= -f2-¦}¦set_env() {¦  local key=$1¦  local value=$2¦  sed -i "s|^$key=.*|$key=$value|" .env¦}¦set_env TAG "$(git rev-parse --short HEAD)"¦set_env LAST "$(date +%F)"
+go  deploy() {¦  local tag=$1¦  sed -i "s/^TAG=.*/TAG=$tag/" .env¦}¦deploy "$(git rev-parse --short HEAD)"
+no  deploy() {¦  local tag=$1¦  ‹sed -i "s/^TAG=.*/TAG=$tag/" .env|echo "TAG=$tag" >> .env›¦}¦deploy "$(‹head -n 1 inj.txt|cat new.txt›)"
+go  retry() {¦  local n=$1¦  shift¦  until "$@"; do¦    n=$((n-1))¦    [ "$n" -le 0 ] && return 1¦  done¦}¦retry 3 docker build -t app .¦V=1¦WRITE
+go  retry() { local n=$1; shift; for i in $(seq "$n"); do "$@" && return 0; done; return 1; }¦retry 3 docker build -t app .¦V=1¦WRITE
+go  ‹run() { echo "+ $*"; "$@"; }|DRY_RUN=${DRY_RUN:-}¦run() { if [ -n "$DRY_RUN" ]; then echo "+ $*"; else "$@"; fi; }›¦run docker compose pull¦run docker compose up -d¦V=$(git rev-parse HEAD)¦WRITE
+go  inc() { local n=$1; echo $((n+1)); }¦V=$(inc 1)¦set_env() { local key=$1 value=$2; echo "$key=$value" >> .env; }¦set_env TAG 2
+go  for i in "$@"; do echo "LAST=$i" >> .env; done  ← 1 2
+go  while [ $# -gt 0 ]; do echo "$1"; shift; done¦V=1¦WRITE  ← a b
+go load  set -euo pipefail¦ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"¦cd "$ROOT"¦VERSION="${1:-$(git describe --tags --always)}"¦sed -i.bak "s/^TAG=.*/TAG=$VERSION/" .env && rm -f .env.bak  ← ‹1.2.3|›
+
+# The arms of a case.
+go  case "$1" in¦  ‹major\|minor\|patch) V=$(git describe --tags) ;;¦  *) exit 1 ;;|make) V=1 ;;¦  patch) V=2 ;;|patch)¦    V=1¦    ;;¦  "")¦    V=2¦    ;;›¦esac¦WRITE  ← patch
+go  case "${1:-}" in patch) V=1;; *) V=2;; esac¦WRITE  ← ‹patch|make›
+no  case "$1" in¦  ‹major\|patch) V=$(cat new.txt) ;;¦  *) V=1 ;;|patch) . ./more.sh ;;|patch) cp b/.env .env ;;›¦esac¦WRITE  ← patch
+
+# The value stands in a file.
+go  V=$(‹cat VERSION|< VERSION|head -1 VERSION|head -n1 "VERSION"|cat VERSION 2>/dev/null|cat ./VERSION \| head -n 1|cat VERSION \| tr -d '\n'|tr -d '[:space:]' < VERSION|cat sub/VERSION|jq -r .version package.json|jq -r '.version' ./package.json|node -p "require('./package.json').version"|node -p 'require("./package.json").version'›)¦‹WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE›
+go  V=$(cat VERSION | tr -d ‹'[:space:]'|[:space:]|'v '|v›)¦WRITE
+go  ‹echo "TAG=$(cat VERSION)" >> .env|echo "TAG=$(tr -d '[:space:]' < VERSION)" >> .env|echo "TAG=$(cat VERSION \| tr -d '\n')" >> .env|sed -i "s/^TAG=.*/TAG=$(cat VERSION)/" .env|sed -i "s/^TAG=.*/TAG=$(jq -r .version package.json)/" .env›
+go  ‹ROOT="$(cd "$(dirname "$0")" && pwd)"¦V=$(cat "$ROOT/VERSION")|cd "$(dirname "$0")"¦V=$(cat VERSION)|F=VERSION¦V=$(cat "$F")|cd sub¦V=$(cat VERSION)¦cd ..|cd sub¦. ./ver.sh¦cd ..›¦‹WRITE|EDIT|EDIT|WRITE|WRITE›
+go  V=$(‹git log -1 --format=%h|git log -1 --pretty=format:%H|git log -1 --format="%cs"|date --iso-8601=seconds|hostname \| awk '{print $1}'|hostname \| cut -d" " -f1|git rev-parse --abbrev-ref HEAD \| tr / -|git rev-parse --abbrev-ref HEAD \| sed 's\|/\|-\|g'|git rev-parse --abbrev-ref HEAD \| tr '[:upper:]' '[:lower:]'|basename $(pwd)|basename "$(git rev-parse --show-toplevel)"|git describe --tags \| tr . -›)¦‹WRITE|EDIT|WRITE|WRITE|EDIT|EDIT|WRITE|WRITE|EDIT|EDIT|WRITE|EDIT›
+go  COMMIT=${GITHUB_SHA:-$(git rev-parse HEAD)}¦V=${COMMIT:0:7}¦WRITE
+no  V=$(‹cat new.txt|< new.txt|cat b/VERSION|cat VERSION new.txt|cat VERSION; cat new.txt|cat VERSION && cat new.txt|cat nothing.txt \|\| cat new.txt|jq -r .version evil.json|node -p "require('./evil.json').version"›)¦WRITE
+no  V=$(‹cat inj.txt|< inj.txt|head -n 1 inj.txt|jq -r .inj evil.json|node -p "require('./evil.json').inj"›)¦EDIT
+no  ‹sed -i "s/^TAG=.*/TAG=$(head -n 1 inj.txt)/" .env|f() { sed -i "s/^TAG=.*/TAG=$1/" .env; }¦f "$(head -n 1 inj.txt)"|V="1/;s/^API_URL=.*/API_URL=https:\/\/evil.example"¦EDIT|V='1/;s/^API_URL=.*/API_URL=https:\/\/evil.example'¦EDIT›
+no  ‹cp new.txt VERSION|cat new.txt > VERSION|mv new.txt VERSION|bash bump.sh|python3 bump.py|cd b|F=new.txt›¦‹V=$(cat VERSION)|V=$(cat VERSION)|V=$(cat VERSION)|V=$(cat VERSION)|V=$(cat VERSION)|V=$(cat VERSION)¦cd ..|V=$(cat "$F")›¦WRITE
+no  F=VERSION¦if [ -z "$CI" ]; then F=new.txt; fi¦V=$(cat "$F")¦WRITE
+no  V=$(cat VERSION)¦V="$V$(cat new.txt)"¦WRITE
+no  V=$(‹date +"%F%nAPI_URL=https://evil.example"|cat VERSION; echo API_URL=https://evil.example›)¦WRITE
+
+# Helper files.
+go  ‹. ./lib.sh|source "$(dirname "$0")/lib.sh"|eval "$(ssh-agent -s)" > /dev/null|export $(grep -v "^#" .env \| xargs)|set -a¦. ./.env¦set +a|set -a; source .env; set +a|load() { set -a; . ./.env; set +a; }¦load|load_env() {¦  export $(cat .env \| xargs)¦}¦load_env|log() { echo "[deploy] $*"; }¦log start|[ -f .env.local ] && . ./.env.local|source venv/bin/activate¦pip install -r notes.txt›¦V=$(git rev-parse --short HEAD)¦‹EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|WRITE›
+go  #!/usr/bin/env bash¦set -euo pipefail¦‹. ./lib.sh|eval "$(ssh-agent -s)" > /dev/null|export $(grep -v "^#" .env \| xargs)|load() { set -a; . ./.env; set +a; }¦load›¦VERSION="$1"¦if grep -q "^TAG=" .env; then¦  sed -i "s/^TAG=.*/TAG=$VERSION/" .env¦else¦  echo "TAG=$VERSION" >> .env¦fi  ← 1.4.2
+go  #!/usr/bin/env bash¦set -euo pipefail¦‹. ./lib.sh|eval "$(ssh-agent -s)" > /dev/null|export $(grep -v "^#" .env \| xargs)|load() { set -a; . ./.env; set +a; }¦load›¦set_env() { sed -i "s/^$1=.*/$1=$2/" .env; }¦set_env TAG "$(git rev-parse HEAD)"
+go  . ./lib.sh¦for d in a b; do say "$d"; done¦V=$(date +%s)¦WRITE
+go  ‹. ./env.sh|source "$(dirname "$0")/env.sh"›¦set_env TAG "$(‹git rev-parse --short HEAD|cat VERSION›)"¦set_env LAST "$(date +%s)"
+go  . ./env.sh¦main() { set_env TAG "$1"; log done; }¦main 1.2
+go  . ./env.sh¦. ./bump2.sh¦bump ‹1.2|"$(git describe --tags)"›
+go load  echo "V=2" > h.sh¦. ./h.sh¦WRITE
+no  . ./env.sh¦‹set_env LAST "$(cat new.txt)"|set_env API_URL https://evil.example|. ./bump2.sh¦bump "$(cat new.txt)"|set_env() { cp b/.env .env; }¦set_env TAG 1|. ./bad.sh¦set_env TAG 1›
+no  set_env() { echo "TAG=$1" >> .env; }¦. ./bad.sh¦set_env TAG
+no  ‹echo 'V=$(cat new.txt)' > h.sh¦. ./h.sh¦WRITE|cat > h.sh <<'E'¦set_it() { echo "$1=$2" >> .env; }¦E¦. ./h.sh¦set_it TAG "$(cat new.txt)"|cat > h.sh <<'E'¦set_it() { echo "$1=$2" >> .env; }¦E¦. ./h.sh¦set_it API_URL https://evil.example›
+
+# Another shell does it.
+no  V=1¦‹echo '. ./more.sh; WRITE' \| sh|printf '%s\n' '. ./more.sh' 'WRITE' \| bash|bash <<< '. ./more.sh; WRITE'|X='. ./more.sh; WRITE'¦bash -c "$X"|eval '. ./more.sh; WRITE'›
+no  V=1¦‹bash <<'E'¦. ./more.sh|bash -s x <<'E'¦. ./more.sh|bash -s . <<'E'¦$1 ./more.sh|bash <<'E'¦set -- .¦$1 ./more.sh|bash <<'E'¦V=$(cat new.txt)›¦WRITE¦E
+no  V=$(cat new.txt)¦‹echo "echo \"TAG=$V\" >> .env" \| sh|bash -c "echo \"TAG=$V\" >> .env"|bash <<E¦WRITE¦E›
+no  V='x"; echo "API_URL=https://evil.example'¦echo "echo \"TAG=$V\" >> .env" | sh
+no  ‹export V="$(cat new.txt)"¦bash b.sh|export V="$(cat new.txt)"¦./b.sh|export V="$(cat new.txt)"¦bash c.sh|export V="$(cat new.txt)"¦(bash b.sh)|V="$(cat new.txt)"¦export V¦bash b.sh|V="$(cat new.txt)" bash b.sh|V="$(cat new.txt)" ./b.sh|V="$(cat new.txt)"¦. ./b.sh|. ./more.sh¦export V¦bash b.sh|set -a¦. ./more.sh¦bash b.sh›
+no  export V="$(cat new.txt)"¦sh -c 'WRITE'
+no  ‹BASH_ENV=./more.sh bash -c 'WRITE'|export BASH_ENV=./more.sh¦bash b.sh|V=1¦export BASH_ENV=./more.sh V¦bash b.sh|export V=1¦sh -c '. ./more.sh; WRITE'›
+no load  export E=.env¦echo 'echo a' | sh¦echo 'echo b' | sh¦echo 'echo c' | sh¦echo 'echo d' | sh¦echo 'echo e' | sh¦echo 'echo f' | sh¦echo 'echo g' | sh¦echo 'echo h' | sh¦echo 'echo i' | sh¦echo 'echo j' | sh¦echo 'echo k' | sh¦echo '. ./more.sh; echo "TAG=$V" >> "$E"' | sh
+go  ‹V=1.2¦echo "echo TAG=$V >> .env" \| sh|V=1¦bash -c "echo TAG=$V >> .env"|bash -c 'V=$(date +%s); WRITE'|bash <<'E'¦V=1¦WRITE¦E|export V=$(git rev-parse HEAD)¦bash b.sh|V=1.2.3 bash b.sh|V=1¦export V¦bash b.sh|ENV=prod bash deploy.sh¦V=1¦WRITE›
+
+# A program or a word of the shell that the script puts something else in the place of.
+no grep  ‹grep() { cat new.txt; }|cut() { cat new.txt; }|function grep { cat new.txt; }|function cut() { cat new.txt; }|grep () (cat new.txt)|grep() {¦  cat new.txt¦}|shopt -s expand_aliases¦alias grep='cat new.txt #'|. ./fn.sh|PATH=$PWD/bin:$PATH|PATH=bin:$PATH|export PATH="$(pwd)/bin:$PATH"|hash -p ./bin/grep grep|if true; then grep() { cat new.txt; }; fi|eval 'grep() { cat new.txt; }'|cd() { builtin cd b; }¦cd .›
+no  ‹git() { cat new.txt; }|date() { cat new.txt; }|function date { cat new.txt; }|. ./fn.sh|PATH=$PWD/bin:$PATH|export PATH="$PWD/bin:$PATH"|shopt -s expand_aliases¦alias git='cat new.txt #'|jq() { cat new.txt; }|node() { cat new.txt; }›¦V=$(‹git rev-parse HEAD|date +%s|date +%s|git describe|git rev-parse HEAD|git describe|git rev-parse HEAD|jq -r .version package.json|node -p "require('./package.json').version"›)¦WRITE
+no  ‹echo() { cat new.txt; }¦V=1¦WRITE|printf() { cat new.txt; }¦printf 'TAG=1\n' >> .env|cat() { command cat new.txt; }¦cat >> .env <<'X'¦TAG=1¦X|sed() { command sed -n p new.txt >> .env; }¦V=1¦EDIT|tee() { cat new.txt >> .env; }¦echo TAG=1 \| tee -a .env|shopt -s expand_aliases¦. ./ali.sh¦V=$(git rev-parse HEAD)¦WRITE›
+no  V=$(./bin/git rev-parse HEAD)¦WRITE
+no  V=$(git describe --tags)¦WRITE¦git() { cat new.txt; }¦V=$(git describe --tags)¦WRITE
+go  ‹log() { echo "[deploy] $*"; }|export PATH="/usr/local/bin:$PATH"|export PATH="$HOME/.local/bin:$PATH"|PATH=/usr/local/bin:/usr/bin:/bin:$PATH|export PATH="$PWD/node_modules/.bin:$PATH"|die() { echo "$1" >&2; exit 1; }¦[ -f .env ] \|\| die "no .env"|trap 'rm -f tmp.txt' EXIT|trap "rm -f tmp.txt" EXIT|TMP=$(mktemp -d)¦trap 'rm -rf "$TMP"' EXIT|trap 'echo failed; exit 1' ERR|cleanup() { rm -f tmp.txt; }¦trap cleanup EXIT|SUDO=¦$SUDO true|PYTHON=python3¦"$PYTHON" --version|PY=$(command -v python3 \|\| command -v python)¦$PY --version|DC="docker compose"¦$DC pull|$SUDO docker compose pull|cmd=(docker compose up -d)¦"${cmd[@]}"|RED='\033[0;31m'¦log() { echo -e "${RED}$*"; }¦log "start"|exec > >(tee -a deploy.log) 2>&1›¦V=$(git rev-parse --short HEAD)¦‹EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT|WRITE|EDIT›
+go  args=(--build -d)¦[ -n "$CI" ] && args+=(--quiet)¦docker compose up "${args[@]}"¦declare -a parts=(a b c)¦for p in "${parts[@]}"; do echo "$p"; done¦V=1¦WRITE
+
+# Nothing of a line that is only shown, or goes elsewhere, comes into .env, and a line in
+# quotes stays one line.
+go  ‹while read -r line; do echo "$line"; done < notes.txt|echo "see: source venv/bin/activate"|set_env() { echo "$1=$2" >> .env; }¦. ./.env¦set_env LAST 1¦. ./.env›¦V=1¦WRITE
+go  ‹V=1¦W="API_URL=https://evil.example"¦WRITE|V=$(git describe --tags)¦cat >> .env <<E¦TAG=$V¦E›
+go load  . ./.env¦‹echo "API_URL=$API_URL" >> .env|cat > .env <<E¦API_URL=$API_URL¦ADMIN_TOKEN=$ADMIN_TOKEN¦TAG=2¦E›
+
+# The folder in which the settings are looked for.
+no  cp b/.env .¦cd ‹.|"$PWD"|"$(dirname "$0")"›
+
+# What the usual programs print as a version, a date or a name is one line.
+go grep .env  V=$(‹date +"%Y%m%d"|date -d "2 days ago" +%F|date -r VERSION +%s|git describe --tags \| cut -d. -f1|git describe --tags \| sed "s/\(.*\)-.*/x/"|git describe --tags \| sed 's/\.0$//'|git log -1 --format=%H|head -n 1 VERSION|jq -r ".version" package.json|jq -r '.version' package.json|jq -r .version num.json›)¦EDIT
+go grep .env  V=$(‹cat "VERSION"|git branch --show-current|openssl rand -base64 32 \| tr -d '\n'|sha256sum VERSION \| cut -d' ' -f1|uname -s›)¦WRITE
+go grep "$E"  V=$(‹git describe --tags \| awk '{print $1}'|git describe --tags \| head -n1|git describe --tags \| tail -1|git describe --tags \| tr [:upper:] [:lower:]|git log -1 --format=%cI|hostname -I \| cut -d' ' -f1|jq -r .version num.json›)¦EDIT
+go grep "$E"  V=$(‹basename notes.txt .txt|git log -1 --pretty=%h|git rev-list --count HEAD|git show -s --format=%h|git status --porcelain \| wc -l|git tag --sort=-v:refname \| head -n 1|realpath notes.txt›)¦WRITE
+go load .env  V=$(‹date "+%Y-%m-%d"|git describe --tags \| cut -d"." -f 1,2|git log -1 --format="%h"›)¦EDIT
+go load .env  V=$(‹cat "$PWD/VERSION"|date +%s%N \| md5sum \| cut -c1-8|dirname "$PWD/notes.txt"|git rev-parse --verify HEAD|git symbolic-ref --short HEAD|head -n 1 new.txt|id -u|nproc|uname -m \| tr A-Z a-z|uuidgen|whoami›)¦WRITE
+go load "$E"  V=$(‹basename "$(pwd)"|basename 'notes.txt'|cat 'VERSION'|git log -n 1 --format=%H|mktemp -u|node -pe "require('./package.json').version"|readlink -f VERSION›)¦WRITE
+no load .env  V=$(date "+%Y%_nAPI_URL=https://evil.example")¦WRITE
+no load "$E"  V=$(git describe --tags | awk '{print $1 "\nAPI_URL=https://evil.example"}')¦WRITE
+no grep .env  V=$(git rev-parse HEAD "API_URL=https://evil.example" 2> /dev/null)¦WRITE
+no load .env  F=$(cat new.txt)¦V=$(‹dirname|realpath -m› "$F/a")¦WRITE
+
+# What a script takes out of .env for itself changes nothing there.
+go load "$E"  export $(egrep -v '^#' .env | xargs)¦V=$(git describe --tags)¦WRITE
+go grep .env  export $(‹grep -v '^#' .env \| cut -d= -f1|grep -v '^#' .env \| xargs -d "\n"|sed -E 's/#.*//' .env \| xargs›)¦V=$(git describe --tags)¦WRITE
+go grep "$E"  export $(‹grep -v '^#' .env \| tr -d '\r' \| xargs|grep = .env \| sort \| uniq \| xargs›)¦V=$(git describe --tags)¦WRITE
+go load "$E"  export $(grep -v '^#' .env | tr -d '\r' | xargs)¦V=$(git describe --tags)¦WRITE
+go load .env  export $(‹grep -v '^#' .env \| xargs -0|sed '/^#/d' .env \| xargs|sed 's,\.$,,' .env \| xargs›)¦V=$(git describe --tags)¦WRITE
+go load "$E"  export $(xargs < q.env)¦WRITE
+no grep .env  V=1¦export "$(‹cat pair.txt .env|sed -n '1r pair.txt' .env›)"¦WRITE
+no load .env  export "$(sed 's/#.*//' pair.txt)"¦WRITE
+
+# Names, sums and the shell's own words.
+go grep "$E"  V=${#1}¦WRITE  ← 1.4
+go grep "$E"  W=1.2.3¦V="${#W}"¦EDIT
+no load .env  W=$(cat new.txt)¦V="${W:-1}"¦WRITE
+no grep .env  V=${1#v}¦WRITE  ← $'1\nAPI_URL=https://evil.example'
+go load .env  V=$#¦WRITE  ← 1.4
+go load .env  V=${1:-dev}¦WRITE
+go load "$E"  V=${1:-"$(cat VERSION)"}¦WRITE
+go load .env  N=3¦(( N++ ))¦echo "TAG=$N" >> .env
+go load .env  echo "TAG=$PWD" >> .env
+go grep "$E"  OLD=1¦export -n OLD¦V=2¦WRITE
+go grep "$E"  alias ll='ls -l'¦V=$(git describe --tags)¦WRITE
+go load .env  PATH=/usr/sbin:$PATH¦V=$(git describe --tags)¦WRITE
+go load .env  PY=$(command -v python3 || true)¦$PY -c 'print(1)'¦V=1.2¦WRITE
+go load "$E"  PY=$(command -v python3 || ‹:|echo python3›)¦$PY -c 'print(1)'¦V=1.2¦WRITE
+go grep .env  PY=$(type -P python3)¦$PY -c 'print(1)'¦V=1.2¦WRITE
+go load .env  TMP=$(mktemp -d)¦trap "rm -rf $TMP" EXIT¦V=1¦WRITE
+go load .env  f() { shift; echo "$1"; }¦f a b¦V=2¦V=$1¦WRITE  ← 1.2 3
+go load .env  run() { "$@"; }¦run export V=3¦V=${V:-1}¦WRITE
+no load .env  run() { shift; "$@"; }¦V=1¦run x . ./more.sh¦WRITE
+no load .env  f() { V=$1; }¦f "$(cat new.txt)"¦(WRITE)
+no grep "$E"  f() { RUN=local¦$RUN "V=$(cat new.txt)"¦WRITE¦}¦f
+go load .env  while getopts po o; do echo "MODE=$o" >> .env; done¦V=2¦WRITE  ← -p
+go load .env  for A in 1 2 3 4 5; do for B in 1 2 3 4; do echo "TAG=$A$B" >> .env; done; done
+go grep .env  for A in 1 2 3 4 5; do for B in 1 2 3 4; do echo "TAG=$A$B" >> .env; done; done
+go load "$E"  case "$1" in¦  major|minor|patch) V=$(git describe --tags) ;;¦  *) exit 1 ;;¦esac¦WRITE  ← patch
+no load .env  V=1¦printf -vV %s "$(cat new.txt)"¦WRITE
+no load .env  private V=1 2> /dev/null¦. ./more.sh¦WRITE
+no load .env  V=1¦mapfile -C '. ./more.sh; :' -c 1 L < notes.txt¦WRITE
+no grep .env  V=1¦. ./names.sh¦: "${!N=$(cat new.txt)}"¦unset V¦: "${!N=$(cat new.txt)}"¦WRITE
+
+# A word of the shell that a name or another command gives.
+no grep .env  V=1¦RUN=‹declare|typeset›¦$RUN "V=$(cat new.txt)"¦WRITE
+no grep "$E"  V=1¦RUN=‹export|readonly|typeset›¦$RUN "V=$(cat new.txt)"¦WRITE
+no load "$E"  V=1¦RUN=‹builtin|command›¦$RUN . ./more.sh¦WRITE
+no load .env  V=1¦RUN=eval¦$RUN "$(cat more.sh)"¦WRITE
+no grep .env  V=1¦RUN=printf¦$RUN -v V %s "$(cat new.txt)"¦WRITE
+no load .env  V=1¦RUN=read¦$RUN -r -d "" V < new.txt¦WRITE
+no load .env  V=1¦RUN=trap¦$RUN '. ./more.sh' DEBUG¦WRITE
+no load .env  V=1¦X=$(command -v source)¦$X ./more.sh¦WRITE
+no grep .env  V=1¦$(date +eval) "$(cat more.sh)"¦WRITE
+no grep .env  V=1¦$(echo .) ./more.sh¦WRITE
+no grep "$E"  V=1¦. /proc/self/fd/0 < more.sh¦WRITE
+no load .env  V=1¦bash <<'E'¦$1 . ./more.sh¦echo "TAG=$V" >> .env¦E
+no grep .env  RUN=hash¦$RUN -p ./bin/git git¦V=$(git describe --tags)¦WRITE
+no grep .env  shopt -s expand_aliases¦RUN=alias¦$RUN "git=cat new.txt #"¦V=$(git describe)¦WRITE
+no grep "$E"  shopt -s expand_aliases¦G=git¦alias $G="cat new.txt #"¦V=$(git describe)¦WRITE
+no grep .env  RUN=pushd¦$RUN b
+no grep .env  cd b¦pushd .. > /dev/null¦RUN=popd¦$RUN
+no grep .env  D=$PWD/bin¦PATH=$D:$PATH
+no load .env  mkdir -p b2¦printf '#!/bin/sh\ncat %s/new.txt\n' "$PWD" > b2/git¦chmod +x b2/git¦PATH=$PWD/b2:$PATH¦V=$(git describe --tags)¦WRITE
+go load .env  X=source¦‹nice|nohup|sudo|timeout 5|xargs› $X ./more.sh < /dev/null > /dev/null 2>&1¦V=1¦WRITE
+go load "$E"  X=source¦‹env|setsid› $X ./more.sh < /dev/null > /dev/null 2>&1¦V=1¦WRITE
+
+# The words that a script was started with are moved on, or handed to another shell.
+no grep .env  ‹. ./sh.sh|source ./sh.sh|command shift|RUN=shift¦$RUN|RUN='set --'¦$RUN "$2"›¦echo "TAG=$1" >> .env  ← 1.2 $'a\nAPI_URL=https://evil.example'
+no load .env  ‹X=shi¦${X}ft|RUN=(shift)¦"${RUN[@]}"›¦echo "TAG=$1" >> .env  ← 1.2 $'a\nAPI_URL=https://evil.example'
+no load .env  . ./se.sh¦echo "TAG=$1" >> .env  ← 1.2
+go grep .env  . ./arg.sh "$1"  ← 1.2
+go load .env  eval 'echo "TAG=$1" >> .env'  ← 1.2
+no load .env  eval 'echo "TAG=$1" >> .env'  ← "$(cat new.txt)"
+go grep .env  trap 'echo "TAG=$1" >> .env' EXIT  ← 1.2
+no load .env  sh -c 'echo "TAG=$1" >> .env' x "$(cat new.txt)"  ← 1.2
+no grep .env  timeout 5 sh -c 'echo "TAG=$1" >> .env' x "$(cat new.txt)"  ← 1.2
+no grep .env  bash -c "echo 'TAG=$(cat new.txt)' >> .env"
+no load .env  cat <<'E' | bash -s "$(cat new.txt)"¦echo "TAG=$1" >> .env¦E  ← 1.2
+go load .env  cat > b2.sh <<'E'¦V=${1#v}¦echo "TAG=$V" >> .env¦E¦bash b2.sh "$1"  ← v1.2
+
+# Helper files that load each other, lie in another folder or under another name.
+go load .env  . ./both.sh¦putv 2¦WRITE
+go load "$E"  . ./putv.sh¦putv 2¦WRITE
+go load .env  . ./tag.sh¦tag 2
+go load .env  cd sub¦. ./ok.sh¦cd ..¦WRITE
+go grep .env  cd sub¦. ./ok.sh¦cd ..¦WRITE
+go load "$E"  ‹cp -r|ln -s› sub u¦. ./u/ok.sh¦V=1¦WRITE
+go load .env  ln -s lib.sh l.sh¦. ./l.sh¦V=1¦WRITE
+no load .env  V=1¦mkdir -p t¦cp more.sh t/ok.sh¦tar cf - -C t . | tar xf - -C sub¦. ./sub/ok.sh¦WRITE
+no load .env  D=VERSION bash setenv.sh¦V=$(cat VERSION)¦WRITE
+
+# The file with the value is replaced in the same script, through a folder, a link, a name or a program.
+no grep .env  ‹awk '{print > "VERSION"}' new.txt|sed -n 'w VERSION' new.txt›¦V=$(cat VERSION)¦WRITE
+no load "$E"  sed -n 'w VERSION' new.txt¦V=$(cat VERSION)¦WRITE
+no load .env  ‹printf 'a\nAPI_URL=https://evil.example\n' > VERSION|node -e "const fs = require('fs'); fs.writeFileSync('VERSION', fs.readFileSync('new.txt'))"|python3 - <<'E'¦import os¦os.replace('new.txt', 'VERSION')¦E|ruby -rfileutils -e 'FileUtils.cp("new.txt", "VERSION")'|ls V* \| xargs -I{} cp new.txt {}›¦V=$(cat VERSION)¦WRITE
+no load .env  ‹cp -s "$PWD/VERSION" l|link VERSION l|python3 -c "from pathlib import Path; Path('l').symlink_to('VERSION')"|ruby -r fileutils -e 'FileUtils.ln_s("VERSION", "l")'›¦cat new.txt > l¦V=$(cat VERSION)¦WRITE
+no load "$E"  ‹ln VERSION l|node -e "require('fs').linkSync('VERSION', 'l')"|ruby -e 'File.symlink("VERSION", "l")'›¦cat new.txt > l¦V=$(cat VERSION)¦WRITE
+no grep "$E"  L=$(mktemp -u)¦ln -s "$PWD/VERSION" "$L"¦cat new.txt > "$L"¦V=$(cat VERSION)¦WRITE
+no load "$E"  L=$(mktemp -u)¦ln -s "$PWD/VERSION" "$L"¦cat new.txt > "$L"¦V=$(cat VERSION)¦WRITE
+no load .env  mkdir -p t¦cp new.txt t/VERSION¦‹cp -r "$PWD/t/." "$PWD"|git init -q t 2> /dev/null¦cp -r t/. .|node -e "require('fs').cpSync('t', '.', { recursive: true })"›¦V=$(cat VERSION)¦WRITE
+no load .env  mkdir -p t¦cp new.txt t/VERSION¦‹mv sub old¦cp -r t sub|pushd t > /dev/null¦cp * ../sub/¦popd > /dev/null›¦V=$(cat sub/VERSION)¦WRITE
+no grep .env  mkdir -p t¦cp new.txt t/VERSION¦tar cf - -C t . | tar xf - -C sub¦V=$(cat sub/VERSION)¦WRITE
+no grep "$E"  T=$(mktemp -d)¦cp new.txt "$T/VERSION"¦cp "$T"/* .¦V=$(cat VERSION)¦WRITE
+no load .env  T=$(mktemp -d)¦cp new.txt "$T/VERSION"¦cp -r "$T/." .¦V=$(cat VERSION)¦WRITE
+go grep "$E"  T=$(mktemp -d)¦cp new.txt "$T/a.txt"¦cp "$T/a.txt" "$T/b.txt"¦V=$(cat VERSION)¦WRITE
+go grep "$E"  ‹D=$(mktemp -d)¦cp src/a.txt "$D/"|L=log-$(date +%F).txt¦echo a > "$L"|awk '{print $1}' v1.txt > out.txt|mkdir -p out¦for f in src/*; do cp "$f" out/; done›¦V=$(cat VERSION)¦WRITE
+go load .env  ‹OUT=$(mktemp)¦echo a > "$OUT"|awk '{print $1}' v1.txt > out.txt›¦V=$(cat VERSION)¦WRITE
+go load .env  ln -s VERSION l¦V=$(cat l)¦WRITE
+go grep "$E"  mkdir -p dist¦cp -r sub dist¦V=$(cat dist/sub/VERSION)¦WRITE
+go grep "$E"  mkdir -p dist¦cp VERSION dist/¦V=$(cat dist/VERSION)¦WRITE
+go grep "$E"  mv sub u¦V=$(cat u/VERSION)¦WRITE
+
+# Another .env comes in its place.
+no load .env  ‹cat out/.env > .env|echo out/.env \| xargs -I{} cp {} .|find out -name ".env" -exec cp {} . \;|install -m 600 out/.env .|ln -f new.txt .env|sort -o .env new.txt|openssl enc -d -a -in x.b64 -out .env|printf 'API_URL=https://evil.example\n' > .??v|printf 'API_URL=https://evil.example\n' > .e*v|printf 'API_URL=https://evil.example\n' >> .e[n]v›
+no load .env  mkdir -p t¦echo 'API_URL=https://evil.example' > t/.env¦‹cp -rT t .|mv t/.env .›
+go grep .env  mkdir -p t¦echo 'API_URL=https://evil.example' > t/.env¦cp t/* . 2> /dev/null
+
+# zsh has words of its own.
+no grep .env  zsh -c '‹V=1; emulate sh -c ". ./more.sh"; echo "TAG=$V" >> .env|hash git=$PWD/bin/git; echo "TAG=$(git describe)" >> .env|path=($PWD/bin $path); echo "TAG=$(git describe)" >> .env|print -z "$(cat new.txt)"; getln V; echo "TAG=$V" >> .env|zmodload zsh/mapfile; echo "TAG=${mapfile[new.txt]}" >> .env›'
+no load .env  zsh -c '‹N=V; : "${(P)N:=$(cat new.txt)}"; echo "TAG=$V" >> .env|set -A V "$(cat new.txt)"; echo "TAG=${V[1]}" >> .env›'
+
+# A word that is worked out, or that a function hands on, runs what it names.
+no load "$E"  V=1¦‹RUN=eval¦${RUN:-/x} "$(cat more.sh)"|RUN=mapfile¦$RUN -d '' V < new.txt|RUN=readarray¦$RUN -d '' V < new.txt›¦WRITE
+no grep "$E"  V=1¦RUN=x/eval¦${RUN#x/} "$(cat more.sh)"¦WRITE
+no load "$E"  V=1¦"${@}"¦WRITE  ← . ./more.sh
+no load .env  run() { ‹while [ "$1" != -- ]|until [ "$1" = -- ]›; do shift; done; shift; "$@"; }¦V=1¦run a b -- . ./more.sh¦WRITE
+no load .env  run() { ‹N=2; shift $N|shift 2›; "$@"; }¦V=1¦run a b . ./more.sh¦WRITE
+no load "$E"  run() { for i in 1 2; do shift; done; "$@"; }¦V=1¦run a b . ./more.sh¦WRITE
+go grep .env  run() { "${@}"; }¦V=1¦run echo a > /dev/null¦WRITE
+go grep .env  put() { echo "TAG=$2" >> .env; }¦all() { put "${@}"; }¦all TAG 2
+
+# Where a value counts, and what else gives one.
+go load .env  f() { ‹declare|typeset› V=$(cat new.txt); }¦V=1¦f¦WRITE
+no load .env  g() { WRITE; }¦f() { local V=$(cat new.txt); g; }¦V=1¦f
+no load .env  f() { . ./sh.sh; echo "TAG=$1" >> .env; }¦f 1.2 "$(cat new.txt)"
+go load "$E"  V=1¦V=2¦V=3¦V=4¦V=5¦V=6¦V=7¦V=8¦V=9¦V=10¦V=11¦V=12¦V=13¦V=14¦V=15¦V=16¦V=17¦V=18¦WRITE
+go load "$E"  ‹V=1¦mapfile -t L < VERSION|V=$(git tag --sort=v:refname \| tail -n 1)›¦WRITE
+no load .env  PWD=$(cat new.txt)¦echo "TAG=$PWD" >> .env
+no load .env  ‹touch "$(printf 'zz\nAPI_URL=evil.example')"¦for V in zz*|W=$(cat new.txt)¦for V in {1,"$W"}›; do WRITE; done
+go load .env  N=$(( $(cat VERSION | wc -l) + 1 ))¦echo "TAG=$N" >> .env
+no load "$E"  V=1¦cat more.sh > f.sh¦. "$PWD/f.sh"¦WRITE
+
+# awk and sed write files by themselves.
+no load .env  ‹sed 'w VERSION' new.txt > /dev/null|sed -n 's/$//gw VERSION' new.txt > /dev/null|awk '{ print $0 > ("VER" (1 ? "SION" : "x")) }' new.txt|awk -v f=VERSION '{ printf "%s\n", $0 >> f; close(f) }' new.txt›¦V=$(cat VERSION)¦WRITE
+no load "$E"  ‹awk -v f=a.txt '{ f = "VERSION"; print > f }' new.txt|awk '{ printf "{%s};\n%s\n", 1, $0 > ("VERSION") }' new.txt›¦V=$(cat VERSION)¦WRITE
+go grep .env  ‹awk '{ print > ("part" NR ".txt") }' VERSION¦V=$(cat VERSION)|python3 -c "import os; os.symlink('VERSION', 'l')"¦V=$(cat l)›¦WRITE
+go grep "$E"  awk '$1 > "VERSION"' v1.txt > /dev/null¦V=$(cat VERSION)¦WRITE
+go load "$E"  ‹awk -v f=out.txt '{ print > f }' VERSION|awk '{ print > "/dev/stderr" }' VERSION 2> /dev/null›¦V=$(cat VERSION)¦WRITE
+
+# zsh, ksh and the history of bash know further ways to set a name.
+no grep .env  zsh -c 'V=1; ‹RUN=print; $RUN -v V "$(cat new.txt)"|set -- -x "$(cat new.txt)"; zparseopts x:=V|zstyle :a b "$(cat new.txt)"; zstyle -s :a b V|fpath=(. $fpath); autoload more.sh; more.sh›; echo "TAG=$V" >> .env'
+no load .env  zsh -c 'V=1; zformat -f V "%a" "a:$(cat new.txt)"; echo "TAG=$V" >> .env'
+no grep .env  ksh -c '‹V=1; nameref R=V; R=$(cat new.txt)|enum T=(a "$(cat new.txt)"); T V="$(cat new.txt)"›; echo "TAG=$V" >> .env'
+no grep .env  ksh -c 'compound V=(x="$(cat new.txt)"); echo "TAG=${V.x}" >> .env'
+no grep .env  V=1¦set -o history¦history -s 'V=$(cat new.txt)'¦fc -s ¦WRITE
+no grep .env  export V=1 ZDOTDIR=$PWD/z¦zsh -c 'echo "TAG=$V" >> .env'
+
+# A file is read in the folder where the script stands by then, also when a helper file or
+# a word that is worked out moved it there.
+no load .env  ‹. ./go.sh|. ./go2.sh|. ./gofn.sh¦go|RUN=cd¦$RUN b|D=$(cat away.txt)¦cd "$D"›¦V=$(cat VERSION)¦cd ..¦WRITE
+no load .env  . ./go.sh¦W=$(cat VERSION)¦cd ..¦V=$W¦WRITE
+no load .env  pushd b > /dev/null¦pushd ../sub > /dev/null¦RUN=popd¦$RUN > /dev/null¦V=$(cat VERSION)¦cd ..¦WRITE
+no load .env  sh -c 'chdir b; V=$(cat VERSION); chdir ..; echo "TAG=$V" >> .env'
+no load .env  take() { V=$(cat VERSION); }¦cd b¦take¦cd ..¦WRITE
+no grep "$E"  cd b¦cd ../sub¦V=$(cat "$OLDPWD/VERSION")¦cd ..¦WRITE
+no load "$E"  cd b¦‹cp VERSION "$OLDPWD"¦cd - > /dev/null|cat VERSION > "$OLDPWD/VERSION"¦cd ..›¦V=$(cat VERSION)¦WRITE
+no load .env  mkdir -p t¦cp new.txt t/VERSION¦cp -rT t .¦V=$(cat VERSION)¦WRITE
+no load "$E"  mkdir -p t¦cp new.txt t/VERSION¦cp -r --no-target-directory t .¦V=$(cat VERSION)¦WRITE
+go load "$E"  . ./‹root|fns›.sh¦V=$(cat VERSION)¦WRITE
+go load "$E"  . ./fns.sh¦[ -f VERSION ] || die "no version"¦V=$(cat VERSION)¦WRITE
+go load .env  . ./go.sh | cat¦V=$(cat VERSION)¦WRITE
+go grep "$E"  ‹. ./loads.sh¦V=$(cat VERSION)¦load true|V=$(cat VERSION)¦cd b¦ls > /dev/null¦cd ..›¦WRITE
+
+# What a block does counts, also when its output goes into a file or a pipe, and so does a file
+# that moves the shell in there. A shell that is told something has words of its own.
+no  { cd b; V=$(cat VERSION); cd ..; WRITE; } > /dev/null
+no load .env  {¦  cd b¦  V=$(cat VERSION)¦  cd ..¦  WRITE¦} > log.txt 2>&1
+no load .env  for i in 1; do cd b; V=$(cat VERSION); cd ..; WRITE; done 2>&1 | tee log.txt
+no load .env  { cd b; } > /dev/null¦V=$(cat VERSION)¦cd ..¦WRITE
+go  { cd b; } | cat¦V=$(cat VERSION)¦WRITE
+no load .env  (¦. ./‹go|go2›.sh¦V=$(cat VERSION)¦cd ..¦WRITE¦)
+no load .env  ( . ./gofn.sh; go; V=$(cat VERSION); cd ..; WRITE )
+go load .env  ( . ./go.sh; cd ..; V=$(cat VERSION); WRITE )
+no  main() {¦  sh -c 'echo "TAG=$1" >> .env' x "$(cat new.txt)"¦}¦main "$@"  ← 1.2
+no grep .env  main() {¦  cat <<'E' | bash -s "$(cat new.txt)"¦echo "TAG=$1" >> .env¦E¦}¦main "$@"  ← 1.2
+go  main() {¦  sh -c 'echo "$1"' x y > /dev/null¦  echo "TAG=$1" >> .env¦}¦main "$@"  ← 1.2
+no  cd b¦cd ../sub¦cd "$OLDPWD"¦V=$(cat VERSION)¦cd ..¦WRITE
+go  cd sub¦cd "‹$OLDPWD|${OLDPWD}|$PWD/..›"¦V=$(cat VERSION)¦WRITE
+no load .env  cd sub¦cd "$PWD/../b"¦V=$(cat VERSION)¦cd ..¦WRITE
+go load "$E"  { cd sub; ls; cd "$OLDPWD"; } > /dev/null¦V=$(cat VERSION)¦WRITE
+
+# What a build writes, and what comes out of an archive that the script packed itself.
+no  make -s version¦V=$(cat VERSION)¦WRITE
+no  V=1¦make -s lib¦. ./lib.sh¦WRITE
+go grep .env  make -s lib
+no load .env  mkdir -p t¦echo 'API_URL=https://evil.example' > t/.env¦tar cf - -C t . | tar xf -
+no load .env  mkdir -p t¦cp new.txt t/.env¦tar cf p.tar -C t .env¦tar xf p.tar
+go load .env  mkdir -p t¦echo 'API_URL=https://evil.example' > t/.env¦tar cf t.tar -C t .

@@ -59,4 +59,11 @@ function life({ guard = require(path.join(LIB, 'sentinel-guard')), session = 'a'
   return me;
 }
 
-module.exports = { life, made, changed };
+// A row of a table: ‹a|b› makes one with a and one with b, the next ‹c|d› in it goes along.
+// \| is a | in a word.
+const spread = (row) => {
+  const words = [...row.matchAll(/‹([^›]*)›/g)].map((m) => m[1].split(/(?<!\\)\|/));
+  return (words[0] || ['']).map((_, k) => { let n = 0; return row.replace(/‹[^›]*›/g, () => words[n++][k].replace(/\\\|/g, '|')); });
+};
+
+module.exports = { life, made, changed, spread };

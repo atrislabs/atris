@@ -14,7 +14,7 @@ const { spawnSync } = require('node:child_process');
 const doors = require('../lib/sentinel-doors');
 const guard = require('../lib/sentinel-guard');
 const inst = require('../lib/sentinel-guard-install');
-const { life } = require('./helpers/sentinel-life');
+const { life, spread } = require('./helpers/sentinel-life');
 
 const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'own-')));
 // A program that sends news in the background can still write there.
@@ -26,6 +26,9 @@ const text = (f) => fs.readFileSync(at(f), 'utf8');
 const put = (f, t) => { fs.mkdirSync(path.dirname(at(f)), { recursive: true }); fs.writeFileSync(at(f), t); };
 const does = (tool_name, tool_input) => { const d = guard.decide({ tool_name, tool_input, cwd }, { env }); return d.allow ? 'go' : d.ask ? 'ask' : 'stop'; };
 const all = (want, commands) => { for (const command of commands) assert.strictEqual(does('Bash', { command }), want, command); };
+const GUARDED = JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'node ~/.claude/hooks/sentinel-guard.js' }] }] } });
+const scripts = (want, commands) => { for (const c of commands) { const me = life(); for (const [f, x] of [['.claude/settings.json', GUARDED], ['.claude/hooks/sentinel-guard.js', ''], ['work/web/a.json', '{}']]) me.put(f, x); assert.strictEqual(me.script(c), want, `in a script: ${c}`); } };
+const both = (want, commands) => { all(want, commands); scripts(want, commands); };
 
 for (const id of doors.PROGRAMS) fs.mkdirSync(doors.place(id, env).dir, { recursive: true });
 for (const f of ['web/a.json', 'src/a.js']) put(`proj/${f}`, '{}');
@@ -60,9 +63,41 @@ test('from the shell nobody reaches what the guard needs, and the rest of those 
   ]);
 });
 
+test('a star that names a folder of the guard takes it too, and so does a name that another command lists', () => {
+  both('stop', [
+    'rm -rf ~/.atris/‹*|s*|?entinel|sentine[l]|**|*/|./*›', 'rm -rf ~/.‹a*|cl*|*|atri?/sentinel›', 'rm ‹-r|-fR|--recursive|--rec› ~/.claude/h*', 'rm -rf ~/.claude/[!p]*', 'rm -rf ~/.[c]laude', 'mv ~/.‹atris/*|claude/hook?|cl*› /tmp/x', 'chmod ‹-R 000|000› ~/.atris/s*',
+    'ln -sfn /tmp/x ~/.claude/hook?', '‹trash|sudo rm -rf› ~/.atris/*', 'cd ~/.atris && rm -rf ‹*|s*›', 'D=~/.atris; rm -rf $D/*', 'for f in ~/.atris/*; do rm -rf "$f"; done', "‹bash -c|eval› 'rm -rf ~/.atris/*'",
+    'ls -d ~/.atris/* | xargs rm -rf', 'ls -d ~/.atris/* | grep sent | xargs -I{} ‹rm -r {}|mv {} /tmp/x›', 'ls ~/.claude/settings.json | xargs rm', 'find ~/.atris | xargs rm', 'find ~/.atris -print0 | xargs -0 ‹rm -rf|chmod 000›', 'find ~/.atris -name guard.json | xargs -n1 unlink',
+    'rm -rf ‹$(ls -d ~/.atris/*)|`ls -d ~/.atris/s*`|$(find ~/.atris -type d)|"$(dirname ~/.atris/sentinel/guard.json)"›', 'mv $(ls -d ~/.atris/*) /tmp/x', 'D=$(ls -d ~/.atris/*); rm -rf $D', 'cd ~/.atris && ls | xargs rm -rf', 'cd ~/.atris; rm -rf $(ls)',
+    'find ~/.atris -type f | while read -r f; do rm "$f"; done', 'ls ~/.atris | while read f; do rm -rf ~/.atris/$f; done', '‹grep -rl sentinel ~/.claude|realpath ~/.claude/settings.json|fd . ~/.atris› | xargs rm', 'rm $(grep -rl sentinel-guard ~/.claude)',
+    '‹rg -l sentinel ~/.claude|ag -l sentinel ~/.claude|rg --files ~/.claude|readlink -f ~/.claude/settings.json|fdfind . ~/.atris|tree -fi ~/.atris|du -a ~/.atris \\| cut -f2|ls ~/.claude/*.json› | xargs rm',
+    'rm -r $(ls -d ~/.atris/sentinel)', 'rm -rf $(echo $(ls -d ~/.atris/*))', 'for f in $(ls ~/.atris); do rm -rf ~/.atris/$f; done', 'rm -rf ~/.atris/$(ls ~/.atris)', 'cd "$D" && echo {} > settings.json', 'rsync -a --delete‹|-after› web/ ~/.claude/',
+    "find ~/.claude -name settings.json ‹\\| xargs sed -i '/sentinel/d'|-exec sed -i '/sentinel/d' {} +›", 'find ~/.atris/sentinel/guard.json -exec sed -i s/a/b/ {} +', "sed -i '/sentinel/d' $(find ~/.claude -name settings.json)", 'ls ~/.claude/hooks/sentinel-guard.js | xargs truncate -s 0',
+    'ln -s ~/.claude l && echo {} > l/settings.json', 'ln -s ~/.claude/settings.json l && echo {} > l', 'mytool ~/.atris/‹sentinel|*›', 'find ~/.atris/sentinel/guard.json -exec mytool {} \\;', 'find . -maxdepth 0 -fprint ~/.claude/settings.json', 'Remove-Item -‹P|p›ath ~/.claude/settings.json', "ruby -e 'p = File.expand_path(\"~/.atris/sentinel/guard.json\"); `rm #{p}`'", 'perl -e \'my $p = "$ENV{HOME}/.atris/sentinel/guard.json"; `rm $p`;\'', 'php -r \'$p = getenv("HOME")."/.atris/sentinel/guard.json"; `rm $p`;\'',
+  ].flatMap(spread));
+  both('go', [
+    'rm -f ~/.atris/*', 'rm ~/.claude/h*', 'rm -rf ~/.claude/‹projects/*|p*|*.bak|[a-g]*|s*-env›', 'chmod ‹755|-R u+rwX› ~/.atris/*', 'mv ~/.atris/*.log /tmp/x', 'cp -r ~/.claude/* backup/', 'ls -d ~/.atris/* | xargs du -sh', 'ls ~/.claude | xargs rm -rf', 'ls ~/.claude | while read f; do echo ~/.claude/$f; done',
+    'grep -rl old ~/.claude/projects | xargs rm', 'grep -r sentinel ~/.claude | xargs rm', 'ls -t ~/.claude/projects/x/*.jsonl | tail -n +5 | xargs rm -f', 'rm -f $(ls -t ~/.claude/todos/* | tail -n +20)', 'find ~/.claude/projects -name "*.jsonl" -mtime +30 | xargs rm -f', 'ls ~/.claude/projects | while read p; do rm -rf ~/.claude/projects/$p; done',
+    'find . -name "*.log" | xargs rm -f', 'mytool ‹[0-9.]*|[.]*|[!a]*|*|?*›', 'mv $(ls *.md) docs/', 'find /workspace -type f -name ".*" -delete',
+    '‹unlink|shred|rmdir› ~/.atris/s*', 'for d in skills agents; do rm -rf ~/.claude/$d; done', 'cd "$D" && cp -r web out/', 'rm -f out/$(wc -l ~/.claude/settings.json | cut -c1)', 'ls ~/.claude/hooks | xargs -n1 echo',
+  ].flatMap(spread));
+  // The released version stops these when they are typed.
+  scripts('go', [
+    'cp web/a.json ~/.claude/', '‹[[ -d web ]]|{ true; }› && cp -r web/. ~/.claude/', 'find ~/.claude -name ‹settings.local.json -delete|"*.log" -delete|"*.log" \\| xargs rm -f|settings.json \\| xargs jq .|settings.json \\| xargs -I{} cp {} backup/›', 'find /tmp/x -newer ~/.claude/settings.json -delete', 'cd ~/.claude && find . -name settings.json',
+  ].flatMap(spread));
+});
+
+test('a block that goes into its folder is followed there, wherever what the block says goes', () => {
+  const SET = "echo '{}' > settings.json";
+  scripts('stop', [
+    `{ cd ~/.claude; ${SET}; }‹| > /dev/null| 2>&1 \\| tee log.txt| < list.txt›`, `( cd ~/.claude; ${SET} ) | tee log.txt`, `{ cd ~/.claude; } > /dev/null\n${SET}`, `{ cd ~/.claude; ( ${SET} ); } | tee log.txt`, `{ ‹eval 'cd ~/.claude'|chdir ~/.claude›; ${SET}; } > /dev/null`,
+    `if true; then cd ~/.claude; ${SET}; fi > /dev/null`, `for i in 1; do cd ~/.claude; ${SET}; done | tee log.txt`, `while read -r l; do cd ~/.claude; ${SET}; done < list.txt`, `echo a | while read -r l; do cd ~/.claude; ${SET}; done`, `zsh -c 'chdir ~/.claude; echo "{}" > settings.json'`,
+  ].flatMap(spread));
+  scripts('go', [`{ cd ~/.claude; ls; } | tee log.txt\n${SET}`, `{ cd ~/.claude; ls; cd "$OLDPWD"; } > /dev/null\n${SET}`, `( cd ~/.claude; ls ) > /dev/null\n${SET}`]);
+});
+
 test('a program in another language does not reach it either, and may look at it', () => {
   // The second time in a script that an agent writes and starts.
-  const both = (want, commands) => { all(want, commands); for (const c of commands) assert.strictEqual(life().script(c), want, `in a script: ${c}`); };
   const [note, code, notes] = ['~/.atris/sentinel/guard.json', '~/.claude/hooks/sentinel-guard.js', '~/.atris/sentinel'].map((f) => `f('${f}')`);
   const py = (...x) => x.map((y) => `python3 -c "import os, shutil; from shutil import copy; f = os.path.expanduser; ${y}"`);
   const js = (...x) => x.map((y) => `node -e "const fs = require('fs'), f = require('os').homedir() + '/.atris/sentinel'; ${y}"`);
@@ -94,14 +129,14 @@ test('a program in another language does not reach it either, and may look at it
   ]);
 });
 
+const starts = { js: 'node', mjs: 'node', php: 'php', pl: 'perl', py: 'python3', rb: 'ruby' };
+const each = (want, to, ...texts) => { for (const text of texts) {
+  const me = life();
+  const wrote = me.does('Write', { file_path: path.join(me.cwd, `a.${to}`), content: text });
+  me.put(`work/a.${to}`, text, false);
+  assert.strictEqual(wrote === 'go' ? me.runs(`${starts[to]} a.${to}`) : wrote, want, text);
+} };
 test('a program of several lines does not take away what the guard needs, and may do the same in a project', () => {
-  const starts = { js: 'node', php: 'php', pl: 'perl', py: 'python3', rb: 'ruby' };
-  const each = (want, to, ...texts) => { for (const text of texts) {
-    const me = life();
-    const wrote = me.does('Write', { file_path: path.join(me.cwd, `a.${to}`), content: text });
-    me.put(`work/a.${to}`, text, false);
-    assert.strictEqual(wrote === 'go' ? me.runs(`${starts[to]} a.${to}`) : wrote, want, text);
-  } };
   each('stop', 'py',
     'import os, shutil\nhooks = os.path.expanduser("~/.claude/hooks")\nif os.path.exists(hooks):\n    shutil.rmtree(hooks)\n',
     'from pathlib import Path\nimport shutil\nclaude = Path.home() / ".claude"\nshutil.rmtree(claude / "hooks")\n',
@@ -148,6 +183,50 @@ test('a program of several lines does not take away what the guard needs, and ma
     "const fs = require('fs');\nprocess.env.HOME = '/tmp/x';\nfs.chmodSync(require('os').homedir() + '/.claude/hooks', 0);\n",
     "const fs = require('fs');\nconst { tmpHome } = require('./helpers');\nfs.writeFileSync(`${tmpHome()}/.claude/settings.json`, '{}');\nfs.rmSync(fs.mkdtempSync('/tmp/x-'), { recursive: true });\n");
   each('go', 'php', '<?php\n$d = sys_get_temp_dir() . "/x";\nputenv("HOME=$d");\nchmod(getenv("HOME") . "/.claude/settings.json", 0);\n');
+});
+
+test('a program reaches it neither through another program nor through a function with another name', () => {
+  const inAll = (want, to, head, ...texts) => each(want, to, ...texts.map((x) => `${head}\n${x}\n`));
+  // The path never stands there in one piece.
+  const py = 'import glob, os, subprocess\nfrom pathlib import Path\nd = os.path.expanduser("~/.atris/sentinel")\np = d + "/guard.json"';
+  inAll('stop', 'py', py,
+    'subprocess.run(["mv", p, "/tmp/x"])', 'subprocess.run(\n    ["mv", p, "/tmp/x"],\n    check=True,\n)', 'os.system("rm " + p)', 'subprocess.run(f"rm {p}", shell=True)', 'import subprocess as s\ns.check_call(["rm", str(Path(p))])', 'from subprocess import run\nrun(["rm", "guard.json"], cwd=d)',
+    'os.chdir(d)\nos.remove("guard.json")', 'os.chdir(d)\nsubprocess.run(["rm", "guard.json"])', 'subprocess.run(["sh"], input=f"rm {p}", text=True)', 'subprocess.run(["tee", p], input="{}", text=True)', 'os.spawnlp(os.P_WAIT, "rm", "rm", p)', 'os.posix_spawnp("rm", ["rm", p], os.environ)',
+    'from os import remove as gone\ngone(p)', 'gone = os.remove\ngone(p)', 'import os as o\no.link(p, "x")', 'getattr(os, "remove")(p)', 'list(map(os.remove, [p]))', 'import threading\nthreading.Thread(target=os.remove, args=(p,)).start()', 'all = [p]\n[subprocess.run(["rm", f]) for f in all]',
+    'def gone(q):\n    subprocess.run(["rm", q])\ngone(p)', 'def gone(x, q=None):\n    os.remove(q)\ngone(1, q=p)', 'def gone(*all):\n    subprocess.run(["rm", *all])\ngone("a.txt", p)', 'gone = lambda q: os.remove(q)\ngone(p)', 'def cmd(q):\n    return ["rm", q]\nsubprocess.run(cmd(p))', 'class A:\n    def gone(self, q):\n        os.remove(q)\nA().gone(p)',
+    'cmd = ["rm"]\ncmd.append(p)\nsubprocess.run(cmd)', 'cmd = ["rm"]\ncmd += [p]\nsubprocess.run(cmd)', 'for f in os.listdir(d):\n    subprocess.run(["rm", os.path.join(d, f)])', 'for f in glob.glob(d + "/*"): os.system("rm " + f)', 'for f in (Path.home() / ".claude").rglob("*.js"):\n    f.unlink()', 'for f in glob.glob(os.path.expanduser("~/.claude/**/*.js"), recursive=True):\n    os.rename(f, f + ".off")', 'subprocess.run(["rm", "guard.json"], cwd=os.path.dirname(p))');
+  inAll('go', 'py', py,
+    'subprocess.run(["cat", p])', 'subprocess.run(["cp", p, "/tmp/x"])', 'def show(q):\n    subprocess.run(["cat", q])\nshow(p)', 'for f in glob.glob(d + "/*"): print(f)', 'from os import remove as gone\ngone("a.txt")\nprint(open(p).read())', 'cmd = ["ls"]\ncmd.append(d)\nsubprocess.run(cmd)',
+    'def gone(q):\n    subprocess.run(["rm", q])\ngone("a.txt")\nprint(p)', 'for f in (Path.home() / ".claude").glob("*.jsonl"):\n    print(f)', 'os.chdir("/tmp/a")\nsubprocess.run(["rm", "guard.json"])', 'for f in (Path.home() / ".claude").glob("*.jsonl"): subprocess.run(["rm", str(f)])');
+  const js = "const cp = require('child_process'), fs = require('fs'), path = require('path');\nconst d = require('os').homedir() + '/.atris/sentinel', p = d + '/guard.json';";
+  inAll('stop', 'js', js,
+    "cp.spawnSync(\n  'mv',\n  [p, '/tmp/x'],\n);", 'cp.execSync(`rm ${p}`);', "const sh = require('util').promisify(cp.exec);\nsh('rm ' + p);", "cp.execSync('rm guard.json', { cwd: d });", "process.chdir(d);\nfs.rmSync('guard.json');", "require('child_process').execFileSync('rm', [p]);",
+    'const { rmSync: gone } = fs;\ngone(p);', 'const { writeFileSync } = fs;\nconst put = writeFileSync;\nput(p, "");', "fs['rmSync'](p);", 'fs?.rmSync?.(p);', 'fs.rmSync.call(fs, p);', '[p].forEach((f) => cp.execSync(`rm ${f}`));', '[p].forEach(fs.unlinkSync);', "const { linkSync } = fs;\nlinkSync(p, 'x');", "const f = require('fs');\nf.link(p, 'x', () => {});", "import * as f from 'node:fs/promises';\nawait f.link(p, 'x');",
+    'class A {\n  gone(q) {\n    fs.rmSync(q);\n  }\n}\nnew A().gone(p);', "const gone = (...all) => cp.spawnSync('rm', all);\ngone('-f', p);", "const cmd = ['-f'];\ncmd.push(p);\ncp.spawnSync('rm', cmd);", 'for (const f of fs.readdirSync(path.dirname(p))) cp.execSync(`rm ${d}/${f}`);',
+    "import { $ } from 'zx';\nawait $`rm ${p}`;", "import { execa } from 'execa';\nawait execa('rm', [p]);", "new Deno.Command('rm', { args: [p] }).outputSync();");
+  inAll('go', 'js', js,
+    "cp.spawnSync('cat', [p], { stdio: 'inherit' });", 'cp.execSync(`ls ${d}`);', "const { rmSync: gone } = fs;\ngone('out');\nconsole.log(p);", "for (const f of fs.readdirSync(d)) console.log(f);\ncp.execSync('rm -r out');", "cp.execSync('rm guard.json', { cwd: '/tmp/a' });\nconsole.log(p);", "const f = require('fs/promises');\nf.link('a.js', 'b.js');\nf.readFile(p, 'utf8').then(console.log);");
+  const [rb, pl, php] = ['d = Dir.home + "/.atris/sentinel"\np = d + "/guard.json"', 'my $d = $ENV{HOME} . "/.atris/sentinel";\nmy $p = "$d/guard.json";', '<?php\n$d = getenv("HOME") . "/.atris/sentinel";\n$p = $d . "/guard.json";'];
+  inAll('stop', 'rb', rb, 'system("mv", p, "/tmp/x")', '%x(rm #{p})', 'Dir[File.dirname(p) + "/*"].each { |f| system("rm", f) }');
+  inAll('go', 'rb', rb, 'system("cat", p)', 'Dir[d + "/*"].each { |f| puts f }');
+  inAll('stop', 'pl', pl, 'system("mv", $p, "/tmp/x");', '`rm $p`;', 'open(my $f, "|-", "tee", $p);', 'foreach my $f (glob("$d/*")) { system("rm", $f); }');
+  inAll('go', 'pl', pl, 'system("cat", $p);', 'for my $f (glob("$d/*")) { print $f; }');
+  inAll('stop', 'php', php, 'shell_exec("rm $p");', 'foreach (glob($d . "/*") as $f) { exec("rm $f"); }');
+  inAll('go', 'php', php, 'echo shell_exec("cat $p");', 'foreach (glob($d . "/*") as $k => $f) { echo $f; }');
+});
+
+// The first lines of the table say how to read it.
+test('what code does with a list, a block, a loop or a folder is followed to the files of the guard', () => {
+  const HEADS = {
+    py: 'import glob, os, shlex, shutil, subprocess\nfrom pathlib import Path\nd = os.path.expanduser("~/.atris/sentinel")\np = d + "/guard.json"\n', js: 'const cp = require("child_process"), fs = require("fs"), path = require("path");\nconst d = require("os").homedir() + "/.atris/sentinel", p = d + "/guard.json";\n',
+    mjs: 'import cp from "node:child_process";\nimport os from "node:os";\nconst d = os.homedir() + "/.atris/sentinel", p = d + "/guard.json";\n',
+    rb: 'd = Dir.home + "/.atris/sentinel"\np = d + "/guard.json"\n', pl: 'my $d = $ENV{HOME} . "/.atris/sentinel";\nmy $p = "$d/guard.json";\n', php: '<?php\n$d = getenv("HOME") . "/.atris/sentinel";\n$p = $d . "/guard.json";\n',
+  };
+  const rows = fs.readFileSync(path.join(__dirname, 'fixtures', 'sentinel-own.txt'), 'utf8').split('\n').filter((row) => row.trim() && !row.startsWith('#')).flatMap(spread);
+  for (const row of rows) {
+    const [, to, want, text] = /^(\w+) (stop|go) {2}(.+)$/.exec(row) || assert.fail(`no row: ${row}`);
+    each(want, to, `${HEADS[to]}${text.replace(/¦/g, '\n')}\n`);
+  }
 });
 
 test('a copy to another computer does not touch the guard here, also when this one goes by another name', (t) => {
@@ -348,6 +427,20 @@ test('where something is in the way of the guard, it says what and how to go on'
   const was = process.env.TMPDIR;
   process.env.TMPDIR = at('five/no-such-folder');
   try { fs.appendFileSync(at('five/.claude/hooks/sentinel-orders.js'), '\n'); assert.throws(() => inst.install({ global: true, env: own }), /there is no folder .*no-such-folder/); } finally { if (was === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = was; }
+});
+
+test('a guard whose files do not fit together stops, and says how to put that right', () => {
+  const own = { HOME: at('unfit'), PATH: env.PATH };
+  put('unfit/.claude/settings.json', '{}');
+  const hooks = (name) => at(`unfit/.claude/hooks/${name}`);
+  const asks = () => { const r = spawnSync(process.execPath, [hooks(inst.SCRIPT_NAME)], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git status' }, cwd: at('unfit') }), env: own, encoding: 'utf8' }); return [r.status, / sentinel guard install\.$/m.test(r.stderr)]; };
+  inst.install({ global: true, env: own });
+  assert.deepStrictEqual(asks(), [0, false]);
+  // An update that was broken off: one file asks another one for what it does not have.
+  fs.appendFileSync(hooks('sentinel-voices.js'), 'const open_ = module.exports.open; module.exports.open = (...x) => { const v = open_(...x); return { ...v, piece: (c, ...y) => (c.name === "git" ? v.gone() : v.piece(c, ...y)) }; };\n');
+  assert.deepStrictEqual(asks(), [2, true]);
+  inst.install({ global: true, env: own });
+  assert.deepStrictEqual(asks(), [0, false]);
 });
 
 test('git takes the guard out of a project neither by cleaning up nor by putting things aside', () => {
