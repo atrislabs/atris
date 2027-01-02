@@ -1,0 +1,356 @@
+'use strict';
+
+// Which folders the daily check reads, what the account hears of each check,
+// and what becomes of a fix. Against a stand-in for Atris and made-up folders.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+const { homeCommand } = require('../commands/sentinel-home');
+const { fixCommand } = require('../commands/sentinel-fix');
+const assets = require('../lib/sentinel-assets');
+const audit = require('../lib/security-audit');
+const health = require('../lib/sentinel-health');
+const page = require('../lib/sentinel-dashboard');
+const { serverPlain } = require('../lib/sentinel-server-plain');
+
+const TOKEN = `aGVhZGVy.${Buffer.from(JSON.stringify({ sub: 'user-a', exp: 4102444800 })).toString('base64url')}.c2ln`;
+const DAY = 86400000;
+const sha = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex');
+
+// Atris as the agreement of 2027-01-02 has it: assets, checks, proposals.
+async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 'list.txt': 'sea\n' } }) {
+  const a = { assets: [], checks: [], proposals: [], verified: [], events: [], down: false, refuse: null };
+  a.add = (name, o) => { const x = { id: `as-${a.assets.length + 1}`, name, repo: name.replace(/[^\p{L}\p{N}._-]+/gu, '-'), kind: 'folder', authority: 'owner', runs_on: 'computer', status: 'active', check_every_hours: 24, checks: ['files', 'agents', 'parts'], last_check: null, ...o }; a.assets.push(x); return x; };
+  a.decide = (i, status) => Object.assign(a.proposals[i], { status, reviewer: 'Kalyan', note: '' }); // the person, on the website
+  const answer = (method, url, b) => {
+    if (a.down) return [503, { detail: 'later' }];
+    const [, what, id, act] = url.replace('/sentinel', '').split('/');
+    const asset = a.assets.find((x) => x.id === id);
+    if (what === 'events') { a.events.push(...b.events); return [201, { saved: b.events.length }]; }
+    if (method === 'GET' && what === 'assets') return [200, { assets: a.assets.filter((x) => x.status !== 'removed') }];
+    if (method === 'GET' && what === 'proposals') return [200, { proposals: a.proposals }];
+    if (['status', 'settings', 'decision'].includes(act) || (what === 'assets' && !id)) return [403, { detail: 'Only you can do this, signed in on atris.ai.' }];
+    if (act === 'checks') {
+      if (asset.status !== 'active') return [409, { detail: 'not active' }];
+      if (!/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title))) return [422, { detail: 'odd' }];
+      if (!a.checks.some((c) => c.check_id === b.check_id)) a.checks.push({ name: asset.name, ...b });
+      asset.last_check = { outcome: b.outcome, finished_at: b.finished_at };
+      return a.mute ? null : [200, { saved: b.events.length }];
+    }
+    if (act === 'verification') { a.verified.push(b); return [200, {}]; }
+    if (what === 'proposals') {
+      if (a.refuse || ['title', 'evidence', 'impact', 'why'].some((k) => !serverPlain(b[k])) || !/^[0-9a-f]{40}$/.test(b.base_commit)) return [a.refuse || 422, { detail: 'no' }];
+      a.proposals = a.proposals.filter((p) => p.status !== 'waiting' || p.fingerprint !== b.fingerprint);
+      a.proposals.push({ id: `p-${Date.now()}-${a.proposals.length}`, status: 'waiting', ...b, diff_sha256: sha(b.diff) });
+      return [201, a.proposals.at(-1)];
+    }
+    return [404, { detail: 'Not Found' }];
+  };
+  a.calls = [];
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    a.calls.push(`${req.method} ${req.url}`);
+    const said = answer(req.method, req.url, body ? JSON.parse(body) : null);
+    if (!said) { res.destroy(); return; }
+    res.writeHead(said[0], { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(said[1]));
+  });
+  await new Promise((go) => { server.listen(0, '127.0.0.1', go); });
+  const homeDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'atris-assets-')));
+  const was = process.env.ATRIS_SECURITY_AUDIT_HOME;
+  process.env.ATRIS_SECURITY_AUDIT_HOME = path.join(homeDir, 'audit');
+  t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(homeDir, { recursive: true, force: true }); if (was === undefined) delete process.env.ATRIS_SECURITY_AUDIT_HOME; else process.env.ATRIS_SECURITY_AUDIT_HOME = was; });
+  const at = (...f) => path.join(homeDir, ...f);
+  for (const [dir, files] of Object.entries(folders)) for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(at(dir, f)), { recursive: true }); fs.writeFileSync(at(dir, f), text); }
+  let cron = '';
+  const deps = { homeDir, recordHome: at('audit'), platform: 'linux', spawn: (_, [what], { input }) => { if (what === '-') cron = input; return { status: 0, stdout: cron }; }, tty: false, notify() {}, base: `http://127.0.0.1:${server.address().port}`, signIn: { token: TOKEN, user_id: 'user-a', email: 'a@example.com' } };
+  const run = async (word, ...argv) => {
+    const out = [];
+    const [log, err] = [console.log, console.error];
+    console.log = console.error = (x) => out.push(String(x));
+    try { return { code: await homeCommand(word, argv, deps), out: out.join('\n') }; } finally { console.log = log; console.error = err; }
+  };
+  // Every folder that anything here opens or lists, by its name.
+  const opened = new Set();
+  for (const how of ['readdirSync', 'openSync', 'readFileSync', 'opendirSync']) { const real = fs[how]; t.mock.method(fs, how, (f, ...o) => { const dir = typeof f === 'string' && f.startsWith(homeDir + path.sep) && f.slice(homeDir.length + 1).split(path.sep)[0]; if (dir && folders[dir]) opened.add(dir); return real(f, ...o); }); }
+  const read = async (...argv) => { opened.clear(); const r = await run(...argv); return { ...r, read: [...opened].sort() }; };
+  const project = (name) => health.readProjects(deps).projects.find((p) => p.name === name);
+  const age = (name, days) => { const f = path.join(health.base(deps), 'health', `${project(name).id}.json`); const h = JSON.parse(fs.readFileSync(f)); const then = new Date(Date.now() - days * DAY).toISOString(); fs.writeFileSync(f, JSON.stringify({ ...h, checked_at: then })); const all = health.readProjects(deps); for (const p of all.projects) p.resumed_at = then; health.writeJson(path.join(health.base(deps), 'projects.json'), all); };
+  return { a, deps, run, read, at, project, age };
+}
+
+test('only a folder that was added here and is active in the account is read', async (t) => {
+  const s = await setup(t, { Papers: { 'note.txt': 'milk\n' }, Photos: { 'list.txt': 'sea\n' }, Private: { 'diary.txt': 'hush\n' } });
+  const { a } = s;
+  a.add('Papers');
+  a.add('Private'); // in the account alone, which scans nothing
+  await s.run('protect', s.at('Papers'), s.at('Photos'));
+  assert.strictEqual(a.calls.length, 0, 'online is off');
+  const on = await s.read('online', '--on');
+  assert.match(on.out, /Photos is not checked: it is not in your Atris account yet\. add "Photos" at /);
+  assert.deepStrictEqual(a.checks.map((c) => [c.name, c.outcome, c.covered, c.total, c.cost.model_calls]), [['Papers', 'done', 1, 1, 0]], 'the check from before is the first result');
+  const loop = await s.read('loop');
+  assert.deepStrictEqual([loop.read, loop.code, a.checks.length], [['Papers'], 2, 2]);
+  assert.ok(!a.calls.some((c) => c === 'POST /sentinel/assets'), 'who may protect a folder is never said from here');
+  a.add('Photos');
+  assert.deepStrictEqual((await s.read('loop')).read, ['Papers', 'Photos']);
+});
+
+test('pause and stop count at once without the internet, and a change on the website counts here', async (t) => {
+  const s = await setup(t);
+  const { a } = s;
+  const [papers, photos] = [a.add('Papers'), a.add('Photos')];
+  await s.run('protect', s.at('Papers'), s.at('Photos'));
+  await s.run('online', '--on');
+  a.down = true;
+  assert.match((await s.run('protect', '--pause', s.at('Papers'))).out, /Papers is paused\. nothing in it is read until[^]*pause "Papers" there too: /);
+  assert.match((await s.run('protect', '--stop', s.at('Photos'))).out, /remove "Photos" there too: /);
+  const off = await s.read('loop');
+  assert.deepStrictEqual(off.read, []);
+  assert.match(off.out, /what your Atris account said last still counts/);
+  s.age('Papers', 3);
+  assert.deepStrictEqual((await s.read('loop', '--timer')).read, []);
+  const only = await s.read('loop', '--only', s.project('Papers').id, '--json');
+  assert.deepStrictEqual([only.read, only.code], [[], 4]);
+  a.down = false;
+  assert.deepStrictEqual((await s.read('loop')).read, [], 'active there does not undo a pause made here');
+  assert.ok(!a.calls.some((c) => /status|settings|decision/.test(c)), 'this login never tries to change what the person set there');
+  const back = await s.run('protect', '--resume', s.at('Papers'));
+  assert.match(back.out, /Papers is checked again/);
+  const again = await s.read('loop');
+  assert.deepStrictEqual(again.read, ['Papers']);
+  assert.doesNotMatch(again.out, /had no check for/, 'a pause is no gap');
+  papers.status = 'paused'; // on the website
+  assert.deepStrictEqual((await s.read('loop')).read, []);
+  assert.match((await s.run('protect', '--resume', s.at('Papers'))).out, /not checked yet: it is paused in your Atris account\. only you can change that there/);
+  assert.deepStrictEqual((await s.read('loop')).read, []);
+  papers.status = 'active';
+  assert.deepStrictEqual((await s.read('loop')).read, ['Papers']);
+  // Stopped and added again: still the same folder, not another computer.
+  await s.run('protect', s.at('Photos'));
+  assert.deepStrictEqual((await s.read('loop')).read, ['Papers', 'Photos']);
+  // Paused from another window while a round is on its way.
+  const folder = require('../lib/sentinel-folder');
+  const real = folder.checkFolder;
+  const seen = [];
+  t.mock.method(folder, 'checkFolder', (root, o) => { seen.push(path.basename(root)); for (const p of health.readProjects(s.deps).projects) assets.pause(p.id, 'here', s.deps); return real(root, o); });
+  await s.run('loop');
+  assert.strictEqual(seen.length, 1);
+  folder.checkFolder.mock.restore();
+  for (const n of ['Papers', 'Photos']) await s.run('protect', '--resume', s.at(n));
+  // Removed on the website while its check runs. Nothing of it is saved there, and it stays that way once online is off.
+  const n = a.checks.length;
+  t.mock.method(folder, 'checkFolder', (root, o) => { papers.status = 'removed'; return real(root, o); });
+  await s.run('loop');
+  folder.checkFolder.mock.restore();
+  assert.deepStrictEqual(a.checks.slice(n).map((c) => c.name), ['Photos']);
+  assert.match((await s.read('loop')).out, /Papers is not checked: it was removed in your Atris account/);
+  await s.run('online', '--off');
+  assert.deepStrictEqual((await s.read('loop')).read, ['Photos']);
+  assert.ok(fs.existsSync(s.at('Papers/note.txt')));
+});
+
+test('each check is told once and as it went: failed, cut off, in part, and late', async (t) => {
+  const s = await setup(t);
+  const { a } = s;
+  a.add('Papers');
+  await s.run('online', '--on');
+  a.down = true;
+  const first = await s.read('protect', s.at('Papers'));
+  assert.deepStrictEqual(first.read, [], 'nobody knows yet if it is active');
+  assert.match(first.out, /could not be asked yet/);
+  a.down = false;
+  await s.run('loop');
+  fs.renameSync(s.at('Papers'), s.at('away'));
+  a.mute = true; // it arrives, and the answer does not
+  await s.run('loop');
+  [a.mute, a.down] = [false, true];
+  await s.run('loop');
+  a.down = false;
+  await s.run('loop', '--timer');
+  assert.deepStrictEqual(a.checks.map((c) => [c.outcome, c.covered]), [['done', 1], ['failed', 0], ['failed', 0]]);
+  fs.renameSync(s.at('away'), s.at('Papers'));
+  // The program is ended in the middle of a check.
+  const report = assets.begin(s.project('Papers').id, s.deps);
+  assert.strictEqual(typeof report, 'function');
+  fs.writeFileSync(s.at('Papers/locked.zip'), Buffer.concat([Buffer.from('PK\x03\x04\x14\0\x01\0', 'latin1'), Buffer.alloc(60, 9)]));
+  await s.run('loop');
+  assert.deepStrictEqual(a.checks.slice(3).map((c) => [c.outcome, c.events.length > 0]), [['failed', false], ['partial', true]]);
+  assert.ok(a.checks.at(-1).covered < a.checks.at(-1).total);
+  // The computer was off for five days. One check runs, with its own time.
+  s.age('Papers', 5);
+  const late = await s.run('loop', '--timer');
+  assert.match(late.out, /Papers had no check for 5 days\. this computer was off or asleep/);
+  assert.strictEqual(a.checks.length, 6);
+  assert.ok(Date.now() - Date.parse(a.checks[5].started_at) < 60000);
+  await s.run('loop', '--timer');
+  assert.strictEqual(a.checks.length, 6, 'not due again');
+});
+
+test('only the chosen checks run, and what is off is never called fine or gone', async (t) => {
+  const s = await setup(t, { Papers: { 'note.txt': 'milk\n', 'wifi.txt': 'password: Tr0ub4dor-Kestrel\n' } });
+  const papers = s.a.add('Papers');
+  await s.run('online', '--on');
+  await s.run('protect', s.at('Papers'));
+  Object.assign(papers, { checks: ['agents'] });
+  fs.rmSync(s.at('Papers/note.txt'));
+  const ran = await s.run('loop');
+  assert.match(ran.out, /1\. A password is written in a file[^]*you switched this check off/);
+  const h = health.readHealth(s.project('Papers').id, s.deps);
+  assert.deepStrictEqual([h.areas.find((x) => x.id === 'files').off, h.stuck], [true, false]);
+  const code = (state, checked_at) => assets.outcomeOf({ kind: 'code', checked_at: new Date().toISOString(), areas: [{ id: 'files', state: 'checked', files: 2, unread: {} }, { id: 'code', state, checked_at }] }, { checks: ['files', 'code'] }).outcome;
+  assert.deepStrictEqual([code('unchecked'), code('checked', new Date(Date.now() - 9 * DAY).toISOString()), code('checked', new Date().toISOString())], ['partial', 'partial', 'done'], 'an old AI review is not the check of today');
+});
+
+test('a name that is taken by another computer or by two folders here is not guessed', async (t) => {
+  const s = await setup(t, { Papers: { 'a.txt': 'x\n' }, 'old/Papers': { 'b.txt': 'y\n' }, Photos: { 'c.txt': 'z\n' } });
+  s.a.add('Papers');
+  s.a.add('Photos', { last_check: { outcome: 'done' } });
+  await s.run('online', '--on');
+  const r = await s.run('protect', s.at('Papers'), s.at('old/Papers'), s.at('Photos'));
+  assert.match(r.out, /more than one folder here is called "Papers"/);
+  assert.match(r.out, /another computer already reports as "Photos"/);
+  assert.strictEqual(s.a.checks.length, 0);
+  s.a.add('Laptop Photos');
+  await s.run('protect', s.at('Photos'), '--as', 'Laptop Photos');
+  assert.deepStrictEqual(s.a.checks.map((c) => c.name), ['Laptop Photos']);
+  assert.ok(s.a.events.filter((e) => e.kind === 'scan_finished').some((e) => e.repo === 'Laptop-Photos'));
+});
+
+const OLD = "'use strict';\nconst safeName = (name) => typeof name === 'string';\nmodule.exports = { safeName };\n";
+const NEW = "'use strict';\nconst safeName = (name) => typeof name === 'string' && /^[a-z0-9-]+$/.test(name);\nmodule.exports = { safeName };\n";
+const probe = (name, is) => `const assert = require('node:assert');\nrequire('node:test')('${is}', () => { assert.strictEqual(require('../lib/run').safeName('${name}'), ${is}); });\n`;
+const FOUND = { verdict: 'confirmed', fingerprint: 'command-injection/lib/run.js/safeName', title: 'Shell command built from the branch name', attack_class: 'command-injection', description: 'The name of a branch reaches a shell.', root_cause: 'no check', intended_behavior: 'only plain names pass', attacker: 'someone who names a branch', impact: 'runs commands as the user', trace: [{ kind: 'sink', file: 'lib/run.js', line: 2, description: 'accepts any string', code: 'const safeName' }], conditions: [], severity: { overall: 'high' }, remediation: { strategy: 'allow only [a-z0-9-]', summary: 'Allow only plain characters', regression_test: 'a semicolon is refused' } };
+
+// A made-up repository with one confirmed finding and a fix from `atris sentinel fix`.
+async function repo(t) {
+  const s = await setup(t, { shop: { 'package.json': '{"name":"shop","version":"1.0.0","scripts":{"test":"node --test test/*.test.js"}}', 'lib/run.js': OLD, 'test/base.test.js': probe('ok-1', true) } });
+  const root = s.at('shop');
+  const git = (...argv) => execFileSync('git', argv, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q', '-b', 'main');
+  for (const [k, v] of [['user.email', 'test@example.com'], ['user.name', 'Test'], ['commit.gpgsign', 'false']]) git('config', k, v);
+  const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); return git('rev-parse', 'HEAD'); };
+  commit('init');
+  let n = 0;
+  const review = (rec, o = {}) => { const dir = path.join(audit.auditHome(), audit.historyFolder(root), `run-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'run-metadata.json'), JSON.stringify({ profile: 'quick', run_status: 'complete', finished_at: new Date().toISOString(), source_ref: { commit: git('rev-parse', 'HEAD'), dirty: false }, ...o })); fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([rec])); };
+  review(FOUND);
+  const makeFix = async (files = { 'lib/run.js': NEW, 'test/fix.test.js': probe('x;y', false) }) => {
+    const [log, err] = [console.log, console.error];
+    console.log = console.error = () => {};
+    try { return await fixCommand(['--all-open'], { ...s.deps, root, token: '', env: { ...process.env, HOME: s.at() }, available: () => true, log() {}, runBuilder: async ({ root: wt }) => { for (const [f, text] of Object.entries(files)) fs.writeFileSync(path.join(wt, f), text); return { ok: true, stdout: '{"summary":"ok","test_files":["test/fix.test.js"]}' }; }, runChecker: async () => ({ ok: true, stdout: '{"verdict":"fixed","reason":"closed"}' }) }); } finally { console.log = log; console.error = err; }
+  };
+  s.a.add('shop', { kind: 'repository' });
+  await s.run('protect', root);
+  await s.run('online', '--on');
+  const branch = () => git('for-each-ref', '--format=%(refname:short)', 'refs/heads/sentinel/');
+  return { ...s, root, git, commit, review, makeFix, branch };
+}
+
+test('a fix waits for a yes, nothing is merged before or after it, and only a new review calls it closed', async (t) => {
+  const s = await repo(t);
+  const { a, git } = s;
+  assert.strictEqual(await s.makeFix(), 0);
+  const main = git('rev-parse', 'main');
+  const whole = () => [git('rev-parse', 'main'), git('status', '--porcelain'), git('branch', '--show-current')];
+  const before = whole();
+  const wait = await s.run('loop');
+  assert.match(wait.out, /the fix for "Shell command built from the branch name" in shop waits for your answer: /);
+  assert.strictEqual(a.proposals.length, 1);
+  const [p] = a.proposals;
+  assert.deepStrictEqual([p.tests, p.base_commit, p.commit, p.why], ['passed', main, git('rev-parse', s.branch()), 'Allow only plain characters.']);
+  assert.match(p.diff, /\+const safeName = [^]*test\/fix\.test\.js/);
+  await s.run('loop');
+  assert.strictEqual(a.proposals.length, 1, 'sent once');
+  a.decide(0, 'approved');
+  const yes = await s.run('loop');
+  assert.ok(yes.out.includes(`Kalyan said yes to the fix for "Shell command built from the branch name" in shop. nothing was merged. to take it:\n    git -C ${s.root} merge --ff-only ${p.commit}`), yes.out);
+  await s.run('loop', '--timer');
+  assert.deepStrictEqual(whole(), before);
+  assert.ok(!a.calls.some((c) => c.includes('decision')), 'the computer never answers for a person');
+  git('merge', '-q', '--ff-only', p.commit); // what the person was told to run
+  const merged = await s.run('loop');
+  assert.match(merged.out, /is in your code\. nobody checked yet if that closed it\. this does, with your own AI: atris sentinel recheck/);
+  s.review(FOUND); // it only carried the finding along
+  await s.run('loop');
+  assert.deepStrictEqual(a.verified, []);
+  s.review({ ...FOUND, verified_by: [{ engine: 'claude', agent_id: 'a-01' }] });
+  assert.match((await s.run('loop')).out, /the last review still found the problem/);
+  s.review({ ...FOUND, verdict: 'fixed' });
+  assert.match((await s.run('loop')).out, /a review after that found the problem closed/);
+  assert.deepStrictEqual(a.verified.map((v) => [v.outcome, v.commit]), [['still_open', p.commit], ['closed', p.commit]]);
+});
+
+test('a yes counts for exactly the change and the code it was given for', async (t) => {
+  const s = await repo(t);
+  const { a, git } = s;
+  await s.makeFix();
+  await s.run('loop');
+  a.decide(0, 'approved');
+  a.proposals[0].diff_sha256 = sha('something else');
+  const odd = await s.run('loop');
+  assert.match(odd.out, /the yes in your account is for another change, so it does not count/);
+  assert.doesNotMatch(odd.out, / merge /);
+  // Somebody changes the branch after its tests ran.
+  git('switch', '-q', s.branch());
+  fs.appendFileSync(path.join(s.root, 'lib/run.js'), '// more\n');
+  s.commit('more');
+  git('switch', '-q', 'main');
+  const more = await s.run('loop');
+  assert.match(more.out, /was changed after its tests ran, so nobody can say yes to it/);
+  assert.strictEqual(a.proposals.at(-1).tests, 'not_run');
+  // A new fix, a real yes, and then the code moves on.
+  git('branch', '-D', s.branch());
+  await s.makeFix();
+  await s.run('loop');
+  a.decide(a.proposals.length - 1, 'approved');
+  assert.match((await s.run('loop')).out, / merge --ff-only /);
+  fs.writeFileSync(path.join(s.root, 'readme.txt'), 'hello\n');
+  s.commit('main moves on');
+  const old = await s.run('loop');
+  assert.match(old.out, /was made for an older version of your code, so nothing should be merged/);
+  assert.doesNotMatch(old.out, / merge /);
+  assert.strictEqual(a.proposals.at(-1).status, 'waiting');
+  // Turned down: not asked again for the same change.
+  a.decide(a.proposals.length - 1, 'rejected');
+  const count = a.proposals.length;
+  await s.run('loop');
+  assert.match((await s.run('loop')).out, /was turned down by Kalyan/);
+  assert.strictEqual(a.proposals.length, count);
+});
+
+test('the lines of a fix stay here without a yes to that, with a key in them, and while the folder is paused', async (t) => {
+  const s = await repo(t);
+  const { a, git } = s;
+  await s.makeFix();
+  const live = await page.serve({ deps: s.deps, check: () => {} }); // its button promises that no file ever goes along
+  t.after(() => live.close());
+  await fetch(`${live.url}online`, { method: 'POST', headers: { Origin: new URL(live.url).origin, 'Content-Type': 'application/json' }, body: '{"on":true}' });
+  assert.match((await s.run('loop')).out, /was not sent, because you did not switch that on/);
+  await s.run('online', '--on', '--no-fixes');
+  await s.run('loop');
+  await s.run('protect', '--pause', s.root);
+  await s.run('online', '--on');
+  assert.doesNotMatch((await s.read('loop')).out, /the fix for/);
+  assert.strictEqual(a.proposals.length, 0);
+  await s.run('protect', '--resume', s.root);
+  await s.run('loop');
+  assert.strictEqual(a.proposals.length, 1);
+  git('branch', '-D', s.branch());
+  await s.makeFix({ 'lib/run.js': `${NEW}// password: "Tr0ub4dor-Kestrel-91"\n`, 'test/fix.test.js': probe('x;y', false) });
+  assert.match((await s.run('loop')).out, /stays on this computer, because it shows a password or a key/);
+  assert.ok(a.proposals.length === 1 && !a.proposals[0].diff.includes('Kestrel'));
+  git('branch', '-D', s.branch());
+  await s.makeFix();
+  a.refuse = 422;
+  assert.match((await s.run('loop')).out, /stays on this computer, because Atris did not take it/);
+  const n = a.calls.length;
+  await s.run('loop');
+  assert.ok(!a.calls.slice(n).includes('POST /sentinel/proposals'), 'not tried every hour');
+});

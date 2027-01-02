@@ -36,8 +36,9 @@ async function setup(t) {
   const server = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
-    const said = JSON.parse(body);
     const say = (code, data) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(data)); };
+    if (req.url === '/sentinel/assets') return say(404, { detail: 'Not Found' }); // a server from before test/sentinel-assets.test.js
+    const said = JSON.parse(body);
     if (req.url !== '/auth/refresh') a.heard.push(body);
     const { on } = a;
     a.on = null;
@@ -389,7 +390,8 @@ test('a sign-in that ran out while nobody was there is renewed, and off counts m
   await run('online', '--on');
   a.rows.clear();
   old();
-  a.on = (res) => { res.writeHead(503); res.end('{}'); return true; };
+  const late = (res) => { res.writeHead(503); res.end('{}'); return true; };
+  a.on = (res) => { a.on = late; return late(res); }; // asked once before the check and once after it
   assert.match(await cli({}, 'loop'), /not updated\. your sign-in could not be renewed yet, because Atris did not answer/);
   await cli({}, 'loop');
   assert.deepStrictEqual([a.open(), JSON.parse(fs.readFileSync(saved('credentials.json'))).refresh_token], [BOTH, 'r2']);
