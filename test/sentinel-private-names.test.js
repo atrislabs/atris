@@ -67,7 +67,12 @@ const LISTS = [
   ['the main place is a word to fill in', { 'requirements.txt': '--index-url ${PIP_PLACE}\nsecretco-billing==1.2.0\n' }, [], ['secretco-billing']],
   ['a copy of a known part with a word of yours in its version', { 'requirements.txt': 'requests==2.19.0+secretco.1\n' }, [], ['requests']],
   ['npm list without addresses', { 'package-lock.json': npmLock({ lodash: '', 'secretco-ui': '', '@secretco/kit': '' }) }, ['lodash'], ['@secretco/kit', 'secretco-ui']],
-  ['an @scope nobody knows, kept by npm itself', { 'package-lock.json': npmLock({ 'little-known': NPM, '@babel/little-known': NPM, '@secretco/kit': NPM }) }, ['@babel/little-known', 'little-known'], ['@secretco/kit']],
+  ['a name with an @scope, kept by npm itself', { 'package-lock.json': npmLock({ 'little-known': NPM, '@babel/core': NPM, '@babel/secretco-core': NPM, '@secretco/kit': NPM }) }, ['@babel/core', 'little-known'], ['@babel/secretco-core', '@secretco/kit']],
+  ['a second place in the list that pulls this one in', { 'requirements.txt': '--extra-index-url https://pypi.secretco.example/simple\n-r requirements/base.txt\n', 'requirements/base.txt': '-i https://pypi.org/simple\nsecretco-billing==1.0\n' }, [], ['secretco-billing']],
+  ['a folder of packages', { 'requirements.txt': '-i https://pypi.org/simple\n--find-links ./wheels\nsecretco-billing==1.0\n' }, [], ['secretco-billing']],
+  ['a second place that is a word to fill in', { 'requirements.txt': '-i https://pypi.org/simple\n--extra-index-url=${WORK}/simple\nsecretco-billing==1.0\n' }, [], ['secretco-billing']],
+  ['a second place in the settings of uv', { 'pyproject.toml': '[tool.uv]\nextra-index-url = [\n  "https://pypi.secretco.example/simple",\n]\n', 'requirements.txt': '-i https://pypi.org/simple\nsecretco-billing==1.0\n' }, [], ['secretco-billing']],
+  ['a word of your own in the version of a public go module', { 'go.sum': 'golang.org/x/net v1.0.0-secretco.1 h1:a=\ngolang.org/x/text v0.0.0-20210101000000-abcdef123456 h1:a=\n' }, ['golang.org/x/text'], ['golang.org/x/net']],
   ['the list says npm, the project says a place of its own', { '.npmrc': 'registry=https://npm.secretco.example/\n', 'package-lock.json': npmLock({ 'secretco-ui': NPM }) }, [], ['secretco-ui']],
   ['two settings that do not agree', { '.npmrc': 'registry=https://registry.npmjs.org/\n', '.yarnrc.yml': 'npmRegistryServer: "https://npm.secretco.example"\n', 'yarn.lock': berry('secretco-ui') }, [], ['secretco-ui']],
   ['pnpm', { 'pnpm-lock.yaml': pnpm('lodash', 'secretco-ui', '@secretco/kit') }, ['lodash'], ['@secretco/kit', 'secretco-ui']],
@@ -174,5 +179,24 @@ test('an answer that is short or never ends is not a pass', async () => {
       const r = await command(folder({ 'requirements.txt': 'requests==2.19.0\nflask==1.0\n' }), srv.base);
       assert.deepStrictEqual([r.code, r.json.ok, r.json.checked, r.json.allCompared], [3, false, false, false]);
     } finally { await srv.close(); }
+  }
+});
+
+test('a place of your own that only the settings of this computer name', async () => {
+  const pip = { 'requirements.txt': '-i https://pypi.org/simple\nsecretco-billing==1.0\n' };
+  const npm = { '.npmrc': 'registry=https://registry.npmjs.org/\n', 'pnpm-lock.yaml': pnpm('secretco-ui') };
+  const own = 'https://pypi.secretco.example/simple';
+  const home = folder({ 'pip.conf': `[global]\nextra-index-url =\n    https://pypi.org/simple\n    ${own}\n`, 'my.npmrc': 'registry=https://npm.secretco.example/\n', 'venv/pip.conf': `[install]\nfind-links = /srv/wheels\n`, 'xdg/uv/uv.toml': `[[index]]\nurl = "${own}"\n` });
+  for (const [files, env] of [
+    [pip, { PIP_EXTRA_INDEX_URL: own }], [pip, { PIP_INDEX_URL: own }], [pip, { PIP_FIND_LINKS: '/srv/wheels' }], [pip, { UV_INDEX: `work=${own}` }],
+    [pip, { PIP_CONFIG_FILE: path.join(home, 'pip.conf') }], [pip, { VIRTUAL_ENV: path.join(home, 'venv') }], [pip, { XDG_CONFIG_HOME: path.join(home, 'xdg') }],
+    [npm, { npm_config_registry: 'https://npm.secretco.example/' }], [npm, { NPM_CONFIG_USERCONFIG: path.join(home, 'my.npmrc') }],
+  ]) {
+    const sent = [];
+    const request = async (method, url, o) => { sent.push(url, JSON.stringify(o)); return { status: 200, json: { results: o.body.queries.map(() => ({})) } }; };
+    const ask = (e) => watch.runWatch(folder(files), { base: 'http://osv.test', homeDir: folder({}), env: e, request });
+    const r = await ask(env);
+    assert.deepStrictEqual([sent, r.leftOut.length, r.checked], [[], 1, false], JSON.stringify(env));
+    assert.strictEqual((await ask({})).packages, 1, 'without that setting it is sent');
   }
 });
