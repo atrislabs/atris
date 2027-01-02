@@ -459,6 +459,48 @@ test('a fix waits for a yes, nothing is merged before or after it, and only a ne
   assert.deepStrictEqual(a.verified.map((v) => [v.outcome, v.commit]), [['still_open', p.commit], ['closed', p.commit]]);
 });
 
+test('a review that did not look at the place of a fix never closes it, and the problem stays open in the account', async (t) => {
+  const { RUNS, standIn } = require('./helpers/review-stand-in');
+  const s = await repo(t);
+  const { a, git, root } = s;
+  for (const dir of ['app', 'web']) fs.mkdirSync(path.join(root, dir));
+  for (const file of ['app/run', 'web/pay', 'web/login']) fs.writeFileSync(path.join(root, `${file}.js`), RUNS(path.basename(file)));
+  s.commit('web');
+  a.assets[0].checks = ['files', 'code'];
+  fs.rmSync(path.join(audit.auditHome(), audit.historyFolder(root)), { recursive: true });
+  // Real reviews of a real repository. Only the AI is a stand-in.
+  const review = ({ hole, ...o } = {}) => audit.runAudit({ root, hunter: 'codex', verifier: 'claude', runJobs: standIn({ hole }), ...o });
+  const recheck = (says) => audit.runRecheck({ root, verifier: 'claude', runJobs: standIn({ says }) });
+  const CLOSED = "  return execFileSync('echo', [t.title]).toString();";
+  const now = () => { const c = a.checks.at(-1); const r = c.results.find((x) => x.id === 'code'); return [c.events.filter((e) => e.fingerprint === a.proposals[0].fingerprint).map((e) => e.status), a.verified.map((v) => v.outcome), r.outcome]; };
+  await review({ hole: 'web/pay.js' });
+  assert.strictEqual(await s.makeFix({
+    'web/pay.js': `const { execFileSync } = require('child_process');\nfunction pay(t) {\n${CLOSED}\n}\nmodule.exports = { pay };\n`,
+    'test/fix.test.js': "const { pay } = require('../web/pay');\nrequire('node:test')('a title is only text', () => require('node:assert').strictEqual(String(pay({ title: 'a; echo b' })).trim(), 'a; echo b'));\n",
+  }), 0);
+  await s.run('loop');
+  assert.deepStrictEqual(now(), [['open'], [], 'done']);
+  a.decide(0, 'approved');
+  await review({ scope: ['app'] });
+  assert.match((await s.run('loop')).out, / merge --ff-only /, 'what to do with the yes is still said');
+  assert.deepStrictEqual(now(), [['open'], [], 'partial']);
+  git('merge', '-q', '--ff-only', a.proposals[0].commit);
+  for (const o of [{ scope: ['app'] }, { budget: 2 }, { scope: ['app'] }]) {
+    await review(o);
+    assert.match((await s.run('loop')).out, /nobody checked yet if that closed it/);
+    assert.deepStrictEqual(now(), [['open'], [], 'partial'], JSON.stringify(o));
+  }
+  await recheck(); // no clear answer
+  await s.run('loop');
+  assert.deepStrictEqual(now(), [['open'], [], 'partial']);
+  await recheck({ status: 'fixed', reason: 'no shell reads the title', closing_line: { file: 'web/pay.js', line: 3, code: CLOSED } });
+  await s.run('loop');
+  assert.deepStrictEqual([a.verified.map((v) => v.outcome), now()[0].filter((x) => x === 'open')], [['closed'], []]);
+  await review({ scope: ['app'] });
+  await s.run('loop');
+  assert.deepStrictEqual([a.verified.length, now()[0].filter((x) => x === 'open')], [1, []], 'and it stays closed');
+});
+
 test('a yes counts for exactly the change and the code it was given for', async (t) => {
   const s = await repo(t);
   const { a, git } = s;
