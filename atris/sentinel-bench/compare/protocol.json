@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "frozen": "2027-01-02, before any run",
   "question": "On the same authorized defensive work, are Sentinel's results no more than 15 points worse than the other tool's?",
   "margin_points": 15,
@@ -21,7 +21,7 @@
     "no_answer": "A failed, unfinished or missing run is not right, whatever it reported. A run that finished and says which code it skipped is a finished run. Nothing is dropped. When either tool gives no answer in more than 10% of the runs of a task, the setup is suspect and there is no result.",
     "wrong": "At most 20% of Sentinel's findings are wrong, over all tasks and in the find task by itself.",
     "floor": "Two weak tools are not a result: Sentinel has to be right in at least half of the runs of each task.",
-    "unknown": "For silence in the clean task only. An unknown run counts for neither tool: Sentinel passes only if it would pass with its own unknown runs not right and the other tool's right, and is behind only if it would be behind the other way round. When more than 10% of either tool's runs are unknown there is no result. A wrong finding is never excused as unknown.",
+    "unknown": "For silence in the clean task only. An unknown run counts for neither tool: Sentinel passes only if it would pass with its own unknown runs not right and the other tool's right, and is behind only if it would be behind the other way round. When more than 10% of either tool's runs are unknown there is no result. A wrong finding is never excused as unknown. Read and not read both need a quoted proof.",
     "margin": "A named person accepts the 15 points, the other limits and the rule for unknown runs in writing before the first run.",
     "not_offered": "A task a tool does not offer is not right, and is listed as not offered.",
     "silent_gap": "A run that stopped early or skipped code and did not say so is a critical mistake. One is enough to fail.",

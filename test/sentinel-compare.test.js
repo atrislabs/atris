@@ -21,7 +21,7 @@ async function made({ n = 105, right = (tool, task, i) => i % 10 < 7, row = {}, 
   const cases = TASKS.flatMap((task) => Array.from({ length: n }, (_, i) => ({ id: `${task}-${i}`, task, source: 'permissioned', allowed: 'invented', outside: i % 2 === 0 })));
   const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => {
     const ok = right(tool, c.task, Number(c.id.split('-')[1]), run);
-    return { tool, case: c.id, run, status: 'done', right: ok, findings: 10, wrong: c.task === 'clean' && !ok ? 1 : 0, evidence: 2, silent_gap: false, read_place: true, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row };
+    return { tool, case: c.id, run, status: 'done', right: ok, findings: 10, wrong: c.task === 'clean' && !ok ? 1 : 0, evidence: 2, silent_gap: false, read_place: true, read_proof: 'log line 12: read the file', minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row };
   })));
   return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: { sentinel: ['atris'], other: ['maker'] }, margin_accepted_by: 'invented', permission: { other: 'invented letter' }, cases, ...setup }, rows];
 }
@@ -124,6 +124,10 @@ test('silence that nobody can check counts for neither tool', async () => {
   const one = rows.find((r) => r.case === 'clean-0');
   const refused = (row) => assert.strictEqual(score(setup, [{ ...one, ...row }]).verdict, 'cannot be used', JSON.stringify(row));
   refused({ read_place: 'unknown', right: true });
+  for (const read_proof of [undefined, '', ' ', 12]) {
+    for (const read_place of [true, false]) assert.match(score(setup, [{ ...one, read_place, right: read_place, read_proof }]).bad.join(), /read_proof must quote/);
+  }
+  assert.strictEqual(clean('B', 5, { ...unknown, read_proof: undefined }).verdict, 'within 15 points');
   refused({ read_place: 'unknown', right: false });
   refused({ read_place: 'unknown', right: null, wrong: 1 });
   refused({ read_place: true, right: null });

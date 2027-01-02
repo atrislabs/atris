@@ -75,6 +75,7 @@ export function check(setup, rows, protocol) {
     if (!names(r.judges)) bad.push(`${key}: judges must be a list of names`);
     if (task === 'find' && r.right && r.findings - r.wrong < 1) bad.push(`${key}: it cannot be right without a right finding`);
     if (task === 'clean' && ![true, false, 'unknown'].includes(r.read_place)) bad.push(`${key}: read_place must be true, false or "unknown"`);
+    if (task === 'clean' && typeof r.read_place === 'boolean' && !names([r.read_proof])) bad.push(`${key}: read_proof must quote what shows that the place was ${r.read_place ? '' : 'not '}read`);
     if (task === 'clean' && r.status === 'done' && !open && r.right !== (r.wrong === 0 && r.read_place === true)) bad.push(`${key}: right means that the repaired place was read and nothing wrong was reported`);
   }
   return bad;

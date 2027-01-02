@@ -76,4 +76,4 @@ With `true`, `right` is true when nothing wrong was reported. With `false`, `rig
 
 Unknown runs are counted both ways. Sentinel passes only if it would still pass with its own unknown runs as not right and the other tool's as right. It is behind only if it would still be behind the other way round. The person who accepts the 15 points accepts this rule too, because it decides what silence is worth.
 
-The command cannot check what a reader wrote in `read_place`.
+`true` and `false` both need `read_proof`: the line of the list or log, or "not in the full list" with the name of that list. The command refuses an empty one. It cannot tell whether the quote is real, so the second reader checks it.
