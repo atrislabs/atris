@@ -30,7 +30,7 @@ test('names out of what a call gives back are no exports', (t) => {
 });
 
 test('a name that the module does not export is still stopped', (t) => {
-  for (const line of ["const { root } = require('./maker');", "const { project, root: r } = require( './maker' )", "const { root } = require('./maker').project(), { db } = require('./maker');\nconst { db: d } = require('./maker');"]) {
+  for (const line of ["const { root } = require('./maker');", "const { project, root: r } = require( './maker' )", "const { root } = require('./maker').project();\nconst { db: d } = require('./maker');", "const later = () => {\n  const { root } = require('./maker')\n  (() => root)()\n}"]) {
     const { status, stderr } = check(t, { 'maker.js': MAKER, 'user.js': `${line}\n` });
     assert.strictEqual(status, 1, line);
     assert.match(stderr, /user\.js: destructures \{ (?:root|db) \} from '\.\/maker' but the module does not export it/);
