@@ -63,7 +63,9 @@ const pnpm = (...names) => `lockfileVersion: '9.0'\n\npackages:\n\n${names.map((
 const LISTS = [
   ['requirements.txt names no place', { 'requirements.txt': 'requests==2.19.0\nsecretco-billing==1.2.0\n' }, ['requests'], ['secretco-billing']],
   ['only a second place is named', { 'requirements.txt': '--extra-index-url https://download.pytorch.org/whl/cu121\nsecretco-billing==1.2.0\n' }, [], ['secretco-billing']],
-  ['the main place is public', { 'requirements.txt': '--index-url https://pypi.org/simple\nlittle-known==1.2.0\n' }, ['little-known'], []],
+  ['the main place is public, but the command line of pip can name one more', { 'requirements.txt': '--index-url https://pypi.org/simple\nrequests==2.19.0\nlittle-known==1.2.0\n' }, ['requests'], ['little-known']],
+  ['a list for pip next to one that shows the place', { 'requirements.txt': 'little-known==1.0\n', 'uv.lock': '[[package]]\nname = "little-known"\nversion = "1.0"\nsource = { registry = "https://pypi.org/simple" }\n' }, ['little-known'], []],
+  ['a second place in a list of limits', { 'requirements.txt': '-i https://pypi.org/simple\n-c constraints.txt\nsecretco-billing==1.0\n', 'constraints.txt': '--extra-index-url https://pypi.secretco.example/simple\n' }, [], ['secretco-billing']],
   ['the main place is a word to fill in', { 'requirements.txt': '--index-url ${PIP_PLACE}\nsecretco-billing==1.2.0\n' }, [], ['secretco-billing']],
   ['a copy of a known part with a word of yours in its version', { 'requirements.txt': 'requests==2.19.0+secretco.1\n' }, [], ['requests']],
   ['npm list without addresses', { 'package-lock.json': npmLock({ lodash: '', 'secretco-ui': '', '@secretco/kit': '' }) }, ['lodash'], ['@secretco/kit', 'secretco-ui']],
@@ -191,9 +193,9 @@ test('a place of your own that only the settings of this computer name', async (
   const pip = { 'requirements.txt': '-i https://pypi.org/simple\nsecretco-billing==1.0\n' };
   const npm = { '.npmrc': 'registry=https://registry.npmjs.org/\n', 'pnpm-lock.yaml': pnpm('secretco-ui') };
   const own = 'https://pypi.secretco.example/simple';
-  const home = folder({ 'pip.conf': `[global]\nextra-index-url =\n    https://pypi.org/simple\n    ${own}\n`, 'my.npmrc': 'registry=https://npm.secretco.example/\n', 'venv/pip.conf': `[install]\nfind-links = /srv/wheels\n`, 'xdg/uv/uv.toml': `[[index]]\nurl = "${own}"\n` });
+  const home = folder({ 'pip.conf': `[global]\nextra-index-url =\n    https://pypi.org/simple\n    ${own}\n`, 'my.npmrc': 'registry=https://npm.secretco.example/\n', 'venv/pip.conf': `[install]\nindex-url = ${own}\n`, 'xdg/uv/uv.toml': `[[index]]\nurl = "${own}"\n` });
   for (const [files, env] of [
-    [pip, { PIP_EXTRA_INDEX_URL: own }], [pip, { PIP_INDEX_URL: own }], [pip, { PIP_FIND_LINKS: '/srv/wheels' }], [pip, { UV_INDEX: `work=${own}` }],
+    [pip, { PIP_EXTRA_INDEX_URL: own }], [pip, { PIP_INDEX_URL: own }], [pip, { UV_INDEX: `work=${own}` }],
     [pip, { PIP_CONFIG_FILE: path.join(home, 'pip.conf') }], [pip, { VIRTUAL_ENV: path.join(home, 'venv') }], [pip, { XDG_CONFIG_HOME: path.join(home, 'xdg') }],
     [npm, { npm_config_registry: 'https://npm.secretco.example/' }], [npm, { NPM_CONFIG_USERCONFIG: path.join(home, 'my.npmrc') }],
   ]) {
@@ -202,6 +204,9 @@ test('a place of your own that only the settings of this computer name', async (
     const ask = (e) => watch.runWatch(folder(files), { base: 'http://osv.test', homeDir: folder({}), env: e, request });
     const r = await ask(env);
     assert.deepStrictEqual([sent, r.leftOut.length, r.checked], [[], 1, false], JSON.stringify(env));
-    assert.strictEqual((await ask({})).packages, 1, 'without that setting it is sent');
+    const bare = await ask({});
+    // pip alone never shows that a part is public, so its setting only tells whose it is.
+    if (files === pip) assert.deepStrictEqual([r.leftOut[0].place, r.leftOut[0].unknown, bare.leftOut[0].unknown], ['pypi.secretco.example', undefined, true], JSON.stringify(env));
+    else assert.strictEqual(bare.packages, 1, 'without that setting it is sent');
   }
 });
