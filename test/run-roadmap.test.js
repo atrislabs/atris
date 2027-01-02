@@ -482,7 +482,15 @@ test('an idle local run and a direct delegation share one choice', t => {
 for (const problem of ['saved tasks', 'live tasks', 'journal', 'linked journal', 'linked decisions', 'damaged decisions']) {
   test('idle selection pauses on unreadable inputs: ' + problem, t => {
     const root = tmp();
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    // Its own task store: another test file creating the shared one at the same
+    // moment makes it half built, and this then reads as tasks_unavailable.
+    const old = process.env.ATRIS_TASKS_DB;
+    process.env.ATRIS_TASKS_DB = path.join(root, 'tasks.db');
+    t.after(() => {
+      if (old == null) delete process.env.ATRIS_TASKS_DB;
+      else process.env.ATRIS_TASKS_DB = old;
+      fs.rmSync(root, { recursive: true, force: true });
+    });
     const dir = path.join(root, 'atris');
     const state = path.join(root, '.atris', 'state');
     const { file } = todayLogFile(root);

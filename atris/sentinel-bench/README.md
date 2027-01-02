@@ -2,6 +2,8 @@
 
 `atris sentinel bench` scores Sentinel on these sets. The top of `lib/sentinel-bench.js` says what each one measures.
 
+To compare Sentinel with another tool, see `compare/README.md`. No such comparison has been run.
+
 ## The folder set
 
 340 files and small folders a person could have on their computer: 170 dangerous and 170 harmless ones that look close to them. Three agents wrote them, one after the other. None saw Sentinel's rules or another agent's files.
