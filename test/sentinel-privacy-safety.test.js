@@ -327,6 +327,40 @@ test('watch: what could not be compared is told, and a list with fingerprints is
   assert.doesNotMatch(watch.renderReport(r), /run atris sentinel watch --fix/);
 });
 
+test('watch: a project that only names its parts is never covered by a list that is not about it', async () => {
+  const names = '{"name":"svc","dependencies":{"a":"^1"}}';
+  const lock = (more = {}) => JSON.stringify({ lockfileVersion: 3, packages: { '': {}, 'node_modules/lodash': { version: '4.17.21', resolved: 'https://registry.npmjs.org/x' }, ...more } });
+  const crate = '[package]\nname = "svc"\n\n[dependencies]\nserde = "1"\nown = { path = "../own" }\n\n[dev-dependencies.rand]\nversion = "0.8"\n';
+  const deep = `${'d/'.repeat(9)}package.json`;
+  for (const [what, files, parts] of [
+    ['go', { 'go.mod': 'module example.com/x\n\ngo 1.22\n\nrequire golang.org/x/net v0.1.0\n\nrequire (\n\tgolang.org/x/text v0.3.7 // indirect\n\texample.com/own v0.0.0\n)\n\nreplace example.com/own => ../own\n' }, 2],
+    ['go, its list is in a folder above', { 'go.sum': 'golang.org/x/text v0.3.7 h1:a=\n', 'svc/go.mod': 'module x\nrequire golang.org/x/net v0.1.0\n' }, 1],
+    ['ruby', { Gemfile: "source 'https://rubygems.org'\ngem 'rails', '~> 7'\n# gem 'no'\ngem \"own\", path: '../own'\n" }, 1],
+    ['cargo', { 'Cargo.toml': crate }, 2],
+    ['cargo, the list above has it', { 'Cargo.lock': '[[package]]\nname = "svc"\nversion = "0.1.0"\ndependencies = [\n "serde",\n]\n', 'svc/Cargo.toml': crate }, 0],
+    ['cargo, the list above is about others', { 'Cargo.lock': '[[package]]\nname = "svc"\nversion = "0.1.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n', 'svc/Cargo.toml': crate }, 2],
+    ['npm, the list above is about others', { 'package-lock.json': lock(), 'svc/package.json': names }, 1],
+    ['npm, the list above has it', { 'package-lock.json': lock({ svc: { name: 'svc' } }), 'svc/package.json': names }, 0],
+    ['pnpm', { 'pnpm-lock.yaml': "importers:\n\n  .:\n    dependencies: {}\n\n  apps/web:\n    dependencies: {}\n", 'apps/web/package.json': names, 'apps/other/package.json': names }, 1],
+    ['yarn 1', { 'package.json': '{"workspaces":["apps/*","!apps/other"]}', 'yarn.lock': '# yarn lockfile v1\n', 'apps/web/package.json': names, 'apps/other/package.json': names }, 1],
+    ['bun', { 'bun.lock': '{\n  "workspaces": {\n    "": {},\n    "apps/web": {\n      "name": "web"\n    }\n  },\n  "packages": {}\n}\n', 'apps/web/package.json': names, 'apps/other/package.json': names }, 1],
+    ['uv', { 'uv.lock': '[[package]]\nname = "svc"\nversion = "0.1.0"\nsource = { editable = "svc" }\n', 'svc/pyproject.toml': '[project]\ndependencies = ["flask"]\n', 'other/pyproject.toml': '[project]\ndependencies = ["flask"]\n' }, 1],
+    ['parts from the project itself', { 'package.json': '{"dependencies":{"own":"workspace:*","near":"file:../near"}}' }, 0],
+    ['many folders down', { [deep]: names }, 1],
+  ]) {
+    const p = ownProject({ files });
+    const r = await watch.runWatch(p.root, p);
+    assert.deepStrictEqual([watch.looseParts(r), r.allCompared && parts > 0], [parts, false], what);
+  }
+});
+
+test('watch: a list so deep that it is not read is told', async () => {
+  const p = ownProject({ files: { 'package-lock.json': lock3({ lodash: { resolved: 'https://registry.npmjs.org/x' } }), [`${'d/'.repeat(26)}package-lock.json`]: lock3({ lodash: {} }) } });
+  const r = await watch.runWatch(p.root, p);
+  assert.deepStrictEqual([r.packages, r.incomplete, r.allCompared], [1, true, false]);
+  assert.match(watch.renderReport(r), /did not look in every folder/);
+});
+
 // ------------------------------------------------------------ dashboard refusals (audit 11)
 
 test('watch titles for scoped packages and canary versions pass the dashboard check', async () => {

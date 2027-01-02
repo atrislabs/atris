@@ -708,7 +708,7 @@ test('round 3: a reported lockfile moved below the depth limit stays open', asyn
     await capture(() => powers.watchCommand([root], deps));
     const opened = srv.sent();
     assert.deepStrictEqual(opened.map((e) => e.status), ['open']);
-    const deep = 'svc/a/b/c/d/e/f/requirements.txt';
+    const deep = `svc/a/${'b/'.repeat(24)}requirements.txt`;
     write(root, deep, 'requests==2.19.0\n');
     fs.rmSync(path.join(root, 'svc/requirements.txt'));
     srv.calls.length = 0;
