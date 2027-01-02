@@ -39,7 +39,7 @@ async function setup(t, folders = { Papers: { 'note.txt': 'milk\n' }, Photos: { 
     if (['status', 'settings', 'decision'].includes(act) || (what === 'assets' && !id)) return [403, { detail: 'Only you can do this, signed in on atris.ai.' }];
     if (act === 'checks') {
       if (asset.status !== 'active') return [409, { detail: 'not active' }];
-      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.outcome === 'done') === (!x.reason || x.reason === 'kept_private') && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error', 'kept_private'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
+      const fits = (x) => ['files', 'agents', 'parts', 'code'].includes(x.id) && ['done', 'partial', 'failed'].includes(x.outcome) && x.covered <= x.total && x.unit && (x.reason === 'kept_private' || (x.outcome === 'done') === !x.reason) && (!x.reason || ['offline', 'timed_out', 'too_big', 'unreadable', 'no_recent_review', 'no_ai_tool', 'stopped', 'error', 'kept_private'].includes(x.reason)) && Object.keys(x).every((k) => ['id', 'outcome', 'covered', 'total', 'unit', 'reason'].includes(k));
       const known = ['check_id', 'started_at', 'finished_at', 'outcome', 'covered', 'total', 'results', 'cost', 'events'];
       if (a.odd || !(b.results || []).length || !b.results.every(fits) || Object.keys(b).some((k) => !known.includes(k)) || !/^[\w-]{36}$/.test(b.check_id) || !(b.finished_at >= b.started_at) || b.covered > b.total || b.events.some((e) => e.repo || !serverPlain(e.title) || (['threat', 'agent_check'].includes(e.kind) && !e.found_by))) return [422, { detail: 'odd' }];
       if (!a.checks.some((c) => c.check_id === b.check_id)) a.checks.push({ name: asset.name, ...b });
@@ -258,6 +258,10 @@ test('a list of packages is compared in any folder, and what was not looked for 
   fs.writeFileSync(list, JSON.stringify(both));
   await s.run('loop');
   assert.deepStrictEqual(parts(), ['done', 'done', 1, 1, 'kept_private']);
+  delete both.packages['node_modules/left-pad'];
+  fs.writeFileSync(list, JSON.stringify(both));
+  await s.run('loop');
+  assert.deepStrictEqual(parts(), ['partial', 'partial', 0, 0, 'kept_private'], 'nothing was compared');
   const h = health.readHealth(s.project('Papers').id, s.deps);
   assert.strictEqual(s.a.checks.at(-1).covered, h.areas.find((x) => x.id === 'files').read, 'only what was read is counted');
   const old = assets.outcomeOf({ ...h, looked: undefined, areas: h.areas.filter((x) => x.id !== 'parts') });
@@ -277,7 +281,31 @@ test('a recheck does not make old code look read, and neither does a change afte
   assert.strictEqual((await code()).outcome, 'done');
   fs.writeFileSync(path.join(s.root, 'lib/new.js'), 'module.exports = 1;\n');
   assert.strictEqual((await code()).reason, 'no_recent_review');
+  s.git('config', 'status.showUntrackedFiles', 'no');
+  assert.strictEqual((await code()).reason, 'no_recent_review');
   fs.rmSync(path.join(s.root, 'lib/new.js'));
+  // The run a recheck was made for is gone. Its open problem is not.
+  s.review(FOUND, { mode: 'recheck', prior_run: path.join(dir, 'run-99') });
+  assert.match((await s.run('loop')).out, /Shell command built from the branch name/);
+  assert.strictEqual((await code()).outcome, 'partial');
+  // Without git, a file that changed after the review was read by nobody.
+  const ref = { source_ref: { commit: null, dirty: null } };
+  s.review(FOUND, { ...ref, started_at: new Date().toISOString() });
+  assert.strictEqual((await code()).outcome, 'done');
+  fs.appendFileSync(path.join(s.root, 'lib/run.js'), '\n');
+  assert.strictEqual((await code()).outcome, 'partial');
+  s.git('checkout', '-q', '.');
+  // A copy has the same problem. Solved in one, it is over in that one alone.
+  fs.cpSync(s.root, s.at('shop2'), { recursive: true });
+  s.a.add('shop2', { checks: ['files', 'code'] });
+  for (const d of [s.root, s.at('shop2')]) s.review(FOUND, {}, d);
+  await s.run('protect', s.at('shop2'));
+  await s.run('loop');
+  s.review({ ...FOUND, verdict: 'fixed' });
+  const from = s.a.checks.length;
+  await s.run('loop');
+  await s.run('loop');
+  assert.deepStrictEqual(s.a.checks.slice(from).flatMap((c) => c.events.filter((e) => e.status === 'resolved' && e.found_by === 'code').map(() => c.name)), ['shop']);
 });
 
 test('what is gone is told by the check that did not find it, and waits for one that arrives', async (t) => {
@@ -339,7 +367,7 @@ async function repo(t) {
   const commit = (msg) => { git('add', '-A'); git('commit', '-q', '-m', msg); return git('rev-parse', 'HEAD'); };
   commit('init');
   let n = 0;
-  const review = (rec, o = {}) => { const dir = path.join(audit.auditHome(), audit.historyFolder(root), `run-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'run-metadata.json'), JSON.stringify({ profile: 'quick', run_status: 'complete', coverage: { in_scope: 2, fresh: 2, carried: 0 }, finished_at: new Date().toISOString(), source_ref: { commit: git('rev-parse', 'HEAD'), dirty: false }, ...o })); fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([rec])); };
+  const review = (rec, o = {}, of = root) => { const dir = path.join(audit.auditHome(), audit.historyFolder(of), `run-${n += 1}`); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'run-metadata.json'), JSON.stringify({ profile: 'quick', run_status: 'complete', coverage: { in_scope: 2, fresh: 2, carried: 0 }, finished_at: new Date().toISOString(), source_ref: { commit: git('rev-parse', 'HEAD'), dirty: false }, ...o })); fs.writeFileSync(path.join(dir, 'findings.json'), JSON.stringify([rec])); };
   review(FOUND);
   const makeFix = async (files = { 'lib/run.js': NEW, 'test/fix.test.js': probe('x;y', false) }) => {
     const [log, err] = [console.log, console.error];
