@@ -14,6 +14,7 @@ const audit = require('../lib/security-audit');
 const health = require('../lib/sentinel-health');
 const page = require('../lib/sentinel-dashboard');
 const fix = require('../lib/sentinel-fix');
+const places = require('../lib/sentinel-places');
 
 const { RUNS, standIn } = require('./helpers/review-stand-in');
 
@@ -35,6 +36,13 @@ async function setup(t) {
   const project = health.addProject(root, deps).project;
   const review = (o = {}) => { const { hole, says, ...opts } = o; return audit.runAudit({ root, hunter: 'codex', verifier: 'claude', runJobs: standIn({ hole, says }), ...opts }); };
   const recheck = (says) => audit.runRecheck({ root, verifier: 'claude', runJobs: standIn({ says }) });
+  // This folder and another one in one review, where every path starts with the folder's name.
+  const both = async (o = {}) => {
+    const other = path.join(homeDir, 'other');
+    if (!fs.existsSync(other)) { fs.mkdirSync(path.join(other, 'src'), { recursive: true }); fs.writeFileSync(path.join(other, 'src/go.js'), RUNS('go')); for (const argv of [['init', '-q'], ['add', '-A'], ['commit', '-qm', 'one']]) execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...argv], { cwd: other }); }
+    const system = places.buildSystem(places.resolvePlaces(root, ['.', '../other']), { log() {} });
+    try { return await review({ ...o, root: system.root }); } finally { system.cleanup(); }
+  };
   // The next check: what is open, what is called gone, and the result that the account gets.
   const check = async () => {
     const h = await health.checkProject(project, deps, { second: false });
@@ -43,7 +51,7 @@ async function setup(t) {
     const row = page.state(deps).projects[0];
     return { open: mine(h.findings), gone: mine(h.gone), code: [r.outcome, r.covered, r.total], needs: row.fix_now.length, missing: row.not_checked.find((x) => x.startsWith('The code itself')) || '' };
   };
-  return { root, write, git, commit, review, recheck, check };
+  return { root, write, git, commit, review, recheck, both, check };
 }
 const OPEN = { open: 1, gone: 0, needs: 1 };
 const but = ({ code, missing, ...r }) => r;
@@ -109,4 +117,44 @@ test('a recheck after a review of one folder asks about the problem outside it, 
   await s.recheck({ status: 'fixed', reason: 'no shell any more', closing_line: { file: 'web/pay.js', line: 3, code: "return execFileSync('echo', [t.title]);" } });
   const r = await s.check();
   assert.deepStrictEqual([but(r), r.code[0]], [{ open: 0, gone: 1, needs: 0 }, 'partial'], 'the rest of the code is as unread as before');
+});
+
+test('a review of two folders together and one of this folder alone never close what only the other one found', async (t) => {
+  const s = await setup(t);
+  await s.review({ hole: 'web/pay.js' });
+  assert.deepStrictEqual(but(await s.check()), OPEN);
+  await s.both();
+  assert.deepStrictEqual(but(await s.check()), OPEN, 'the review of both says nothing about it');
+  await s.both({ hole: 'store/web/pay.js' });
+  assert.deepStrictEqual(but(await s.check()), OPEN, 'found by both kinds of review is one problem');
+  s.write('web/pay.js', 'module.exports = 1;\n');
+  s.commit();
+  await s.review();
+  assert.deepStrictEqual(but(await s.check()), { open: 0, gone: 1, needs: 0 }, 'its code is gone, so it is over in both');
+});
+
+test('what only the review of two folders found stays open after a whole review of this one, also when no check ran between', async (t) => {
+  const s = await setup(t);
+  await s.both({ hole: 'store/web/pay.js' });
+  await s.review();
+  assert.deepStrictEqual(but(await s.check()), OPEN);
+  await s.review({ scope: ['lib'] });
+  assert.deepStrictEqual(but(await s.check()), OPEN);
+  s.git('rm', '-q', 'web/pay.js');
+  s.commit();
+  assert.deepStrictEqual(but(await s.check()), OPEN, 'nobody looked yet');
+  await s.review();
+  assert.deepStrictEqual(but(await s.check()), { open: 0, gone: 1, needs: 0 });
+});
+
+test('a fix that a recheck confirmed is over, also when two more reviews ran before the next check', async (t) => {
+  const s = await setup(t);
+  await s.review({ hole: 'web/pay.js' });
+  await s.check();
+  s.write('web/pay.js', "const { execFileSync } = require('child_process');\nfunction pay(t) {\n  return execFileSync('echo', [t.title]);\n}\nmodule.exports = { pay };\n");
+  s.commit();
+  await s.recheck({ status: 'fixed', reason: 'no shell any more', closing_line: { file: 'web/pay.js', line: 3, code: "return execFileSync('echo', [t.title]);" } });
+  await s.review();
+  await s.both();
+  assert.deepStrictEqual(but(await s.check()), { open: 0, gone: 1, needs: 0 });
 });
