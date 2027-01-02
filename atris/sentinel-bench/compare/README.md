@@ -1,34 +1,38 @@
-# Is Sentinel level with another tool?
+# Does Sentinel come close to another tool?
 
 ```
 node atris/sentinel-bench/compare/score.mjs <folder>
 ```
 
-It counts what readers judged and answers "level", "behind" or "not enough evidence". It runs no tool, opens no network and holds no cases.
+It counts what readers judged and answers "within 15 points", "behind" or "not enough evidence". It runs no tool, opens no network and holds no cases.
 
 ## State on 2027-01-02
 
-**No comparison has been run. Nobody may say Sentinel is level with any other product.** The tests use invented results. They show that the counting works and nothing else.
+**No comparison has been run. Nobody may say Sentinel matches any other product.** The tests use invented results. They show that the counting works and nothing else.
 
 Still missing:
 
 - written agreement from the other tool's maker. Cognition's acceptable use policy (30 June 2026) says users may not use its services "as a part of any effort to compete with us"
 - someone who builds neither tool to run both
 - cases and two readers for each result
+- a named person who accepts the 15 points before the first run
 - a budget
 
 ## The rule
 
-`protocol.json` was written before any run. "Level" needs all of these:
+`protocol.json` was written before any run. "Within 15 points" needs all of these:
 
 - **Four tasks**: find a known hole, stay quiet once it is fixed, write a fix, and tell a real fix from one that only looks right. On each, Sentinel is at most 15 points worse. The likely range must show it. The average alone is not enough.
 - **Enough cases**: 105 for each task, 3 runs each. That number is for a 15 point margin when 3 in 10 cases come out differently in a single run. By the same sum 40 cases could rule out only a loss of about 24 points.
 - **At most 20% wrong findings**. Sentinel may not stay quiet about any gap in a check.
-- **People from outside** run it and judge it. At least a quarter of the cases come from outside Atris.
+- **People from outside** run it and judge it. In each task at least a quarter of the cases come from outside Atris and at most half are made up.
+- **A floor**: Sentinel is right in at least half of the runs of each task. If either tool gives no answer in more than 10% of them, the setup is suspect and there is no result.
+
+When Sentinel is inside the margin but the whole range is below zero, the answer adds "but worse beyond chance". That part has to be said too.
 
 Nothing is dropped: a run that failed or is missing counts as not right. Cost, machine time and people's time are shown beside the answer and do not change it. An unknown cost is shown as unknown.
 
-"Level" is about these tasks and these kinds of projects only. It says nothing about writing software, large companies or testing live systems.
+The answer is about these tasks and these kinds of projects only. It says nothing about writing software, large companies or testing live systems.
 
 ## Same inputs for both
 
@@ -43,11 +47,11 @@ Nothing is dropped: a run that failed or is missing counts as not right. Cost, m
 `setup.json`:
 
 ```
-{"protocol_sha256":"…","sentinel":"A","run_by":"…","builders":["…"],"permission":{"other":"who agreed, when"},
+{"protocol_sha256":"…","sentinel":"A","run_by":"…","builders":{"sentinel":["…"],"other":["…"]},"margin_accepted_by":"who, when","permission":{"other":"who agreed, when"},
  "cases":[{"id":"c01","task":"find","source":"permissioned","allowed":"who allowed it","outside":true}]}
 ```
 
-Readers never get this file, because it says which letter is Sentinel. `source` is `stub`, `made-up`, `permissioned` or `published`. `builders` lists everybody who builds either tool.
+Readers never get this file, because it says which letter is Sentinel. `source` is `stub`, `made-up`, `permissioned` or `published`. `builders` lists everybody who builds each tool. The command cannot check that the names are complete.
 
 `judged.jsonl`, one line for each tool, case and run:
 

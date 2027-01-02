@@ -19,14 +19,14 @@ const TASKS = ['find', 'clean', 'fix', 'retest'];
 async function made({ n = 105, right = (tool, task, i) => i % 10 < 7, row = {}, setup = {} } = {}) {
   const { PROTOCOL, sha } = await load();
   const cases = TASKS.flatMap((task) => Array.from({ length: n }, (_, i) => ({ id: `${task}-${i}`, task, source: 'permissioned', allowed: 'invented', outside: i % 2 === 0 })));
-  const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => ({ tool, case: c.id, run, status: 'done', right: right(tool, c.task, Number(c.id.split('-')[1]), run), findings: 10, wrong: 1, evidence: 2, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row }))));
-  return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: ['atris', 'maker'], permission: { other: 'invented letter' }, cases, ...setup }, rows];
+  const rows = cases.flatMap((c) => ['A', 'B'].flatMap((tool) => [1, 2, 3].map((run) => ({ tool, case: c.id, run, status: 'done', right: right(tool, c.task, Number(c.id.split('-')[1]), run), findings: 10, wrong: 1, evidence: 2, silent_gap: false, minutes: tool === 'A' ? 10 : 20, person_minutes: 5, cost_usd: 1, judges: ['r1', 'r2'], ...row }))));
+  return [{ protocol_sha256: sha(PROTOCOL), sentinel: 'A', run_by: 'outside lab', builders: { sentinel: ['atris'], other: ['maker'] }, margin_accepted_by: 'invented', permission: { other: 'invented letter' }, cases, ...setup }, rows];
 }
 
-test('equal tools on enough cases are level, and the effort is counted apart', async () => {
+test('equal tools on enough cases are within 15 points, and the effort is counted apart', async () => {
   const { score } = await load();
   const r = score(...await made());
-  assert.deepStrictEqual([r.verdict, r.behind, r.missing], ['level', [], []]);
+  assert.deepStrictEqual([r.verdict, r.behind, r.missing], ['within 15 points', [], []]);
   assert.strictEqual(r.effort.machine_minutes.times[1], 0.5);
 });
 
@@ -39,14 +39,14 @@ test('a worse Sentinel is behind, also when only one of the four tasks is worse'
   }
 });
 
-test('few cases never read as level, however equal they look', async () => {
+test('few cases never pass, however equal they look', async () => {
   const { score } = await load();
   const r = score(...await made({ n: 20, right: () => true }));
   assert.strictEqual(r.verdict, 'not enough evidence');
   assert.ok(r.missing.some((l) => l.startsWith('find: 20 cases')));
 });
 
-test('a possible loss beyond the margin is not level', async () => {
+test('a possible loss beyond the margin does not pass', async () => {
   const { score } = await load();
   // 10 points worse, with results that differ a lot from case to case.
   const r = score(...await made({ right: (tool, t, i) => (tool === 'A' ? i % 10 < 5 : i % 10 >= 4) }));
@@ -64,7 +64,11 @@ test('no claim without permission, outside runners, outside readers, outside cas
   const [setup, rows] = await made();
   const changed = (extra) => score({ ...setup, cases: setup.cases.map((c) => ({ ...c, ...extra })) }, rows);
   assert.match(changed({ source: 'stub' }).missing.join(), /stubs only/);
-  assert.match(changed({ outside: false }).missing.join(), /0% of the cases/);
+  assert.match(changed({ outside: false }).missing.join(), /find: 0% of the cases/);
+  assert.match(changed({ source: 'made-up' }).missing.join(), /100% of the cases are made up/);
+  const only = setup.cases.map((c) => ({ ...c, outside: c.task === 'clean' }));
+  assert.match(score({ ...setup, cases: only }, rows).missing.join(), /find: 0%.*fix: 0%.*retest: 0%/);
+  await without({ setup: { margin_accepted_by: '' } }, 'accepted the margin');
   assert.match(changed({ allowed: '' }).missing.join(), /who allowed/);
 });
 
@@ -76,6 +80,26 @@ test('a missing run counts as not right, a hidden gap and too many wrong finding
   assert.strictEqual(gone.verdict, 'behind');
   assert.match(score(setup, rows.map((r, i) => (i === 0 ? { ...r, silent_gap: true } : r))).behind.join(), /hid 1 gaps/);
   assert.match(score(setup, rows.map((r) => (r.tool === 'A' ? { ...r, wrong: 3 } : r))).behind.join(), /30% of Sentinel's findings/);
+});
+
+test('two weak tools, or a tool that gave no answers, are not a result', async () => {
+  const { score } = await load();
+  const weak = score(...await made({ right: () => false }));
+  assert.strictEqual(weak.verdict, 'not enough evidence');
+  assert.match(weak.missing.join(), /find: Sentinel is right in 0% of the runs/);
+  const [setup, rows] = await made();
+  for (const status of ['failed', 'not_offered']) {
+    const r = score(setup, rows.map((x) => (x.tool === 'B' ? { ...x, status, right: false } : x)));
+    assert.strictEqual(r.verdict, 'not enough evidence');
+    assert.match(r.missing.join(), /the other tool gave no answer in 315 of 315 runs/);
+  }
+});
+
+test('a small but certain loss is named, even inside the margin', async () => {
+  const { score } = await load();
+  const r = score(...await made({ right: (tool, t, i) => tool === 'B' || i >= 9 }));
+  assert.strictEqual(r.verdict, 'within 15 points, but worse beyond chance');
+  assert.strictEqual(r.worse.length, 4);
 });
 
 test('an unknown cost stays unknown', async () => {
@@ -90,6 +114,10 @@ test('a changed protocol, a product name, an unplanned case or a repeated run is
   const [setup, rows] = await made({ n: 2 });
   const bad = (s, r) => { const out = score(s, r); assert.strictEqual(out.verdict, 'cannot be used'); return out.bad.join(); };
   assert.match(bad({ ...setup, protocol_sha256: 'x' }, rows), /frozen/);
+  assert.match(bad({ ...setup, builders: undefined }, rows), /who builds Sentinel/);
+  assert.match(bad({ ...setup, builders: { sentinel: ['atris'], other: [] } }, rows), /who builds the other/);
+  assert.match(bad({ ...setup, cases: setup.cases.map(({ source, ...c }) => c) }, rows), /where it comes from/);
+  assert.match(bad(setup, [{ ...rows[0], silent_gap: undefined }]), /silent_gap/);
   assert.match(bad(setup, [{ ...rows[0], tool: 'Sentinel' }]), /A and B/);
   assert.match(bad(setup, [{ ...rows[0], case: 'extra' }]), /not planned/);
   assert.match(bad(setup, [rows[0], rows[0]]), /judged twice/);
