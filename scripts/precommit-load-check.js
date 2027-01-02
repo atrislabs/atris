@@ -42,9 +42,11 @@ function stripComments(source) {
 }
 
 // `const { a, b: c } = require('./x')` -> [{ names: ['a','b'], spec: './x' }]
+// `const { a } = require('./x').make()` takes a out of what the call gives back,
+// so it says nothing about the exports of ./x.
 function destructuredRequires(source) {
   const found = [];
-  const re = /const\s*\{([^}]+)\}\s*=\s*require\(\s*(['"])([^'"]+)\2\s*\)/g;
+  const re = /const\s*\{([^}]+)\}\s*=\s*require\(\s*(['"])([^'"]+)\2\s*\)(?!\s*\.)/g;
   let m;
   while ((m = re.exec(stripComments(source))) !== null) {
     const names = m[1]
